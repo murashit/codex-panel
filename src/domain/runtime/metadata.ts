@@ -1,5 +1,5 @@
 import type { ModelMetadata, SkillMetadata } from "./catalog";
-import type { DiagnosticProbeResult } from "./diagnostics";
+import type { DiagnosticProbeId, DiagnosticProbeResult } from "./diagnostics";
 import type { RuntimePermissionProfileSummary } from "./permissions";
 import type { RuntimeConfigSnapshot } from "./settings";
 import type { RateLimitSnapshot } from "./usage";
@@ -11,42 +11,37 @@ export interface ServerInitialization {
   readonly platformOs: string;
 }
 
-export type SharedServerMetadataResource =
-  | { readonly id: "runtimeConfig"; readonly value: RuntimeConfigSnapshot | undefined }
-  | {
-      readonly id: "models";
-      readonly value: readonly ModelMetadata[] | undefined;
-      readonly probe: DiagnosticProbeResult;
-    }
-  | {
-      readonly id: "skills";
-      readonly value: readonly SkillMetadata[] | undefined;
-      readonly probe: DiagnosticProbeResult;
-    }
-  | {
-      readonly id: "permissionProfiles";
-      readonly value: readonly RuntimePermissionProfileSummary[] | undefined;
-      readonly probe: DiagnosticProbeResult;
-    }
-  | {
-      readonly id: "rateLimits";
-      readonly value: RateLimitSnapshot | null | undefined;
-      readonly probe: DiagnosticProbeResult;
-    };
-
-export type SharedServerMetadataResourceId = SharedServerMetadataResource["id"];
-
-export type SharedServerMetadataResourceFor<Id extends SharedServerMetadataResourceId> = Extract<
-  SharedServerMetadataResource,
-  { readonly id: Id }
->;
-
-export interface SharedServerMetadataSnapshotValues {
-  readonly runtimeConfig: RuntimeConfigSnapshot | null;
-  readonly models: readonly ModelMetadata[] | null;
-  readonly skills: readonly SkillMetadata[] | null;
-  readonly permissionProfiles: readonly RuntimePermissionProfileSummary[] | null;
-  readonly rateLimits: RateLimitSnapshot | null | undefined;
+export interface MetadataValues {
+  readonly runtimeConfig: RuntimeConfigSnapshot;
+  readonly models: readonly ModelMetadata[];
+  readonly skills: readonly SkillMetadata[];
+  readonly permissionProfiles: readonly RuntimePermissionProfileSummary[];
+  readonly rateLimits: RateLimitSnapshot | null;
 }
+
+export type SharedServerMetadataResourceId = keyof MetadataValues;
+
+interface MetadataValue<Id extends SharedServerMetadataResourceId> {
+  readonly id: Id;
+  readonly value: MetadataValues[Id] | undefined;
+}
+
+type MetadataResources = { readonly runtimeConfig: MetadataValue<"runtimeConfig"> } & {
+  readonly [Id in DiagnosticProbeId]: MetadataValue<Id> & { readonly probe: DiagnosticProbeResult };
+};
+
+export type SharedServerMetadataResourceFor<Id extends SharedServerMetadataResourceId> = MetadataResources[Id];
+
+export const EMPTY_METADATA_SNAPSHOT_VALUES = {
+  runtimeConfig: null,
+  models: null,
+  skills: null,
+  permissionProfiles: null,
+  rateLimits: undefined,
+} as const satisfies Record<SharedServerMetadataResourceId, null | undefined>;
+
+export type SharedServerMetadataSnapshotValues = {
+  readonly [Id in SharedServerMetadataResourceId]: MetadataValues[Id] | (typeof EMPTY_METADATA_SNAPSHOT_VALUES)[Id];
+};
 
 export type SkillsMetadataResource = SharedServerMetadataResourceFor<"skills">;

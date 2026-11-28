@@ -125,6 +125,8 @@ it("uses the provider catalogue for restored controls and display while isolatin
     await first.resources.ensureModels();
   });
   expect(first.root.textContent).toBe("shared,A-only|failed");
+  expect(first.resources.metadataDiagnosticsSnapshot().probes.models).toMatchObject({ status: "failed", message: "A unavailable" });
+  expect(second.resources.metadataDiagnosticsSnapshot().probes.models.status).toBe("ok");
 
   // Reconnect can invalidate a fork draft's catalog while retaining the same provider.
   providerAModel = "A-refreshed";

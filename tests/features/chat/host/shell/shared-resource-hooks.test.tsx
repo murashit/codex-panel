@@ -28,7 +28,7 @@ describe("shared display resource hooks", () => {
     });
     expect(skillListeners.size).toBe(2);
     expect(threadListeners.size).toBe(2);
-    expect(queries.observeMetadataResource).not.toHaveBeenCalledWith("models", expect.anything());
+    expect(queries.observeModels).not.toHaveBeenCalled();
 
     await act(async () => {
       for (const listener of threadListeners) listener(threadResult([thread("thread")]));
@@ -100,6 +100,7 @@ describe("shared display resource hooks", () => {
 
 function queriesWithSkills(skillListeners: Set<(resource: SkillsMetadataResource) => void>): ChatMetadataSource {
   return {
+    observeModels: vi.fn(() => () => undefined),
     observeMetadataResource: vi.fn((id, listener) => {
       if (id !== "skills") return () => undefined;
       const skillListener = listener as (resource: SkillsMetadataResource) => void;

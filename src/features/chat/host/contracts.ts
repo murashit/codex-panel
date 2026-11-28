@@ -67,14 +67,15 @@ export type WorkspacePanels = Omit<RuntimePanelOperations, "openThreadInCurrentV
 
 type ChatThreadCatalog = ThreadCatalogPaginatedActiveReader & ThreadCatalogPublication;
 
-export interface ChatMetadataSource {
-  observeMetadataResource<Id extends SharedServerMetadataResourceId>(
-    id: Id,
-    listener: (resource: SharedServerMetadataResourceFor<Id>) => void,
-  ): () => void;
+interface MetadataObservation<Allowed extends SharedServerMetadataResourceId> {
+  observeMetadataResource<Id extends Allowed>(id: Id, listener: (resource: SharedServerMetadataResourceFor<Id>) => void): () => void;
 }
 
-interface ChatAppServerQueries extends ChatMetadataSource {
+export interface ChatMetadataSource extends MetadataObservation<Exclude<SharedServerMetadataResourceId, "models">> {
+  observeModels(listener: (resource: SharedServerMetadataResourceFor<"models">) => void): () => void;
+}
+
+interface ChatAppServerQueries extends MetadataObservation<SharedServerMetadataResourceId> {
   fetchModels(modelProvider?: string): Promise<readonly ModelMetadata[]>;
   modelsResourceSnapshot(modelProvider?: string): SharedServerMetadataResourceFor<"models">;
   observeModelsResource(
@@ -83,7 +84,7 @@ interface ChatAppServerQueries extends ChatMetadataSource {
     subscribeProvider: (listener: () => void) => () => void,
   ): () => void;
   metadataSnapshot<Id extends SharedServerMetadataResourceId>(id: Id): SharedServerMetadataSnapshotValues[Id];
-  metadataDiagnosticsSnapshot(): MetadataResourceDiagnostics;
+  metadataDiagnosticsSnapshot(modelProvider?: string): MetadataResourceDiagnostics;
   ensureAppServerMetadata(): Promise<void>;
   refreshAppServerMetadata(): Promise<void>;
 }

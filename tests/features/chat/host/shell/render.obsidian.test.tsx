@@ -123,12 +123,11 @@ describe("ChatPanelShell", () => {
     const props = shellProps(store);
     const modelListeners = new Set<(resource: SharedServerMetadataResourceFor<"models">) => void>();
     const limitListeners = new Set<(resource: SharedServerMetadataResourceFor<"rateLimits">) => void>();
+    props.metadata.observeModels = (listener) => {
+      modelListeners.add(listener);
+      return () => modelListeners.delete(listener);
+    };
     props.metadata.observeMetadataResource = (id, listener) => {
-      if (id === "models") {
-        const receive = listener as (resource: SharedServerMetadataResourceFor<"models">) => void;
-        modelListeners.add(receive);
-        return () => modelListeners.delete(receive);
-      }
       if (id === "rateLimits") {
         const receive = listener as (resource: SharedServerMetadataResourceFor<"rateLimits">) => void;
         limitListeners.add(receive);
