@@ -1068,13 +1068,7 @@ describe("app-server query resources", () => {
       .fn()
       .mockResolvedValueOnce({ data: [{ skills: [catalogSkill("writer")] }] })
       .mockRejectedValueOnce(new Error("skills offline"));
-    const cache = cacheWithRequestHandlers({
-      "config/read": vi.fn().mockResolvedValue({}),
-      "model/list": vi.fn().mockResolvedValue({ data: [catalogModel("unrelated")] }),
-      "skills/list": listSkills,
-      "permissionProfile/list": vi.fn().mockResolvedValue({ data: [], nextCursor: null }),
-      "account/rateLimits/read": vi.fn().mockResolvedValue({ rateLimits: appServerRateLimit(0), rateLimitsByLimitId: null }),
-    });
+    const cache = cacheWithRequestHandlers(metadataRequestHandlers({ "skills/list": listSkills }));
     const listener = vi.fn();
     const unsubscribe = cache.metadataQueries.observeMetadataResource("skills", listener);
     listener.mockClear();
@@ -1132,7 +1126,6 @@ describe("app-server query resources", () => {
     nextRetry.resolve({ data: [{ skills: [catalogSkill("editor")] }] });
     await vi.waitFor(() => expect(listener).toHaveBeenCalledTimes(2));
 
-    expect(listener).toHaveBeenCalledTimes(2);
     expect(listener).toHaveBeenLastCalledWith({
       id: "skills",
       value: [expect.objectContaining({ name: "editor" })],

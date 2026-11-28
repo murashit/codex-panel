@@ -77,7 +77,7 @@ export function useModelsResource(source: ChatMetadataSource): MetadataDisplayRe
     source,
     { value: [], probe: INITIAL_METADATA_DIAGNOSTICS.probes.models },
     (update) =>
-      source.observeMetadataResource("models", (resource) => {
+      source.observeModels((resource) => {
         update(() => ({ value: resource.value ?? [], probe: resource.probe }));
       }),
   );

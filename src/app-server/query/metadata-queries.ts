@@ -1,21 +1,20 @@
-import { QueryObserver, type QueryObserverOptions, type QueryObserverResult } from "@tanstack/query-core";
-import type { HookCatalog, HookItem, ModelMetadata, SkillMetadata } from "../../domain/runtime/catalog";
+import { QueryObserver, type QueryObserverOptions } from "@tanstack/query-core";
+import type { HookCatalog, HookItem, ModelMetadata } from "../../domain/runtime/catalog";
 import {
   createMetadataResourceDiagnostics,
+  type DiagnosticProbeId,
   type DiagnosticProbeResult,
   diagnosticProbeError,
   diagnosticProbeOk,
   type MetadataResourceDiagnostics,
 } from "../../domain/runtime/diagnostics";
-import type {
-  SharedServerMetadataResource,
-  SharedServerMetadataResourceFor,
-  SharedServerMetadataResourceId,
-  SharedServerMetadataSnapshotValues,
+import {
+  EMPTY_METADATA_SNAPSHOT_VALUES,
+  type MetadataValues,
+  type SharedServerMetadataResourceFor,
+  type SharedServerMetadataResourceId,
+  type SharedServerMetadataSnapshotValues,
 } from "../../domain/runtime/metadata";
-import type { RuntimePermissionProfileSummary } from "../../domain/runtime/permissions";
-import type { RuntimeConfigSnapshot } from "../../domain/runtime/settings";
-import type { RateLimitSnapshot } from "../../domain/runtime/usage";
 import type { ResultObservation } from "../../shared/async/observed-result";
 import { runtimeConfigSnapshotFromAppServerConfig } from "../protocol/runtime-config";
 import { accountRateLimitsSummaryFromResponse, rateLimitSnapshotFromAccountRateLimitsResponse } from "../protocol/runtime-metrics";
@@ -39,56 +38,36 @@ const PERMISSION_PROFILES_QUERY_KEY = [...METADATA_QUERY_KEY, "permission-profil
 const RATE_LIMITS_QUERY_KEY = [...METADATA_QUERY_KEY, "rate-limits"] as const;
 const HOOKS_QUERY_KEY = [...METADATA_QUERY_KEY, "hooks"] as const;
 
-const EMPTY_METADATA_SNAPSHOT_VALUES: SharedServerMetadataSnapshotValues = {
-  runtimeConfig: null,
-  models: null,
-  skills: null,
-  permissionProfiles: null,
-  rateLimits: undefined,
-};
-
 interface MetadataResourceData<T> {
   readonly value: T;
   readonly summary: string;
 }
 
-type MetadataResourceKind = "models" | "skills" | "permissionProfiles" | "rateLimits";
+type CachedMetadata<Id extends SharedServerMetadataResourceId> = { readonly value: MetadataValues[Id] };
 
-interface MetadataQueryData {
-  readonly runtimeConfig: RuntimeConfigSnapshot;
-  readonly models: MetadataResourceData<readonly ModelMetadata[]>;
-  readonly skills: MetadataResourceData<readonly SkillMetadata[]>;
-  readonly permissionProfiles: MetadataResourceData<readonly RuntimePermissionProfileSummary[]>;
-  readonly rateLimits: MetadataResourceData<RateLimitSnapshot | null>;
-}
-
-type MetadataResourceDescriptor<Id extends SharedServerMetadataResourceId> = {
-  readonly queryOptions: AppServerQueryOptions<MetadataQueryData[Id]>;
-  readonly project: (result: QueryObserverResult<MetadataQueryData[Id]>) => SharedServerMetadataResourceFor<Id>;
-  readonly snapshot: (data: MetadataQueryData[Id]) => SharedServerMetadataSnapshotValues[Id];
-};
-
-type MetadataResourceDescriptors = {
-  readonly [Id in SharedServerMetadataResourceId]: MetadataResourceDescriptor<Id>;
+type MetadataQueries = {
+  readonly [Id in SharedServerMetadataResourceId]: AppServerQueryOptions<CachedMetadata<Id>> & {
+    readonly resource: (value: MetadataValues[Id] | undefined) => SharedServerMetadataResourceFor<Id>;
+  };
 };
 
 export class AppServerMetadataQueries {
-  private readonly metadataDescriptors: MetadataResourceDescriptors;
+  private readonly queries: MetadataQueries;
   private readonly hooksQueryOptions: AppServerQueryOptions<HookCatalog>;
 
   constructor(private readonly scope: AppServerQueryScope) {
-    this.metadataDescriptors = this.createMetadataResourceDescriptors();
+    this.queries = this.createMetadataQueries();
     this.hooksQueryOptions = {
       queryKey: HOOKS_QUERY_KEY,
       queryFn: () => this.scope.runWithClient((client) => listHookCatalog(client, this.scope.context.vaultPath)),
     };
   }
 
-  metadataDiagnosticsSnapshot(): MetadataResourceDiagnostics {
+  metadataDiagnosticsSnapshot(modelProvider?: string): MetadataResourceDiagnostics {
     if (this.scope.isDisposed()) return createMetadataResourceDiagnostics();
     return {
       probes: {
-        models: this.metadataProbe("models"),
+        models: this.metadataProbe("models", modelQueryKey(modelProvider)),
         skills: this.metadataProbe("skills"),
         permissionProfiles: this.metadataProbe("permissionProfiles"),
         rateLimits: this.metadataProbe("rateLimits"),
@@ -98,9 +77,9 @@ export class AppServerMetadataQueries {
 
   metadataSnapshot<Id extends SharedServerMetadataResourceId>(id: Id): SharedServerMetadataSnapshotValues[Id] {
     if (this.scope.isDisposed()) return EMPTY_METADATA_SNAPSHOT_VALUES[id];
-    const descriptor = this.metadataDescriptors[id];
-    const data = this.scope.client.getQueryData<MetadataQueryData[Id]>(descriptor.queryOptions.queryKey);
-    return data === undefined ? EMPTY_METADATA_SNAPSHOT_VALUES[id] : descriptor.snapshot(data);
+    const query = this.queries[id];
+    const data = this.scope.client.getQueryData<CachedMetadata<Id>>(query.queryKey);
+    return data === undefined ? EMPTY_METADATA_SNAPSHOT_VALUES[id] : data.value;
   }
 
   observeMetadataResource<Id extends SharedServerMetadataResourceId>(
@@ -108,13 +87,26 @@ export class AppServerMetadataQueries {
     listener: (resource: SharedServerMetadataResourceFor<Id>) => void,
   ): () => void {
     this.scope.assertUsable();
-    const descriptor = this.metadataDescriptors[id];
-    return this.observeMetadataQueryResource(descriptor.queryOptions, descriptor.project, listener);
+    const query = this.queries[id];
+    const observer = new QueryObserver<CachedMetadata<Id>>(this.scope.client, {
+      ...query,
+      enabled: false,
+    });
+    const emit = (result = observer.getCurrentResult()): void => {
+      if (!this.scope.isDisposed()) listener(query.resource(result.data?.value));
+    };
+    observer.subscribe((result) => {
+      if (!result.isFetching) emit(result);
+    });
+    emit();
+    return this.scope.trackObserver(() => {
+      observer.destroy();
+    });
   }
 
   modelsResourceSnapshot(modelProvider?: string): SharedServerMetadataResourceFor<"models"> {
-    const queryKey = this.createModelsDescriptor(modelProvider).queryOptions.queryKey;
-    const data = this.scope.isDisposed() ? undefined : this.scope.client.getQueryData<MetadataQueryData["models"]>(queryKey);
+    const queryKey = modelQueryKey(modelProvider);
+    const data = this.scope.isDisposed() ? undefined : this.scope.client.getQueryData<CachedMetadata<"models">>(queryKey);
     return { id: "models", value: data?.value, probe: this.metadataProbe("models", queryKey) };
   }
 
@@ -125,8 +117,8 @@ export class AppServerMetadataQueries {
   ): () => void {
     this.scope.assertUsable();
     let provider = readProvider();
-    const options = (): QueryObserverOptions<MetadataQueryData["models"]> => ({
-      ...this.createModelsDescriptor(provider).queryOptions,
+    const options = (): QueryObserverOptions<CachedMetadata<"models">> => ({
+      ...this.modelsQuery(provider),
       enabled: provider !== undefined,
       notifyOnChangeProps: ["data", "error", "dataUpdatedAt", "errorUpdatedAt"],
     });
@@ -149,55 +141,45 @@ export class AppServerMetadataQueries {
   }
 
   watchModels(changed: () => void): ResultObservation<readonly ModelMetadata[]> {
-    return this.scope.watchResult(this.metadataDescriptors["models"].queryOptions, (data) => data.value, changed);
+    return this.scope.watchResult(this.queries["models"], (data) => data.value, changed);
   }
 
   watchHooks(changed: () => void): ResultObservation<HookCatalog> {
     return this.scope.watchResult(this.hooksQueryOptions, (catalog) => catalog, changed);
   }
 
-  ensureAppServerMetadata(): Promise<void> {
-    return this.loadAppServerMetadata();
+  async ensureAppServerMetadata(): Promise<void> {
+    this.scope.assertUsable();
+    const { runtimeConfig, ...optional } = this.queries;
+    const [runtime] = await Promise.allSettled([
+      this.scope.client.query(runtimeConfig),
+      ...Object.values(optional).map((query) => this.scope.client.query<unknown>(query)),
+    ]);
+    if (runtime.status === "rejected") throw runtime.reason;
   }
 
   async refreshAppServerMetadata(): Promise<void> {
     this.scope.assertUsable();
     await this.scope.client.invalidateQueries({ queryKey: METADATA_QUERY_KEY, refetchType: "none" });
-    this.scope.assertUsable();
-    await this.loadAppServerMetadata();
+    await this.ensureAppServerMetadata();
   }
 
   handleSkillsChanged(): void {
-    this.revalidateUsedResource(this.metadataDescriptors["skills"].queryOptions);
+    this.revalidateUsedResource(this.queries["skills"]);
   }
 
   handleRateLimitsUpdated(): void {
-    this.revalidateUsedResource(this.metadataDescriptors["rateLimits"].queryOptions);
-  }
-
-  private async loadAppServerMetadata(): Promise<void> {
-    this.scope.assertUsable();
-    const [runtime] = await Promise.allSettled([
-      this.fetchMetadataResource("runtimeConfig"),
-      this.fetchMetadataResource("skills"),
-      this.fetchMetadataResource("permissionProfiles"),
-      this.fetchMetadataResource("rateLimits"),
-      this.fetchModels(),
-    ]);
-    if (runtime.status === "rejected") throw runtime.reason;
+    this.revalidateUsedResource(this.queries["rateLimits"]);
   }
 
   async fetchModels(modelProvider?: string): Promise<readonly ModelMetadata[]> {
     this.scope.assertUsable();
-    const descriptor = this.createModelsDescriptor(modelProvider);
-    const data = await this.scope.client.query(descriptor.queryOptions);
+    const data = await this.scope.client.query(this.modelsQuery(modelProvider));
     return data.value;
   }
 
   async refreshModels(modelProvider?: string): Promise<readonly ModelMetadata[]> {
-    const queryOptions = this.createModelsDescriptor(modelProvider).queryOptions;
-    await this.scope.client.invalidateQueries({ queryKey: queryOptions.queryKey, exact: true, refetchType: "none" });
-    this.scope.assertUsable();
+    await this.scope.client.invalidateQueries({ queryKey: modelQueryKey(modelProvider), exact: true, refetchType: "none" });
     return this.fetchModels(modelProvider);
   }
 
@@ -215,101 +197,61 @@ export class AppServerMetadataQueries {
     return this.mutateHook(hook, (client, item) => setHookItemEnabled(client, item, enabled));
   }
 
-  private createMetadataResourceDescriptors(): MetadataResourceDescriptors {
+  private createMetadataQueries(): MetadataQueries {
     return {
       runtimeConfig: {
-        queryOptions: {
-          queryKey: RUNTIME_CONFIG_QUERY_KEY,
-          queryFn: async (): Promise<RuntimeConfigSnapshot> =>
-            this.scope.runWithClient(async (client) => {
-              const [config, allowedApprovalsReviewers] = await Promise.all([
-                readEffectiveConfig(client, this.scope.context.vaultPath),
-                readAllowedApprovalsReviewers(client),
-              ]);
-              return {
-                ...runtimeConfigSnapshotFromAppServerConfig(config),
-                ...(allowedApprovalsReviewers === undefined ? {} : { allowedApprovalsReviewers }),
-              };
-            }),
-        },
-        project: (result) => ({
-          id: "runtimeConfig",
-          value: result.data,
-        }),
-        snapshot: (data) => data,
-      },
-      models: this.createModelsDescriptor(),
-      skills: {
-        queryOptions: {
-          queryKey: SKILLS_QUERY_KEY,
-          queryFn: () =>
-            this.scope.runWithClient(async (client) => {
-              const catalog = await listSkillCatalog(client, this.scope.context.vaultPath);
-              return { value: catalog.skills, summary: `${String(catalog.totalCount)} skills` };
-            }),
-        },
-        project: (result) => ({
-          id: "skills",
-          value: result.data?.value,
-          probe: this.metadataProbe("skills"),
-        }),
-        snapshot: (data) => data.value,
-      },
-      permissionProfiles: {
-        queryOptions: {
-          queryKey: PERMISSION_PROFILES_QUERY_KEY,
-          queryFn: () =>
-            this.scope.runWithClient(async (client) => {
-              const profiles = await listPermissionProfiles(client, this.scope.context.vaultPath);
-              return { value: profiles, summary: `${String(profiles.length)} profiles` };
-            }),
-        },
-        project: (result) => ({
-          id: "permissionProfiles",
-          value: result.data?.value,
-          probe: this.metadataProbe("permissionProfiles"),
-        }),
-        snapshot: (data) => data.value,
-      },
-      rateLimits: {
-        queryOptions: {
-          queryKey: RATE_LIMITS_QUERY_KEY,
-          queryFn: () =>
-            this.scope.runWithClient(async (client) => {
-              const response = await readAccountRateLimits(client);
-              return {
-                value: rateLimitSnapshotFromAccountRateLimitsResponse(response),
-                summary: accountRateLimitsSummaryFromResponse(response),
-              };
-            }),
-        },
-        project: (result) => ({
-          id: "rateLimits",
-          value: result.data?.value,
-          probe: this.metadataProbe("rateLimits"),
-        }),
-        snapshot: (data) => data.value,
-      },
-    };
-  }
-
-  private createModelsDescriptor(modelProvider?: string): MetadataResourceDescriptor<"models"> {
-    return {
-      queryOptions: {
-        queryKey: modelProvider === undefined ? MODELS_QUERY_KEY : [...MODELS_QUERY_KEY, modelProvider],
+        queryKey: RUNTIME_CONFIG_QUERY_KEY,
         queryFn: () =>
           this.scope.runWithClient(async (client) => {
-            const models = await listModelMetadata(client, modelProvider);
-            return { value: models, summary: `${String(models.length)} models` };
+            const [config, allowedApprovalsReviewers] = await Promise.all([
+              readEffectiveConfig(client, this.scope.context.vaultPath),
+              readAllowedApprovalsReviewers(client),
+            ]);
+            return {
+              value: {
+                ...runtimeConfigSnapshotFromAppServerConfig(config),
+                ...(allowedApprovalsReviewers === undefined ? {} : { allowedApprovalsReviewers }),
+              },
+            };
           }),
+        resource: (value) => ({ id: "runtimeConfig", value }),
       },
-      project: (result) => ({ id: "models", value: result.data?.value, probe: this.modelsResourceSnapshot(modelProvider).probe }),
-      snapshot: (data) => data.value,
+      skills: this.diagnosticQuery("skills", SKILLS_QUERY_KEY, async (client) => {
+        const catalog = await listSkillCatalog(client, this.scope.context.vaultPath);
+        return { value: catalog.skills, summary: `${String(catalog.totalCount)} skills` };
+      }),
+      permissionProfiles: this.diagnosticQuery("permissionProfiles", PERMISSION_PROFILES_QUERY_KEY, async (client) => {
+        const profiles = await listPermissionProfiles(client, this.scope.context.vaultPath);
+        return { value: profiles, summary: `${String(profiles.length)} profiles` };
+      }),
+      rateLimits: this.diagnosticQuery("rateLimits", RATE_LIMITS_QUERY_KEY, async (client) => {
+        const response = await readAccountRateLimits(client);
+        return {
+          value: rateLimitSnapshotFromAccountRateLimitsResponse(response),
+          summary: accountRateLimitsSummaryFromResponse(response),
+        };
+      }),
+      models: this.modelsQuery(),
     };
   }
 
-  private async fetchMetadataResource<Id extends SharedServerMetadataResourceId>(id: Id): Promise<MetadataQueryData[Id]> {
-    return this.scope.client.query(this.metadataDescriptors[id].queryOptions);
+  private modelsQuery(modelProvider?: string) {
+    return this.diagnosticQuery("models", modelQueryKey(modelProvider), async (client) => {
+      const models = await listModelMetadata(client, modelProvider);
+      return { value: models, summary: `${String(models.length)} models` };
+    });
+  }
+
+  private diagnosticQuery<Id extends DiagnosticProbeId>(
+    id: Id,
+    queryKey: readonly unknown[],
+    read: (client: AppServerRequestClient) => Promise<MetadataResourceData<MetadataValues[Id]>>,
+  ) {
+    return {
+      queryKey,
+      queryFn: () => this.scope.runWithClient(read),
+      resource: (value: MetadataValues[Id] | undefined) => ({ id, value, probe: this.metadataProbe(id, queryKey) }),
+    };
   }
 
   private revalidateUsedResource(queryOptions: AppServerQueryOptions<unknown>): void {
@@ -323,36 +265,12 @@ export class AppServerMetadataQueries {
     })().catch(() => undefined);
   }
 
-  private metadataProbe(
-    resource: MetadataResourceKind,
-    key = this.metadataDescriptors[resource].queryOptions.queryKey,
-  ): DiagnosticProbeResult {
+  private metadataProbe(resource: DiagnosticProbeId, key = this.queries[resource].queryKey): DiagnosticProbeResult {
     if (this.scope.isDisposed()) return createMetadataResourceDiagnostics().probes[resource];
     const state = this.scope.client.getQueryState<MetadataResourceData<unknown>>(key);
     if (state?.status === "error") return diagnosticProbeError(state.error, state.errorUpdatedAt);
     if (state?.data) return diagnosticProbeOk(state.data.summary, state.dataUpdatedAt);
     return createMetadataResourceDiagnostics().probes[resource];
-  }
-
-  private observeMetadataQueryResource<TQuery, Resource extends SharedServerMetadataResource>(
-    queryOptions: AppServerQueryOptions<TQuery>,
-    project: (result: QueryObserverResult<TQuery>) => Resource,
-    listener: (resource: Resource) => void,
-    enabled = false,
-  ): () => void {
-    const observer = new QueryObserver<TQuery>(this.scope.client, {
-      ...queryOptions,
-      enabled,
-    });
-    const emit = (result: QueryObserverResult<TQuery>, includeFetching = false): void => {
-      if (this.scope.isDisposed() || (result.isFetching && !includeFetching)) return;
-      listener(project(result));
-    };
-    observer.subscribe(emit);
-    emit(observer.getCurrentResult(), true);
-    return this.scope.trackObserver(() => {
-      observer.destroy();
-    });
   }
 
   private mutateHook(hook: HookItem, mutation: (client: AppServerRequestClient, hook: HookItem) => Promise<void>): Promise<void> {
@@ -368,4 +286,8 @@ export class AppServerMetadataQueries {
         .catch(() => undefined);
     });
   }
+}
+
+function modelQueryKey(provider?: string): readonly string[] {
+  return provider === undefined ? MODELS_QUERY_KEY : [...MODELS_QUERY_KEY, provider];
 }

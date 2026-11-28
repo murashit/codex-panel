@@ -11,6 +11,7 @@ export function chatSharedSourcesFixture(threads: readonly Thread[] = []): {
 } {
   return {
     metadata: {
+      observeModels: () => () => undefined,
       observeMetadataResource: () => () => undefined,
     },
     toolInventoryQueries: toolInventoryQueriesFixture(),
