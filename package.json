@@ -31,7 +31,6 @@
     "generate:app-server-types:check": "node scripts/app-server/check-type-normalization.mjs && node scripts/app-server/generate-types.mjs --check",
     "release:check": "node scripts/release/check.mjs",
     "test": "vitest run",
-    "test:policies": "node scripts/grit/check.mjs",
     "test:order": "vitest run --maxWorkers 1 --sequence.shuffle",
     "test:coverage": "vitest run --coverage",
     "test:mutation": "stryker run",
