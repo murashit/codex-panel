@@ -1,6 +1,5 @@
 import {
   type EphemeralStructuredTurnRunner,
-  runEphemeralStructuredTurnForLastAgentText,
   type StructuredTurnOutputSchema,
   structuredTurnStringField,
 } from "../../app-server/services/ephemeral-structured-turn";
@@ -30,37 +29,34 @@ export function createAppServerSelectionRewriteAdapter(options: AppServerSelecti
 
 async function runAppServerSelectionRewrite(options: AppServerSelectionRewriteAdapterOptions, request: SelectionRewritePortRequest) {
   let preview = "";
-  const lastAgentText = await runEphemeralStructuredTurnForLastAgentText(
-    {
-      codexPath: options.codexPath,
-      cwd: options.cwd,
-      serviceName: SELECTION_REWRITE_SERVICE_NAME,
-      developerInstructions: SELECTION_REWRITE_DEVELOPER_INSTRUCTIONS,
-      prompt: request.prompt,
-      outputSchema: SELECTION_REWRITE_OUTPUT_SCHEMA,
-      timeoutMs: SELECTION_REWRITE_TIMEOUT_MS,
-      serverRequestRejectionMessage: "Selection rewrite does not handle server requests.",
-      exitedMessage: "Selection rewrite app-server exited.",
-      timedOutMessage: "Timed out while rewriting the selection.",
-      abortMessage: "Selection rewrite cancelled.",
-      signal: request.signal,
-      runtimeSettings: {
-        model: request.runtimeSettings.rewriteSelectionModel,
-        effort: request.runtimeSettings.rewriteSelectionEffort,
-      },
-      onProgress: (event) => {
-        if (event.type === "reasoning-activity") {
-          request.onActivity("reasoning");
-          return;
-        }
-        preview = `${preview}${event.delta}`;
-        request.onActivity("writing");
-        request.onPreview(preview);
-      },
+  const lastAgentText = await options.runner({
+    codexPath: options.codexPath,
+    cwd: options.cwd,
+    serviceName: SELECTION_REWRITE_SERVICE_NAME,
+    developerInstructions: SELECTION_REWRITE_DEVELOPER_INSTRUCTIONS,
+    prompt: request.prompt,
+    outputSchema: SELECTION_REWRITE_OUTPUT_SCHEMA,
+    timeoutMs: SELECTION_REWRITE_TIMEOUT_MS,
+    serverRequestRejectionMessage: "Selection rewrite does not handle server requests.",
+    exitedMessage: "Selection rewrite app-server exited.",
+    timedOutMessage: "Timed out while rewriting the selection.",
+    abortMessage: "Selection rewrite cancelled.",
+    signal: request.signal,
+    runtimeSettings: {
+      model: request.runtimeSettings.rewriteSelectionModel,
+      effort: request.runtimeSettings.rewriteSelectionEffort,
     },
-    options.runner,
-  );
-  const replacementText = structuredTurnStringField(lastAgentText?.trim() ?? null, "replacementText");
+    onProgress: (event) => {
+      if (event.type === "reasoning-activity") {
+        request.onActivity("reasoning");
+        return;
+      }
+      preview = `${preview}${event.delta}`;
+      request.onActivity("writing");
+      request.onPreview(preview);
+    },
+  });
+  const replacementText = structuredTurnStringField(lastAgentText, "replacementText");
   if (replacementText === null)
     throw new SelectionRewriteOutputError("Codex did not return a valid selection rewrite response.", lastAgentText);
   return { replacementText };

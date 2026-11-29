@@ -15,7 +15,6 @@ import { SelectionRewriteOutputError, type SelectionRewritePortRequest } from ".
 import { positionSelectionRewritePopover } from "../../../src/features/selection-rewrite/position.dom";
 import type { SelectionRewriteInput } from "../../../src/features/selection-rewrite/prompt";
 import { buildSelectionRewritePrompt } from "../../../src/features/selection-rewrite/prompt";
-import { appServerAgentMessageFixture as agentMessage, appServerCompletedTurnFixture as turn } from "../../support/app-server-records";
 import { deferred } from "../../support/async";
 import { changeInputValue, installObsidianDomShims, popoutWindow } from "../../support/dom";
 
@@ -270,7 +269,7 @@ describe("selection rewrite app-server port", () => {
       options.onProgress?.({ type: "reasoning-activity" });
       options.onProgress?.({ type: "agent-message-delta", delta: '{"replacementText":"stream' });
       options.onProgress?.({ type: "agent-message-delta", delta: 'ed"}' });
-      return turn([agentMessage("answer", '{"replacementText":"final"}')]);
+      return '{"replacementText":"final"}';
     });
 
     await expect(
@@ -307,7 +306,7 @@ describe("selection rewrite app-server port", () => {
   it.each(["invalid raw output", '{"replacementText":42}'])(
     "reports invalid structured output with the raw assistant text: %s",
     async (rawText) => {
-      const runner = vi.fn<EphemeralStructuredTurnRunner>(async () => turn([agentMessage("answer", rawText)]));
+      const runner = vi.fn<EphemeralStructuredTurnRunner>(async () => rawText);
 
       await expect(runSelectionRewrite(runOptions(runner))).rejects.toMatchObject({ rawText });
     },

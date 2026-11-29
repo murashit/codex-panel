@@ -1,14 +1,14 @@
+import { assign, createActor, fromPromise, setup, toPromise } from "xstate";
 import { isObjectValue } from "../../domain/objects/object-value";
 import { AppServerClient, type AppServerClientHandlers } from "../connection/client";
 import { codexPanelAppServerInitializeParams } from "../connection/client-profile";
-import type { ServerNotification } from "../connection/rpc-messages";
-import { lastAgentMessageTextFromTurnRecord, type TurnItem, type TurnRecord } from "../protocol/turn";
+import type { ClientRequestParams, ServerNotification } from "../connection/rpc-messages";
+import { lastAgentMessageText, type TurnRecord } from "../protocol/turn";
 import type { AppServerRequestClient } from "./request-client";
-import { type RuntimeOverrideSettings, validatedRuntimeOverrideForClient } from "./runtime-overrides";
+import { type RuntimeOverride, type RuntimeOverrideSettings, validatedRuntimeOverrideForClient } from "./runtime-overrides";
 import { startEphemeralThread } from "./threads";
-import { type AppServerStartStructuredTurnOptions, startStructuredTurn } from "./turns";
 
-export type StructuredTurnOutputSchema = AppServerStartStructuredTurnOptions["outputSchema"];
+export type StructuredTurnOutputSchema = NonNullable<ClientRequestParams<"turn/start">["outputSchema"]>;
 
 type StructuredTurnProgressEvent = { type: "agent-message-delta"; delta: string } | { type: "reasoning-activity" };
 
@@ -41,107 +41,171 @@ export interface RunEphemeralStructuredTurnOptions {
   onProgress?: (event: StructuredTurnProgressEvent) => void;
 }
 
-export type EphemeralStructuredTurnRunner = (options: RunEphemeralStructuredTurnOptions) => Promise<TurnRecord>;
+export type EphemeralStructuredTurnRunner = (options: RunEphemeralStructuredTurnOptions) => Promise<string | null>;
 
 export async function runEphemeralStructuredTurn(
   options: RunEphemeralStructuredTurnOptions,
   clientFactory: EphemeralStructuredTurnClientFactory = (codexPath, cwd, handlers) =>
     new AppServerClient({ codexPath, cwd, handlers, initializeParams: codexPanelAppServerInitializeParams() }),
-): Promise<TurnRecord> {
+): Promise<string | null> {
   if (options.signal?.aborted) throw ephemeralStructuredTurnAbortError(options.abortMessage);
-  let scope: NotificationScope = { kind: "starting" };
-  const completedItems: TurnItem[] = [];
-  let handleNotification!: (notification: ServerNotification) => void;
-  let interrupt!: (reason: Error) => void;
-  const interrupted = new Promise<never>((_, reject) => {
-    interrupt = reject;
-  });
-  const runAbortable = <T>(promise: Promise<T>): Promise<T> => Promise.race([promise, interrupted]);
-  const stop = (reason: Error): void => {
-    scope = { kind: "closed" };
-    interrupt(reason);
-  };
-  const cancel = (): void => {
-    stop(ephemeralStructuredTurnAbortError(options.abortMessage));
-  };
-  const track = (next: Extract<NotificationScope, { threadId: string }>): void => {
-    if (scope.kind !== "closed") scope = next;
-  };
-
-  const completedTurn = new Promise<TurnRecord>((resolve) => {
-    handleNotification = (notification): void => {
-      switch (notification.method) {
-        case "item/agentMessage/delta":
-          if (!ephemeralStructuredTurnMatches(scope, notification.params.threadId, notification.params.turnId)) return;
-          options.onProgress?.({ type: "agent-message-delta", delta: notification.params.delta });
-          return;
-        case "item/reasoning/summaryTextDelta":
-        case "item/reasoning/textDelta":
-        case "item/reasoning/summaryPartAdded":
-          if (!ephemeralStructuredTurnMatches(scope, notification.params.threadId, notification.params.turnId)) return;
-          options.onProgress?.({ type: "reasoning-activity" });
-          return;
-        case "item/completed":
-          if (!ephemeralStructuredTurnMatches(scope, notification.params.threadId, notification.params.turnId)) return;
-          completedItems.push(notification.params.item);
-          return;
-        case "turn/completed":
-          if (!ephemeralStructuredTurnMatches(scope, notification.params.threadId, notification.params.turn.id)) return;
-          scope = { kind: "closed" };
-          resolve(turnWithCollectedItems(notification.params.turn, completedItems));
-      }
-    };
-  });
-
-  const client = clientFactory(options.codexPath, options.cwd, {
-    onNotification: handleNotification,
+  const actor = createActor(structuredTurnMachine(options, () => client));
+  const client: EphemeralStructuredTurnClient = clientFactory(options.codexPath, options.cwd, {
+    onNotification: (notification) => {
+      const event = notificationEvent(notification);
+      if (event) actor.send(event);
+    },
     onServerRequest: (_request, responder) => {
       responder.reject(-32601, options.serverRequestRejectionMessage);
     },
     onLog: () => undefined,
     onExit: () => {
-      if (scope.kind === "closed") return;
-      stop(new Error(options.exitedMessage));
+      // The client rejects pending RPCs before announcing its exit. Preserve that diagnostic.
+      queueMicrotask(() => {
+        actor.send({ type: "exit" });
+      });
     },
   });
-
-  const timeout = window.setTimeout(() => {
-    stop(new Error(options.timedOutMessage));
-  }, options.timeoutMs);
-
+  const cancel = () => {
+    actor.send({ type: "abort" });
+  };
   try {
     options.signal?.addEventListener("abort", cancel, { once: true });
-    await runAbortable(client.connect());
-    const runtime = await runAbortable(validatedRuntimeOverrideForClient(client, options.runtimeSettings));
-    const threadResponse = await runAbortable(
-      startEphemeralThread(client, {
-        cwd: options.cwd,
-        serviceName: options.serviceName,
-        developerInstructions: options.developerInstructions,
-      }),
-    );
-    const threadId = threadResponse.thread.id;
-    track({ kind: "thread-started", threadId });
-    const turnResponse = await runAbortable(
-      startStructuredTurn(client, {
-        threadId,
-        cwd: options.cwd,
-        text: options.prompt,
-        outputSchema: options.outputSchema,
-        runtime,
-      }),
-    );
-    track({ kind: "turn-started", threadId, turnId: turnResponse.turn.id });
-    return turnResponse.turn.status === "completed"
-      ? turnWithCollectedItems(turnResponse.turn, completedItems)
-      : await runAbortable(completedTurn);
+    if (options.signal?.aborted) throw ephemeralStructuredTurnAbortError(options.abortMessage);
+    const done = toPromise(actor);
+    actor.start();
+    const result = await done;
+    if (result instanceof Error) throw result;
+    return result;
   } finally {
-    scope = { kind: "closed" };
+    actor.stop();
     options.signal?.removeEventListener("abort", cancel);
-    window.clearTimeout(timeout);
-    // Ephemeral threads are not persisted; thread/delete rejects them. Stop their private process instead.
     client.disconnect();
   }
+}
+
+type NotificationEvent = { threadId: string; turnId: string } & (
+  | { type: "progress"; progress: StructuredTurnProgressEvent }
+  | { type: "answer"; text: string }
+  | { type: "completion"; turn: TurnRecord }
+);
+
+function notificationEvent(notification: ServerNotification): NotificationEvent | undefined {
+  switch (notification.method) {
+    case "item/agentMessage/delta":
+      return { type: "progress", ...notification.params, progress: { type: "agent-message-delta", delta: notification.params.delta } };
+    case "item/reasoning/summaryTextDelta":
+    case "item/reasoning/textDelta":
+    case "item/reasoning/summaryPartAdded":
+      return { type: "progress", ...notification.params, progress: { type: "reasoning-activity" } };
+    case "item/completed": {
+      const text = lastAgentMessageText([notification.params.item]);
+      return text ? { type: "answer", ...notification.params, text } : undefined;
+    }
+    case "turn/completed":
+      return { type: "completion", ...notification.params, turnId: notification.params.turn.id };
+    default:
+      return undefined;
+  }
+}
+
+interface TurnContext {
+  threadId: string;
+  turnId: string | null;
+  runtime: RuntimeOverride;
+  lastAnswer: string | null;
+  result?: string | null | Error | undefined;
+}
+function matchesTurn({ context, event }: { context: TurnContext; event: NotificationEvent }) {
+  return (
+    context.result === undefined && context.threadId === event.threadId && (context.turnId === null || context.turnId === event.turnId)
+  );
+}
+
+function structuredTurnMachine(options: RunEphemeralStructuredTurnOptions, client: () => EphemeralStructuredTurnClient) {
+  const types: {
+    context?: TurnContext;
+    events?: NotificationEvent | { type: "abort" } | { type: "exit" };
+    output?: string | null | Error;
+  } = {};
+  return setup({
+    types,
+    delays: { deadline: options.timeoutMs },
+    actors: {
+      prepare: fromPromise<Pick<TurnContext, "threadId" | "runtime">>(async ({ signal }) => {
+        await client().connect();
+        const scoped: AppServerRequestClient = {
+          request(method, params, requestOptions) {
+            signal.throwIfAborted();
+            return client().request(method, params, requestOptions);
+          },
+        };
+        const runtime = await validatedRuntimeOverrideForClient(scoped, options.runtimeSettings);
+        const { thread } = await startEphemeralThread(scoped, options);
+        return { threadId: thread.id, runtime };
+      }),
+      start: fromPromise(({ input }: { input: Pick<TurnContext, "threadId" | "runtime"> }) =>
+        client().request("turn/start", {
+          threadId: input.threadId,
+          cwd: options.cwd,
+          input: [{ type: "text", text: options.prompt, text_elements: [] }],
+          outputSchema: options.outputSchema,
+          ...input.runtime,
+        }),
+      ),
+    },
+  }).createMachine({
+    id: "structuredTurn",
+    context: () => ({ threadId: "", turnId: null, runtime: {}, lastAnswer: null }),
+    initial: "preparing",
+    output: ({ context }) => context.result ?? null,
+    after: { deadline: { target: ".finished", actions: assign({ result: () => new Error(options.timedOutMessage) }) } },
+    on: {
+      abort: { target: ".finished", actions: assign({ result: () => ephemeralStructuredTurnAbortError(options.abortMessage) }) },
+      exit: {
+        target: ".finished",
+        guard: ({ context }) => context.result === undefined,
+        actions: assign({ result: () => new Error(options.exitedMessage) }),
+      },
+    },
+    states: {
+      preparing: { invoke: { src: "prepare", onDone: { target: "turn", actions: assign(({ event }) => event.output) } } },
+      turn: {
+        always: { guard: ({ context }) => context.turnId !== null && context.result !== undefined, target: "finished" },
+        invoke: {
+          src: "start",
+          input: ({ context: { threadId, runtime } }) => ({ threadId, runtime }),
+          onDone: {
+            actions: assign(({ context, event }) => {
+              const { turn } = event.output;
+              return {
+                turnId: turn.id,
+                result: turn.status === "completed" ? completedAnswer(turn, context.lastAnswer) : context.result,
+              };
+            }),
+          },
+        },
+        on: {
+          progress: {
+            guard: matchesTurn,
+            actions: ({ event }) => {
+              try {
+                options.onProgress?.(event.progress);
+              } catch {
+                // A preview observer can fail independently of the app-server turn.
+              }
+            },
+          },
+          answer: { guard: matchesTurn, actions: assign({ lastAnswer: ({ event }) => event.text }) },
+          completion: {
+            guard: matchesTurn,
+            actions: assign({ result: ({ context, event }) => completedAnswer(event.turn, context.lastAnswer) }),
+          },
+        },
+      },
+      finished: { type: "final" },
+    },
+  });
 }
 
 export function structuredTurnStringField(text: string | null, field: string): string | null {
@@ -154,28 +218,8 @@ export function structuredTurnStringField(text: string | null, field: string): s
   }
 }
 
-export async function runEphemeralStructuredTurnForLastAgentText(
-  options: RunEphemeralStructuredTurnOptions,
-  runner: EphemeralStructuredTurnRunner,
-): Promise<string | null> {
-  const turn = await runner(options);
-  return lastAgentMessageTextFromTurnRecord(turn);
-}
-
-type NotificationScope =
-  | { kind: "starting" }
-  | { kind: "thread-started"; threadId: string }
-  | { kind: "turn-started"; threadId: string; turnId: string }
-  | { kind: "closed" };
-
-function ephemeralStructuredTurnMatches(state: NotificationScope, threadId: string, turnId: string): boolean {
-  if (state.kind === "thread-started") return state.threadId === threadId;
-  return state.kind === "turn-started" && state.threadId === threadId && state.turnId === turnId;
-}
-
-function turnWithCollectedItems(turn: TurnRecord, completedItems: readonly TurnItem[]): TurnRecord {
-  if (turn.items.length > 0 || completedItems.length === 0) return turn;
-  return { ...turn, items: [...completedItems], itemsView: "full" };
+function completedAnswer(turn: TurnRecord, lastAnswer: string | null): string | null {
+  return turn.items.length ? lastAgentMessageText(turn.items) : lastAnswer;
 }
 
 function ephemeralStructuredTurnAbortError(message: string | undefined): Error {

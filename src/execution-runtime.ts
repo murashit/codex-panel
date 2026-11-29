@@ -68,9 +68,8 @@ export class CodexExecutionRuntime {
   private threadAutoTitleWork: ThreadAutoTitleWork | null = null;
   readonly settingsResources: SettingsResources;
   private readonly runtimeSettingsCommitQueue = createKeyedOperationCoordinator<string>();
-  private readonly structuredTurnOperations = new Set<AbortController>();
+  private readonly lifetime = new AbortController();
   private activeThreadPicker: ThreadPickerController | null = null;
-  private disposed = false;
 
   constructor(private readonly options: CodexExecutionRuntimeOptions) {
     this.context = Object.freeze({ ...options.context });
@@ -80,7 +79,7 @@ export class CodexExecutionRuntime {
       codexPanelAppServerInitializeParams(true),
       {
         onNotification: (notification) => {
-          if (this.disposed) return true;
+          if (this.lifetime.signal.aborted) return true;
           if (notification.method === "thread/goal/updated" || notification.method === "thread/goal/cleared") {
             this.threadGoalQueries.applyNotification(notification);
             return true;
@@ -125,7 +124,7 @@ export class CodexExecutionRuntime {
     this.toolInventoryQueries = new AppServerToolInventoryQueries(this.queryScope);
     this.threadGoalQueries = new AppServerThreadGoalQueries(this.queryScope);
     this.threadCatalog = new ThreadCatalog(this.queryScope, (facts) => {
-      if (this.disposed) return;
+      if (this.lifetime.signal.aborted) return;
       for (const fact of facts) this.threadAutoTitleWork?.applyThreadFact(fact);
       options.onThreadFacts(facts);
     });
@@ -212,7 +211,7 @@ export class CodexExecutionRuntime {
     return createAppServerSelectionRewriteAdapter({
       codexPath: this.context.codexPath,
       cwd: this.context.vaultPath,
-      runner: this.structuredTurnRunner(),
+      runner: this.runStructuredTurn,
     });
   }
 
@@ -233,8 +232,8 @@ export class CodexExecutionRuntime {
   }
 
   dispose(): void {
-    if (this.disposed) return;
-    this.disposed = true;
+    if (this.lifetime.signal.aborted) return;
+    this.lifetime.abort();
     this.panelActivityListeners.clear();
     this.threadAutoTitleWork?.dispose();
     this.threadAutoTitleWork = null;
@@ -242,11 +241,6 @@ export class CodexExecutionRuntime {
       this.activeThreadPicker?.close();
     });
     this.activeThreadPicker = null;
-    for (const operation of this.structuredTurnOperations)
-      this.tryCleanup(() => {
-        operation.abort();
-      });
-    this.structuredTurnOperations.clear();
     this.tryCleanup(() => {
       this.appServerConnection.dispose();
     });
@@ -255,24 +249,11 @@ export class CodexExecutionRuntime {
     });
   }
 
-  private structuredTurnRunner(): EphemeralStructuredTurnRunner {
-    return async (options) => {
-      this.assertActive();
-      const operation = new AbortController();
-      const abort = (): void => {
-        operation.abort(options.signal?.reason);
-      };
-      if (options.signal?.aborted) abort();
-      else options.signal?.addEventListener("abort", abort, { once: true });
-      this.structuredTurnOperations.add(operation);
-      try {
-        return await runEphemeralStructuredTurn({ ...options, signal: operation.signal });
-      } finally {
-        options.signal?.removeEventListener("abort", abort);
-        this.structuredTurnOperations.delete(operation);
-      }
-    };
-  }
+  private readonly runStructuredTurn: EphemeralStructuredTurnRunner = async (options) => {
+    this.assertActive();
+    const signal = options.signal ? AbortSignal.any([options.signal, this.lifetime.signal]) : this.lifetime.signal;
+    return runEphemeralStructuredTurn({ ...options, signal });
+  };
 
   private threadTitlePort() {
     return createThreadTitleAdapter({
@@ -281,7 +262,7 @@ export class CodexExecutionRuntime {
       vaultPath: this.context.vaultPath,
       threadNamingModel: () => this.options.settings().threadNamingModel,
       threadNamingEffort: () => this.options.settings().threadNamingEffort,
-      runner: this.structuredTurnRunner(),
+      runner: this.runStructuredTurn,
     });
   }
 
@@ -292,7 +273,7 @@ export class CodexExecutionRuntime {
   }
 
   private assertActive(): void {
-    if (this.disposed) throw new Error("Codex execution runtime is no longer active.");
+    if (this.lifetime.signal.aborted) throw new Error("Codex execution runtime is no longer active.");
   }
 
   private tryCleanup(operation: () => void): boolean {

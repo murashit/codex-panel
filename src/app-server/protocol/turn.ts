@@ -47,13 +47,10 @@ export function turnUserItemText(item: Extract<TurnItem, { type: "userMessage" }
   return [visibleText, nonTextUserInputText(item.content, visibleText)].filter(Boolean).join("\n");
 }
 
-export function lastAgentMessageTextFromTurnRecord(turn: TurnRecord): string | null {
-  for (let index = turn.items.length - 1; index >= 0; index -= 1) {
-    const item = turn.items[index];
-    if (item === undefined) continue;
-    if (item.type !== "agentMessage") continue;
-    const text = item.text.trim();
-    if (text) return text;
+export function lastAgentMessageText(items: readonly TurnItem[]): string | null {
+  for (let index = items.length - 1; index >= 0; index--) {
+    const item = items[index];
+    if (item?.type === "agentMessage" && item.text.trim()) return item.text.trim();
   }
   return null;
 }
