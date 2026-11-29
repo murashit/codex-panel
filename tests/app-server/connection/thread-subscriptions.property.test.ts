@@ -234,11 +234,10 @@ function subscriptionInterleavings() {
     async converge(): Promise<void> {
       for (const activation of activations) finish(activation);
       await waitForNextEventLoopTurn();
-      // Stabilize demand, explicitly retry failures, and supply successful replies.
-      // This tests conditional convergence, not liveness under arbitrary failures.
+      // Retry earlier failures once. After that, successful replies alone must converge to the final demand.
+      subscriptions.reconcile();
       const budget = updates.length + activations.length + 10;
       for (let attempt = 0; attempt < budget; attempt += 1) {
-        subscriptions.reconcile();
         const pending = updates.find((update) => !update.settled);
         if (!pending) break;
         await complete(pending, true);
