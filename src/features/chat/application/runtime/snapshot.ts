@@ -1,14 +1,13 @@
 import type { ThreadTokenUsage } from "../../../../domain/runtime/usage";
 import type { RuntimeSnapshot } from "../../domain/runtime/state";
 import type { ThreadStreamItem } from "../../domain/thread-stream/items";
-import { activeThreadState, type ChatState } from "../state/model";
+import { activeThreadState, type ChatSessionSnapshot } from "../state/model";
 import { threadStreamItems } from "../state/thread-stream";
-import { chatThreadStreamViewState } from "../state/turn-scope";
 
 interface RuntimeSnapshotInput {
   runtimeConfig: RuntimeSnapshot["runtimeConfig"];
   activeThread: { id: string | null; tokenUsage: ThreadTokenUsage | null };
-  runtime: ChatState["runtime"];
+  runtime: ChatSessionSnapshot["context"]["runtime"];
   rateLimit: RuntimeSnapshot["rateLimit"];
   hasThreadTurns: boolean;
   availableModels: RuntimeSnapshot["availableModels"];
@@ -37,14 +36,14 @@ export function runtimeSnapshotForChatSlices(input: RuntimeSnapshotInput): Runti
   };
 }
 
-export function runtimeSnapshotForChatState(state: ChatState, shared: ChatRuntimeSharedResources): RuntimeSnapshot {
+export function runtimeSnapshotForSession(state: ChatSessionSnapshot, shared: ChatRuntimeSharedResources): RuntimeSnapshot {
   const activeThread = activeThreadState(state);
   return runtimeSnapshotForChatSlices({
     runtimeConfig: shared.runtimeConfigSnapshot(),
     activeThread: { id: activeThread?.id ?? null, tokenUsage: activeThread?.tokenUsage ?? null },
-    runtime: state.runtime,
+    runtime: state.context.runtime,
     rateLimit: shared.rateLimitsSnapshot() ?? null,
-    hasThreadTurns: threadStreamItemsHaveThreadTurns(threadStreamItems(chatThreadStreamViewState(state.threadStream, state.activeTurn))),
+    hasThreadTurns: threadStreamItemsHaveThreadTurns(threadStreamItems(state.context.threadStream)),
     availableModels: shared.modelsSnapshot() ?? [],
   });
 }

@@ -11,51 +11,42 @@ import type {
 } from "../../domain/thread-stream/items";
 import type { AuthRecoveryProgress } from "./auth-recovery";
 
-type TurnRuntimeTextItemKind = "tool" | "hook" | "reasoning";
-type TurnRuntimeOutputItemKind = "command" | "fileChange";
-
-export type TurnRuntimeFact =
+export type StreamUpdate =
+  | { type: "thread-stream.assistant-delta-appended"; itemId: string; turnId: string; delta: string }
+  | { type: "thread-stream.plan-delta-appended"; itemId: string; turnId: string; delta: string }
   | {
-      type: "authRecoveryUpdated";
-      turnId: string;
-      progress: AuthRecoveryProgress;
-    }
-  | {
-      type: "assistantDelta";
-      turnId: string;
+      type: "thread-stream.item-text-appended";
       itemId: string;
-      delta: string;
-    }
-  | {
-      type: "planDelta";
       turnId: string;
-      itemId: string;
-      delta: string;
-    }
-  | {
-      type: "textDelta";
-      turnId: string;
-      itemId: string;
       label: string;
       delta: string;
-      kind: TurnRuntimeTextItemKind;
-      source: "summary" | "body";
+      kind: "tool" | "hook" | "reasoning";
     }
   | {
-      type: "toolOutputDelta";
-      turnId: string;
+      type: "thread-stream.tool-output-appended";
       itemId: string;
+      turnId: string;
       delta: string;
       fallbackLabel: string;
     }
   | {
-      type: "itemOutputDelta";
-      turnId: string;
+      type: "thread-stream.item-output-appended";
       itemId: string;
+      turnId: string;
       delta: string;
-      kind: TurnRuntimeOutputItemKind;
+      kind: "command" | "fileChange";
       fallbackText: string;
     }
+  | { type: "thread-stream.turn-diff-updated"; turnId: string; diff: string };
+
+export type TurnRuntimeFact =
+  | {
+      type: "auth-recovery.updated";
+      turnId: string;
+      progress: AuthRecoveryProgress;
+    }
+  | Exclude<StreamUpdate, { type: "thread-stream.item-text-appended" }>
+  | (Extract<StreamUpdate, { type: "thread-stream.item-text-appended" }> & { source: "summary" | "body" })
   | {
       type: "itemStarted" | "itemContentUpdated";
       item: ThreadStreamItem;
@@ -65,7 +56,7 @@ export type TurnRuntimeFact =
       item: TaskProgressThreadStreamItem;
     }
   | {
-      type: "userMessageObserved";
+      type: "thread-stream.user-message-observed";
       item: UserThreadStreamDialogueItem;
     }
   | {
@@ -78,29 +69,24 @@ export type TurnRuntimeFact =
       item: ReviewResultThreadStreamItem;
     }
   | {
-      type: "turnStarted";
+      type: "turn.started";
       threadId: string;
       turnId: string;
     }
   | {
-      type: "turnCompleted";
+      type: "turn.completed";
       threadId: string;
       turnId: string;
       outcome: TurnOutcome;
-      completedItems: readonly ThreadStreamItem[];
+      turnItems: readonly ThreadStreamItem[];
       completedTurnTranscriptSummary: TurnTranscriptSummary | null;
-    }
-  | {
-      type: "turnDiffUpdated";
-      turnId: string;
-      diff: string;
     }
   | {
       type: "hookRunObserved";
       item: HookThreadStreamItem;
     }
   | {
-      type: "requestResolved";
+      type: "request.resolved";
       requestId: PendingRequestId;
     }
   | {
@@ -108,6 +94,6 @@ export type TurnRuntimeFact =
       item: ReviewResultThreadStreamItem;
     }
   | {
-      type: "systemNotice";
+      type: "thread-stream.system-item-added";
       item: SystemThreadStreamItem;
     };

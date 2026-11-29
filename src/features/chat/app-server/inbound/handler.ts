@@ -4,7 +4,7 @@ import type { TurnTranscriptSummary } from "../../../../domain/threads/transcrip
 import type { PanelDynamicToolCall, PanelDynamicToolResponse } from "../../application/dynamic-tools";
 import type { LocalIdSource } from "../../application/local-id-source";
 import type { PendingRequests } from "../../application/pending-requests/controller";
-import type { ChatStateStore } from "../../application/state/store";
+import type { ChatSessionActor } from "../../application/state/actor";
 import { createSystemItem } from "../../domain/thread-stream/factories/system-items";
 import { classifyAppServerLog } from "./app-server-logs";
 import { planChatInboundNotification } from "./notification-plan";
@@ -24,16 +24,16 @@ export interface ChatInboundHandler {
 }
 
 export function createChatInboundHandler(
-  store: ChatStateStore,
+  store: ChatSessionActor,
   effects: ChatInboundHandlerEffects,
   localItemIds: LocalIdSource,
 ): ChatInboundHandler {
   const requests = new ChatServerRequests({
-    stateStore: store,
+    sessionActor: store,
     localItemIds,
     executeDynamicTool: effects.executeDynamicTool,
     addSystemMessage: (text) => {
-      store.dispatch({ type: "thread-stream/system-item-added", item: createSystemItem(localItemIds.next("system"), text) });
+      store.send({ type: "thread-stream.system-item-added", item: createSystemItem(localItemIds.next("system"), text) });
     },
   });
   return {
@@ -41,8 +41,8 @@ export function createChatInboundHandler(
     handleNotification: (notification) => {
       requests.pending.reconcile();
       if (notification.method === "serverRequest/resolved" && requests.resolved(notification.params.requestId)) return;
-      const plan = planChatInboundNotification(store.getState(), notification, (prefix) => localItemIds.next(prefix));
-      for (const action of plan.actions) store.dispatch(action);
+      const plan = planChatInboundNotification(store.getSnapshot(), notification, (prefix) => localItemIds.next(prefix));
+      for (const action of plan.actions) store.send(action);
       for (const effect of plan.effects) {
         effects.maybeNameThread(effect.threadId, effect.turnId, effect.completedTurnTranscriptSummary);
       }
@@ -53,7 +53,7 @@ export function createChatInboundHandler(
       const classified = classifyAppServerLog(message);
       if (classified === null) return;
       const text = `app-server error: ${classified.text}`;
-      store.dispatch({ type: "thread-stream/deduped-log-added", text, item: createSystemItem(localItemIds.next("system"), text) });
+      store.send({ type: "thread-stream.deduped-log-added", text, item: createSystemItem(localItemIds.next("system"), text) });
     },
     clearServerRequests: (reason) => {
       requests.clear(reason);

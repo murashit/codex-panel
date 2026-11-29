@@ -1,177 +1,179 @@
 import { describe, expect, it, vi } from "vitest";
-import { chatReducer } from "../../../../../src/features/chat/application/state/reducer";
-import { createChatStateStore } from "../../../../../src/features/chat/application/state/store";
+import { createChatSessionActor } from "../../../../../src/features/chat/application/state/actor";
 import { threadStreamItems } from "../../../../../src/features/chat/application/state/thread-stream";
-import { chatThreadStreamViewState } from "../../../../../src/features/chat/application/state/turn-scope";
-import { activeTurnId, chatTurnBusy } from "../../../../../src/features/chat/application/turns/turn-state";
+import { activeTurnId, chatTurnBusy, restoredTurn } from "../../../../../src/features/chat/application/turns/turn-state";
 import type { UserThreadStreamDialogueItem } from "../../../../../src/features/chat/domain/thread-stream/items";
-import { chatStateFixture } from "../../support/state";
+import { userDialogueFixture } from "../../support/dialogue";
+import { sessionFixture, transitionSession } from "../../support/state";
 
 describe("active turn aggregate", () => {
+  it("only advertises turn transitions that the session will accept", () => {
+    const actor = createChatSessionActor();
+    const start = { type: "turn.optimistic-started", target: { threadId: "thread", revision: 0 }, item: userItem("prompt") } as const;
+    const complete = { type: "turn.completed", turnId: "other", outcome: "completed", turnItems: [] } as const;
+    const empty = actor.getSnapshot();
+    for (const event of [start, complete]) {
+      expect(empty.can(event)).toBe(false);
+      actor.send(event);
+      expect(actor.getSnapshot()).toBe(empty);
+    }
+    const active = createChatSessionActor(sessionFixture({ activeThread: { id: "thread" } }));
+    expect(active.getSnapshot().can(start)).toBe(true);
+    active.send(start);
+    expect(active.getSnapshot().can(start)).toBe(false);
+    active.send({ type: "turn.started", threadId: "thread", turnId: "running" });
+    expect(active.getSnapshot().can(complete)).toBe(false);
+    expect(active.getSnapshot().can({ ...complete, turnId: "running" })).toBe(true);
+  });
+
   it("owns the optimistic, running, child activity, and completed scopes", () => {
     const optimisticItem = userItem("local-user");
-    const optimistic = chatReducer(chatStateFixture({ activeThread: { id: "thread" } }), {
-      type: "turn/optimistic-started",
+    const optimistic = transitionSession(sessionFixture({ activeThread: { id: "thread" } }), {
+      type: "turn.optimistic-started",
+      target: { threadId: "thread", revision: 0 },
       item: optimisticItem,
     });
-    expect(optimistic.activeTurn.lifecycle).toEqual({
-      kind: "starting",
-      anchorItemId: "local-user",
-    });
-    expect(chatTurnBusy(optimistic.activeTurn)).toBe(true);
-    expect(activeTurnId(optimistic.activeTurn)).toBeNull();
+    expect(optimistic.context.activeTurn.lifecycle).toMatchObject({ value: "starting", context: { id: "local-user" } });
+    expect(chatTurnBusy(optimistic.context.activeTurn)).toBe(true);
+    expect(activeTurnId(optimistic.context.activeTurn)).toBeNull();
 
-    expect(optimistic.activeTurn.activeSegment?.items).toEqual([optimisticItem]);
+    expect(optimistic.context.threadStream.activeSegment?.items).toEqual([optimisticItem]);
 
-    const secondOptimisticStart = chatReducer(optimistic, {
-      type: "turn/optimistic-started",
+    const secondOptimisticStart = transitionSession(optimistic, {
+      type: "turn.optimistic-started",
+      target: { threadId: "thread", revision: 0 },
       item: userItem("second-local-user"),
     });
 
-    const preAckDelta = chatReducer(secondOptimisticStart, {
-      type: "thread-stream/assistant-delta-appended",
+    expect(secondOptimisticStart).toBe(optimistic);
+    const preAckDelta = transitionSession(secondOptimisticStart, {
+      type: "thread-stream.assistant-delta-appended",
       itemId: "assistant",
       turnId: "turn-1",
       delta: "working",
     });
     expect(preAckDelta).toBe(secondOptimisticStart);
 
-    const running = chatReducer(preAckDelta, {
-      type: "turn/start-acknowledged",
+    const running = transitionSession(preAckDelta, {
+      type: "turn.start-acknowledged",
       turnId: "turn-1",
-      threadId: "thread",
-      anchorItemId: "second-local-user",
+      target: { threadId: "thread", revision: preAckDelta.context.panelTargetRevision },
+      anchorItemId: "local-user",
     });
-    expect(running.activeTurn.lifecycle).toEqual({ kind: "running", turnId: "turn-1" });
-    expect(chatTurnBusy(running.activeTurn)).toBe(true);
-    expect(activeTurnId(running.activeTurn)).toBe("turn-1");
+    expect(running.context.activeTurn.lifecycle).toMatchObject({ value: "running", context: { id: "turn-1" } });
+    expect(chatTurnBusy(running.context.activeTurn)).toBe(true);
+    expect(activeTurnId(running.context.activeTurn)).toBe("turn-1");
 
-    const withChild = chatReducer(running, {
-      type: "subagent-activity/tracked",
+    const withChild = transitionSession(running, {
+      type: "subagent-activity.tracked",
       threadId: "child-thread",
       parentTurnId: "turn-1",
     });
-    const withChildTurn = chatReducer(withChild, {
-      type: "subagent-activity/runtime-fact",
+    const withChildTurn = transitionSession(withChild, {
+      type: "subagent-activity.runtime-fact",
       threadId: "child-thread",
-      fact: { type: "turnStarted", threadId: "child-thread", turnId: "child-turn-1" },
+      fact: { type: "turn.started", threadId: "child-thread", turnId: "child-turn-1" },
     });
-    expect(withChildTurn.activeTurn.subagents.byThreadId.get("child-thread")).toMatchObject({
+    expect(withChildTurn.context.activeTurn.subagents.byThreadId.get("child-thread")).toMatchObject({
       childTurnId: "child-turn-1",
       liveness: "running",
       outcome: null,
     });
 
-    const withMoreDelta = chatReducer(withChildTurn, {
-      type: "thread-stream/assistant-delta-appended",
+    const withMoreDelta = transitionSession(withChildTurn, {
+      type: "thread-stream.assistant-delta-appended",
       itemId: "assistant",
       turnId: "turn-1",
       delta: " more",
     });
-    expect(withMoreDelta.threadStream).toBe(withChildTurn.threadStream);
-    expect(withMoreDelta.activeTurn.subagents.byThreadId.has("child-thread")).toBe(true);
+    expect(withMoreDelta.context.activeTurn).toBe(withChildTurn.context.activeTurn);
+    expect(withMoreDelta.context.threadStream.stableItems).toBe(withChildTurn.context.threadStream.stableItems);
+    expect(withMoreDelta.context.activeTurn.subagents.byThreadId.has("child-thread")).toBe(true);
 
-    const withAuthRecovery = chatReducer(withMoreDelta, {
-      type: "auth-recovery/updated",
+    const withAuthRecovery = transitionSession(withMoreDelta, {
+      type: "auth-recovery.updated",
       turnId: "turn-1",
       progress: {
         message: "Authentication refreshed.",
         phase: "completed",
       },
     });
-    expect(withAuthRecovery.activeTurn.authRecovery).toMatchObject({ phase: "completed" });
+    expect(withAuthRecovery.context.activeTurn.authRecovery).toMatchObject({ phase: "completed" });
 
-    const stale = chatReducer(withAuthRecovery, {
-      type: "thread-stream/assistant-delta-appended",
+    const stale = transitionSession(withAuthRecovery, {
+      type: "thread-stream.assistant-delta-appended",
       itemId: "stale-assistant",
       turnId: "old-turn",
       delta: "stale",
     });
     expect(stale).toBe(withAuthRecovery);
 
-    const completed = chatReducer(withAuthRecovery, {
-      type: "turn/completed",
+    const completed = transitionSession(withAuthRecovery, {
+      type: "turn.completed",
       turnId: "turn-1",
       outcome: "completed",
       turnItems: [],
     });
-    expect(completed.activeTurn.lifecycle).toEqual({ kind: "idle" });
-    expect(chatTurnBusy(completed.activeTurn)).toBe(false);
-    expect(activeTurnId(completed.activeTurn)).toBeNull();
+    expect(completed.context.activeTurn.lifecycle.matches("idle")).toBe(true);
+    expect(chatTurnBusy(completed.context.activeTurn)).toBe(false);
+    expect(activeTurnId(completed.context.activeTurn)).toBeNull();
 
-    expect(completed.activeTurn.activeSegment).toBeNull();
-    expect(completed.activeTurn.pendingSteers).toEqual([]);
-    expect(completed.activeTurn.subagents.byThreadId).toEqual(new Map());
-    expect(completed.activeTurn.authRecovery).toBeNull();
-    expect(threadStreamItems(chatThreadStreamViewState(completed.threadStream, completed.activeTurn))).toEqual(
-      threadStreamItems(chatThreadStreamViewState(withAuthRecovery.threadStream, withAuthRecovery.activeTurn)),
-    );
+    expect(completed.context.threadStream.activeSegment).toBeNull();
+    expect(completed.context.threadStream.pendingSteers).toEqual([]);
+    expect(completed.context.activeTurn.subagents.byThreadId).toEqual(new Map());
+    expect(completed.context.activeTurn.authRecovery).toBeNull();
+    expect(threadStreamItems(completed.context.threadStream)).toEqual(threadStreamItems(withAuthRecovery.context.threadStream));
   });
 
   it("does not publish stream updates that leave the conversation unchanged", () => {
-    const store = createChatStateStore(chatStateFixture());
+    const store = createChatSessionActor();
     const listener = vi.fn();
-    store.subscribe(listener);
+    store.select((snapshot) => snapshot.context).subscribe(listener);
     const item = { id: "log", kind: "system", role: "system", text: "Already reported" } as const;
-    store.dispatch({ type: "thread-stream/deduped-log-added", text: item.text, item });
+    store.send({ type: "thread-stream.deduped-log-added", text: item.text, item });
     expect(listener).toHaveBeenCalledOnce();
     listener.mockClear();
-    const current = store.getState();
+    const current = store.getSnapshot();
 
-    store.dispatch({ type: "thread-stream/deduped-log-added", text: item.text, item });
-    store.dispatch({ type: "thread-stream/pending-steer-removed", clientId: "unknown" });
-    store.dispatch({ type: "thread-stream/history-loading-set", loading: false });
+    store.send({ type: "thread-stream.deduped-log-added", text: item.text, item });
+    store.send({ type: "thread-stream.pending-steer-removed", clientId: "unknown" });
+    store.send({ type: "thread-stream.history-loading-set", loading: false });
 
-    expect(store.getState()).toBe(current);
+    expect(store.getSnapshot()).toBe(current);
     expect(listener).not.toHaveBeenCalled();
   });
 
   it("rejects stale parent tracking and pending steers after an active turn changes", () => {
-    let state = chatStateFixture({ activeThread: { id: "thread" }, activeTurn: { lifecycle: { kind: "running", turnId: "turn-a" } } });
-    state = chatReducer(state, {
-      type: "thread-stream/pending-steer-added",
-      item: {
-        id: "local-steer",
-        clientId: "local-steer",
-        kind: "dialogue",
-        dialogueKind: "user",
-        role: "user",
-        text: "follow up",
-        turnId: "turn-a",
-      },
+    let state = sessionFixture({ activeThread: { id: "thread" }, activeTurn: { lifecycle: restoredTurn("turn-a") } });
+    state = transitionSession(state, {
+      type: "thread-stream.pending-steer-added",
+      item: userDialogueFixture("local-steer", "follow up", { clientId: "local-steer", turnId: "turn-a" }),
     });
-    state = chatReducer(state, { type: "turn/completed", turnId: "turn-a", outcome: "completed", turnItems: [] });
+    state = transitionSession(state, { type: "turn.completed", turnId: "turn-a", outcome: "completed", turnItems: [] });
     const optimisticItem = userItem("local-user-b");
-    state = chatReducer(state, {
-      type: "turn/optimistic-started",
+    state = transitionSession(state, {
+      type: "turn.optimistic-started",
+      target: { threadId: "thread", revision: 0 },
       item: optimisticItem,
     });
-    state = chatReducer(state, {
-      type: "turn/start-acknowledged",
+    state = transitionSession(state, {
+      type: "turn.start-acknowledged",
       turnId: "turn-b",
-      threadId: "thread",
+      target: { threadId: "thread", revision: state.context.panelTargetRevision },
       anchorItemId: "local-user-b",
     });
 
-    const staleParent = chatReducer(state, {
-      type: "subagent-activity/tracked",
+    const staleParent = transitionSession(state, {
+      type: "subagent-activity.tracked",
       threadId: "old-child",
       parentTurnId: "old-parent",
     });
     expect(staleParent).toBe(state);
-    expect(staleParent.activeTurn.subagents.byThreadId).toEqual(new Map());
+    expect(staleParent.context.activeTurn.subagents.byThreadId).toEqual(new Map());
 
-    const stale = chatReducer(staleParent, {
-      type: "thread-stream/user-message-observed",
-      item: {
-        id: "server-steer",
-        clientId: "local-steer",
-        kind: "dialogue",
-        dialogueKind: "user",
-        role: "user",
-        text: "follow up",
-        turnId: "turn-a",
-      },
+    const stale = transitionSession(staleParent, {
+      type: "thread-stream.user-message-observed",
+      item: userDialogueFixture("server-steer", "follow up", { clientId: "local-steer", turnId: "turn-a" }),
     });
 
     expect(stale).toBe(state);
@@ -179,12 +181,5 @@ describe("active turn aggregate", () => {
 });
 
 function userItem(id: string, turnId?: string): UserThreadStreamDialogueItem {
-  return {
-    id,
-    kind: "dialogue",
-    dialogueKind: "user",
-    role: "user",
-    text: id,
-    ...(turnId ? { turnId } : {}),
-  };
+  return userDialogueFixture(id, id, { ...(turnId ? { turnId } : {}) });
 }

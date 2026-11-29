@@ -1,6 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { createChatState } from "../../../../../src/features/chat/application/state/model";
-import { type ChatStateStore, createChatStateStore } from "../../../../../src/features/chat/application/state/store";
+import { type ChatSessionActor, createChatSessionActor } from "../../../../../src/features/chat/application/state/actor";
 import type { ActiveThreadIdentitySync } from "../../../../../src/features/chat/application/threads/active-thread-identity-sync";
 import { sideChatDraft } from "../../../../../src/features/chat/application/threads/fork-draft";
 import {
@@ -8,11 +7,11 @@ import {
   type ThreadNavigationCommandsHost,
 } from "../../../../../src/features/chat/application/threads/thread-navigation-commands";
 import { panelThreadFixture } from "../../../../support/panel-thread";
-import { threadActivationFixture } from "../../../../support/thread-activation";
+import { resumedThreadFixture } from "../../support/activation-event";
 
-function resumeThreadState(stateStore: ChatStateStore, threadId: string, subagent = false): void {
-  stateStore.dispatch({
-    ...threadActivationFixture(
+function resumeThreadState(sessionActor: ChatSessionActor, threadId: string, subagent = false): void {
+  sessionActor.send(
+    resumedThreadFixture(
       panelThreadFixture({
         id: threadId,
         provenance: subagent
@@ -23,14 +22,13 @@ function resumeThreadState(stateStore: ChatStateStore, threadId: string, subagen
           : { kind: "interactive" },
       }),
     ),
-    type: "active-thread/resumed",
-  });
+  );
 }
 
 function createActionsHarness(overrides: Partial<ThreadNavigationCommandsHost> = {}) {
-  const stateStore = createChatStateStore(createChatState());
+  const sessionActor = createChatSessionActor();
   const host: ThreadNavigationCommandsHost = {
-    stateStore,
+    sessionActor,
     identity: {
       clearActiveThreadIdentity: vi.fn(),
     } as unknown as ActiveThreadIdentitySync,
@@ -40,39 +38,39 @@ function createActionsHarness(overrides: Partial<ThreadNavigationCommandsHost> =
     focusComposer: vi.fn(),
     ...overrides,
   };
-  return { commands: createThreadNavigationCommands(host), host, stateStore };
+  return { commands: createThreadNavigationCommands(host), host, sessionActor };
 }
 
 describe("ThreadNavigationCommands", () => {
   it("starts a blank chat by clearing active thread identity", async () => {
-    const { commands, host, stateStore } = createActionsHarness();
-    stateStore.dispatch({ type: "ui/panel-set", panel: "history" });
+    const { commands, host, sessionActor } = createActionsHarness();
+    sessionActor.send({ type: "ui.panel-set", panel: "history" });
 
     await commands.startNewThread();
 
     expect(host.identity.clearActiveThreadIdentity).toHaveBeenCalledOnce();
-    expect(stateStore.getState().ui.toolbarPanel).toBeNull();
-    expect(stateStore.getState().connection.statusText).toBe("New chat.");
+    expect(sessionActor.getSnapshot().context.ui.toolbarPanel).toBeNull();
+    expect(sessionActor.getSnapshot().context.connection.statusText).toBe("New chat.");
     expect(host.focusComposer).toHaveBeenCalledOnce();
   });
 
   it("ignores blank chat navigation while a turn is running", async () => {
-    const { commands, host, stateStore } = createActionsHarness();
-    resumeThreadState(stateStore, "active");
-    stateStore.dispatch({ type: "ui/panel-set", panel: "history" });
-    stateStore.dispatch({ type: "turn/started", threadId: "active", turnId: "turn" });
+    const { commands, host, sessionActor } = createActionsHarness();
+    resumeThreadState(sessionActor, "active");
+    sessionActor.send({ type: "ui.panel-set", panel: "history" });
+    sessionActor.send({ type: "turn.started", threadId: "active", turnId: "turn" });
 
     await commands.startNewThread();
 
     expect(host.identity.clearActiveThreadIdentity).not.toHaveBeenCalled();
-    expect(stateStore.getState().ui.toolbarPanel).toBe("history");
+    expect(sessionActor.getSnapshot().context.ui.toolbarPanel).toBe("history");
     expect(host.focusComposer).not.toHaveBeenCalled();
   });
 
   it("allows switching away from a running subagent through workspace coordination", async () => {
-    const { commands, host, stateStore } = createActionsHarness();
-    resumeThreadState(stateStore, "child", true);
-    stateStore.dispatch({ type: "turn/started", threadId: "child", turnId: "turn" });
+    const { commands, host, sessionActor } = createActionsHarness();
+    resumeThreadState(sessionActor, "child", true);
+    sessionActor.send({ type: "turn.started", threadId: "child", turnId: "turn" });
 
     await commands.selectThread("other");
 
@@ -80,9 +78,9 @@ describe("ThreadNavigationCommands", () => {
   });
 
   it("blocks switching away while a turn is running", async () => {
-    const { commands, host, stateStore } = createActionsHarness();
-    resumeThreadState(stateStore, "active");
-    stateStore.dispatch({ type: "turn/started", threadId: "active", turnId: "turn" });
+    const { commands, host, sessionActor } = createActionsHarness();
+    resumeThreadState(sessionActor, "active");
+    sessionActor.send({ type: "turn.started", threadId: "active", turnId: "turn" });
 
     await commands.selectThread("other");
 
@@ -92,25 +90,25 @@ describe("ThreadNavigationCommands", () => {
   });
 
   it("closes the toolbar panel before selecting from the toolbar", async () => {
-    const { commands, host, stateStore } = createActionsHarness();
-    stateStore.dispatch({ type: "ui/panel-set", panel: "history" });
+    const { commands, host, sessionActor } = createActionsHarness();
+    sessionActor.send({ type: "ui.panel-set", panel: "history" });
 
     await commands.selectThreadFromToolbar("thread");
 
-    expect(stateStore.getState().ui.toolbarPanel).toBeNull();
+    expect(sessionActor.getSnapshot().context.ui.toolbarPanel).toBeNull();
     expect(host.closeForThreadSelection).toHaveBeenCalledOnce();
     expect(host.openThreadFromPanel).toHaveBeenCalledWith("thread", true);
   });
 
   it.each(["turn", "persistent", "side-chat"] as const)("routes toolbar selection away from a busy origin (%s)", async (busy) => {
-    const { commands, host, stateStore } = createActionsHarness();
+    const { commands, host, sessionActor } = createActionsHarness();
     if (busy === "turn") {
-      resumeThreadState(stateStore, "active");
-      stateStore.dispatch({ type: "turn/started", threadId: "active", turnId: "turn" });
+      resumeThreadState(sessionActor, "active");
+      sessionActor.send({ type: "turn.started", threadId: "active", turnId: "turn" });
     } else {
       const preparation = sideChatDraft("source", "Source");
-      stateStore.dispatch({
-        type: "panel/fork-draft-applied",
+      sessionActor.send({
+        type: "panel.fork-draft-applied",
         preparation:
           busy === "side-chat"
             ? preparation
@@ -119,13 +117,16 @@ describe("ThreadNavigationCommands", () => {
                 draft: { kind: "persistent", sourceThreadId: "source", boundary: { kind: "through-turn", turnId: "turn" } },
               },
       });
-      stateStore.dispatch({ type: "panel/fork-operation-set", revision: stateStore.getState().panelTargetRevision, operation: "creating" });
+      sessionActor.send({
+        type: "panel.creation-started",
+        revision: sessionActor.getSnapshot().context.panelTargetRevision,
+      });
     }
-    stateStore.dispatch({ type: "ui/panel-set", panel: "history" });
+    sessionActor.send({ type: "ui.panel-set", panel: "history" });
 
     await commands.selectThreadFromToolbar("other");
 
-    expect(stateStore.getState().ui.toolbarPanel).toBeNull();
+    expect(sessionActor.getSnapshot().context.ui.toolbarPanel).toBeNull();
     expect(host.addSystemMessage).not.toHaveBeenCalled();
     expect(host.closeForThreadSelection).toHaveBeenCalledOnce();
     expect(host.openThreadFromPanel).toHaveBeenCalledWith("other", busy === "side-chat");

@@ -3,26 +3,26 @@ import type { ServerNotification } from "../../../../../src/app-server/connectio
 import type { TurnItem } from "../../../../../src/app-server/protocol/turn";
 import { planChatInboundNotification } from "../../../../../src/features/chat/app-server/inbound/notification-plan";
 import type { RuntimeFactSource } from "../../../../../src/features/chat/app-server/inbound/runtime-fact-adapter";
-import type { ChatState } from "../../../../../src/features/chat/application/state/model";
-import { chatReducer } from "../../../../../src/features/chat/application/state/reducer";
+import type { ChatSessionSnapshot } from "../../../../../src/features/chat/application/state/model";
+import { idleTurn, restoredTurn } from "../../../../../src/features/chat/application/turns/turn-state";
 import { subagentActivityPreview } from "../../../../../src/features/chat/ui/thread-stream/subagent-preview";
 import { appServerAgentMessageFixture, appServerTurnFixture, appServerUserMessageFixture } from "../../../../support/app-server-records";
-import { chatStateFixture, chatStateWith } from "../../support/state";
-import { chatStateThreadStreamItems } from "../../support/thread-stream";
+import { sessionFixture, transitionSession, withSessionPatch } from "../../support/state";
+import { sessionStreamItems } from "../../support/thread-stream";
 
 describe("normalized child runtime facts", () => {
   it("keeps child auth recovery visible through completion until normal child activity resumes", () => {
     const params = { ...childScope, provider: "aws", message: "Refreshing AWS authentication." };
     let state = receive(trackedParent(), { method: "modelProvider/authRecoveryStarted", params });
-    expect(state.activeTurn.subagents.byThreadId.get("child")?.statusPreview).toBe("Refreshing AWS authentication.");
+    expect(state.context.activeTurn.subagents.byThreadId.get("child")?.statusPreview).toBe("Refreshing AWS authentication.");
 
     state = receive(state, {
       method: "modelProvider/authRecoveryCompleted",
       params: { ...params, message: "Authentication refreshed." },
     });
-    expect(state.activeTurn.subagents.byThreadId.get("child")?.statusPreview).toBe("Authentication refreshed.");
+    expect(state.context.activeTurn.subagents.byThreadId.get("child")?.statusPreview).toBe("Authentication refreshed.");
     state = receive(state, assistantDelta("continuing"));
-    expect(state.activeTurn.subagents.byThreadId.get("child")?.statusPreview).toBeNull();
+    expect(state.context.activeTurn.subagents.byThreadId.get("child")?.statusPreview).toBeNull();
     expect(preview(state)).toMatchObject({ id: "continuing", text: "Current work" });
   });
 
@@ -45,11 +45,11 @@ describe("normalized child runtime facts", () => {
     child = receive(child, summary);
     child = receive(child, { ...summary, params: { ...summary.params, delta: " continuation" } });
     expect(preview(child)).toMatchObject({ text: "reasoning: Summary continuation" });
-    expect(receive(child, body).activeTurn.subagents).toBe(child.activeTurn.subagents);
+    expect(receive(child, body).context.activeTurn.subagents).toBe(child.context.activeTurn.subagents);
 
     let parent = receive(runningParent(), { ...summary, params: { ...summary.params, ...parentScope } });
     parent = receive(parent, { ...body, params: { ...body.params, ...parentScope } });
-    expect(chatStateThreadStreamItems(parent)).toMatchObject([{ text: "reasoning: SummaryBody" }]);
+    expect(sessionStreamItems(parent)).toMatchObject([{ text: "reasoning: SummaryBody" }]);
 
     child = receive(child, completedReasoning("reasoning"));
     expect(preview(child)).toMatchObject({ text: "Summary\n\nBody" });
@@ -84,7 +84,7 @@ describe("normalized child runtime facts", () => {
     parent = receive(parent, { ...started, params: { ...started.params, ...parentScope } });
     parent = receive(parent, { ...patch, params: { ...patch.params, ...parentScope } });
     parent = receive(parent, { ...task, params: { ...task.params, ...parentScope } });
-    expect(chatStateThreadStreamItems(parent)).toEqual(
+    expect(sessionStreamItems(parent)).toEqual(
       expect.arrayContaining([
         expect.objectContaining({ id: "patch", changes: [expect.objectContaining({ diff: "+content" })] }),
         expect.objectContaining({ kind: "taskProgress" }),
@@ -156,7 +156,7 @@ describe("normalized child runtime facts", () => {
         params: { threadId: "child", turn: { ...childTurn, status: "completed", items } },
       });
       expect(preview(state)).toMatchObject(expected);
-      expect(state.activeTurn.subagents.byThreadId.get("child")).toMatchObject({ liveness: "stopped", outcome: "completed" });
+      expect(state.context.activeTurn.subagents.byThreadId.get("child")).toMatchObject({ liveness: "stopped", outcome: "completed" });
     },
   );
 
@@ -181,11 +181,11 @@ describe("normalized child runtime facts", () => {
   it("ignores older child turn updates, including completed canonical items", () => {
     let state = receive(trackedParent(), { method: "turn/started", params: { threadId: "child", turn: { ...childTurn, id: "new-turn" } } });
     state = receive(state, { ...assistantDelta("current"), params: { ...assistantDelta("current").params, turnId: "new-turn" } });
-    const before = state.activeTurn.subagents;
+    const before = state.context.activeTurn.subagents;
     state = receive(state, assistantDelta("old"));
     state = receive(state, completedReasoning("old"));
     state = receive(state, { method: "turn/completed", params: { threadId: "child", turn: { ...childTurn, status: "completed" } } });
-    expect(state.activeTurn.subagents).toBe(before);
+    expect(state.context.activeTurn.subagents).toBe(before);
   });
 
   it("requires a tracked child and running parent, and drops activity after the parent scope changes", () => {
@@ -195,11 +195,11 @@ describe("normalized child runtime facts", () => {
     const plan = planChatInboundNotification(state, notification, localId);
     expect(preview(receive(state, notification))).toMatchObject({ id: "child-answer", text: "Current work" });
 
-    const idle = chatStateWith(state, { activeTurn: { lifecycle: { kind: "idle" } } });
-    expect(plan.actions.reduce(chatReducer, idle).activeTurn.subagents).toBe(idle.activeTurn.subagents);
-    state = chatReducer(state, { type: "turn/started", threadId: "parent", turnId: "next-parent-turn" });
-    expect(state.activeTurn.subagents.byThreadId.size).toBe(0);
-    expect(plan.actions.reduce(chatReducer, state).activeTurn.subagents).toBe(state.activeTurn.subagents);
+    const idle = withSessionPatch(state, { activeTurn: { lifecycle: idleTurn } });
+    expect(plan.actions.reduce(transitionSession, idle).context.activeTurn.subagents).toBe(idle.context.activeTurn.subagents);
+    state = transitionSession(state, { type: "turn.started", threadId: "parent", turnId: "next-parent-turn" });
+    expect(state.context.activeTurn.subagents.byThreadId.size).toBe(0);
+    expect(plan.actions.reduce(transitionSession, state).context.activeTurn.subagents).toBe(state.context.activeTurn.subagents);
     expect(planChatInboundNotification(state, notification, localId).actions).toEqual([]);
   });
 
@@ -209,8 +209,8 @@ describe("normalized child runtime facts", () => {
       receive(state, {
         method: "item/commandExecution/outputDelta",
         params: { ...childScope, itemId: "command", delta: "raw output" },
-      }).activeTurn.subagents,
-    ).toBe(state.activeTurn.subagents);
+      }).context.activeTurn.subagents,
+    ).toBe(state.context.activeTurn.subagents);
   });
 });
 
@@ -224,22 +224,22 @@ const childTurn: Extract<ServerNotification, { method: "turn/started" }>["params
   items: [],
 });
 
-function runningParent(): ChatState {
-  return chatStateFixture({ activeThread: { id: "parent" }, activeTurn: { lifecycle: { kind: "running", turnId: "parent-turn" } } });
+function runningParent(): ChatSessionSnapshot {
+  return sessionFixture({ activeThread: { id: "parent" }, activeTurn: { lifecycle: restoredTurn("parent-turn") } });
 }
 
-function trackedParent(): ChatState {
-  return chatReducer(runningParent(), { type: "subagent-activity/tracked", threadId: "child", parentTurnId: "parent-turn" });
+function trackedParent(): ChatSessionSnapshot {
+  return transitionSession(runningParent(), { type: "subagent-activity.tracked", threadId: "child", parentTurnId: "parent-turn" });
 }
 
 function localId(prefix: string): string {
   return prefix;
 }
-function receive(state: ChatState, notification: ServerNotification): ChatState {
-  return planChatInboundNotification(state, notification, localId).actions.reduce(chatReducer, state);
+function receive(state: ChatSessionSnapshot, notification: ServerNotification): ChatSessionSnapshot {
+  return planChatInboundNotification(state, notification, localId).actions.reduce(transitionSession, state);
 }
-function preview(state: ChatState) {
-  return state.activeTurn.subagents.byThreadId.get("child")?.latestItem;
+function preview(state: ChatSessionSnapshot) {
+  return state.context.activeTurn.subagents.byThreadId.get("child")?.latestItem;
 }
 function assistantDelta(itemId: string) {
   return { method: "item/agentMessage/delta", params: { ...childScope, itemId, delta: "Current work" } } satisfies RuntimeFactSource;

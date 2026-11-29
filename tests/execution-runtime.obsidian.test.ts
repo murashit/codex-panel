@@ -1,4 +1,3 @@
-import { threadGoalFixture } from "./support/thread-goal";
 // @vitest-environment jsdom
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -18,6 +17,7 @@ import type { RateLimitSnapshot } from "../src/generated/app-server/v2/RateLimit
 import { DEFAULT_SETTINGS } from "../src/settings/preferences";
 import { deferred } from "./support/async";
 import { panelThreadFixture } from "./support/panel-thread";
+import { threadGoalFixture } from "./support/thread-goal";
 
 const ActualContextConnection = contextConnection.AppServerContextConnection;
 const rateLimitSnapshot = {

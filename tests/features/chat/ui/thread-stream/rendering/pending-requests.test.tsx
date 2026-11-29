@@ -1,8 +1,7 @@
 // @vitest-environment jsdom
 
 import { describe, expect, it, vi } from "vitest";
-import { createChatState } from "../../../../../../src/features/chat/application/state/model";
-import { createChatStateStore } from "../../../../../../src/features/chat/application/state/store";
+import { createChatSessionActor } from "../../../../../../src/features/chat/application/state/actor";
 import { localUserDialogueItemFromInput } from "../../../../../../src/features/chat/application/submission/local-user-dialogue";
 import type {
   PendingApproval,
@@ -17,8 +16,9 @@ import { pendingRequestBlockSnapshotFromState } from "../../../../../../src/feat
 import { appServerAgentMessageFixture, appServerTurnFixture, appServerUserMessageFixture } from "../../../../../support/app-server-records";
 import { changeInputValue, popoutWindow, textContents } from "../../../../../support/dom";
 import { commandApprovalRequestFixture, mcpFormRequestFixture } from "../../../../../support/server-requests";
+import { assistantDialogueFixture, userDialogueFixture } from "../../../support/dialogue";
 import { pendingRequestFixture } from "../../../support/pending-requests";
-import { chatStateThreadStreamItems } from "../../../support/thread-stream";
+import { sessionStreamItems } from "../../../support/thread-stream";
 import { setupThreadStreamRendering } from "./setup";
 
 setupThreadStreamRendering();
@@ -41,10 +41,11 @@ import {
 describe("panel pending request rendering", () => {
   it("keeps a human answer with its work when the turn completes before its start acknowledgement", () => {
     const parent = document.createElement("div");
-    const { handler, stateStore, receive, pendingRequests } = pendingRequestFixture();
-    stateStore.dispatch({ type: "turn/scoped-cleared" });
-    stateStore.dispatch({
-      type: "turn/optimistic-started",
+    const { handler, sessionActor, receive, pendingRequests } = pendingRequestFixture();
+    sessionActor.send({ type: "turn.scoped-cleared" });
+    sessionActor.send({
+      type: "turn.optimistic-started",
+      target: { threadId: "thread-active", revision: sessionActor.getSnapshot().context.panelTargetRevision },
       item: localUserDialogueItemFromInput({
         id: "local-prompt",
         clientId: "prompt",
@@ -68,12 +69,12 @@ describe("panel pending request rendering", () => {
         command: "npm test",
       }),
     );
-    renderPendingRequestNode(parent, stateStore.getState().requests.approvals, [], new Set(), pendingRequests.actions);
+    renderPendingRequestNode(parent, sessionActor.getSnapshot().context.requests.approvals, [], new Set(), pendingRequests.actions);
     expect(textContents(parent, ".codex-panel__pending-request-body")).toContain("npm test");
     const buttons = [...parent.querySelectorAll<HTMLButtonElement>(".codex-panel__pending-request-actions button")];
     expect(buttons.map((item) => item.textContent)).toEqual(["Allow once", "Deny", "Cancel"]);
     actEvent(() => buttons.find((item) => item.textContent === "Allow once")?.click());
-    expect(stateStore.getState().requests.approvals).toEqual([]);
+    expect(sessionActor.getSnapshot().context.requests.approvals).toEqual([]);
     expect(response.respond).toHaveBeenCalledExactlyOnceWith({ decision: "accept" });
     handler.handleNotification({
       method: "turn/completed",
@@ -90,13 +91,13 @@ describe("panel pending request rendering", () => {
         }),
       },
     });
-    renderThreadStreamBlocksInAct(parent, projectedThreadStream({ items: chatStateThreadStreamItems(stateStore.getState()) }));
+    renderThreadStreamBlocksInAct(parent, projectedThreadStream({ items: sessionStreamItems(sessionActor.getSnapshot()) }));
     const record = expectPresent(parent.querySelector(".codex-panel__stream-item--approval-result"));
     const group = expectPresent(record.closest(".codex-panel__activity-group"));
     expect(group.closest("[data-codex-panel-block-key]")?.nextElementSibling?.getAttribute("data-codex-panel-block-key")).toBe(
       "item:answer",
     );
-    expect(chatStateThreadStreamItems(stateStore.getState())).toMatchObject([
+    expect(sessionStreamItems(sessionActor.getSnapshot())).toMatchObject([
       { id: "server-prompt" },
       { kind: "approvalResult", turnId: "turn-active", approval: { status: "allowed", scope: "command" } },
       { id: "answer" },
@@ -105,7 +106,7 @@ describe("panel pending request rendering", () => {
 
   it("keeps a failed human response actionable and sends the retry choice through the replayed responder", () => {
     const parent = document.createElement("div");
-    const { stateStore, receive, pendingRequests } = pendingRequestFixture();
+    const { sessionActor, receive, pendingRequests } = pendingRequestFixture();
     const request = commandApprovalRequestFixture(81, {
       threadId: "thread-active",
       turnId: "turn-active",
@@ -116,12 +117,13 @@ describe("panel pending request rendering", () => {
     original.respond.mockImplementationOnce(() => {
       throw new Error("transport unavailable");
     });
-    const render = () => renderPendingRequestNode(parent, stateStore.getState().requests.approvals, [], new Set(), pendingRequests.actions);
+    const render = () =>
+      renderPendingRequestNode(parent, sessionActor.getSnapshot().context.requests.approvals, [], new Set(), pendingRequests.actions);
     render();
     actEvent(() => parent.querySelector<HTMLButtonElement>(".codex-panel__pending-request-actions button")?.click());
     render();
     expect(textContents(parent, ".codex-panel__pending-request-actions button:enabled")).toEqual(["Allow once", "Deny", "Cancel"]);
-    expect(chatStateThreadStreamItems(stateStore.getState()).filter((item) => item.kind === "approvalResult")).toEqual([]);
+    expect(sessionStreamItems(sessionActor.getSnapshot()).filter((item) => item.kind === "approvalResult")).toEqual([]);
 
     const replayed = receive(request);
     render();
@@ -129,8 +131,8 @@ describe("panel pending request rendering", () => {
     actEvent(() => buttons.find((item) => item.textContent === "Deny")?.click());
     expect(original.respond).toHaveBeenCalledExactlyOnceWith({ decision: "accept" });
     expect(replayed.respond).toHaveBeenCalledExactlyOnceWith({ decision: "decline" });
-    expect(stateStore.getState().requests.approvals).toEqual([]);
-    expect(chatStateThreadStreamItems(stateStore.getState()).filter((item) => item.kind === "approvalResult")).toMatchObject([
+    expect(sessionActor.getSnapshot().context.requests.approvals).toEqual([]);
+    expect(sessionStreamItems(sessionActor.getSnapshot()).filter((item) => item.kind === "approvalResult")).toMatchObject([
       { approval: { status: "denied" } },
     ]);
   });
@@ -139,9 +141,9 @@ describe("panel pending request rendering", () => {
     const parent = document.createElement("div");
     const composer = document.createElement("textarea");
     document.body.append(composer, parent);
-    const stateStore = createChatStateStore(createChatState());
+    const sessionActor = createChatSessionActor();
     const { handler, pendingRequests: requests } = pendingRequestFixture({
-      stateStore,
+      sessionActor,
       composerHasFocus: () => document.activeElement === composer,
       focusComposer: () => composer.focus(),
     });
@@ -149,7 +151,7 @@ describe("panel pending request rendering", () => {
     const input = { ...freeform, params: { ...freeform.params, isBlocking: false } };
     const question = expectPresent(input.params.questions[0]);
     const render = () => {
-      const state = stateStore.getState().requests;
+      const state = sessionActor.getSnapshot().context.requests;
       renderPendingRequestNode(
         parent,
         state.approvals,
@@ -163,12 +165,12 @@ describe("panel pending request rendering", () => {
     };
     try {
       composer.focus();
-      stateStore.dispatch({ type: "request/user-input-queued", input });
+      sessionActor.send({ type: "request.user-input-queued", input });
       render();
       const field = expectPresent(parent.querySelector<HTMLInputElement>(".codex-panel__user-input-text"));
       expect(document.activeElement).toBe(field);
-      stateStore.dispatch({
-        type: "request/user-input-draft-set",
+      sessionActor.send({
+        type: "request.user-input-draft-set",
         questionId: question.id,
         requestId: input.requestId,
         autoResolutionAtMs: null,
@@ -177,8 +179,8 @@ describe("panel pending request rendering", () => {
       render();
       expect(field.value).toBe("draft answer");
       field.setSelectionRange(2, 5);
-      stateStore.dispatch({
-        type: "request/user-input-draft-set",
+      sessionActor.send({
+        type: "request.user-input-draft-set",
         questionId: question.id,
         value: "draft answer",
         requestId: input.requestId,
@@ -191,12 +193,12 @@ describe("panel pending request rendering", () => {
       unmountUiRootInAct(parent);
       render();
       expect(document.activeElement).toBe(composer);
-      stateStore.dispatch({ type: "request/resolved", requestId: input.requestId });
-      stateStore.dispatch({ type: "request/user-input-queued", input: { ...input, requestId: 1001 } });
+      sessionActor.send({ type: "request.resolved", requestId: input.requestId });
+      sessionActor.send({ type: "request.user-input-queued", input: { ...input, requestId: 1001 } });
       render();
       expect(document.activeElement).toBe(parent.querySelector(".codex-panel__user-input-text"));
       composer.focus();
-      stateStore.dispatch({ type: "request/approval-queued", approval: pendingApproval() });
+      sessionActor.send({ type: "request.approval-queued", approval: pendingApproval() });
       render();
       expect(parent.contains(document.activeElement)).toBe(true);
     } finally {
@@ -585,15 +587,7 @@ describe("panel pending request rendering", () => {
           turnId: "turn",
           provenance: { source: "appServer", channel: "notification", event: "autoReview", sourceItemId: "review-2" },
         },
-        {
-          id: "assistant-1",
-          kind: "dialogue",
-          role: "assistant",
-          dialogueKind: "assistantResponse",
-          dialogueState: "completed",
-          text: "Done",
-          turnId: "turn",
-        },
+        assistantDialogueFixture("assistant-1", "Done", { turnId: "turn" }),
       ],
     });
     const block = blocks.find((candidate) => candidate.key === "item:assistant-1");
@@ -613,16 +607,7 @@ describe("panel pending request rendering", () => {
         renderThreadStreamBlocksInAct(
           parent,
           projectedThreadStream({
-            items: [
-              {
-                id: "a1",
-                kind: "dialogue",
-                role: "assistant",
-                text: "Done",
-                dialogueKind: "assistantResponse",
-                dialogueState: "completed",
-              },
-            ],
+            items: [assistantDialogueFixture("a1", "Done")],
             pendingRequests: {
               ...pendingRequestContext({
                 signature: "mcp:51",
@@ -719,7 +704,7 @@ describe("panel pending request rendering", () => {
         content: { title: "Ready", labels: ["docs"], notify: true, priority: "high", estimate: 3.5, count: 2 },
         _meta: null,
       });
-      expect(fixture.stateStore.getState().requests.pendingMcpElicitations).toEqual([]);
+      expect(fixture.sessionActor.getSnapshot().context.requests.pendingMcpElicitations).toEqual([]);
       expect(fixture.focusComposer).toHaveBeenCalledOnce();
     } finally {
       unmountUiRootInAct(parent);
@@ -822,9 +807,7 @@ describe("panel pending request rendering", () => {
   it("removes pending request blocks when the signature clears", () => {
     const parent = document.createElement("div");
     const baseContext = {
-      items: [
-        { id: "a1", kind: "dialogue", role: "assistant", text: "Done", dialogueKind: "assistantResponse", dialogueState: "completed" },
-      ] satisfies ThreadStreamItem[],
+      items: [assistantDialogueFixture("a1", "Done")] satisfies ThreadStreamItem[],
     };
 
     renderThreadStreamBlocksInAct(
@@ -927,22 +910,25 @@ function pendingMcpElicitationSnapshot(elicitation: PendingMcpElicitation): Pend
 }
 
 function controlledOtherInput(parent = document.createElement("div"), input = pendingOtherUserInput()) {
-  const { stateStore, pendingRequests } = pendingRequestFixture();
-  stateStore.dispatch({ type: "request/user-input-queued", input });
-  const drafts = () => stateStore.getState().requests.pendingUserInputs[0]?.params.questions[0];
+  const { sessionActor, pendingRequests } = pendingRequestFixture();
+  sessionActor.send({ type: "request.user-input-queued", input });
+  const drafts = () => sessionActor.getSnapshot().context.requests.pendingUserInputs[0]?.params.questions[0];
   const render = () => {
-    const state = stateStore.getState().requests;
+    const state = sessionActor.getSnapshot().context.requests;
     renderPendingRequestNode(parent, [], state.pendingUserInputs, new Set(), pendingRequests.actions);
   };
   return { parent, drafts, render };
 }
 
 function renderMcpWorkflow(parent: HTMLElement, fixture: ReturnType<typeof pendingRequestFixture>): void {
-  const snapshot = pendingRequestBlockSnapshotFromState({ ...fixture.stateStore.getState().requests, approvalDetails: new Set() });
+  const snapshot = pendingRequestBlockSnapshotFromState({
+    ...fixture.sessionActor.getSnapshot().context.requests,
+    approvalDetails: new Set(),
+  });
   renderThreadStreamBlocksInAct(
     parent,
     projectedThreadStream({
-      items: [{ id: "prompt", kind: "dialogue", role: "user", dialogueKind: "user", text: "Configure the issue" }],
+      items: [userDialogueFixture("prompt", "Configure the issue")],
       pendingRequests: pendingRequestContext({ signature: "mcp", snapshot, actions: fixture.pendingRequests.actions }),
     }),
   );

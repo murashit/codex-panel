@@ -3,9 +3,8 @@ import type { MetadataResourceDiagnostics } from "../../../../domain/runtime/dia
 import type { ToolInventorySnapshot } from "../../../../domain/runtime/tool-inventory";
 import { copyTextWithNotice } from "../../../../shared/ui/clipboard.obsidian";
 import type { ChatConnectionCoordinator } from "../../application/connection/connection-coordinator";
-import { activeThreadState, type ChatState } from "../../application/state/model";
-import type { ChatAction } from "../../application/state/reducer";
-import type { ChatStateStore } from "../../application/state/store";
+import type { ChatSessionActor } from "../../application/state/actor";
+import { activeThreadState, type ChatSessionSnapshot } from "../../application/state/model";
 import type { GoalCommands } from "../../application/threads/goal-commands";
 import type { ThreadCommands } from "../../application/threads/thread-commands";
 import type { ThreadNavigationCommands } from "../../application/threads/thread-navigation-commands";
@@ -14,7 +13,7 @@ import type { ToolbarActions } from "../../ui/toolbar/toolbar";
 import type { ThreadRenameEditorActions } from "../session/rename-editor";
 
 interface ToolbarPanelActionsHost {
-  stateStore: ChatStateStore;
+  sessionActor: ChatSessionActor;
   threadCommands: ThreadCommands;
 }
 
@@ -40,7 +39,7 @@ interface ToolbarUiActionDependencies {
   loadMoreThreads: () => Promise<void>;
   openSideChat: () => void;
   debugDetails: {
-    stateStore: ChatStateStore;
+    sessionActor: ChatSessionActor;
     connected: () => boolean;
     vaultPath: () => string;
     configuredCommand: () => string;
@@ -58,33 +57,30 @@ interface ToolbarOutsidePointerContext {
 }
 
 export function createToolbarPanelActions(host: ToolbarPanelActionsHost): ToolbarPanelActions {
-  const state = (): ChatState => host.stateStore.getState();
-  const dispatch = (action: ChatAction): void => {
-    host.stateStore.dispatch(action);
-  };
-  const hasOpenPanel = (): boolean => state().ui.toolbarPanel !== null;
-  const archiveConfirmId = (): string | null => state().ui.archiveConfirmThreadId;
+  const state = (): ChatSessionSnapshot => host.sessionActor.getSnapshot();
+  const hasOpenPanel = (): boolean => state().context.ui.toolbarPanel !== null;
+  const archiveConfirmId = (): string | null => state().context.ui.archiveConfirmThreadId;
   const setArchiveConfirm = (threadId: string | null): void => {
-    dispatch({ type: "ui/archive-confirm-set", threadId });
+    host.sessionActor.send({ type: "ui.archive-confirm-set", threadId });
   };
   const close = (): void => {
     if (!hasOpenPanel()) return;
 
-    dispatch({ type: "ui/panel-set", panel: null });
+    host.sessionActor.send({ type: "ui.panel-set", panel: null });
     setArchiveConfirm(null);
   };
 
   return {
     toggleHistory(): void {
-      dispatch({ type: "ui/panel-set", panel: "history", toggle: true });
+      host.sessionActor.send({ type: "ui.panel-set", panel: "history", toggle: true });
     },
 
     toggleChatActions(): void {
-      dispatch({ type: "ui/panel-set", panel: "chat-actions", toggle: true });
+      host.sessionActor.send({ type: "ui.panel-set", panel: "chat-actions", toggle: true });
     },
 
     toggleStatus(): void {
-      dispatch({ type: "ui/panel-set", panel: "status-panel", toggle: true });
+      host.sessionActor.send({ type: "ui.panel-set", panel: "status-panel", toggle: true });
     },
 
     closeForThreadSelection(): void {
@@ -190,9 +186,9 @@ export function createToolbarUiActions(deps: ToolbarUiActionDependencies): Toolb
 }
 
 function runtimeDebugDetails(input: ToolbarUiActionDependencies["debugDetails"]): string {
-  const state = input.stateStore.getState();
+  const state = input.sessionActor.getSnapshot();
   const activeThread = activeThreadState(state);
-  const connection = state.connection;
+  const connection = state.context.connection;
   return JSON.stringify(
     {
       clientVersion: CLIENT_VERSION,
@@ -212,7 +208,7 @@ function runtimeDebugDetails(input: ToolbarUiActionDependencies["debugDetails"])
         },
       },
       runtimeConfig: input.runtimeConfig(),
-      runtime: state.runtime,
+      runtime: state.context.runtime,
       availableModels: input.availableModels(),
     },
     null,

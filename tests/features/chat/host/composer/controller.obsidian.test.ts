@@ -12,8 +12,8 @@ import type {
 import type { SelectionContextReference } from "../../../../../src/features/chat/application/composer/context-references";
 import type { ComposerInputSnapshot } from "../../../../../src/features/chat/application/composer/input-snapshot";
 import { prepareComposerInput } from "../../../../../src/features/chat/application/composer/prepared-input";
-import type { ChatStateStore } from "../../../../../src/features/chat/application/state/store";
-import { createChatStateStore } from "../../../../../src/features/chat/application/state/store";
+import type { ChatSessionActor } from "../../../../../src/features/chat/application/state/actor";
+import { createChatSessionActor } from "../../../../../src/features/chat/application/state/actor";
 import { ChatComposerController } from "../../../../../src/features/chat/host/composer/controller";
 import { selectChatPanelComposer } from "../../../../../src/features/chat/host/composer/view-projection";
 import { createVaultComposerAttachmentHandler } from "../../../../../src/features/chat/host/obsidian/composer-attachments.obsidian";
@@ -34,7 +34,7 @@ import {
   sharedResourcesFixture,
 } from "../../support/composer-input-fixture";
 import { chatComposerSharedValuesFixture } from "../../support/shared-display-values";
-import { chatStateFixture } from "../../support/state";
+import { sessionFixture } from "../../support/state";
 import { pendingWebSubmissionFixture } from "../../support/web-submission";
 
 installObsidianDomShims();
@@ -69,13 +69,13 @@ function disposeComposerController(controller: ChatComposerController): void {
 function renderComposerController(
   parent: HTMLElement,
   controller: ChatComposerController,
-  stateStore: ChatStateStore,
+  sessionActor: ChatSessionActor,
   actions: ChatComposerRenderActions = { submit: vi.fn() },
 ): void {
   renderedComposerParents.add(parent);
   renderUiRoot(
     parent,
-    h(ComposerShell, controller.renderState(selectChatPanelComposer(stateStore.getState(), emptySharedResources), actions)),
+    h(ComposerShell, controller.renderState(selectChatPanelComposer(sessionActor.getSnapshot(), emptySharedResources), actions)),
   );
 }
 
@@ -83,21 +83,21 @@ function trackComposerControllerTestCleanup(cleanup: () => void): void {
   composerControllerTestCleanups.push(cleanup);
 }
 
-function resumeComposerThread(stateStore: ChatStateStore, threadId: string, created = false): void {
-  stateStore.dispatch({
+function resumeComposerThread(sessionActor: ChatSessionActor, threadId: string, created = false): void {
+  sessionActor.send({
     ...threadActivationFixture(panelThreadFixture({ id: threadId })),
-    type: created ? "active-thread/created" : "active-thread/resumed",
+    type: created ? "active-thread.created" : "active-thread.resumed",
   });
 }
 
 type ComposerControllerOptions = ConstructorParameters<typeof ChatComposerController>[0];
 
 function composerControllerOptions(
-  stateStore: ChatStateStore,
+  sessionActor: ChatSessionActor,
   overrides: Partial<ComposerControllerOptions> = {},
 ): ComposerControllerOptions {
   return {
-    ...composerInputOptions({ stateStore }),
+    ...composerInputOptions({ sessionActor }),
     viewId: "view",
     referenceActiveNoteOnSend: () => false,
     sendShortcut: () => "enter",
@@ -109,30 +109,35 @@ function composerControllerOptions(
     toggleFast: vi.fn(),
     canFocus: () => true,
     ...overrides,
-    stateStore,
+    sessionActor,
   };
 }
 
 function composerControllerFixture(
-  options: { stateStore?: ChatStateStore; controller?: Partial<ComposerControllerOptions>; renderActions?: ChatComposerRenderActions } = {},
+  options: {
+    sessionActor?: ChatSessionActor;
+    controller?: Partial<ComposerControllerOptions>;
+    renderActions?: ChatComposerRenderActions;
+  } = {},
 ): {
   controller: ChatComposerController;
   parent: HTMLElement;
   renderShell: () => void;
-  stateStore: ChatStateStore;
+  sessionActor: ChatSessionActor;
   prepareInput: (text: string, snapshot?: ComposerInputSnapshot) => ReturnType<typeof prepareComposerInput>;
 } {
-  const stateStore = options.stateStore ?? createChatStateStore();
+  const sessionActor = options.sessionActor ?? createChatSessionActor();
   const parent = document.createElement("div");
-  const controllerOptions = composerControllerOptions(stateStore, options.controller);
+  const controllerOptions = composerControllerOptions(sessionActor, options.controller);
   const controller = createComposerController(controllerOptions);
-  const renderShell = vi.fn(() => renderComposerController(parent, controller, stateStore, options.renderActions));
-  trackComposerControllerTestCleanup(stateStore.subscribe(renderShell));
+  const renderShell = vi.fn(() => renderComposerController(parent, controller, sessionActor, options.renderActions));
+  const subscription = sessionActor.subscribe(renderShell);
+  trackComposerControllerTestCleanup(() => subscription.unsubscribe());
   return {
     controller,
     parent,
     renderShell,
-    stateStore,
+    sessionActor,
     prepareInput: (text, snapshot = controller.input.captureInputSnapshot()) =>
       prepareComposerInput(text, snapshot, (target) => controllerOptions.noteCandidateProvider.resolveFileReference(target)),
   };
@@ -141,22 +146,22 @@ function composerControllerFixture(
 describe("ChatComposerController", () => {
   it("rejects stale input callbacks during fork return and accepts input again afterwards", () => {
     const saveFiles = vi.fn(async () => attachmentSaveResult([]));
-    const { controller, stateStore, renderShell } = composerControllerFixture({ controller: { attachmentHandler: { saveFiles } } });
-    stateStore.dispatch({
-      type: "panel/fork-draft-applied",
+    const { controller, sessionActor, renderShell } = composerControllerFixture({ controller: { attachmentHandler: { saveFiles } } });
+    sessionActor.send({
+      type: "panel.fork-draft-applied",
       preparation: {
         draft: { kind: "persistent", sourceThreadId: "source", boundary: { kind: "through-turn", turnId: "turn" } },
-        runtime: stateStore.getState().runtime,
+        runtime: sessionActor.getSnapshot().context.runtime,
         display: { items: [], turnDiffs: new Map() },
       },
     });
     controller.input.setDraft("/mo");
     renderShell();
     const submit = vi.fn();
-    const { callbacks } = controller.renderState(selectChatPanelComposer(stateStore.getState(), emptySharedResources), { submit });
-    const revision = stateStore.getState().panelTargetRevision;
-    stateStore.dispatch({ type: "panel/fork-operation-set", revision, operation: "cancelling" });
-    const before = stateStore.getState().composer;
+    const { callbacks } = controller.renderState(selectChatPanelComposer(sessionActor.getSnapshot(), emptySharedResources), { submit });
+    const revision = sessionActor.getSnapshot().context.panelTargetRevision;
+    sessionActor.send({ type: "panel.cancellation-started", revision });
+    const before = sessionActor.getSnapshot().context.composer;
     callbacks.onInput("changed");
     callbacks.onUpdateSuggestions();
     callbacks.onSuggestionInsert({ display: "model", detail: "", replacement: "/model", start: 0 });
@@ -164,12 +169,12 @@ describe("ChatComposerController", () => {
     const transfer = { files: [new File(["image"], "image.png", { type: "image/png" })], items: [] } as unknown as DataTransfer;
     callbacks.onPaste({ clipboardData: transfer, preventDefault: vi.fn() } as unknown as ClipboardEvent);
     callbacks.onDrop({ dataTransfer: transfer, preventDefault: vi.fn() } as unknown as DragEvent);
-    expect(stateStore.getState().composer).toEqual(before);
+    expect(sessionActor.getSnapshot().context.composer).toEqual(before);
     expect(saveFiles).not.toHaveBeenCalled();
     expect(submit).not.toHaveBeenCalled();
-    stateStore.dispatch({ type: "panel/fork-operation-set", revision });
+    sessionActor.send({ type: "panel.operation-finished", revision });
     callbacks.onInput("changed");
-    expect(stateStore.getState().composer.draft).toBe("changed");
+    expect(sessionActor.getSnapshot().context.composer.draft).toBe("changed");
     disposeComposerController(controller);
   });
 
@@ -180,10 +185,10 @@ describe("ChatComposerController", () => {
   ])(
     "keeps button and keyboard $action available with direct input=$canAcceptDirectInput and draft=$draft",
     ({ canAcceptDirectInput, draft, action, placeholder }) => {
-      const stateStore = createChatStateStore(chatStateFixture({ activeThread: { id: "thread", canAcceptDirectInput } }));
-      stateStore.dispatch({ type: "turn/started", threadId: "thread", turnId: "turn" });
+      const sessionActor = createChatSessionActor(sessionFixture({ activeThread: { id: "thread", canAcceptDirectInput } }));
+      sessionActor.send({ type: "turn.started", threadId: "thread", turnId: "turn" });
       const submit = vi.fn();
-      const { controller, parent, renderShell } = composerControllerFixture({ stateStore, renderActions: { submit } });
+      const { controller, parent, renderShell } = composerControllerFixture({ sessionActor, renderActions: { submit } });
       controller.input.setDraft(draft);
       renderShell();
       const sendButton = parent.querySelector<HTMLButtonElement>(".codex-panel__send");
@@ -254,8 +259,8 @@ describe("ChatComposerController", () => {
 
   it("locks composer input while keeping button and keyboard cancellation of a web import available", () => {
     const submit = vi.fn();
-    const { controller, stateStore, parent, renderShell } = composerControllerFixture({ renderActions: { submit } });
-    stateStore.dispatch({ type: "web-submission/pending", submission: pendingWebSubmissionFixture(null, { phase: "cancellable" }) });
+    const { controller, sessionActor, parent, renderShell } = composerControllerFixture({ renderActions: { submit } });
+    sessionActor.send({ type: "web-submission.pending", submission: pendingWebSubmissionFixture(null) });
 
     renderShell();
     const sendButton = parent.querySelector<HTMLButtonElement>(".codex-panel__send");
@@ -272,8 +277,9 @@ describe("ChatComposerController", () => {
 
   it("locks composer input without offering cancel after a web submission commits", () => {
     const submit = vi.fn();
-    const { stateStore, parent, renderShell } = composerControllerFixture({ renderActions: { submit } });
-    stateStore.dispatch({ type: "web-submission/pending", submission: pendingWebSubmissionFixture(null, { phase: "committed" }) });
+    const { sessionActor, parent, renderShell } = composerControllerFixture({ renderActions: { submit } });
+    sessionActor.send({ type: "web-submission.pending", submission: pendingWebSubmissionFixture(null) });
+    sessionActor.send({ type: "web-submission.committed", submissionId: "local-web" });
 
     renderShell();
     const sendButton = parent.querySelector<HTMLButtonElement>(".codex-panel__send");
@@ -286,8 +292,8 @@ describe("ChatComposerController", () => {
   });
 
   it("keeps a disconnected subagent composer read-only without slash suggestions", () => {
-    const stateStore = createChatStateStore(
-      chatStateFixture({
+    const sessionActor = createChatSessionActor(
+      sessionFixture({
         activeThread: {
           id: "child-thread",
           provenance: {
@@ -297,33 +303,33 @@ describe("ChatComposerController", () => {
         },
       }),
     );
-    stateStore.dispatch({ type: "connection/scoped-cleared" });
-    const { controller, parent } = composerControllerFixture({ stateStore });
+    sessionActor.send({ type: "connection.scoped-cleared" });
+    const { controller, parent } = composerControllerFixture({ sessionActor });
 
-    renderComposerController(parent, controller, stateStore);
-    const props = controller.renderState(selectChatPanelComposer(stateStore.getState(), emptySharedResources), { submit: vi.fn() });
+    renderComposerController(parent, controller, sessionActor);
+    const props = controller.renderState(selectChatPanelComposer(sessionActor.getSnapshot(), emptySharedResources), { submit: vi.fn() });
     setTextAreaValue(composer(parent), "/");
     composer(parent).setSelectionRange(1, 1);
     composer(parent).dispatchEvent(new Event("input", { bubbles: true }));
 
     expect(props.submissionDisabled).toBe(false);
     expect(props.directInputDisabled).toBe(true);
-    expect(stateStore.getState().composer.suggestions).toEqual([]);
+    expect(sessionActor.getSnapshot().context.composer.suggestions).toEqual([]);
   });
 
   it("updates Obsidian tag suggestions when the input changes", () => {
-    const { controller, parent, stateStore } = composerControllerFixture({
+    const { controller, parent, sessionActor } = composerControllerFixture({
       controller: {
         noteCandidateProvider: noteProvider({ tags: () => ["project/codex"] }),
       },
     });
 
-    renderComposerController(parent, controller, stateStore);
+    renderComposerController(parent, controller, sessionActor);
     setTextAreaValue(composer(parent), "#pro");
     composer(parent).setSelectionRange(4, 4);
     composer(parent).dispatchEvent(new Event("input", { bubbles: true }));
 
-    expect(stateStore.getState().composer.suggestions[0]).toMatchObject({
+    expect(sessionActor.getSnapshot().context.composer.suggestions[0]).toMatchObject({
       display: "#project/codex",
       replacement: "#project/codex",
     });
@@ -334,7 +340,7 @@ describe("ChatComposerController", () => {
     { key: "Tab", cursor: "[[Beta Note".length },
     { key: "Enter", cursor: "[[Beta Note]]".length },
   ])("focuses the composer and restores the $key wikilink cursor after rendering", async ({ key, cursor }) => {
-    const stateStore = createChatStateStore();
+    const sessionActor = createChatSessionActor();
     const notes = [
       {
         basename: "Beta Note",
@@ -348,13 +354,13 @@ describe("ChatComposerController", () => {
     ];
     const parent = document.createElement("div");
     const controller = createComposerController(
-      composerControllerOptions(stateStore, { noteCandidateProvider: noteProvider({ candidates: () => notes }) }),
+      composerControllerOptions(sessionActor, { noteCandidateProvider: noteProvider({ candidates: () => notes }) }),
     );
-    const selector = (state: ReturnType<ChatStateStore["getState"]>) => selectChatPanelComposer(state, emptySharedResources);
+    const selector = (state: ReturnType<ChatSessionActor["getSnapshot"]>) => selectChatPanelComposer(state, emptySharedResources);
     const actions = { submit: vi.fn() };
     // biome-ignore lint/correctness/noComponentHookFactories: The test creates this component once, outside any render.
     function ObservedComposer() {
-      const model = useChatSelector(stateStore, selector);
+      const model = useChatSelector(sessionActor, selector);
       return h(ComposerShell, controller.renderState(model, actions));
     }
     document.body.append(parent);
@@ -388,9 +394,9 @@ describe("ChatComposerController", () => {
   });
 
   it("accepts protected file dragovers before dropped files are readable", () => {
-    const stateStore = createChatStateStore();
+    const sessionActor = createChatSessionActor();
     const parent = document.createElement("div");
-    const controller = createComposerController(composerControllerOptions(stateStore, {}));
+    const controller = createComposerController(composerControllerOptions(sessionActor, {}));
     const dataTransfer = {
       files: [],
       items: [{ kind: "file", getAsFile: vi.fn(() => null) }],
@@ -400,7 +406,7 @@ describe("ChatComposerController", () => {
     const event = new Event("dragover", { bubbles: true, cancelable: true });
     Object.defineProperty(event, "dataTransfer", { value: dataTransfer });
 
-    renderComposerController(parent, controller, stateStore);
+    renderComposerController(parent, controller, sessionActor);
     composer(parent).dispatchEvent(event);
 
     expect(event.defaultPrevented).toBe(true);
@@ -415,7 +421,7 @@ describe("ChatComposerController", () => {
     const saveFiles = vi.fn(() => saved.promise);
     const submit = vi.fn();
     const onAttachmentError = vi.fn();
-    const { controller, parent, renderShell, stateStore } = composerControllerFixture({
+    const { controller, parent, renderShell, sessionActor } = composerControllerFixture({
       controller: { attachmentHandler: { saveFiles }, onAttachmentError },
       renderActions: { submit },
     });
@@ -431,7 +437,7 @@ describe("ChatComposerController", () => {
 
     if (outcome === "saved") saved.resolve(attachmentSaveResult([attachmentFixture("diagram")]));
     else saved.reject(new Error("Attachment save failed."));
-    await vi.waitFor(() => expect(stateStore.getState().composer.attachmentSavePending).toBe(false));
+    await vi.waitFor(() => expect(sessionActor.getSnapshot().context.composer.attachmentSavePending).toBe(false));
     expect(composer(parent).value).toBe(expected);
     expect(onAttachmentError.mock.calls).toEqual(outcome === "failed" ? [["Attachment save failed."]] : []);
     expect(parent.querySelector<HTMLButtonElement>(".codex-panel__send")?.disabled).toBe(false);
@@ -454,7 +460,7 @@ describe("ChatComposerController", () => {
       },
     };
     const onAttachmentError = vi.fn();
-    const { controller, parent, renderShell, stateStore } = composerControllerFixture({
+    const { controller, parent, renderShell, sessionActor } = composerControllerFixture({
       controller: {
         attachmentHandler: createVaultComposerAttachmentHandler({ app: { vault } as never, attachmentFolder: () => "Files" }),
         onAttachmentError,
@@ -465,7 +471,7 @@ describe("ChatComposerController", () => {
     composer(parent).dispatchEvent(
       transferEvent("drop", "dataTransfer", [new File(["first"], "first.txt"), new File(["broken"], "broken.txt")]),
     );
-    await vi.waitFor(() => expect(stateStore.getState().composer.attachmentSavePending).toBe(false));
+    await vi.waitFor(() => expect(sessionActor.getSnapshot().context.composer.attachmentSavePending).toBe(false));
     expect(composer(parent).value).toBe("Read these\n[[Files/first.txt]]");
     expect(controller.input.captureInputSnapshot().attachments.map((attachment) => attachment.path)).toEqual(["Files/first.txt"]);
     expect(onAttachmentError).toHaveBeenCalledWith("Could not save attachments:\nbroken.txt: Write failed");
@@ -478,7 +484,7 @@ describe("ChatComposerController", () => {
     { outcome: "saved", editLabel: true, expected: "keep \n![[Codex Attachments/diagram.png]]\n text" },
   ])("preserves the moved caret after an attachment is $outcome (edited label: $editLabel)", async ({ outcome, editLabel, expected }) => {
     const saved = deferred<ComposerAttachmentSaveResult>();
-    const { controller, parent, renderShell, stateStore } = composerControllerFixture({
+    const { controller, parent, renderShell, sessionActor } = composerControllerFixture({
       controller: { attachmentHandler: { saveFiles: () => saved.promise } },
     });
     controller.input.setDraft("keep selected text");
@@ -490,7 +496,7 @@ describe("ChatComposerController", () => {
 
     if (outcome === "saved") saved.resolve(attachmentSaveResult([attachmentFixture("diagram")]));
     else saved.reject(new Error("Attachment save failed."));
-    await vi.waitFor(() => expect(stateStore.getState().composer.attachmentSavePending).toBe(false));
+    await vi.waitFor(() => expect(sessionActor.getSnapshot().context.composer.attachmentSavePending).toBe(false));
     expect(composer(parent).value).toBe(expected);
     expect(composer(parent).selectionStart).toBe(0);
     expect(composer(parent).selectionEnd).toBe(0);
@@ -499,11 +505,11 @@ describe("ChatComposerController", () => {
   it("allows an interrupt after a pending attachment placeholder is removed", () => {
     const saved = deferred<ComposerAttachment[]>();
     const submit = vi.fn();
-    const stateStore = createChatStateStore();
-    resumeComposerThread(stateStore, "thread");
-    stateStore.dispatch({ type: "turn/started", threadId: "thread", turnId: "turn" });
+    const sessionActor = createChatSessionActor();
+    resumeComposerThread(sessionActor, "thread");
+    sessionActor.send({ type: "turn.started", threadId: "thread", turnId: "turn" });
     const { controller, parent, renderShell } = composerControllerFixture({
-      stateStore,
+      sessionActor,
       controller: {
         attachmentHandler: { saveFiles: vi.fn(() => saved.promise.then(attachmentSaveResult)) },
       },
@@ -522,7 +528,7 @@ describe("ChatComposerController", () => {
   });
 
   it("does not submit or apply saved attachments after disposal", async () => {
-    const stateStore = createChatStateStore();
+    const sessionActor = createChatSessionActor();
     const parent = document.createElement("div");
     const saved = deferred<ComposerAttachmentSaveResult>();
     const attachmentHandler: ComposerAttachmentHandler = {
@@ -530,12 +536,12 @@ describe("ChatComposerController", () => {
     };
     const submit = vi.fn();
     const controller = createComposerController(
-      composerControllerOptions(stateStore, {
+      composerControllerOptions(sessionActor, {
         attachmentHandler,
       }),
     );
 
-    renderComposerController(parent, controller, stateStore, { submit });
+    renderComposerController(parent, controller, sessionActor, { submit });
     composer(parent).dispatchEvent(transferEvent("paste", "clipboardData", [new File(["image"], "diagram.png", { type: "image/png" })]));
     composer(parent).dispatchEvent(new KeyboardEvent("keydown", { bubbles: true, cancelable: true, key: "Enter" }));
     disposeComposerController(controller);
@@ -543,14 +549,14 @@ describe("ChatComposerController", () => {
     await saved.promise;
 
     expect(submit).not.toHaveBeenCalled();
-    expect(stateStore.getState().composer.draft).toBe("");
+    expect(sessionActor.getSnapshot().context.composer.draft).toBe("");
     expect(controller.input.captureInputSnapshot().attachments).toEqual([]);
   });
 
   it("saves a pasted attachment supplied only through DataTransfer.items", async () => {
     const file = new File(["image"], "diagram.png", { type: "image/png" });
     const saveFiles = vi.fn().mockResolvedValue(attachmentSaveResult([attachmentFixture("diagram")]));
-    const { parent, stateStore, renderShell } = composerControllerFixture({ controller: { attachmentHandler: { saveFiles } } });
+    const { parent, sessionActor, renderShell } = composerControllerFixture({ controller: { attachmentHandler: { saveFiles } } });
     const event = new Event("paste", { bubbles: true, cancelable: true });
     Object.defineProperty(event, "clipboardData", {
       value: { files: [], items: [{ kind: "file", getAsFile: () => file }] },
@@ -561,12 +567,12 @@ describe("ChatComposerController", () => {
 
     expect(event.defaultPrevented).toBe(true);
     expect(saveFiles).toHaveBeenCalledWith([file]);
-    await vi.waitFor(() => expect(stateStore.getState().composer.attachmentSavePending).toBe(false));
+    await vi.waitFor(() => expect(sessionActor.getSnapshot().context.composer.attachmentSavePending).toBe(false));
     expect(composer(parent).value).toBe("![[Codex Attachments/diagram.png]]");
   });
 
   it("saves dropped files, restores focus immediately, and preserves later focus on completion", async () => {
-    const stateStore = createChatStateStore();
+    const sessionActor = createChatSessionActor();
     const attachmentHandler: ComposerAttachmentHandler = {
       saveFiles: vi.fn().mockResolvedValue(
         attachmentSaveResult([
@@ -580,7 +586,7 @@ describe("ChatComposerController", () => {
       ),
     };
     const { prepareInput, parent, renderShell } = composerControllerFixture({
-      stateStore,
+      sessionActor,
       controller: {
         attachmentHandler,
       },
@@ -596,7 +602,7 @@ describe("ChatComposerController", () => {
     composer(parent).dispatchEvent(transferEvent("drop", "dataTransfer", [new File(["pdf"], "paper.pdf", { type: "application/pdf" })]));
     expect(document.activeElement).toBe(composer(parent));
     otherControl.focus();
-    await vi.waitFor(() => expect(stateStore.getState().composer.attachmentSavePending).toBe(false));
+    await vi.waitFor(() => expect(sessionActor.getSnapshot().context.composer.attachmentSavePending).toBe(false));
 
     expect(document.activeElement).toBe(otherControl);
     expect(attachmentHandler.saveFiles).toHaveBeenCalledOnce();
@@ -630,46 +636,46 @@ describe("ChatComposerController", () => {
   });
 
   it("navigates suggestions and keeps them dismissed until the input changes", () => {
-    const stateStore = createChatStateStore();
-    const { parent, renderShell } = composerControllerFixture({ stateStore, controller: {} });
+    const sessionActor = createChatSessionActor();
+    const { parent, renderShell } = composerControllerFixture({ sessionActor, controller: {} });
 
     renderShell();
     setTextAreaValue(composer(parent), "/");
     composer(parent).setSelectionRange(1, 1);
     composer(parent).dispatchEvent(new Event("input", { bubbles: true }));
 
-    expect(stateStore.getState().composer.draft).toBe("/");
+    expect(sessionActor.getSnapshot().context.composer.draft).toBe("/");
     const firstSelected = selectedSuggestion(parent);
     expect(firstSelected.textContent).toContain("/clear");
 
     composer(parent).dispatchEvent(new KeyboardEvent("keydown", { bubbles: true, key: "ArrowDown" }));
-    expect(stateStore.getState().composer.suggestSelected).toBe(1);
+    expect(sessionActor.getSnapshot().context.composer.suggestSelected).toBe(1);
     expect(selectedSuggestion(parent).textContent).not.toBe(firstSelected.textContent);
 
     composer(parent).dispatchEvent(new KeyboardEvent("keydown", { bubbles: true, key: "p", ctrlKey: true }));
-    expect(stateStore.getState().composer.suggestSelected).toBe(0);
+    expect(sessionActor.getSnapshot().context.composer.suggestSelected).toBe(0);
     expect(selectedSuggestion(parent).textContent).toBe(firstSelected.textContent);
 
     composer(parent).dispatchEvent(new KeyboardEvent("keydown", { bubbles: true, key: "Escape" }));
-    const dismissed = stateStore.getState().composer.suggestionsDismissedSignature;
+    const dismissed = sessionActor.getSnapshot().context.composer.suggestionsDismissedSignature;
     expect(dismissed).not.toBeNull();
     composer(parent).dispatchEvent(new KeyboardEvent("keyup", { bubbles: true, key: "Escape" }));
-    expect(stateStore.getState().composer.suggestions).toEqual([]);
-    expect(stateStore.getState().composer.suggestionsDismissedSignature).toBe(dismissed);
+    expect(sessionActor.getSnapshot().context.composer.suggestions).toEqual([]);
+    expect(sessionActor.getSnapshot().context.composer.suggestionsDismissedSignature).toBe(dismissed);
     composer(parent).dispatchEvent(new Event("input", { bubbles: true }));
-    expect(stateStore.getState().composer.suggestions).toEqual([]);
+    expect(sessionActor.getSnapshot().context.composer.suggestions).toEqual([]);
     setTextAreaValue(composer(parent), "/st");
     composer(parent).setSelectionRange(3, 3);
     composer(parent).dispatchEvent(new Event("input", { bubbles: true }));
-    expect(stateStore.getState().composer.suggestions.length).toBeGreaterThan(0);
-    expect(stateStore.getState().composer.suggestionsDismissedSignature).toBeNull();
+    expect(sessionActor.getSnapshot().context.composer.suggestions.length).toBeGreaterThan(0);
+    expect(sessionActor.getSnapshot().context.composer.suggestionsDismissedSignature).toBeNull();
   });
 
   it("keeps suggestions closed after inserting at a cursor before later trigger text", () => {
-    const stateStore = createChatStateStore();
-    stateStore.dispatch({ type: "composer/draft-set", draft: "/pla then $ob" });
+    const sessionActor = createChatSessionActor();
+    sessionActor.send({ type: "composer.draft-set", draft: "/pla then $ob" });
     const { parent, renderShell } = composerControllerFixture({
-      stateStore,
+      sessionActor,
       controller: {
         sharedResources: sharedResourcesFixture({ skills: [skill("obsidian-search")] }),
       },
@@ -686,16 +692,16 @@ describe("ChatComposerController", () => {
 
     expect(composer(parent).value).toBe("/plan then $ob");
     expect(composer(parent).selectionStart).toBe("/plan".length);
-    expect(stateStore.getState().composer.suggestions).toEqual([]);
+    expect(sessionActor.getSnapshot().context.composer.suggestions).toEqual([]);
     expect(parent.querySelector<HTMLElement>(".codex-panel__composer-suggestions")?.hidden).toBe(true);
     expect(composer(parent).hasAttribute("aria-activedescendant")).toBe(false);
   });
 
   it("routes Home/End only for empty input and keeps page scrolling with a draft", () => {
     const threadScrollFromComposer = vi.fn();
-    const { controller, parent, stateStore } = composerControllerFixture({ controller: { threadScrollFromComposer } });
+    const { controller, parent, sessionActor } = composerControllerFixture({ controller: { threadScrollFromComposer } });
 
-    renderComposerController(parent, controller, stateStore);
+    renderComposerController(parent, controller, sessionActor);
     const textarea = composer(parent);
     const keydown = (key: string) => {
       const event = new KeyboardEvent("keydown", { bubbles: true, cancelable: true, key });
@@ -733,11 +739,11 @@ describe("ChatComposerController", () => {
   });
 
   it("clears the Preact-owned textarea ref when the composer unmounts", () => {
-    const stateStore = createChatStateStore();
-    stateStore.dispatch({ type: "composer/draft-set", draft: "state draft" });
-    const { controller, parent } = composerControllerFixture({ stateStore });
+    const sessionActor = createChatSessionActor();
+    sessionActor.send({ type: "composer.draft-set", draft: "state draft" });
+    const { controller, parent } = composerControllerFixture({ sessionActor });
 
-    renderComposerController(parent, controller, stateStore);
+    renderComposerController(parent, controller, sessionActor);
     const mountedComposer = composer(parent);
     setTextAreaValue(mountedComposer, "stale dom draft");
     const focus = vi.spyOn(mountedComposer, "focus");

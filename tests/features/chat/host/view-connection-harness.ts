@@ -1,11 +1,8 @@
-import type { AppServerClient } from "../../../../src/app-server/connection/client";
-import { AppServerContextConnection } from "../../../../src/app-server/connection/context-connection";
-import { chatMetadataCacheFixture, chatVaultFixture, chatWorkspaceFixture } from "../../../support/chat-obsidian";
-import { threadGoalFixture } from "../../../support/thread-goal";
-import { threadTitlePortFixture, toolInventoryQueriesFixture, workspacePanelsFixture } from "../support/host-contracts";
 // @vitest-environment jsdom
 
 import { afterEach, beforeEach, expect, vi } from "vitest";
+import type { AppServerClient } from "../../../../src/app-server/connection/client";
+import { AppServerContextConnection } from "../../../../src/app-server/connection/context-connection";
 import type { ServerNotification, ServerRequest } from "../../../../src/app-server/connection/rpc-messages";
 import type { ThreadRecord } from "../../../../src/app-server/protocol/thread";
 import type { TurnRecord } from "../../../../src/app-server/protocol/turn";
@@ -21,9 +18,12 @@ import { createKeyedOperationCoordinator } from "../../../../src/shared/async/ke
 import { notices } from "../../../mocks/obsidian";
 import { appServerTurnFixture } from "../../../support/app-server-records";
 import { waitForAsyncWork } from "../../../support/async";
+import { chatMetadataCacheFixture, chatVaultFixture, chatWorkspaceFixture } from "../../../support/chat-obsidian";
 import { installObsidianDomShims } from "../../../support/dom";
 import { panelThreadFixture } from "../../../support/panel-thread";
+import { threadGoalFixture } from "../../../support/thread-goal";
 import { observeNoThreadActivity, threadMutationCommandsMock } from "../../../support/thread-mutations";
+import { threadTitlePortFixture, toolInventoryQueriesFixture, workspacePanelsFixture } from "../support/host-contracts";
 import { chatPanelSettingsAccess } from "../support/settings";
 
 export interface TestCodexChatHost extends CodexChatHost {

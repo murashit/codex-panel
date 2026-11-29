@@ -2,9 +2,9 @@ import type { Mock } from "vitest";
 import { describe, expect, it, vi } from "vitest";
 import type { Thread, ThreadActivationSnapshot } from "../../../../../src/domain/threads/model";
 import type { EffectOutcome } from "../../../../../src/features/chat/application/effect-outcome";
-import { runtimeSnapshotForChatState } from "../../../../../src/features/chat/application/runtime/snapshot";
+import { runtimeSnapshotForSession } from "../../../../../src/features/chat/application/runtime/snapshot";
+import { createChatSessionActor } from "../../../../../src/features/chat/application/state/actor";
 import { activeThreadId } from "../../../../../src/features/chat/application/state/model";
-import { createChatStateStore } from "../../../../../src/features/chat/application/state/store";
 import {
   createThreadCommands,
   type ThreadCommandEffects,
@@ -18,8 +18,10 @@ import { deferred, waitForAsyncWork } from "../../../../support/async";
 import { panelThreadFixture } from "../../../../support/panel-thread";
 import { runtimeConfigFromAppServerFixture } from "../../../../support/runtime-config";
 import { threadActivationFixture } from "../../../../support/thread-activation";
-import { chatStateFixture, chatStateWith } from "../../support/state";
-import { taskProgressFixture as taskProgress, withChatStateStableThreadStreamItems } from "../../support/thread-stream";
+import { resumedThreadFixture } from "../../support/activation-event";
+import { userDialogueFixture } from "../../support/dialogue";
+import { sessionFixture, withSessionPatch } from "../../support/state";
+import { taskProgressFixture as taskProgress, withStableItems } from "../../support/thread-stream";
 
 type ThreadCommandEffectsMock = { compactThread: Mock<ThreadCommandEffects["compactThread"]> };
 type ThreadMutationCommandsMock = { [Key in keyof ThreadCommandsHost["mutations"]]: Mock<ThreadCommandsHost["mutations"][Key]> };
@@ -46,15 +48,12 @@ describe("thread management commands", () => {
     const compacting = createThreadCommands(host).compactThread("source");
     await waitForAsyncWork(() => expect(host.ensureConnected).toHaveBeenCalledOnce());
 
-    host.stateStore.dispatch({
-      ...threadActivationFixture(panelThread("other")),
-      type: "active-thread/resumed",
-    });
+    host.sessionActor.send(resumedThreadFixture(panelThread("other")));
     connection.resolve(true);
     await compacting;
 
     expect(host.effects.compactThread).not.toHaveBeenCalled();
-    expect(activeThreadId(host.stateStore.getState())).toBe("other");
+    expect(activeThreadId(host.sessionActor.getSnapshot())).toBe("other");
   });
 
   it.each(["persistent", "ephemeral"] as const)("requests %s thread compaction and reports the shared status", async (lifetime) => {
@@ -92,20 +91,14 @@ describe("thread management commands", () => {
     const compact = deferred<EffectOutcome<void>>();
     const host = hostMock({ items: [] });
     host.effects.compactThread.mockReturnValue(compact.promise);
-    host.stateStore.dispatch({
-      ...threadActivationFixture(panelThread("source")),
-      type: "active-thread/resumed",
-    });
+    host.sessionActor.send(resumedThreadFixture(panelThread("source")));
     const controller = createThreadCommands(host);
 
     const pendingCompact = controller.compactThread("source");
     await waitForAsyncWork(() => {
       expect(host.effects.compactThread).toHaveBeenCalledWith("source");
     });
-    host.stateStore.dispatch({
-      ...threadActivationFixture(panelThread("other")),
-      type: "active-thread/resumed",
-    });
+    host.sessionActor.send(resumedThreadFixture(panelThread("other")));
     compact.resolve(completed(undefined));
     await pendingCompact;
 
@@ -139,21 +132,21 @@ describe("thread management commands", () => {
           sourceThreadId: "source",
           boundary: { kind: "through-turn", turnId: "turn-3" },
         },
-        runtime: expect.objectContaining({ active: host.stateStore.getState().runtime.active }),
+        runtime: expect.objectContaining({ active: host.sessionActor.getSnapshot().context.runtime.active }),
         display: { items: turnItems(), turnDiffs: new Map(), historyCursor: null },
       },
       true,
     );
     expect(host.ensureConnected).not.toHaveBeenCalled();
     expect(host.mutations.archiveThread).not.toHaveBeenCalled();
-    expect(activeThreadId(host.stateStore.getState())).toBe("source");
+    expect(activeThreadId(host.sessionActor.getSnapshot())).toBe("source");
   });
 
   it("keeps only the selected turn prefix and its display metadata", async () => {
     const items = [...turnItems().slice(0, 2), taskProgress("turn-1"), ...turnItems().slice(2)];
     const host = hostMock({ items, activeThread: { id: "source" } });
-    host.stateStore.dispatch({ type: "thread-stream/turn-diff-updated", turnId: "turn-1", diff: "diff one" });
-    host.stateStore.dispatch({ type: "thread-stream/turn-diff-updated", turnId: "turn-2", diff: "diff two" });
+    host.sessionActor.send({ type: "thread-stream.turn-diff-updated", turnId: "turn-1", diff: "diff one" });
+    host.sessionActor.send({ type: "thread-stream.turn-diff-updated", turnId: "turn-2", diff: "diff two" });
     await createThreadCommands(host).forkThreadFromTurn("source", "turn-1", false);
     expect(host.openForkDraft).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -176,7 +169,7 @@ describe("thread management commands", () => {
       }),
       false,
     );
-    expect(host.stateStore.getState().panelThread.kind).toBe("fork-draft");
+    expect(host.sessionActor.getSnapshot().matches("fork-draft")).toBe(true);
     expect(host.mutations.archiveThread).not.toHaveBeenCalled();
   });
 
@@ -233,7 +226,7 @@ describe("thread management commands", () => {
 
   it.each(["forkThread", "rollbackThread"] as const)("blocks %s while a turn is busy", async (method) => {
     const host = hostMock({ items: turnItems(), activeThread: { id: "source" } });
-    host.stateStore.dispatch({ type: "turn/started", threadId: "source", turnId: "running" });
+    host.sessionActor.send({ type: "turn.started", threadId: "source", turnId: "running" });
     await createThreadCommands(host)[method]("source");
     expect(host.openForkDraft).not.toHaveBeenCalled();
     expect(host.addSystemMessage).toHaveBeenCalled();
@@ -283,7 +276,7 @@ describe("thread management commands", () => {
     await commands.forkThread("source");
     const preparation = host.openForkDraft.mock.calls[0]?.[0];
     if (!preparation) throw new Error("Fork draft was not opened");
-    host.stateStore.dispatch({ type: "panel/fork-draft-applied", preparation });
+    host.sessionActor.send({ type: "panel.fork-draft-applied", preparation });
     await commands.rollbackThread("source");
     expect(host.openForkDraft).toHaveBeenLastCalledWith(
       expect.objectContaining({
@@ -346,11 +339,11 @@ describe("thread management commands", () => {
       serviceTier,
       approvalsReviewer: "auto_review",
     });
-    host.stateStore.dispatch({ type: "active-thread/resumed", ...activation, items: turnItems() });
-    host.stateStore.dispatch({ type: "active-thread/settings-applied", ...activation, collaborationMode: "plan" });
+    host.sessionActor.send({ type: "active-thread.resumed", ...activation, items: turnItems() });
+    host.sessionActor.send({ type: "active-thread.settings-applied", ...activation, collaborationMode: "plan" });
     if (intent !== "unchanged")
-      host.stateStore.dispatch({
-        type: "runtime/pending-intent-patched",
+      host.sessionActor.send({
+        type: "runtime.pending-intent-patched",
         patch:
           intent === "reset"
             ? {
@@ -371,7 +364,7 @@ describe("thread management commands", () => {
       service_tier: "flex",
     });
     const shared = { runtimeConfigSnapshot: () => config, rateLimitsSnapshot: () => null, modelsSnapshot: () => [] };
-    const snapshot = () => runtimeSnapshotForChatState(host.stateStore.getState(), shared);
+    const snapshot = () => runtimeSnapshotForSession(host.sessionActor.getSnapshot(), shared);
     const source = resolveRuntimeControls(snapshot(), config);
     await createThreadCommands(host).rollbackThread("source");
     const draft = resolveRuntimeControls(snapshot(), config);
@@ -389,15 +382,15 @@ describe("thread management commands", () => {
     const forkThread = vi.fn(async () => completed({ ...activation, model: "server-model", thread: panelThread("child") }));
     const starter = createThreadStartCommand({
       withThreadActivation: async (operation) => operation(),
-      stateStore: host.stateStore,
+      sessionActor: host.sessionActor,
       effects: { forkSideChat: vi.fn(), forkThread, startThread: vi.fn() },
-      runtimeSnapshotForState: (state) => runtimeSnapshotForChatState(state, shared),
+      runtimeSnapshotForState: (state) => runtimeSnapshotForSession(state, shared),
       recordStartedThread: vi.fn(),
       hydrateCreatedFork: vi.fn(),
       onThreadActivated: vi.fn(),
     });
     await starter.startThread("edited prompt");
-    expect(host.stateStore.getState().runtime.active.model).toBe("server-model");
+    expect(host.sessionActor.getSnapshot().context.runtime.active.model).toBe("server-model");
     expect(forkThread).toHaveBeenCalledWith(
       "source",
       expect.objectContaining({
@@ -432,20 +425,20 @@ describe("thread management commands", () => {
 
   it.each(["applied", "failed"] as const)("hands the rollback prompt to its claim before local application is %s", async (outcome) => {
     const host = hostMock({ items: turnItems(), activeThread: { id: "source" } });
-    const adoptPanelTarget = vi.fn(() => expect(activeThreadId(host.stateStore.getState())).toBe("source"));
+    const adoptPanelTarget = vi.fn(() => expect(activeThreadId(host.sessionActor.getSnapshot())).toBe("source"));
     if (outcome === "failed") host.openForkDraft.mockRejectedValue(new Error("panel unavailable"));
     const rollback = createThreadCommands(host).rollbackThread("source", { adoptPanelTarget });
     await expect(rollback.catch((error: Error) => error.message)).resolves.toBe(outcome === "failed" ? "panel unavailable" : undefined);
     expect(adoptPanelTarget).toHaveBeenCalledWith(null, "three");
-    expect(host.stateStore.getState().panelThread.kind).toBe(outcome === "failed" ? "active" : "fork-draft");
-    expect(activeThreadId(host.stateStore.getState())).toBe(outcome === "failed" ? "source" : null);
+    expect(host.sessionActor.getSnapshot().matches(outcome === "failed" ? "active" : "fork-draft")).toBe(true);
+    expect(activeThreadId(host.sessionActor.getSnapshot())).toBe(outcome === "failed" ? "source" : null);
     expect(host.mutations.archiveThread).not.toHaveBeenCalled();
   });
 });
 
 function turnItems(): ThreadStreamItem[] {
   return [
-    { id: "u1", kind: "dialogue", dialogueKind: "user", role: "user", text: "one", turnId: "turn-1" },
+    userDialogueFixture("u1", "one", { turnId: "turn-1" }),
     {
       id: "a1",
       kind: "dialogue",
@@ -486,16 +479,16 @@ function hostMock({
   ensureConnected = vi.fn<ThreadCommandsHost["ensureConnected"]>().mockResolvedValue(true),
 }: {
   items: ThreadStreamItem[];
-  activeThread?: NonNullable<Parameters<typeof chatStateWith>[1]["activeThread"]>;
+  activeThread?: NonNullable<Parameters<typeof withSessionPatch>[1]["activeThread"]>;
   mutations?: Partial<ThreadMutationCommandsMock>;
   effects?: Partial<ThreadCommandEffectsMock>;
   ensureConnected?: ThreadCommandsHostMock["ensureConnected"];
 }): ThreadCommandsHostMock {
-  let state = withChatStateStableThreadStreamItems(chatStateFixture(), items);
-  if (activeThread) state = chatStateWith(state, { activeThread });
-  const stateStore = createChatStateStore(state);
+  let state = withStableItems(sessionFixture(), items);
+  if (activeThread) state = withSessionPatch(state, { activeThread });
+  const sessionActor = createChatSessionActor(state);
   return {
-    stateStore,
+    sessionActor,
     effects: { compactThread: vi.fn<ThreadCommandEffects["compactThread"]>().mockResolvedValue(completed(undefined)), ...effectsOverrides },
     mutations: {
       archiveThread: vi.fn<ThreadCommandsHost["mutations"]["archiveThread"]>().mockResolvedValue(true),
@@ -507,7 +500,7 @@ function hostMock({
     addSystemMessage: vi.fn(),
     setStatus: vi.fn(),
     openForkDraft: vi.fn<ThreadCommandsHost["openForkDraft"]>().mockImplementation(async (preparation, inNewPanel) => {
-      if (!inNewPanel) stateStore.dispatch({ type: "panel/fork-draft-applied", preparation });
+      if (!inNewPanel) sessionActor.send({ type: "panel.fork-draft-applied", preparation });
     }),
   };
 }

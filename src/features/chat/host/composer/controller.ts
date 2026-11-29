@@ -2,7 +2,7 @@ import { isComposerSendKey, type SendShortcut } from "../../../../domain/input/s
 import { ComposerInput, type ComposerInputOptions } from "../../application/composer/input";
 import type { ComposerSelection } from "../../application/composer/selection";
 import { composerSuggestionNavigationDirection } from "../../application/composer/suggestion";
-import type { ChatState } from "../../application/state/model";
+import type { ChatSessionSnapshot } from "../../application/state/model";
 import { ordinaryComposerAction } from "../../domain/composer/action";
 import type { ComposerCallbacks, ComposerPendingSelection, ComposerShellProps } from "../../ui/composer/composer";
 import { type ComposerBoundaryScrollAction, composerBoundaryScrollActionFromElement } from "../thread-stream/composer-scroll";
@@ -37,7 +37,7 @@ export class ChatComposerController {
       noteCandidateProvider: options.noteCandidateProvider,
       contextReferenceProvider: options.contextReferenceProvider,
       attachmentHandler: options.attachmentHandler,
-      stateStore: options.stateStore,
+      sessionActor: options.sessionActor,
       referenceActiveNoteOnSend: options.referenceActiveNoteOnSend,
       onAttachmentError: options.onAttachmentError,
       sharedResources: options.sharedResources,
@@ -53,8 +53,8 @@ export class ChatComposerController {
     });
   }
 
-  private get state(): ChatState {
-    return this.options.stateStore.getState();
+  private get state(): ChatSessionSnapshot {
+    return this.options.sessionActor.getSnapshot();
   }
 
   renderState(model: ChatPanelComposerModel, actions: ChatPanelComposerActions): ComposerShellProps {
@@ -64,11 +64,7 @@ export class ChatComposerController {
         model.forkDraft && actions.cancelFork
           ? {
               onCancel: actions.cancelFork,
-              disabled:
-                model.submissionBlockedByPanelPolicy ||
-                model.webSubmissionPending ||
-                model.attachmentSavePending ||
-                this.input.isSubmissionPreparing(),
+              disabled: !model.canCancelFork,
             }
           : undefined,
       viewId: this.options.viewId,
@@ -116,7 +112,7 @@ export class ChatComposerController {
   private handleSuggestionKeydown(event: KeyboardEvent): boolean {
     if (event.isComposing) return false;
     const state = this.state;
-    if (state.composer.suggestions.length === 0) return false;
+    if (state.context.composer.suggestions.length === 0) return false;
 
     const direction = composerSuggestionNavigationDirection(event);
     if (direction) {
@@ -128,7 +124,10 @@ export class ChatComposerController {
 
     if (event.key === "Enter" || event.key === "Tab") {
       event.preventDefault();
-      this.input.insertSuggestion(state.composer.suggestions[state.composer.suggestSelected], event.key === "Tab" ? "tab" : "enter");
+      this.input.insertSuggestion(
+        state.context.composer.suggestions[state.context.composer.suggestSelected],
+        event.key === "Tab" ? "tab" : "enter",
+      );
       return true;
     }
 
@@ -157,11 +156,11 @@ export class ChatComposerController {
 
   private composerCallbacks(actions: ChatPanelComposerActions, model: ChatPanelComposerModel): ComposerCallbacks {
     const sendOrInterrupt = () => {
-      if (this.state.pendingSubmission?.phase === "cancellable") {
+      if (this.state.context.pendingSubmission?.matches("cancellable")) {
         actions.submit();
         return;
       }
-      if (this.state.pendingSubmission || this.input.attachmentSaveBlocksSubmit(composerCanInterrupt(model))) return;
+      if (this.state.context.pendingSubmission || this.input.attachmentSaveBlocksSubmit(composerCanInterrupt(model))) return;
       if (this.input.editable || composerCanInterrupt(model)) actions.submit();
     };
     const transferAttachments = (event: Event, transfer: DataTransfer | null) => {

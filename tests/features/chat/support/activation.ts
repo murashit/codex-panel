@@ -1,5 +1,5 @@
 import { vi } from "vitest";
-import { createChatStateStore } from "../../../../src/features/chat/application/state/store";
+import { createChatSessionActor } from "../../../../src/features/chat/application/state/actor";
 import {
   ThreadActivation,
   type ThreadActivationHost,
@@ -22,28 +22,28 @@ export function resumeSnapshot(threadId: string, overrides: Partial<ThreadResume
 }
 
 export function createThreadActivationFixture(overrides: Partial<Omit<ThreadActivationHost, "history">> = {}) {
-  const stateStore = overrides.stateStore ?? createChatStateStore();
+  const sessionActor = overrides.sessionActor ?? createChatSessionActor();
   const resumeThread = vi.fn<ThreadResumeEffects["resumeThread"]>(async (threadId, adopt) => {
     adopt(resumeSnapshot(threadId));
   });
   const readHistoryPage = vi.fn<ThreadHistorySource["readHistoryPage"]>().mockResolvedValue({ turns: [], nextCursor: null });
   const addSystemMessage = vi.fn((text: string) => {
-    stateStore.dispatch({
-      type: "thread-stream/system-item-added",
+    sessionActor.send({
+      type: "thread-stream.system-item-added",
       item: createSystemItem(`system-${addSystemMessage.mock.calls.length}`, text),
     });
   });
   const showLatestPageAtBottom = vi.fn();
   const setThreadTurnPresence = vi.fn();
   const history = new HistoryController({
-    stateStore,
+    sessionActor,
     source: { readHistoryPage },
     addSystemMessage: overrides.addSystemMessage ?? addSystemMessage,
     showLatestPageAtBottom,
     setThreadTurnPresence,
   });
   const host: ThreadActivationHost = {
-    stateStore,
+    sessionActor,
     history,
     closing: () => false,
     withThreadActivation: async (_threadId, operation) => operation(),
@@ -58,7 +58,7 @@ export function createThreadActivationFixture(overrides: Partial<Omit<ThreadActi
   return {
     commands: new ThreadActivation(host),
     host,
-    stateStore,
+    sessionActor,
     resumeThread,
     readHistoryPage,
     showLatestPageAtBottom,

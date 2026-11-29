@@ -1,9 +1,9 @@
 import { describe, expect, it, onTestFinished, vi } from "vitest";
 import type { AppServerClient } from "../../../../../src/app-server/connection/client";
-import { createChatStateStore } from "../../../../../src/features/chat/application/state/store";
+import { createChatSessionActor } from "../../../../../src/features/chat/application/state/actor";
 import { createSessionThreadReadState } from "../../../../../src/features/chat/host/session/thread-read-state";
 import { deferred } from "../../../../support/async";
-import { chatStateFixture } from "../../support/state";
+import { sessionFixture } from "../../support/state";
 
 function flush(): Promise<void> {
   return new Promise((resolve) => {
@@ -16,16 +16,16 @@ function receipt(revision: string, unread = true) {
 }
 
 async function fixture() {
-  const stateStore = createChatStateStore(chatStateFixture({ activeThread: { id: "thread" } }));
+  const sessionActor = createChatSessionActor(sessionFixture({ activeThread: { id: "thread" } }));
   const request = vi.fn().mockResolvedValue({ readState: null });
   const client = { request } as unknown as AppServerClient;
   let currentClient: AppServerClient | null = client;
   let foreground = false;
-  const owner = createSessionThreadReadState({ stateStore, currentClient: () => currentClient, isForeground: () => foreground });
+  const owner = createSessionThreadReadState({ sessionActor, currentClient: () => currentClient, isForeground: () => foreground });
   onTestFinished(owner.dispose);
   await flush();
   return {
-    stateStore,
+    sessionActor,
     request,
     client,
     owner,
@@ -35,7 +35,7 @@ async function fixture() {
     },
     setClient: (next: AppServerClient | null) => {
       currentClient = next;
-      stateStore.dispatch({ type: "connection/status-set", statusText: next ? "connected" : "disconnected" });
+      sessionActor.send({ type: "connection.status-set", statusText: next ? "connected" : "disconnected" });
     },
     notify: (revision: string, unread = true) => owner.receive({ threadId: "thread", readState: receipt(revision, unread) }),
   };
@@ -45,18 +45,18 @@ describe("session thread read state", () => {
   it("acknowledges incoming foreground receipts without resolving pending input", async () => {
     const f = await fixture();
     f.setForeground();
-    f.stateStore.dispatch({
-      type: "request/user-input-queued",
+    f.sessionActor.send({
+      type: "request.user-input-queued",
       input: {
         requestId: 1,
         params: { turnId: "turn", questions: [], isBlocking: true },
         autoResolutionAtMs: null,
       },
     });
-    const requests = f.stateStore.getState().requests;
+    const requests = f.sessionActor.getSnapshot().context.requests;
     f.request.mockResolvedValue({ readState: receipt("read", false) });
     f.owner.receive({ threadId: "other-thread", readState: receipt("foreign-revision") });
-    expect(f.stateStore.getState().threadReadReceipt).toBeNull();
+    expect(f.sessionActor.getSnapshot().context.threadReadReceipt).toBeNull();
     expect(f.request).not.toHaveBeenCalledWith("thread/readState/update", expect.anything());
     f.notify("new");
     await flush();
@@ -64,7 +64,7 @@ describe("session thread read state", () => {
       "thread/readState/update",
       expect.objectContaining({ threadId: "thread", expectedRevision: "new" }),
     );
-    expect(f.stateStore.getState().requests).toBe(requests);
+    expect(f.sessionActor.getSnapshot().context.requests).toBe(requests);
   });
 
   it("does not overwrite notifications with a late metadata read or acknowledgement", async () => {
@@ -76,7 +76,7 @@ describe("session thread read state", () => {
     f.notify("newer");
     refresh.resolve({ readState: receipt("old", false) });
     await flush();
-    expect(f.stateStore.getState().threadReadReceipt?.revision).toBe("newer");
+    expect(f.sessionActor.getSnapshot().context.threadReadReceipt?.revision).toBe("newer");
     const ack = deferred<unknown>();
     f.request.mockReturnValueOnce(ack.promise);
     f.setForeground();
@@ -85,7 +85,7 @@ describe("session thread read state", () => {
     f.notify("newest", false);
     ack.resolve({ readState: receipt("old-ack", false) });
     await flush();
-    expect(f.stateStore.getState().threadReadReceipt?.revision).toBe("newest");
+    expect(f.sessionActor.getSnapshot().context.threadReadReceipt?.revision).toBe("newest");
   });
 
   it.each(["r1", "r2"])("refreshes after an ACK failure without automatically retrying unread revision %s", async (revision) => {
@@ -95,7 +95,7 @@ describe("session thread read state", () => {
     f.setForeground();
     await flush();
     expect(f.request.mock.calls.map(([method]) => method)).toEqual(["thread/read", "thread/readState/update", "thread/read"]);
-    expect(f.stateStore.getState().threadReadReceipt).toEqual({ revision, unread: true });
+    expect(f.sessionActor.getSnapshot().context.threadReadReceipt).toEqual({ revision, unread: true });
     f.request.mockResolvedValue({ readState: receipt("r3", false) });
     f.owner.activate();
     await flush();
@@ -115,7 +115,7 @@ describe("session thread read state", () => {
     expect(f.request).toHaveBeenLastCalledWith("thread/readState/update", expect.objectContaining({ expectedRevision: "r2" }));
     old.resolve({ readState: receipt("old", false) });
     await flush();
-    expect(f.stateStore.getState().threadReadReceipt?.revision).toBe("r2");
+    expect(f.sessionActor.getSnapshot().context.threadReadReceipt?.revision).toBe("r2");
   });
 
   it.each(["target", "dispose"] as const)("ignores delayed responses after %s changes", async (change) => {
@@ -124,10 +124,10 @@ describe("session thread read state", () => {
     const ack = deferred<unknown>();
     f.request.mockReturnValueOnce(ack.promise);
     f.setForeground();
-    if (change === "target") f.stateStore.dispatch({ type: "active-thread/cleared" });
+    if (change === "target") f.sessionActor.send({ type: "active-thread.cleared" });
     else f.owner.dispose();
     ack.resolve({ readState: receipt("late", false) });
     await flush();
-    expect(f.stateStore.getState().threadReadReceipt?.revision).not.toBe("late");
+    expect(f.sessionActor.getSnapshot().context.threadReadReceipt?.revision).not.toBe("late");
   });
 });

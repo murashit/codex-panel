@@ -2,10 +2,11 @@
 
 import { describe, expect, it, vi } from "vitest";
 import type { ServerNotification } from "../../../../src/app-server/connection/rpc-messages";
-import { createChatState } from "../../../../src/features/chat/application/state/model";
 import type { ForkDraftPreparation } from "../../../../src/features/chat/application/threads/fork-draft";
 import { appServerTurnFixture } from "../../../support/app-server-records";
 import { waitForAsyncWork } from "../../../support/async";
+import { assistantDialogueFixture } from "../support/dialogue";
+import { sessionFixture } from "../support/state";
 import {
   chatHost,
   chatView,
@@ -103,19 +104,9 @@ describe("CodexChatView workspace restoration", () => {
         boundary: { kind: "through-turn", turnId: "turn-1" },
         replacement: { sourceThreadId: "source", sourceLatestTurnId: "turn-1", saveMarkdown: false },
       },
-      runtime: createChatState().runtime,
+      runtime: sessionFixture().context.runtime,
       display: {
-        items: [
-          {
-            id: "retained-message",
-            kind: "dialogue",
-            dialogueKind: "assistantResponse",
-            role: "assistant",
-            text: "Retained history",
-            dialogueState: "completed",
-            turnId: "turn-1",
-          },
-        ],
+        items: [assistantDialogueFixture("retained-message", "Retained history", { turnId: "turn-1" })],
         turnDiffs: new Map([["turn-1", "retained diff"]]),
         historyCursor: "older-page",
       },
@@ -147,7 +138,11 @@ describe("CodexChatView workspace restoration", () => {
       boundary: { kind: "before-turn", turnId: "source-last" },
       replacement: { sourceThreadId: "source", sourceLatestTurnId: "source-last", saveMarkdown: false },
     };
-    await view.surface.applyForkDraft({ draft, runtime: createChatState().runtime, display: { items: [], turnDiffs: new Map() } });
+    await view.surface.applyForkDraft({
+      draft,
+      runtime: sessionFixture().context.runtime,
+      display: { items: [], turnDiffs: new Map() },
+    });
     view.surface.setComposerText("Retry this prompt");
     await submitComposerByEnter(view);
     await waitForAsyncWork(() => {

@@ -6,8 +6,8 @@ import { AppServerMetadataQueries } from "../../../../../src/app-server/query/me
 import { AppServerQueryScope } from "../../../../../src/app-server/query/query-scope";
 import { AppServerToolInventoryQueries } from "../../../../../src/app-server/query/tool-inventory-queries";
 import { createChatRuntimeSettingsCommands } from "../../../../../src/features/chat/application/runtime/settings-commands";
-import { runtimeSnapshotForChatState } from "../../../../../src/features/chat/application/runtime/snapshot";
-import { createChatStateStore } from "../../../../../src/features/chat/application/state/store";
+import { runtimeSnapshotForSession } from "../../../../../src/features/chat/application/runtime/snapshot";
+import { createChatSessionActor } from "../../../../../src/features/chat/application/state/actor";
 import { resolveRuntimeControls } from "../../../../../src/features/chat/domain/runtime/resolution";
 import { createSessionSharedResources, type SessionSharedResources } from "../../../../../src/features/chat/host/session/shared-resources";
 import { useModelsResource } from "../../../../../src/features/chat/host/shell/shared-resource-hooks";
@@ -51,7 +51,7 @@ it("uses the provider catalogue for restored controls and display while isolatin
   );
   const queries = new AppServerMetadataQueries(scope);
   const makePanel = () => {
-    const store = createChatStateStore();
+    const store = createChatSessionActor();
     const resources = createSessionSharedResources(
       {
         appServerQueries: queries,
@@ -62,8 +62,8 @@ it("uses the provider catalogue for restored controls and display while isolatin
     );
     const root = document.createElement("div");
     const resume = (provider: string) =>
-      store.dispatch({
-        type: "active-thread/resumed",
+      store.send({
+        type: "active-thread.resumed",
         ...threadActivationFixture(panelThreadFixture({ id: `thread-${provider}` }), {
           model: "shared",
           modelProvider: provider,
@@ -79,12 +79,12 @@ it("uses the provider catalogue for restored controls and display while isolatin
   await queries.fetchModels();
   const first = makePanel();
   const second = makePanel();
-  first.store.dispatch({ type: "panel/restored-thread-applied", threadId: "thread-A", fallbackTitle: null });
-  const snapshot = () => runtimeSnapshotForChatState(first.store.getState(), first.resources);
+  first.store.send({ type: "panel.restored-thread-applied", threadId: "thread-A", fallbackTitle: null });
+  const snapshot = () => runtimeSnapshotForSession(first.store.getSnapshot(), first.resources);
   const updateThreadSettings = vi.fn().mockResolvedValue({ kind: "accepted" });
   const commands = createChatRuntimeSettingsCommands(
     {
-      stateStore: first.store,
+      sessionActor: first.store,
       runtimeSettingsPort: { updateThreadSettings },
       runtimeSnapshotForState: snapshot,
       collaborationModeLabel: () => "Default",
@@ -99,9 +99,9 @@ it("uses the provider catalogue for restored controls and display while isolatin
     renderUiRoot(second.root, <ModelsValue source={second.resources} />);
   });
   expect(first.root.textContent).toBe("shared,B-only|ok");
-  const pendingSettings = first.store.getState().runtime.pending;
+  const pendingSettings = first.store.getSnapshot().context.runtime.pending;
   await expect(commands.requestModel("shared")).resolves.toBe(false);
-  expect(first.store.getState().runtime.pending).toBe(pendingSettings);
+  expect(first.store.getSnapshot().context.runtime.pending).toBe(pendingSettings);
   expect(updateThreadSettings).not.toHaveBeenCalled();
   await act(async () => {
     first.resume("A");
@@ -117,7 +117,7 @@ it("uses the provider catalogue for restored controls and display while isolatin
   });
   await expect(commands.requestModel("shared")).resolves.toBe(true);
   expect(updateThreadSettings).toHaveBeenCalledExactlyOnceWith("thread-A", { model: "shared" });
-  expect(first.store.getState().runtime.active.reasoningEffort).toBe("high");
+  expect(first.store.getSnapshot().context.runtime.active.reasoningEffort).toBe("high");
 
   listModels.mockRejectedValueOnce(new Error("A unavailable"));
   scope.invalidate();
@@ -138,7 +138,7 @@ it("uses the provider catalogue for restored controls and display while isolatin
   expect(second.root.textContent).toBe("shared,B-only|ok");
 
   await act(async () => {
-    first.store.dispatch({ type: "connection/scoped-cleared" });
+    first.store.send({ type: "connection.scoped-cleared" });
   });
   expect(first.root.textContent).toBe("shared,B-only|ok");
   expect(snapshot().availableModels.map((model) => model.model)).toEqual(["shared", "B-only"]);
@@ -155,7 +155,7 @@ it("uses the provider catalogue for restored controls and display while isolatin
   expect(snapshot().availableModels).toEqual([]);
   expect(second.root.textContent).toBe("shared,B-only|ok");
   await act(async () => {
-    first.store.dispatch({ type: "panel/view-state-cleared" });
+    first.store.send({ type: "panel.view-state-cleared" });
   });
   expect(first.root.textContent).toBe("shared,B-only|ok");
   await act(async () => unmountUiRoot(first.root));

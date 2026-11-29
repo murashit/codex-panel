@@ -3,26 +3,27 @@
 import type { ComponentChild } from "preact";
 import { act } from "preact/test-utils";
 import { describe, expect, it } from "vitest";
-import type { ChatState } from "../../../../../src/features/chat/application/state/model";
-import type { ChatStateSource } from "../../../../../src/features/chat/application/state/store";
+import { createActor, fromTransition } from "xstate";
+import type { ChatSessionSource } from "../../../../../src/features/chat/application/state/actor";
+import type { ChatSessionSnapshot } from "../../../../../src/features/chat/application/state/model";
 import type { RuntimeSnapshot } from "../../../../../src/features/chat/domain/runtime/state";
 import { selectChatPanelComposer } from "../../../../../src/features/chat/host/composer/view-projection";
 import { useChatSelector } from "../../../../../src/features/chat/host/shell/state-selector";
 import { selectChatPanelToolbar } from "../../../../../src/features/chat/host/toolbar/view-projection";
 import { renderUiRoot, unmountUiRoot } from "../../../../../src/shared/ui/preact-root.dom";
 import { chatComposerSharedValuesFixture, chatToolbarSharedValuesFixture } from "../../support/shared-display-values";
-import { chatStateFixture, chatStateWith } from "../../support/state";
+import { sessionFixture, withSessionFixture, withSessionPatch } from "../../support/state";
 
 const composerShared = chatComposerSharedValuesFixture();
 const toolbarShared = chatToolbarSharedValuesFixture();
-const composerSelector = (state: ChatState) => selectChatPanelComposer(state, composerShared);
+const composerSelector = (state: ChatSessionSnapshot) => selectChatPanelComposer(state, composerShared);
 
 describe("useChatSelector", () => {
   it.each([
     ["composer", composerSelector],
-    ["toolbar", (state: ChatState) => selectChatPanelToolbar(state, toolbarShared)],
+    ["toolbar", (state: ChatSessionSnapshot) => selectChatPanelToolbar(state, toolbarShared)],
   ] as const)("keeps %s runtime selection stable until displayed values change", async (_area, selector) => {
-    const store = controllableStore(chatStateFixture());
+    const store = controllableStore(sessionFixture());
     const parent = document.createElement("div");
     let renders = 0;
     // biome-ignore lint/correctness/noComponentHookFactories: The test creates this component once, outside any render.
@@ -32,21 +33,25 @@ describe("useChatSelector", () => {
     }
     await act(async () => renderUiRoot(parent, <RuntimeValue />));
     const initialRenders = renders;
-    await act(async () => store.replace({ ...store.getState() }));
+    await act(async () => store.replace(withSessionFixture(store.getSnapshot(), {})));
     expect(renders).toBe(initialRenders);
-    const state = store.getState();
+    const state = store.getSnapshot();
     await act(async () =>
-      store.replace({ ...state, runtime: { ...state.runtime, active: { ...state.runtime.active, model: "updated-model" } } }),
+      store.replace(
+        withSessionFixture(state, {
+          runtime: { ...state.context.runtime, active: { ...state.context.runtime.active, model: "updated-model" } },
+        }),
+      ),
     );
     expect(parent.textContent).toBe("updated-model");
     unmountUiRoot(parent);
   });
 
   it("catches an update between the render read and subscription", async () => {
-    const initial = chatStateFixture();
-    const updated = chatStateWith(initial, { composer: { draft: "after subscribe" } });
+    const initial = sessionFixture();
+    const updated = withSessionPatch(initial, { composer: { draft: "after subscribe" } });
     const store = controllableStore(initial, (current) => {
-      current.replaceWithoutNotification(updated);
+      current.replace(updated);
     });
     const parent = document.createElement("div");
 
@@ -59,8 +64,8 @@ describe("useChatSelector", () => {
   });
 
   it("moves the subscription when the store is replaced", async () => {
-    const first = controllableStore(chatStateWith(chatStateFixture(), { composer: { draft: "first" } }));
-    const second = controllableStore(chatStateWith(chatStateFixture(), { composer: { draft: "second" } }));
+    const first = controllableStore(sessionFixture({ composer: { draft: "first" } }));
+    const second = controllableStore(sessionFixture({ composer: { draft: "second" } }));
     const parent = document.createElement("div");
 
     await act(async () => {
@@ -73,8 +78,8 @@ describe("useChatSelector", () => {
     expect(parent.textContent).toBe("second");
 
     await act(async () => {
-      first.replace(chatStateWith(first.getState(), { composer: { draft: "stale" } }));
-      second.replace(chatStateWith(second.getState(), { composer: { draft: "current" } }));
+      first.replace(withSessionPatch(first.getSnapshot(), { composer: { draft: "stale" } }));
+      second.replace(withSessionPatch(second.getSnapshot(), { composer: { draft: "current" } }));
     });
     expect(parent.textContent).toBe("current");
     await act(async () => unmountUiRoot(parent));
@@ -82,35 +87,43 @@ describe("useChatSelector", () => {
   });
 });
 
-function ComposerValue({ store }: { store: ChatStateSource }): ComponentChild {
+function ComposerValue({ store }: { store: ChatSessionSource }): ComponentChild {
   return useChatSelector(store, composerSelector).draft;
 }
 
-interface ControllableStore extends ChatStateSource {
+interface ControllableStore extends ChatSessionSource {
   listenerCount(): number;
-  replace(state: ChatState): void;
-  replaceWithoutNotification(state: ChatState): void;
+  replace(state: ChatSessionSnapshot): void;
+  getSnapshot(): ChatSessionSnapshot;
 }
 
-function controllableStore(initialState: ChatState, onSubscribe?: (store: ControllableStore) => void): ControllableStore {
-  let state = initialState;
-  const listeners = new Set<() => void>();
+function controllableStore(initialState: ChatSessionSnapshot, onSubscribe?: (store: ControllableStore) => void): ControllableStore {
+  const actor = createActor(
+    fromTransition((_: ChatSessionSnapshot, event: { type: "replace"; state: ChatSessionSnapshot }) => event.state, initialState),
+  ).start();
+  let subscriptions = 0;
   const store: ControllableStore = {
-    getState: () => state,
-    subscribe(listener) {
-      listeners.add(listener);
-      onSubscribe?.(store);
-      return () => {
-        listeners.delete(listener);
+    getSnapshot: () => actor.getSnapshot().context,
+    select(selector, equals) {
+      const selected = actor.select((s) => selector(s.context), equals);
+      return {
+        get: selected.get,
+        subscribe(observer) {
+          onSubscribe?.(store);
+          const subscription = selected.subscribe(typeof observer === "function" ? { next: observer } : observer);
+          subscriptions++;
+          return {
+            unsubscribe() {
+              subscriptions--;
+              subscription.unsubscribe();
+            },
+          };
+        },
       };
     },
-    listenerCount: () => listeners.size,
-    replace(nextState) {
-      state = nextState;
-      for (const listener of listeners) listener();
-    },
-    replaceWithoutNotification(nextState) {
-      state = nextState;
+    listenerCount: () => subscriptions,
+    replace(state) {
+      actor.send({ type: "replace", state });
     },
   };
   return store;

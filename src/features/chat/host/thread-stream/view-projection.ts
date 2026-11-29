@@ -1,13 +1,12 @@
 import type { McpServerRegistration } from "../../../../domain/runtime/tool-inventory";
 import type { TurnDiffViewState } from "../../../turn-diff/model";
 import { activePanelOperationDecision } from "../../application/panel-operation-policy";
-import { activeThreadState, type ChatState } from "../../application/state/model";
+import { activeThreadState, type ChatSessionSnapshot, forkDraft } from "../../application/state/model";
 import {
   type ThreadStreamRollbackCandidate,
   threadStreamItems,
   threadStreamRollbackCandidateFromItems,
 } from "../../application/state/thread-stream";
-import { chatThreadStreamViewState } from "../../application/state/turn-scope";
 import { implementPlanTarget } from "../../application/submission/plan-implementation";
 import { activeTurnId, chatTurnBusy } from "../../application/turns/turn-state";
 import { type CollaborationModeSelection, collaborationModeIntentValue } from "../../domain/runtime/intent";
@@ -102,9 +101,9 @@ function projectThreadStreamBlocks(
   dependencies: ChatThreadStreamDependencies,
   registrations: readonly McpServerRegistration[] | null,
 ): readonly ThreadStreamViewBlock[] {
-  const stream = chatThreadStreamViewState(model.threadStream, model.activeTurn);
+  const stream = model.threadStream;
   const canonicalItems = threadStreamItems(stream);
-  const items = appendPendingDisplayItems(canonicalItems, model.activeTurn.pendingSteers, model.pendingSubmission);
+  const items = appendPendingDisplayItems(canonicalItems, model.threadStream.pendingSteers, model.pendingSubmission);
   const workspaceRoot = dependencies.vaultPath;
   const subagentActivities = new Map<string, ActiveSubagentActivity>();
   for (const [threadId, activity] of model.activeTurn.subagents.byThreadId) {
@@ -153,7 +152,7 @@ function appendPendingDisplayItems(
   pendingSubmission: ChatPanelThreadStreamModel["pendingSubmission"],
 ): readonly ThreadStreamItem[] {
   if (pendingSteers.length === 0 && !pendingSubmission) return items;
-  return [...items, ...pendingSteers, ...(pendingSubmission ? [pendingSubmission.item] : [])];
+  return [...items, ...pendingSteers, ...(pendingSubmission ? [pendingSubmission.context.item] : [])];
 }
 
 function textActionTargetsForThreadStreamItems(
@@ -189,42 +188,45 @@ export interface ChatPanelThreadStreamModel {
   readonly forkAllowed: boolean;
   readonly rollbackAllowed: boolean;
   readonly planImplementationAllowed: boolean;
-  readonly activeTurn: ChatState["activeTurn"];
+  readonly activeTurn: ChatSessionSnapshot["context"]["activeTurn"];
   readonly runtimeCollaborationMode: CollaborationModeSelection;
-  readonly threadStream: ChatState["threadStream"];
-  readonly pendingSubmission: ChatState["pendingSubmission"];
-  readonly requests: ChatState["requests"];
-  readonly disclosureDetails: ChatState["ui"]["disclosures"]["details"];
-  readonly disclosureActivityGroups: ChatState["ui"]["disclosures"]["activityGroups"];
-  readonly disclosureTextDetails: ChatState["ui"]["disclosures"]["textDetails"];
-  readonly disclosureUserDialogueExpanded: ChatState["ui"]["disclosures"]["userDialogueExpanded"];
-  readonly disclosureApprovalDetails: ChatState["ui"]["disclosures"]["approvalDetails"];
-  readonly forkMenuItemId: ChatState["ui"]["threadStreamActionMenu"]["forkMenuItemId"];
+  readonly threadStream: ChatSessionSnapshot["context"]["threadStream"];
+  readonly pendingSubmission: ChatSessionSnapshot["context"]["pendingSubmission"];
+  readonly requests: ChatSessionSnapshot["context"]["requests"];
+  readonly disclosureDetails: ChatSessionSnapshot["context"]["ui"]["disclosures"]["details"];
+  readonly disclosureActivityGroups: ChatSessionSnapshot["context"]["ui"]["disclosures"]["activityGroups"];
+  readonly disclosureTextDetails: ChatSessionSnapshot["context"]["ui"]["disclosures"]["textDetails"];
+  readonly disclosureUserDialogueExpanded: ChatSessionSnapshot["context"]["ui"]["disclosures"]["userDialogueExpanded"];
+  readonly disclosureApprovalDetails: ChatSessionSnapshot["context"]["ui"]["disclosures"]["approvalDetails"];
+  readonly forkMenuItemId: ChatSessionSnapshot["context"]["ui"]["forkMenuItemId"];
 }
 
-export function selectChatPanelThreadStream(state: ChatState): ChatPanelThreadStreamModel {
+export function selectChatPanelThreadStream(state: ChatSessionSnapshot): ChatPanelThreadStreamModel {
   const activeThread = activeThreadState(state);
   return {
     activeThreadId: activeThread?.id ?? null,
     mcpRegistrationThreadId:
-      state.connection.phase.kind === "connected" &&
-      state.requests.pendingMcpElicitations.some((item) => item.params.environmentId !== null)
+      state.context.connection.phase.kind === "connected" &&
+      state.context.requests.pendingMcpElicitations.some((item) => item.params.environmentId !== null)
         ? (activeThread?.id ?? null)
         : null,
-    forkSourceThreadId: state.panelThread.kind === "fork-draft" ? state.panelThread.draft.sourceThreadId : null,
+    forkSourceThreadId: forkDraft(state)?.sourceThreadId ?? null,
     forkAllowed: activePanelOperationDecision(state, "fork").kind === "allowed",
     rollbackAllowed: activePanelOperationDecision(state, "rollback").kind === "allowed",
     planImplementationAllowed: activePanelOperationDecision(state, "implement-plan").kind === "allowed",
-    activeTurn: state.activeTurn,
-    runtimeCollaborationMode: collaborationModeIntentValue(state.runtime.pending.collaborationMode, state.runtime.active.collaborationMode),
-    threadStream: state.threadStream,
-    pendingSubmission: state.pendingSubmission,
-    requests: state.requests,
-    disclosureDetails: state.ui.disclosures.details,
-    disclosureActivityGroups: state.ui.disclosures.activityGroups,
-    disclosureTextDetails: state.ui.disclosures.textDetails,
-    disclosureUserDialogueExpanded: state.ui.disclosures.userDialogueExpanded,
-    disclosureApprovalDetails: state.ui.disclosures.approvalDetails,
-    forkMenuItemId: state.ui.threadStreamActionMenu.forkMenuItemId,
+    activeTurn: state.context.activeTurn,
+    runtimeCollaborationMode: collaborationModeIntentValue(
+      state.context.runtime.pending.collaborationMode,
+      state.context.runtime.active.collaborationMode,
+    ),
+    threadStream: state.context.threadStream,
+    pendingSubmission: state.context.pendingSubmission,
+    requests: state.context.requests,
+    disclosureDetails: state.context.ui.disclosures.details,
+    disclosureActivityGroups: state.context.ui.disclosures.activityGroups,
+    disclosureTextDetails: state.context.ui.disclosures.textDetails,
+    disclosureUserDialogueExpanded: state.context.ui.disclosures.userDialogueExpanded,
+    disclosureApprovalDetails: state.context.ui.disclosures.approvalDetails,
+    forkMenuItemId: state.context.ui.forkMenuItemId,
   };
 }

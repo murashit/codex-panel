@@ -3,10 +3,9 @@ import type {
   ComposerAttachmentHandler,
   ComposerAttachmentSaveResult,
 } from "../../../../../src/features/chat/application/composer/attachments";
-import { createChatStateStore } from "../../../../../src/features/chat/application/state/store";
+import { createChatSessionActor } from "../../../../../src/features/chat/application/state/actor";
 import { deferred } from "../../../../support/async";
-import { panelThreadFixture } from "../../../../support/panel-thread";
-import { threadActivationFixture } from "../../../../support/thread-activation";
+import { resumedThreadFixture } from "../../support/activation-event";
 import {
   attachmentFixture,
   attachmentSaveResult,
@@ -14,25 +13,26 @@ import {
   installComposerInputFixtures,
   resumeComposerThread,
 } from "../../support/composer-input-fixture";
-import { chatStateFixture } from "../../support/state";
+import { sessionFixture } from "../../support/state";
 
 const createInput = installComposerInputFixtures();
 
 describe("ComposerInput attachment lifetime", () => {
   it("settles pending placeholders when an ephemeral conversation expires while preserving the draft", async () => {
-    const stateStore = createChatStateStore();
-    stateStore.dispatch({
-      type: "active-thread/resumed",
-      ...threadActivationFixture(panelThreadFixture({ id: "ephemeral" })),
-      lifetime: { kind: "ephemeral", mode: "side-chat", sourceThreadId: "source", sourceThreadTitle: "Source" },
-    });
+    const sessionActor = createChatSessionActor();
+    sessionActor.send(
+      resumedThreadFixture("ephemeral", {
+        lifetime: { kind: "ephemeral", mode: "side-chat", sourceThreadId: "source", sourceThreadTitle: "Source" },
+      }),
+    );
     const onAttachmentError = vi.fn();
-    const { input, select, view, saved } = pendingAttachmentFixture({ stateStore, onAttachmentError });
+    const { input, select, view, saved } = pendingAttachmentFixture({ sessionActor, onAttachmentError });
     input.setDraft("keep selected text");
     select(5, 13);
     input.transferAttachments([new File(["image"], "first.png", { type: "image/png" })]);
 
-    stateStore.dispatch({ type: "connection/scoped-cleared" });
+    input.transferAttachments([new File(["image"], "second.png", { type: "image/png" })]);
+    sessionActor.send({ type: "connection.scoped-cleared" });
     expect(input.draft).toBe("keep selected text");
     expect(view.setSelection).toHaveBeenLastCalledWith({ value: "keep selected text", start: 13, end: 13, direction: "none" });
     expect(input.attachmentSaveBlocksSubmit(false)).toBe(false);
@@ -44,26 +44,26 @@ describe("ComposerInput attachment lifetime", () => {
   });
 
   it.each(["created", "adopted"] as const)("keeps next-draft attachments across a %s conversation", async (transition) => {
-    const { input, stateStore, select, saved } = pendingAttachmentFixture();
-    if (transition === "adopted") resumeComposerThread(stateStore, "original");
+    const { input, sessionActor, select, saved } = pendingAttachmentFixture();
+    if (transition === "adopted") resumeComposerThread(sessionActor, "original");
     input.setDraft("First prompt");
-    const claim = input.claimSubmission();
+    const claim = await input.claimSubmission();
     input.setDraft("Next draft");
     select(10, 10);
     input.transferAttachments([new File(["image"], "first.png", { type: "image/png" })]);
     if (transition === "adopted") claim?.adoptPanelTarget("created");
-    resumeComposerThread(stateStore, "created", transition === "created");
+    resumeComposerThread(sessionActor, "created", transition === "created");
     expect(input.attachmentSaveBlocksSubmit(false)).toBe(true);
     saved.resolve(attachmentSaveResult([attachmentFixture("first")]));
     await saved.promise;
-    await vi.waitFor(() => expect(stateStore.getState().composer.attachmentSavePending).toBe(false));
+    await vi.waitFor(() => expect(sessionActor.getSnapshot().context.composer.attachmentSavePending).toBe(false));
     claim?.settle("failed");
     expect(input.draft).toBe("First prompt\n\nNext draft\n![[Codex Attachments/first.png]]");
     expect(input.captureInputSnapshot().attachments).toEqual([attachmentFixture("first")]);
   });
 
   it("keeps a pending attachment at its placeholder while the draft is edited", async () => {
-    const { input, saved, edit, select, stateStore, view } = pendingAttachmentFixture();
+    const { input, saved, edit, select, sessionActor, view } = pendingAttachmentFixture();
     input.setDraft("before after");
     select(6, 6);
     input.transferAttachments([new File(["image"], "first.png", { type: "image/png" })]);
@@ -72,7 +72,7 @@ describe("ComposerInput attachment lifetime", () => {
     select(input.draft.length - 3);
     saved.resolve(attachmentSaveResult([attachmentFixture("first")]));
     await saved.promise;
-    await vi.waitFor(() => expect(stateStore.getState().composer.attachmentSavePending).toBe(false));
+    await vi.waitFor(() => expect(sessionActor.getSnapshot().context.composer.attachmentSavePending).toBe(false));
 
     const expectedDraft = "edited before\n![[Codex Attachments/first.png]]\n after";
     expect(input.draft).toBe(expectedDraft);
@@ -116,7 +116,7 @@ describe("ComposerInput attachment lifetime", () => {
 
   it("prunes captured note context when an attachment replaces its draft marker", async () => {
     const activeNote = { name: "Alpha", path: "notes/Alpha.md", linktext: "Alpha" };
-    const { input, edit, select, insertFirstSuggestion, stateStore, saved } = pendingAttachmentFixture({
+    const { input, edit, select, insertFirstSuggestion, sessionActor, saved } = pendingAttachmentFixture({
       contextReferenceProvider: contextProvider(() => ({ activeNote, selection: null })),
     });
     edit("@active");
@@ -129,7 +129,7 @@ describe("ComposerInput attachment lifetime", () => {
     expect(input.captureInputSnapshot().activeNoteSnapshots).toEqual([activeNote]);
     saved.resolve(attachmentSaveResult([attachmentFixture("first")]));
     await saved.promise;
-    await vi.waitFor(() => expect(stateStore.getState().composer.attachmentSavePending).toBe(false));
+    await vi.waitFor(() => expect(sessionActor.getSnapshot().context.composer.attachmentSavePending).toBe(false));
 
     expect(input.captureInputSnapshot().activeNoteSnapshots).toEqual([]);
   });
@@ -144,7 +144,7 @@ describe("ComposerInput attachment lifetime", () => {
     };
     const emphasis = { release: vi.fn(), setEnabled: vi.fn() };
     const onAttachmentError = vi.fn();
-    const { input, edit, select, insertFirstSuggestion, stateStore, saved } = pendingAttachmentFixture({
+    const { input, edit, select, insertFirstSuggestion, sessionActor, saved } = pendingAttachmentFixture({
       onAttachmentError,
       contextReferenceProvider: {
         ...contextProvider(() => ({ activeNote: null, selection })),
@@ -162,7 +162,7 @@ describe("ComposerInput attachment lifetime", () => {
 
     if (outcome === "saved") saved.resolve(attachmentSaveResult([attachmentFixture("first")]));
     else saved.reject(new Error("Attachment save failed."));
-    await vi.waitFor(() => expect(stateStore.getState().composer.attachmentSavePending).toBe(false));
+    await vi.waitFor(() => expect(sessionActor.getSnapshot().context.composer.attachmentSavePending).toBe(false));
 
     const snapshot = input.captureInputSnapshot();
     expect(snapshot.selectionSnapshots).toEqual(outcome === "saved" ? [] : [{ reference: selection, marker: '[[Alpha]] "text"' }]);
@@ -181,8 +181,8 @@ describe("ComposerInput attachment lifetime", () => {
     const earlier = deferred<ComposerAttachmentSaveResult>();
     const current = deferred<ComposerAttachmentSaveResult>();
     const onAttachmentError = vi.fn();
-    const { input, stateStore } = createInput({
-      stateStore: createChatStateStore(chatStateFixture({ activeThread: { id: "original-thread" } })),
+    const { input, sessionActor } = createInput({
+      sessionActor: createChatSessionActor(sessionFixture({ activeThread: { id: "original-thread" } })),
       attachmentHandler: {
         saveFiles: vi
           .fn<ComposerAttachmentHandler["saveFiles"]>()
@@ -193,8 +193,8 @@ describe("ComposerInput attachment lifetime", () => {
     });
     input.setDraft("Original draft");
     input.transferAttachments([new File(["old image"], "earlier.png")]);
-    resumeComposerThread(stateStore, "another-thread");
-    if (threadId === "original-thread") resumeComposerThread(stateStore, threadId);
+    resumeComposerThread(sessionActor, "another-thread");
+    if (threadId === "original-thread") resumeComposerThread(sessionActor, threadId);
     input.setDraft("Current draft");
     input.transferAttachments([new File(["current image"], "current.png")]);
     if (outcome === "resolved") {
@@ -207,7 +207,7 @@ describe("ComposerInput attachment lifetime", () => {
     await vi.waitFor(() => expect(input.captureInputSnapshot().attachments).toEqual([attachmentFixture("current")]));
     expect(input.draft).toBe("Current draft\n![[Codex Attachments/current.png]]");
     expect(input.captureInputSnapshot().attachments).toEqual([attachmentFixture("current")]);
-    expect(stateStore.getState().composer.attachmentSavePending).toBe(false);
+    expect(sessionActor.getSnapshot().context.composer.attachmentSavePending).toBe(false);
   });
 
   it.each(["same anchor", "duplicated first marker", "deleted second marker"] as const)(
@@ -215,7 +215,7 @@ describe("ComposerInput attachment lifetime", () => {
     async (editCase) => {
       const first = deferred<ComposerAttachmentSaveResult>();
       const second = deferred<ComposerAttachmentSaveResult>();
-      const { input, select, edit, stateStore } = createInput({
+      const { input, select, edit, sessionActor } = createInput({
         attachmentHandler: {
           saveFiles: vi.fn<ComposerAttachmentHandler["saveFiles"]>().mockReturnValueOnce(first.promise).mockReturnValueOnce(second.promise),
         },
@@ -234,7 +234,7 @@ describe("ComposerInput attachment lifetime", () => {
       second.resolve(attachmentSaveResult([secondAttachment]));
       await second.promise;
       expect(input.draft.includes(secondAttachment.marker)).toBe(keepSecond);
-      expect(stateStore.getState().composer.attachmentSavePending).toBe(true);
+      expect(sessionActor.getSnapshot().context.composer.attachmentSavePending).toBe(true);
       first.resolve(attachmentSaveResult([firstAttachment]));
       await first.promise;
       const lines = ["note", firstAttachment.marker];
@@ -244,18 +244,18 @@ describe("ComposerInput attachment lifetime", () => {
       expect(input.captureInputSnapshot().attachments.map((attachment) => attachment.name)).toEqual(
         keepSecond ? ["first", "second"] : ["first"],
       );
-      expect(stateStore.getState().composer.attachmentSavePending).toBe(false);
+      expect(sessionActor.getSnapshot().context.composer.attachmentSavePending).toBe(false);
     },
   );
 
   it("ignores partial attachment results after disposal", async () => {
     const onAttachmentError = vi.fn();
-    const { input, stateStore, dispose, saved } = pendingAttachmentFixture({ onAttachmentError });
+    const { input, sessionActor, dispose, saved } = pendingAttachmentFixture({ onAttachmentError });
     input.transferAttachments([new File(["image"], "diagram.png")]);
     dispose();
     saved.resolve({ attachments: [attachmentFixture("diagram")], failures: [{ name: "broken.txt", message: "Write failed" }] });
     await saved.promise;
-    await vi.waitFor(() => expect(stateStore.getState().composer.attachmentSavePending).toBe(false));
+    await vi.waitFor(() => expect(sessionActor.getSnapshot().context.composer.attachmentSavePending).toBe(false));
     expect(input.captureInputSnapshot().attachments).toEqual([]);
     expect(onAttachmentError).not.toHaveBeenCalled();
   });
@@ -269,10 +269,10 @@ describe("ComposerInput attachment lifetime", () => {
     { target: "adopted", outcome: "restored" },
   ])("keeps $target input ownership after marker removal ($outcome)", async ({ target, outcome }) => {
     const onAttachmentError = vi.fn();
-    const { input, stateStore, edit, select, view, saved } = pendingAttachmentFixture({ onAttachmentError });
-    resumeComposerThread(stateStore, "original");
+    const { input, sessionActor, edit, select, view, saved } = pendingAttachmentFixture({ onAttachmentError });
+    resumeComposerThread(sessionActor, "original");
     input.setDraft("/resume second");
-    const claim = input.claimSubmission();
+    const claim = await input.claimSubmission();
     input.setDraft("Keep this draft");
     input.transferAttachments([new File(["image"], "diagram.png", { type: "image/png" })]);
     const pendingDraft = input.draft;
@@ -284,7 +284,7 @@ describe("ComposerInput attachment lifetime", () => {
     select(5);
     if (target === "adopted") {
       claim?.adoptPanelTarget("second");
-      resumeComposerThread(stateStore, "second");
+      resumeComposerThread(sessionActor, "second");
     }
     expect(input.attachmentSaveBlocksSubmit(false)).toBe(outcome === "restored");
     expect(view.selection().start).toBe(5);

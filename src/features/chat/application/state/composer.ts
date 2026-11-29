@@ -11,20 +11,20 @@ export interface ChatComposerState {
 
 export type ComposerAction =
   | {
-      type: "composer/draft-set";
+      type: "composer.draft-set";
       draft: string;
       clearSuggestions?: boolean;
       attachmentSavePending?: boolean;
     }
   | {
-      type: "composer/input-set";
+      type: "composer.input-set";
       draft: string;
       suggestions: readonly ComposerSuggestion[];
       selected?: number;
       dismissedSignature?: string | null;
     }
   | {
-      type: "composer/suggestions-set";
+      type: "composer.suggestions-set";
       suggestions: readonly ComposerSuggestion[];
       selected?: number;
       dismissedSignature?: string | null;
@@ -42,20 +42,20 @@ export function initialComposerState(): ChatComposerState {
 
 export function reduceComposerSlice(state: ChatComposerState, action: ComposerAction): ChatComposerState {
   switch (action.type) {
-    case "composer/draft-set":
+    case "composer.draft-set":
       return patchObject(state, {
         draft: action.draft,
         ...(action.attachmentSavePending === undefined ? {} : { attachmentSavePending: action.attachmentSavePending }),
         ...(action.clearSuggestions ? { suggestions: [], suggestSelected: 0 } : {}),
       });
-    case "composer/input-set":
+    case "composer.input-set":
       return patchObject(state, {
         draft: action.draft,
         suggestions: action.suggestions,
         suggestSelected: action.selected ?? state.suggestSelected,
         suggestionsDismissedSignature: action.dismissedSignature ?? null,
       });
-    case "composer/suggestions-set":
+    case "composer.suggestions-set":
       return patchObject(state, {
         suggestions: action.suggestions,
         suggestSelected: action.selected ?? state.suggestSelected,

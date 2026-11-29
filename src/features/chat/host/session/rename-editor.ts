@@ -4,14 +4,13 @@ import type { ThreadTitleContext } from "../../../../domain/threads/title";
 import { threadRenameDraftTitle } from "../../../../domain/threads/title";
 import type { ThreadMutationCommands } from "../../../threads/workflows/thread-mutation-commands";
 import { createThreadRenameEditor, type ThreadRenameEditor } from "../../../threads/workflows/thread-rename-editor";
-import { activeThreadId, type ChatState } from "../../application/state/model";
-import type { ChatStateStore } from "../../application/state/store";
+import type { ChatSessionActor } from "../../application/state/actor";
+import { activeThreadId, type ChatSessionSnapshot } from "../../application/state/model";
 import { threadStreamItems } from "../../application/state/thread-stream";
-import { chatThreadStreamViewState } from "../../application/state/turn-scope";
 import { firstThreadTitleContextFromThreadStreamItems } from "../../application/threads/title-context";
 
 export interface ThreadRenameEditorActionsHost {
-  stateStore: ChatStateStore;
+  sessionActor: ChatSessionActor;
   ensureConnected: () => Promise<void>;
   addSystemMessage: (text: string) => void;
   renameThread: ThreadMutationCommands["renameThread"];
@@ -29,11 +28,15 @@ export function createThreadRenameEditorActions(host: ThreadRenameEditorActionsH
     exclusive: true,
     state: {
       get: (threadId) => {
-        const state = host.stateStore.getState().ui.rename;
+        const state = host.sessionActor.getSnapshot().context.ui.rename;
         return state.kind !== "idle" && state.threadId === threadId ? state : undefined;
       },
-      replace: (threadId, state) => host.stateStore.dispatch({ type: "ui/rename-set", threadId, state }),
-      clear: () => host.stateStore.dispatch({ type: "ui/rename-set", threadId: null, state: undefined }),
+      replace: (threadId, state) => {
+        host.sessionActor.send({ type: "ui.rename-set", threadId, state });
+      },
+      clear: () => {
+        host.sessionActor.send({ type: "ui.rename-set", threadId: null, state: undefined });
+      },
     },
     initialDraft: (threadId) => {
       const thread = host.threadById(threadId);
@@ -51,12 +54,12 @@ export function createThreadRenameEditorActions(host: ThreadRenameEditorActionsH
 
   return {
     ...editor,
-    isEditing: () => host.stateStore.getState().ui.rename.kind !== "idle",
+    isEditing: () => host.sessionActor.getSnapshot().context.ui.rename.kind !== "idle",
   };
 }
 
-export function activeThreadRenameTitleContext(state: ChatState, threadId: string): ThreadTitleContext | null {
+export function activeThreadRenameTitleContext(state: ChatSessionSnapshot, threadId: string): ThreadTitleContext | null {
   return activeThreadId(state) === threadId
-    ? firstThreadTitleContextFromThreadStreamItems(threadStreamItems(chatThreadStreamViewState(state.threadStream, state.activeTurn)))
+    ? firstThreadTitleContextFromThreadStreamItems(threadStreamItems(state.context.threadStream))
     : null;
 }

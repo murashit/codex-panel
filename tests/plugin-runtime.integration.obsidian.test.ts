@@ -1,10 +1,10 @@
-import * as contextConnection from "../src/app-server/connection/context-connection";
 // @vitest-environment jsdom
 
 import * as obsidian from "obsidian";
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import type { AppServerClient } from "../src/app-server/connection/client";
 import type { ConnectionManagerHandlers } from "../src/app-server/connection/connection-manager";
+import * as contextConnection from "../src/app-server/connection/context-connection";
 import { VIEW_TYPE_CODEX_PANEL, VIEW_TYPE_CODEX_THREADS, VIEW_TYPE_CODEX_TURN_DIFF } from "../src/constants";
 import type { Thread } from "../src/domain/threads/model";
 import { sideChatDraft } from "../src/features/chat/application/threads/fork-draft";

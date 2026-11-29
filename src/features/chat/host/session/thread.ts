@@ -2,9 +2,8 @@ import { Notice } from "obsidian";
 import type { ThreadMutationCommands } from "../../../threads/workflows/thread-mutation-commands";
 import { recoverRolloutTokenUsage } from "../../app-server/mappers/rollout-token-usage";
 import type { ChatAppServerGateway } from "../../app-server/session-gateway";
-import type { ChatStateStore } from "../../application/state/store";
+import type { ChatSessionActor } from "../../application/state/actor";
 import { threadStreamItems } from "../../application/state/thread-stream";
-import { chatThreadStreamViewState } from "../../application/state/turn-scope";
 import { ThreadActivation } from "../../application/threads/activation";
 import { type ActiveThreadIdentitySync, createActiveThreadIdentitySync } from "../../application/threads/active-thread-identity-sync";
 import { type AutoTitleCoordinator, createAutoTitleCoordinator } from "../../application/threads/auto-title-coordinator";
@@ -34,7 +33,7 @@ interface SessionThreadStatus {
 
 interface SessionThreadHost {
   environment: ChatPanelEnvironment;
-  stateStore: ChatStateStore;
+  sessionActor: ChatSessionActor;
   threadStreamScrollBinding: {
     showLatest(): void;
   };
@@ -86,20 +85,20 @@ interface SessionThreadCommandsResult {
 
 export function createSessionThreadFoundation(host: SessionThreadHost, input: SessionThreadFoundationInput): SessionThreadFoundation {
   const { appServer, status } = input;
-  const { environment, stateStore } = host;
+  const { environment, sessionActor } = host;
   const threadMutations = environment.plugin.threadMutations;
   const autoTitleCoordinator = createAutoTitleCoordinator({
     threadById: (threadId) => environment.plugin.threadCatalog.activeThreadsSnapshot()?.find((item) => item.id === threadId),
     completedTurnTitleContext: (turnId, summary) => {
-      const state = stateStore.getState();
-      return completedTurnTitleContext(turnId, threadStreamItems(chatThreadStreamViewState(state.threadStream, state.activeTurn)), summary);
+      const state = sessionActor.getSnapshot();
+      return completedTurnTitleContext(turnId, threadStreamItems(state.context.threadStream), summary);
     },
     submitTitleWork: (threadId, context) => {
       environment.plugin.threadAutoTitleWork.submit(threadId, context);
     },
   });
   const history = new HistoryController({
-    stateStore,
+    sessionActor,
     source: appServer.threadHistory,
     addSystemMessage: status.addSystemMessage,
     showLatestPageAtBottom: () => {
@@ -119,13 +118,13 @@ export function createSessionThreadFoundation(host: SessionThreadHost, input: Se
 export function createSessionThreadFeatures(host: SessionThreadHost, input: SessionThreadFeaturesInput): SessionThreadFeatures {
   const { appServer, ensureConnected, status, threadStart, foundation, notifyActiveThreadIdentityChanged } = input;
   const rename = createThreadRenameEditorActions({
-    stateStore: host.stateStore,
+    sessionActor: host.sessionActor,
     threadById: (threadId) => host.environment.plugin.threadCatalog.activeThreadsSnapshot()?.find((item) => item.id === threadId),
     ensureConnected,
     addSystemMessage: status.addSystemMessage,
     renameThread: foundation.threadMutations.renameThread,
     resolveThreadTitleContext: async (threadId) =>
-      activeThreadRenameTitleContext(host.stateStore.getState(), threadId) ??
+      activeThreadRenameTitleContext(host.sessionActor.getSnapshot(), threadId) ??
       host.environment.plugin.threadTitlePort.persistedContext(threadId),
     generateThreadTitle: (context, signal) => host.environment.plugin.threadTitlePort.generateTitle(context, signal),
   });
@@ -145,7 +144,7 @@ export function createSessionThreadFeatures(host: SessionThreadHost, input: Sess
     withThreadActivation: input.withThreadActivation,
   });
   const goals = createGoalCommands({
-    stateStore: host.stateStore,
+    sessionActor: host.sessionActor,
     effects: appServer.threadGoal,
     goalQueries: host.environment.plugin.threadGoalQueries,
     ensureConnected: async () => {
@@ -172,9 +171,9 @@ export function createSessionThreadFeatures(host: SessionThreadHost, input: Sess
 
 export function createSessionThreadCommands(host: SessionThreadHost, input: SessionThreadCommandInput): SessionThreadCommandsResult {
   const { appServer, ensureConnected, status, composerController, foundation, features } = input;
-  const { environment, stateStore } = host;
+  const { environment, sessionActor } = host;
   const threadCommandsHost: ThreadCommandsHost = {
-    stateStore,
+    sessionActor,
     mutations: {
       renameThread: (threadId, value) => foundation.threadMutations.renameThread(threadId, value),
       setThreadPinned: (threadId, isPinned) => foundation.threadMutations.setThreadPinned(threadId, isPinned),
@@ -204,11 +203,11 @@ export function createSessionThreadCommands(host: SessionThreadHost, input: Sess
   };
   const commands = createThreadCommands(threadCommandsHost);
   const toolbarPanelActions = createToolbarPanelActions({
-    stateStore,
+    sessionActor,
     threadCommands: commands,
   });
   const navigation = createThreadNavigationCommands({
-    stateStore,
+    sessionActor,
     identity: features.identity,
     closeForThreadSelection: () => {
       toolbarPanelActions.closeForThreadSelection();
@@ -243,7 +242,7 @@ function createSessionThreadLifecycle(
   };
   const activation = new ThreadActivation({
     withThreadActivation: input.withThreadActivation,
-    stateStore: host.stateStore,
+    sessionActor: host.sessionActor,
     effects: appServer.threadResume,
     ensureConnected: async () => {
       await ensureConnected();
@@ -261,7 +260,7 @@ function createSessionThreadLifecycle(
       recoverRolloutTokenUsage(path, (filePath, options) => appServer.readFileBase64(filePath, options)),
   });
   const identity = createActiveThreadIdentitySync({
-    stateStore: host.stateStore,
+    sessionActor: host.sessionActor,
     invalidateThreadWork,
     resetThreadTurnPresence,
     notifyActiveThreadIdentityChanged,

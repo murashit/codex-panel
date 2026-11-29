@@ -27,15 +27,15 @@ export interface ChatSubagentActivityState {
 }
 
 export type SubagentActivityAction =
-  | { type: "subagent-activity/tracked"; threadId: string; parentTurnId: string }
+  | { type: "subagent-activity.tracked"; threadId: string; parentTurnId: string }
   | {
-      type: "subagent-activity/coordination-observed";
+      type: "subagent-activity.coordination-observed";
       threadId: string;
       parentTurnId: string;
       agentLabel: string | null;
       coordinationUpdate: Exclude<AgentCoordinationUpdate, "snapshot">;
     }
-  | { type: "subagent-activity/runtime-fact"; threadId: string; fact: TurnRuntimeFact };
+  | { type: "subagent-activity.runtime-fact"; threadId: string; fact: TurnRuntimeFact };
 
 export function initialSubagentActivityState(): ChatSubagentActivityState {
   return { byThreadId: new Map() };
@@ -43,18 +43,18 @@ export function initialSubagentActivityState(): ChatSubagentActivityState {
 
 export function reduceSubagentActivitySlice(state: ChatSubagentActivityState, action: SubagentActivityAction): ChatSubagentActivityState {
   switch (action.type) {
-    case "subagent-activity/tracked":
+    case "subagent-activity.tracked":
       return trackSubagent(state, action.threadId);
-    case "subagent-activity/coordination-observed":
+    case "subagent-activity.coordination-observed":
       return observeCoordinationUpdate(state, action.threadId, action.agentLabel, action.coordinationUpdate);
-    case "subagent-activity/runtime-fact":
+    case "subagent-activity.runtime-fact":
       return reduceChildRuntimeFact(state, action.threadId, action.fact);
   }
 }
 
 function reduceChildRuntimeFact(state: ChatSubagentActivityState, threadId: string, fact: TurnRuntimeFact): ChatSubagentActivityState {
   switch (fact.type) {
-    case "turnStarted":
+    case "turn.started":
       return updateTrackedEntry(state, threadId, (entry) => ({
         ...entry,
         childTurnId: fact.turnId,
@@ -75,21 +75,21 @@ function reduceChildRuntimeFact(state: ChatSubagentActivityState, threadId: stri
     case "autoReviewUpdated":
     case "reviewWarning":
       return observeItem(state, threadId, fact.item, true);
-    case "assistantDelta":
+    case "thread-stream.assistant-delta-appended":
       return updateCurrentTurnEntry(state, threadId, fact.turnId, (entry) => ({
         ...entry,
         childTurnId: fact.turnId,
         latestItem: appendAssistantStreamingDelta(entry.latestItem, fact.itemId, fact.turnId, fact.delta),
         statusPreview: null,
       }));
-    case "planDelta":
+    case "thread-stream.plan-delta-appended":
       return updateCurrentTurnEntry(state, threadId, fact.turnId, (entry) => ({
         ...entry,
         childTurnId: fact.turnId,
         latestItem: appendPlanStreamingDelta(entry.latestItem, fact.itemId, fact.turnId, fact.delta),
         statusPreview: null,
       }));
-    case "textDelta":
+    case "thread-stream.item-text-appended":
       if (fact.source === "body") return state;
       return updateCurrentTurnEntry(state, threadId, fact.turnId, (entry) => ({
         ...entry,
@@ -97,33 +97,33 @@ function reduceChildRuntimeFact(state: ChatSubagentActivityState, threadId: stri
         latestItem: appendTextStreamingDelta(entry.latestItem, fact.itemId, fact.turnId, fact.label, fact.delta, fact.kind),
         statusPreview: null,
       }));
-    case "toolOutputDelta":
+    case "thread-stream.tool-output-appended":
       return updateCurrentTurnEntry(state, threadId, fact.turnId, (entry) => ({
         ...entry,
         childTurnId: fact.turnId,
         latestItem: appendToolOutputStreamingDelta(entry.latestItem, fact.itemId, fact.turnId, fact.delta, fact.fallbackLabel),
         statusPreview: null,
       }));
-    case "authRecoveryUpdated":
+    case "auth-recovery.updated":
       return updateCurrentTurnEntry(state, threadId, fact.turnId, (entry) => ({
         ...entry,
         childTurnId: fact.turnId,
         statusPreview: fact.progress.message,
       }));
-    case "turnCompleted":
+    case "turn.completed":
       return updateCurrentTurnEntry(state, threadId, fact.turnId, (entry) => ({
         ...entry,
         childTurnId: fact.turnId,
-        latestItem: latestDisplayableItem(fact.completedItems) ?? entry.latestItem,
+        latestItem: latestDisplayableItem(fact.turnItems) ?? entry.latestItem,
         liveness: "stopped",
         outcome: fact.outcome === "completed" || fact.outcome === "failed" ? fact.outcome : null,
         statusPreview: null,
       }));
-    case "userMessageObserved":
-    case "itemOutputDelta":
-    case "turnDiffUpdated":
-    case "requestResolved":
-    case "systemNotice":
+    case "thread-stream.user-message-observed":
+    case "thread-stream.item-output-appended":
+    case "thread-stream.turn-diff-updated":
+    case "request.resolved":
+    case "thread-stream.system-item-added":
       return state;
   }
 }

@@ -1,11 +1,15 @@
+import type { SnapshotFrom } from "xstate";
 import type { ServerInitialization } from "../../../../domain/runtime/metadata";
 import type { ThreadTokenUsage } from "../../../../domain/runtime/usage";
 import type { Thread, ThreadReadReceipt } from "../../../../domain/threads/model";
 import { type ChatRuntimeState, initialChatRuntimeState } from "../../domain/runtime/state";
 import { type ChatRequestState, initialChatRequestState } from "../pending-requests/state";
+import type { SubmissionInput } from "../submission/input-claim";
 import type { ForkDraft, ForkReplacement } from "../threads/fork-draft";
+import type { ChatTurnLifecycleState } from "../turns/turn-state";
 import { type ChatComposerState, initialComposerState } from "./composer";
-import type { ChatPendingSubmissionState } from "./pending-submission";
+import type { SubmissionSnapshot } from "./pending-submission";
+import type { sessionMachine } from "./session-machine";
 import { type ChatThreadStreamState, initialChatThreadStreamState } from "./thread-stream";
 import { type ChatActiveTurnState, initialChatActiveTurnState } from "./turn-scope";
 import { type ChatUiState, initialUiState } from "./ui";
@@ -33,44 +37,57 @@ export interface ChatActiveThreadState {
   readonly provenance: Thread["provenance"] | null;
 }
 
-export type ChatPanelThreadState =
-  | { readonly kind: "fork-draft"; readonly draft: ForkDraft; readonly operation?: "creating" | "cancelling" }
-  | { readonly kind: "empty"; readonly ephemeral?: boolean; readonly operation?: "creating" }
-  | {
-      readonly kind: "awaiting-resume";
-      readonly forkReplacement?: ForkReplacement;
-      readonly threadId: string;
-      readonly fallbackTitle: string | null;
-      readonly provenance: Thread["provenance"] | null;
-    }
-  | { readonly kind: "active"; readonly thread: ChatActiveThreadState; readonly forkReplacement?: ForkReplacement };
-
 export type ActiveThreadLifetime =
   | { readonly kind: "persistent" }
   | { readonly kind: "ephemeral"; readonly mode: "ordinary" }
   | { readonly kind: "ephemeral"; readonly mode: "side-chat"; readonly sourceThreadId: string; readonly sourceThreadTitle: string | null };
 
-interface ChatStateShape {
+export interface ThreadResumeActivation {
+  hydrate(): Promise<boolean>;
+}
+export interface LoadingResume {
+  readonly phase: "loading";
+  readonly id: symbol;
+  readonly threadId: string;
+  readonly adoption: Promise<ThreadResumeActivation | null>;
+}
+type ResumeAttempt = LoadingResume | { readonly phase: "settled"; readonly id: symbol; readonly threadId: string };
+
+interface SessionContextShape {
+  resumeAttempt: ResumeAttempt | null;
+  inputClaim: SubmissionInput | null;
+  panel:
+    | { readonly ephemeral?: boolean }
+    | { readonly draft: ForkDraft }
+    | { readonly thread: ChatActiveThreadState; readonly forkReplacement?: ForkReplacement }
+    | {
+        readonly threadId: string;
+        readonly fallbackTitle: string | null;
+        readonly provenance: Thread["provenance"] | null;
+        readonly forkReplacement?: ForkReplacement;
+      };
   connection: ChatConnectionState;
-  panelThread: ChatPanelThreadState;
   panelTargetRevision: number;
   newConversationEphemeralDefault: boolean;
   threadReadReceipt: ThreadReadReceipt | null;
   runtime: ChatRuntimeState;
   activeTurn: ChatActiveTurnState;
   threadStream: ChatThreadStreamState;
-  pendingSubmission: ChatPendingSubmissionState | null;
+  pendingSubmission: SubmissionSnapshot | null;
   requests: ChatRequestState;
   composer: ChatComposerState;
   ui: ChatUiState;
 }
 
-export type ChatState = DeepReadonly<ChatStateShape>;
+export type SessionContext = DeepReadonly<SessionContextShape>;
+export type ChatSessionSnapshot = SnapshotFrom<typeof sessionMachine>;
 
-export function createChatState(): ChatState {
+export function initialSessionContext(): SessionContext {
   return {
-    connection: initialConnectionState(),
-    panelThread: initialPanelThreadState(),
+    inputClaim: null,
+    resumeAttempt: null,
+    panel: {},
+    connection: { phase: { kind: "idle" }, statusText: "Idle", initializeResponse: null },
     panelTargetRevision: 0,
     newConversationEphemeralDefault: false,
     threadReadReceipt: null,
@@ -84,101 +101,92 @@ export function createChatState(): ChatState {
   };
 }
 
-function initialConnectionState(): ChatConnectionState {
-  return {
-    phase: { kind: "idle" },
-    statusText: "Idle",
-    initializeResponse: null,
-  };
+export function dataThreadId({ panel }: SessionContext) {
+  return "thread" in panel ? panel.thread.id : "threadId" in panel ? panel.threadId : null;
 }
-
-export function initialPanelThreadState(): ChatPanelThreadState {
-  return { kind: "empty" };
+export function panelThreadId(state: ChatSessionSnapshot): string | null {
+  return dataThreadId(state.context);
 }
-
-export function createAwaitingResumeThreadState(
-  threadId: string,
-  fallbackTitle: string | null,
-  provenance: Thread["provenance"] | null = null,
-): ChatPanelThreadState {
-  return {
-    kind: "awaiting-resume",
-    threadId,
-    fallbackTitle,
-    provenance,
-  };
+export function activeThreadState({ context: { panel: details } }: ChatSessionSnapshot) {
+  return "thread" in details ? details.thread : null;
 }
-
-export function panelThreadIdForState(panelThread: ChatPanelThreadState): string | null {
-  if (panelThread.kind === "awaiting-resume") return panelThread.threadId;
-  return panelThread.kind === "active" ? panelThread.thread.id : null;
-}
-
-export function panelThreadId(state: ChatState): string | null {
-  return panelThreadIdForState(state.panelThread);
-}
-
-export function activeThreadId(state: ChatState): string | null {
+export function activeThreadId(state: ChatSessionSnapshot) {
   return activeThreadState(state)?.id ?? null;
 }
-
-export function activeThreadState(state: ChatState): DeepReadonly<ChatActiveThreadState> | null {
-  return state.panelThread.kind === "active" ? state.panelThread.thread : null;
+export function forkDraft({ context: { panel: details } }: ChatSessionSnapshot) {
+  return "draft" in details ? details.draft : null;
 }
-
-export function newConversationEphemeral(state: ChatState): boolean {
-  return state.panelThread.kind === "empty" ? (state.panelThread.ephemeral ?? state.newConversationEphemeralDefault) : false;
+export function newConversationEphemeral(state: ChatSessionSnapshot) {
+  const { panel: details } = state.context;
+  return (
+    state.matches("empty") && (("ephemeral" in details ? details.ephemeral : undefined) ?? state.context.newConversationEphemeralDefault)
+  );
 }
-
 export function isSideChatLifetime(
   lifetime: ActiveThreadLifetime | null | undefined,
 ): lifetime is Extract<ActiveThreadLifetime, { mode: "side-chat" }> {
   return lifetime?.kind === "ephemeral" && lifetime.mode === "side-chat";
 }
 
-export function awaitingResumeThreadState(state: ChatState): Extract<ChatState["panelThread"], { kind: "awaiting-resume" }> | null {
-  return state.panelThread.kind === "awaiting-resume" ? state.panelThread : null;
+export function awaitingResumeThreadState({ context: { panel: details } }: ChatSessionSnapshot) {
+  return "threadId" in details ? details : null;
 }
-
-export function pendingForkReplacement(state: ChatState): ForkReplacement | undefined {
-  const panel = state.panelThread;
-  if (panel.kind === "fork-draft") return panel.draft.kind === "persistent" ? panel.draft.replacement : undefined;
-  return panel.kind === "empty" ? undefined : panel.forkReplacement;
+export function pendingForkReplacement({ context: { panel: details } }: ChatSessionSnapshot): ForkReplacement | undefined {
+  return "draft" in details && details.draft.kind === "persistent"
+    ? details.draft.replacement
+    : "forkReplacement" in details
+      ? details.forkReplacement
+      : undefined;
 }
-
-export function panelThreadProvenance(state: ChatState): ChatActiveThreadState["provenance"] {
-  if (state.panelThread.kind === "active") return state.panelThread.thread.provenance;
-  return state.panelThread.kind === "awaiting-resume" ? state.panelThread.provenance : null;
+export function panelThreadProvenance(state: ChatSessionSnapshot) {
+  return activeThreadState(state)?.provenance ?? awaitingResumeThreadState(state)?.provenance ?? null;
 }
-
-type DeepReadonly<T> = T extends (...args: never[]) => unknown
+type DeepReadonly<T> = T extends ChatTurnLifecycleState | SubmissionSnapshot | SubmissionInput | ResumeAttempt
   ? T
-  : T extends ReadonlyMap<infer Key, infer Value>
-    ? ReadonlyMap<DeepReadonly<Key>, DeepReadonly<Value>>
-    : T extends ReadonlySet<infer Value>
-      ? ReadonlySet<DeepReadonly<Value>>
-      : T extends readonly unknown[]
-        ? { readonly [Index in keyof T]: DeepReadonly<T[Index]> }
-        : T extends object
-          ? { readonly [Key in keyof T]: DeepReadonly<T[Key]> }
-          : T;
+  : T extends (...args: never[]) => unknown
+    ? T
+    : T extends ReadonlyMap<infer Key, infer Value>
+      ? ReadonlyMap<DeepReadonly<Key>, DeepReadonly<Value>>
+      : T extends ReadonlySet<infer Value>
+        ? ReadonlySet<DeepReadonly<Value>>
+        : T extends readonly unknown[]
+          ? { readonly [Index in keyof T]: DeepReadonly<T[Index]> }
+          : T extends object
+            ? { readonly [Key in keyof T]: DeepReadonly<T[Key]> }
+            : T;
 
 export interface PanelTargetLease {
   readonly revision: number;
   readonly threadId: string | null;
 }
 
-export function capturePanelTargetLease(state: ChatState): PanelTargetLease {
+export function capturePanelTargetLease(state: ChatSessionSnapshot): PanelTargetLease {
   return {
-    revision: state.panelTargetRevision,
+    revision: state.context.panelTargetRevision,
     threadId: panelThreadId(state) || null,
   };
 }
 
-export function panelTargetLeaseIsCurrent(state: ChatState, lease: PanelTargetLease): boolean {
+export function panelTargetLeaseIsCurrent(state: ChatSessionSnapshot, lease: PanelTargetLease): boolean {
   // Server ID assignment materializes the same local conversation. Explicit
   // navigation increments the revision, including a round trip to the same ID.
-  return state.panelTargetRevision === lease.revision;
+  return state.context.panelTargetRevision === lease.revision;
+}
+
+export interface ActiveThreadTarget extends PanelTargetLease {
+  readonly threadId: string;
+}
+
+export function resumedTarget(previous: PanelTargetLease, threadId: string): ActiveThreadTarget {
+  return { threadId, revision: previous.threadId === threadId ? previous.revision : previous.revision + 1 };
+}
+
+export function contextHasActiveTarget(context: SessionContext, target: ActiveThreadTarget): boolean {
+  return context.panelTargetRevision === target.revision && "thread" in context.panel && context.panel.thread.id === target.threadId;
+}
+
+export function activeThreadTargetIsCurrent(state: ChatSessionSnapshot, target: ActiveThreadTarget): boolean {
+  return contextHasActiveTarget(state.context, target);
 }
 
 export function panelTargetLeasesMatch(left: PanelTargetLease, right: PanelTargetLease): boolean {

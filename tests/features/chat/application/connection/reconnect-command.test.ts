@@ -4,19 +4,19 @@ import {
   type ChatReconnectCommandHost,
   createReconnectPanelCommand,
 } from "../../../../../src/features/chat/application/connection/reconnect-command";
-import { activeThreadId, createChatState } from "../../../../../src/features/chat/application/state/model";
-import { createChatStateStore } from "../../../../../src/features/chat/application/state/store";
-import type { ActiveThreadResumedAction } from "../../../../../src/features/chat/application/state/transition-actions";
+import { createChatSessionActor } from "../../../../../src/features/chat/application/state/actor";
+import type { ActiveThreadResumedAction } from "../../../../../src/features/chat/application/state/events";
+import { activeThreadId } from "../../../../../src/features/chat/application/state/model";
 import { deferred } from "../../../../support/async";
 import { panelThreadFixture } from "../../../../support/panel-thread";
-import { threadActivationFixture } from "../../../../support/thread-activation";
+import { resumedThreadFixture } from "../../support/activation-event";
 
 function createHost(overrides: Partial<ChatReconnectCommandHost> = {}) {
-  const stateStore = createChatStateStore(createChatState());
-  stateStore.dispatch({ type: "ui/panel-set", panel: "history" });
-  resumeActiveThread(stateStore);
-  stateStore.dispatch({
-    type: "request/user-input-queued",
+  const sessionActor = createChatSessionActor();
+  sessionActor.send({ type: "ui.panel-set", panel: "history" });
+  resumeActiveThread(sessionActor);
+  sessionActor.send({
+    type: "request.user-input-queued",
     input: {
       requestId: 7,
       autoResolutionAtMs: null,
@@ -28,13 +28,13 @@ function createHost(overrides: Partial<ChatReconnectCommandHost> = {}) {
     },
   });
   const host: ChatReconnectCommandHost = {
-    stateStore,
+    sessionActor,
     resetConnectionScope: vi.fn(),
     setStatus: vi.fn(),
     ensureConnected: vi.fn().mockResolvedValue(undefined),
     isConnected: vi.fn(() => true),
     resumeThread: vi.fn(async (threadId: string) => {
-      resumeActiveThread(stateStore, { thread: threadFixture({ id: threadId }) });
+      resumeActiveThread(sessionActor, { thread: threadFixture({ id: threadId }) });
       return {
         hydrate: vi.fn().mockResolvedValue(true),
       };
@@ -42,19 +42,19 @@ function createHost(overrides: Partial<ChatReconnectCommandHost> = {}) {
     addSystemMessage: vi.fn(),
     ...overrides,
   };
-  return { host, stateStore, reconnect: createReconnectPanelCommand(host) };
+  return { host, sessionActor, reconnect: createReconnectPanelCommand(host) };
 }
 
 describe("createReconnectPanelCommand", () => {
   it("resets local connection work before reconnecting without owning shared thread projections", async () => {
-    const { host, stateStore, reconnect } = createHost();
+    const { host, sessionActor, reconnect } = createHost();
 
     await expect(reconnect()).resolves.toBe(true);
 
-    expect(stateStore.getState().ui.toolbarPanel).toBeNull();
+    expect(sessionActor.getSnapshot().context.ui.toolbarPanel).toBeNull();
     expect(host.resetConnectionScope).toHaveBeenCalledOnce();
     expect(host.setStatus).toHaveBeenCalledWith("Reconnecting...", { kind: "connecting" });
-    expect(stateStore.getState().requests.pendingUserInputs).toEqual([]);
+    expect(sessionActor.getSnapshot().context.requests.pendingUserInputs).toEqual([]);
     expect(host.ensureConnected).toHaveBeenCalledOnce();
     expect(host.resumeThread).toHaveBeenCalledWith("thread");
   });
@@ -82,11 +82,11 @@ describe("createReconnectPanelCommand", () => {
       }),
     },
   ] as const)("resumes the same $label thread after an unexpected exit", async ({ thread }) => {
-    const { host, stateStore, reconnect } = createHost();
-    resumeActiveThread(stateStore, { thread, lifetime: { kind: "persistent" } });
-    stateStore.dispatch({ type: "connection/scoped-cleared" });
-    expect(stateStore.getState().panelThread).toEqual({
-      kind: "awaiting-resume",
+    const { host, sessionActor, reconnect } = createHost();
+    resumeActiveThread(sessionActor, { thread, lifetime: { kind: "persistent" } });
+    sessionActor.send({ type: "connection.scoped-cleared" });
+    expect(sessionActor.getSnapshot().matches("awaiting-resume")).toBe(true);
+    expect(sessionActor.getSnapshot().context.panel).toEqual({
       threadId: thread.id,
       fallbackTitle: thread.name,
       provenance: thread.provenance,
@@ -97,19 +97,19 @@ describe("createReconnectPanelCommand", () => {
 
     expect(beforeTargetReset).not.toHaveBeenCalled();
     expect(host.resumeThread).toHaveBeenCalledWith(thread.id);
-    expect(activeThreadId(stateStore.getState())).toBe(thread.id);
+    expect(activeThreadId(sessionActor.getSnapshot())).toBe(thread.id);
   });
 
   it("does not resume an ephemeral thread after an unexpected exit", async () => {
-    const { host, stateStore, reconnect } = createHost();
+    const { host, sessionActor, reconnect } = createHost();
     const beforeTargetReset = vi.fn();
-    resumeSideThread(stateStore);
+    resumeSideThread(sessionActor);
 
     await reconnect({ beforeTargetReset });
 
     expect(host.resumeThread).not.toHaveBeenCalled();
     expect(beforeTargetReset).toHaveBeenCalledOnce();
-    expect(stateStore.getState().panelThread).toEqual({ kind: "empty" });
+    expect(sessionActor.getSnapshot().matches("empty")).toBe(true);
   });
 
   it("reports resume failures after reconnecting", async () => {
@@ -146,13 +146,13 @@ describe("createReconnectPanelCommand", () => {
 
   it("does not resume the old target after navigation while reconnecting", async () => {
     const connecting = deferred<void>();
-    const { host, stateStore, reconnect } = createHost({
+    const { host, sessionActor, reconnect } = createHost({
       ensureConnected: vi.fn(() => connecting.promise),
     });
 
     const operation = reconnect();
     await vi.waitFor(() => expect(host.ensureConnected).toHaveBeenCalledOnce());
-    stateStore.dispatch({ type: "active-thread/cleared" });
+    sessionActor.send({ type: "active-thread.cleared" });
     connecting.resolve();
 
     await expect(operation).resolves.toBe(false);
@@ -161,18 +161,16 @@ describe("createReconnectPanelCommand", () => {
 });
 
 function resumeActiveThread(
-  stateStore: ReturnType<typeof createChatStateStore>,
+  sessionActor: ReturnType<typeof createChatSessionActor>,
   options: { thread?: Thread; lifetime?: ActiveThreadResumedAction["lifetime"] } = {},
 ): void {
-  stateStore.dispatch({
-    ...threadActivationFixture(options.thread ?? threadFixture()),
-    type: "active-thread/resumed",
-    ...(options.lifetime ? { lifetime: options.lifetime } : {}),
-  });
+  sessionActor.send(
+    resumedThreadFixture(options.thread ?? threadFixture(), { ...(options.lifetime ? { lifetime: options.lifetime } : {}) }),
+  );
 }
 
-function resumeSideThread(stateStore: ReturnType<typeof createChatStateStore>): void {
-  resumeActiveThread(stateStore, {
+function resumeSideThread(sessionActor: ReturnType<typeof createChatSessionActor>): void {
+  resumeActiveThread(sessionActor, {
     thread: threadFixture({ id: "side-thread", preview: "Side chat" }),
     lifetime: { kind: "ephemeral", mode: "side-chat", sourceThreadId: "source", sourceThreadTitle: "Source" },
   });

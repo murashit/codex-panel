@@ -5,8 +5,8 @@ import { describe, expect, it, vi } from "vitest";
 import { diagnosticProbeOk } from "../../../../../src/domain/runtime/diagnostics";
 import type { SharedServerMetadataResourceFor } from "../../../../../src/domain/runtime/metadata";
 import type { McpServerRegistration } from "../../../../../src/domain/runtime/tool-inventory";
-import { createChatStateStore } from "../../../../../src/features/chat/application/state/store";
-import { resumedThreadAction } from "../../../../../src/features/chat/application/state/transition-actions";
+import { createChatSessionActor } from "../../../../../src/features/chat/application/state/actor";
+import { resumedThreadAction } from "../../../../../src/features/chat/application/state/events";
 import { projectChatPanelComposer } from "../../../../../src/features/chat/host/composer/view-projection";
 import { createThreadRenameEditorActions } from "../../../../../src/features/chat/host/session/rename-editor";
 import {
@@ -24,6 +24,7 @@ import { mcpFormRequestFixture } from "../../../../support/server-requests";
 import { threadActivationFixture } from "../../../../support/thread-activation";
 import { observeNoThreadActivity, threadListActivityFixture } from "../../../../support/thread-mutations";
 import { composerPropsFixture } from "../../support/composer-shell";
+import { userDialogueFixture } from "../../support/dialogue";
 import { pendingRequestFixture } from "../../support/pending-requests";
 import { chatSharedSourcesFixture } from "../../support/shared-sources";
 import { threadStreamDependenciesFixture } from "../../support/thread-stream-dependencies";
@@ -34,7 +35,7 @@ installObsidianDomShims();
 describe("ChatPanelShell", () => {
   it("labels form and URL requests only from matching registrations in the active thread", async () => {
     const fixture = pendingRequestFixture();
-    const store = fixture.stateStore;
+    const store = fixture.sessionActor;
     const props = shellProps(store);
     props.showToolbar = false;
     const listeners = new Map<string, (registrations: readonly McpServerRegistration[] | null) => void>();
@@ -47,13 +48,13 @@ describe("ChatPanelShell", () => {
     const plain = "MCP request from notes";
     const scoped = "MCP request from notes (work)";
     const receive = (threadId: string) => {
-      store.dispatch(
+      store.send(
         resumedThreadAction({
           response: threadActivationFixture(panelThreadFixture({ id: threadId })),
-          items: [{ id: "prompt", kind: "dialogue", role: "user", dialogueKind: "user", text: "Check registrations" }],
+          items: [userDialogueFixture("prompt", "Check registrations")],
         }),
       );
-      store.dispatch({ type: "connection/status-set", statusText: "Connected", phase: { kind: "connected" } });
+      store.send({ type: "connection.status-set", statusText: "Connected", phase: { kind: "connected" } });
       fixture.receive(
         mcpFormRequestFixture(
           1,
@@ -117,8 +118,8 @@ describe("ChatPanelShell", () => {
   });
 
   it("updates rendered model choices and usage limits from shared resource publications", async () => {
-    const store = createChatStateStore();
-    store.dispatch({ type: "ui/panel-set", panel: "status-panel" });
+    const store = createChatSessionActor();
+    store.send({ type: "ui.panel-set", panel: "status-panel" });
     const container = document.body.appendChild(document.createElement("div"));
     const props = shellProps(store);
     const modelListeners = new Set<(resource: SharedServerMetadataResourceFor<"models">) => void>();
@@ -186,7 +187,7 @@ describe("ChatPanelShell", () => {
     }
   });
   it("updates shell components from the state store", async () => {
-    const store = createChatStateStore();
+    const store = createChatSessionActor();
     const container = document.createElement("div");
     document.body.appendChild(container);
 
@@ -196,9 +197,9 @@ describe("ChatPanelShell", () => {
     });
 
     await act(async () => {
-      store.dispatch({ type: "composer/draft-set", draft: "ready", clearSuggestions: true });
-      store.dispatch({
-        type: "thread-stream/system-item-added",
+      store.send({ type: "composer.draft-set", draft: "ready", clearSuggestions: true });
+      store.send({
+        type: "thread-stream.system-item-added",
         item: { id: "system-1", kind: "system", role: "system", text: "Model set." },
       });
       await settleShellEffects();
@@ -213,8 +214,8 @@ describe("ChatPanelShell", () => {
   });
 
   it("removes and restores the toolbar without losing composer or thread viewport state", async () => {
-    const store = createChatStateStore();
-    store.dispatch({ type: "composer/draft-set", draft: "toolbar continuity" });
+    const store = createChatSessionActor();
+    store.send({ type: "composer.draft-set", draft: "toolbar continuity" });
     const container = document.createElement("div");
     document.body.appendChild(container);
     const parts = shellParts();
@@ -250,8 +251,8 @@ describe("ChatPanelShell", () => {
     }
     await renderToolbar(true);
     await act(async () => {
-      store.dispatch({ type: "ui/panel-set", panel: "history" });
-      store.dispatch({ type: "ui/goal-editor-started", threadId: null, objective: "A goal", tokenBudget: null });
+      store.send({ type: "ui.panel-set", panel: "history" });
+      store.send({ type: "ui.goal-editor-started", threadId: null, objective: "A goal", tokenBudget: null });
       await settleShellEffects();
     });
     const toolbar = container.querySelector(".codex-panel__toolbar");
@@ -267,10 +268,10 @@ describe("ChatPanelShell", () => {
   });
 
   it("uses the archive preference and forwards header confirmation choices for the current thread", async () => {
-    const store = createChatStateStore();
+    const store = createChatSessionActor();
     const thread = panelThreadFixture({ id: "thread", name: "Thread" });
-    store.dispatch(resumedThreadAction({ response: threadActivationFixture(thread) }));
-    store.dispatch({ type: "ui/panel-set", panel: "history" });
+    store.send(resumedThreadAction({ response: threadActivationFixture(thread) }));
+    store.send({ type: "ui.panel-set", panel: "history" });
     const container = document.body.appendChild(document.createElement("div"));
     let saveMarkdown = true;
     const parts = shellParts({ archiveExportEnabled: () => saveMarkdown });
@@ -285,7 +286,7 @@ describe("ChatPanelShell", () => {
       reconnectCommand: vi.fn(),
       threadCommands,
       goals: {} as never,
-      toolbarPanel: createToolbarPanelActions({ stateStore: store, threadCommands }),
+      toolbarPanel: createToolbarPanelActions({ sessionActor: store, threadCommands }),
       navigation: {} as never,
       loadMoreThreads: async () => undefined,
       openSideChat: vi.fn(),
@@ -341,7 +342,7 @@ describe("ChatPanelShell", () => {
       expect(header?.querySelector(".codex-panel__archive-default")?.getAttribute("aria-label")).toBe("Archive thread without saving");
       composer(container).focus();
       await act(async () => {
-        store.dispatch({ type: "ui/archive-confirm-set", threadId: null });
+        store.send({ type: "ui.archive-confirm-set", threadId: null });
         activity.publish(["thread"]);
         await settleShellEffects();
       });
@@ -367,14 +368,14 @@ describe("ChatPanelShell", () => {
   });
 
   it("keeps one focused rename editor at the initiating surface through a failed save", async () => {
-    const store = createChatStateStore();
+    const store = createChatSessionActor();
     const thread = panelThreadFixture({ id: "current", name: "Current" });
     const other = panelThreadFixture({ id: "other", name: "Other" });
-    store.dispatch(resumedThreadAction({ response: threadActivationFixture(thread) }));
-    store.dispatch({ type: "ui/panel-set", panel: "history" });
+    store.send(resumedThreadAction({ response: threadActivationFixture(thread) }));
+    store.send({ type: "ui.panel-set", panel: "history" });
     let saving!: Deferred<boolean>;
     const rename = createThreadRenameEditorActions({
-      stateStore: store,
+      sessionActor: store,
       threadById: (id) => (id === thread.id ? thread : id === other.id ? other : undefined),
       ensureConnected: async () => undefined,
       addSystemMessage: vi.fn(),
@@ -396,7 +397,7 @@ describe("ChatPanelShell", () => {
       reconnectCommand: vi.fn(),
       threadCommands: {} as never,
       goals: {} as never,
-      toolbarPanel: createToolbarPanelActions({ stateStore: store, threadCommands: {} as never }),
+      toolbarPanel: createToolbarPanelActions({ sessionActor: store, threadCommands: {} as never }),
       navigation: {} as never,
       loadMoreThreads: async () => undefined,
       openSideChat: vi.fn(),
@@ -452,7 +453,7 @@ describe("ChatPanelShell", () => {
       expect(document.activeElement).toBe(header?.querySelector("input"));
       await act(async () => {
         rename.cancel(thread.id);
-        store.dispatch({ type: "ui/panel-set", panel: "history" });
+        store.send({ type: "ui.panel-set", panel: "history" });
         rename.start(other.id);
         await settleShellEffects();
       });
@@ -498,14 +499,14 @@ describe("ChatPanelShell", () => {
   });
 
   it("keeps history open when the rename editor declines a header request", async () => {
-    const store = createChatStateStore();
+    const store = createChatSessionActor();
     const thread = panelThreadFixture({ id: "thread", name: "Thread" });
-    store.dispatch(resumedThreadAction({ response: threadActivationFixture(thread) }));
-    store.dispatch({ type: "ui/panel-set", panel: "history" });
+    store.send(resumedThreadAction({ response: threadActivationFixture(thread) }));
+    store.send({ type: "ui.panel-set", panel: "history" });
     const parts = shellParts();
     parts.toolbar.actions.threads.rename.start = vi.fn(() => false);
     parts.toolbar.actions.primary.toggleHistory = createToolbarPanelActions({
-      stateStore: store,
+      sessionActor: store,
       threadCommands: {} as never,
     }).toggleHistory;
     const container = document.body.appendChild(document.createElement("div"));
@@ -520,7 +521,7 @@ describe("ChatPanelShell", () => {
       });
       expect(parts.toolbar.actions.threads.rename.start).toHaveBeenCalledWith("thread");
       expect(container.querySelector('[data-codex-panel-toolbar-panel="history"]')).not.toBeNull();
-      expect(store.getState().ui.toolbarPanel).toBe("history");
+      expect(store.getSnapshot().context.ui.toolbarPanel).toBe("history");
     } finally {
       await act(async () => unmountChatPanelShell(container));
       container.remove();
@@ -528,7 +529,7 @@ describe("ChatPanelShell", () => {
   });
 
   it("sets composer bottom clearance only for fixed visible Obsidian status bars", async () => {
-    const store = createChatStateStore();
+    const store = createChatSessionActor();
     const container = document.createElement("div");
     const statusBar = document.createElement("div");
     const props = shellProps(store);
@@ -561,9 +562,9 @@ describe("ChatPanelShell", () => {
   });
 });
 
-function shellProps(store: ReturnType<typeof createChatStateStore>) {
+function shellProps(store: ReturnType<typeof createChatSessionActor>) {
   return {
-    stateStore: { getState: store.getState, subscribe: store.subscribe },
+    sessionActor: store,
     setNewConversationEphemeral: vi.fn(),
     ...chatSharedSourcesFixture(),
     showToolbar: true,

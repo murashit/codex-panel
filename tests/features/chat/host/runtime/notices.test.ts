@@ -5,12 +5,11 @@ import type { ToolInventorySnapshot } from "../../../../../src/domain/runtime/to
 import { createChatPanelRuntimeNotices } from "../../../../../src/features/chat/host/runtime/notices";
 import { modelMetadataFixture } from "../../../../support/model-metadata";
 import { runtimeConfigFromAppServerFixture } from "../../../../support/runtime-config";
-import { chatStateFixture, chatStateWith } from "../../support/state";
+import { sessionFixture } from "../../support/state";
 
 describe("createChatPanelRuntimeNotices", () => {
   it("builds slash-command runtime details from panel state and shared resources", () => {
-    let state = chatStateFixture();
-    state = chatStateWith(state, { activeThread: { id: "thread-1" }, runtime: { active: { modelProvider: "saved-provider" } } });
+    const state = sessionFixture({ activeThread: { id: "thread-1" }, runtime: { active: { modelProvider: "saved-provider" } } });
     const runtimeConfig = runtimeConfigFromAppServerFixture({
       model: "gpt-5.5",
       model_provider: "openai",
@@ -57,7 +56,7 @@ describe("createChatPanelRuntimeNotices", () => {
   });
 
   it("builds slash-command permission details from chat state", () => {
-    const state = chatStateWith(chatStateFixture(), {
+    const state = sessionFixture({
       activeThread: { id: "thread-1" },
       runtime: {
         active: {
@@ -97,7 +96,7 @@ describe("createChatPanelRuntimeNotices", () => {
   });
 
   it("distinguishes confirmed and pending approval reviewer in diagnostic permission details", () => {
-    const state = chatStateWith(chatStateFixture(), {
+    const state = sessionFixture({
       activeThread: { id: "thread-1" },
       runtime: {
         pending: {
@@ -135,7 +134,7 @@ describe("createChatPanelRuntimeNotices", () => {
   });
 
   it("shows pending permission profile reservations in an empty panel", () => {
-    const state = chatStateWith(chatStateFixture(), {
+    const state = sessionFixture({
       runtime: {
         pending: {
           permissionProfile: { kind: "set", value: ":workspace" },
@@ -177,7 +176,7 @@ describe("createChatPanelRuntimeNotices", () => {
       ],
       mcpError: null,
     };
-    const state = chatStateWith(chatStateFixture(), {
+    const state = sessionFixture({
       connection: {
         initializeResponse: {
           userAgent: "codex-cli/test",

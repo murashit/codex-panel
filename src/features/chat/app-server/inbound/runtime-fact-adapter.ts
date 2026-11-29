@@ -32,7 +32,7 @@ export function turnRuntimeFactFromNotification(
     case "modelProvider/authRecoveryStarted":
     case "modelProvider/authRecoveryCompleted":
       return {
-        type: "authRecoveryUpdated",
+        type: "auth-recovery.updated",
         turnId: notification.params.turnId,
         progress: authRecoveryProgress(
           notification.params.provider,
@@ -42,14 +42,14 @@ export function turnRuntimeFactFromNotification(
       };
     case "item/agentMessage/delta":
       return {
-        type: "assistantDelta",
+        type: "thread-stream.assistant-delta-appended",
         itemId: notification.params.itemId,
         turnId: notification.params.turnId,
         delta: notification.params.delta,
       };
     case "item/plan/delta":
       return {
-        type: "planDelta",
+        type: "thread-stream.plan-delta-appended",
         itemId: notification.params.itemId,
         turnId: notification.params.turnId,
         delta: notification.params.delta,
@@ -62,7 +62,7 @@ export function turnRuntimeFactFromNotification(
     case "item/reasoning/summaryTextDelta":
     case "item/reasoning/textDelta":
       return {
-        type: "textDelta",
+        type: "thread-stream.item-text-appended",
         itemId: notification.params.itemId,
         turnId: notification.params.turnId,
         label: "reasoning",
@@ -72,7 +72,7 @@ export function turnRuntimeFactFromNotification(
       };
     case "item/reasoning/summaryPartAdded":
       return {
-        type: "textDelta",
+        type: "thread-stream.item-text-appended",
         itemId: notification.params.itemId,
         turnId: notification.params.turnId,
         label: "reasoning",
@@ -86,7 +86,7 @@ export function turnRuntimeFactFromNotification(
       return completedItemFact(notification.params.item, notification.params.turnId);
     case "item/commandExecution/outputDelta":
       return {
-        type: "itemOutputDelta",
+        type: "thread-stream.item-output-appended",
         itemId: notification.params.itemId,
         turnId: notification.params.turnId,
         delta: notification.params.delta,
@@ -99,14 +99,14 @@ export function turnRuntimeFactFromNotification(
         item: fileChangeItem(notification.params.itemId, notification.params.turnId, notification.params.changes, "inProgress"),
       };
     case "turn/diff/updated":
-      return { type: "turnDiffUpdated", turnId: notification.params.turnId, diff: notification.params.diff };
+      return { type: "thread-stream.turn-diff-updated", turnId: notification.params.turnId, diff: notification.params.diff };
     case "hook/started":
       return hookRunFact(notification.params.run, notification.params.turnId, "running");
     case "hook/completed":
       return hookRunFact(notification.params.run, notification.params.turnId, notification.params.run.status);
     case "item/mcpToolCall/progress":
       return {
-        type: "toolOutputDelta",
+        type: "thread-stream.tool-output-appended",
         itemId: notification.params.itemId,
         turnId: notification.params.turnId,
         delta: notification.params.message,
@@ -119,23 +119,23 @@ export function turnRuntimeFactFromNotification(
       return { type: "reviewWarning", item: createReviewResultItem(localItemId("review"), notification.params.message) };
     case "turn/started":
       return {
-        type: "turnStarted",
+        type: "turn.started",
         threadId: notification.params.threadId,
         turnId: notification.params.turn.id,
       };
     case "turn/completed": {
       const turn = notification.params.turn;
       return {
-        type: "turnCompleted",
+        type: "turn.completed",
         threadId: notification.params.threadId,
         turnId: turn.id,
         outcome: completedTurnOutcome(turn.status),
-        completedItems: threadStreamItemsFromTurn(turn),
+        turnItems: threadStreamItemsFromTurn(turn),
         completedTurnTranscriptSummary: completedTurnTranscriptSummaryFromAppServerTurn(turn),
       };
     }
     case "serverRequest/resolved":
-      return { type: "requestResolved", requestId: notification.params.requestId };
+      return { type: "request.resolved", requestId: notification.params.requestId };
     case "model/rerouted":
     case "deprecationNotice":
     case "error":
@@ -145,7 +145,10 @@ export function turnRuntimeFactFromNotification(
     case "windowsSandbox/setupCompleted": {
       const item = userVisibleNoticeItem(notification, localItemId("system"));
       return item
-        ? { type: "systemNotice", item: notification.method === "error" ? { ...item, turnId: notification.params.turnId } : item }
+        ? {
+            type: "thread-stream.system-item-added",
+            item: notification.method === "error" ? { ...item, turnId: notification.params.turnId } : item,
+          }
         : null;
     }
   }
@@ -169,7 +172,9 @@ function completedItemFact(item: AppServerTurnItem, turnId: string): TurnRuntime
 
 function observedUserMessageFact(item: AppServerTurnItem, turnId: string): TurnRuntimeFact | null {
   const streamItem = threadStreamItemFromTurnItem(item, turnId);
-  return streamItem?.kind === "dialogue" && streamItem.dialogueKind === "user" ? { type: "userMessageObserved", item: streamItem } : null;
+  return streamItem?.kind === "dialogue" && streamItem.dialogueKind === "user"
+    ? { type: "thread-stream.user-message-observed", item: streamItem }
+    : null;
 }
 
 function fileChangeItem(itemId: string, turnId: string, changes: readonly AppServerFileChange[], status: string): ThreadStreamItem {

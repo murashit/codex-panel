@@ -1,7 +1,7 @@
 import type { ServerInitialization } from "../../../../domain/runtime/metadata";
 import { errorMessage } from "../../../../domain/text/error-message";
+import type { ChatSessionActor } from "../state/actor";
 import type { ChatConnectionPhase } from "../state/model";
-import type { ChatStateStore } from "../state/store";
 
 const STATUS_CONNECTION_STOPPED = "Codex app-server stopped.";
 const STATUS_CONNECTION_STARTING = "Starting Codex app-server...";
@@ -14,7 +14,7 @@ interface ChatConnectionPort {
 }
 
 export interface ChatConnectionCoordinatorHost {
-  stateStore: ChatStateStore;
+  sessionActor: ChatSessionActor;
   connection: ChatConnectionPort;
   canConnect: () => boolean;
   ensureAppServerMetadata: () => Promise<unknown>;
@@ -33,13 +33,13 @@ export interface ChatConnectionCoordinatorHost {
 
 type ChatConnectionExitHost = Pick<
   ChatConnectionCoordinatorHost,
-  "invalidateThreadWork" | "setStatus" | "stateStore" | "resetThreadTurnPresence"
+  "invalidateThreadWork" | "setStatus" | "sessionActor" | "resetThreadTurnPresence"
 >;
 
 function handleChatConnectionExit(host: ChatConnectionExitHost): void {
   host.invalidateThreadWork();
   host.setStatus(STATUS_CONNECTION_STOPPED, { kind: "disconnected", message: STATUS_CONNECTION_STOPPED });
-  host.stateStore.dispatch({ type: "connection/scoped-cleared" });
+  host.sessionActor.send({ type: "connection.scoped-cleared" });
   host.resetThreadTurnPresence(false);
 }
 
@@ -126,7 +126,7 @@ async function initializeConnection(host: ChatConnectionCoordinatorHost, isStale
   try {
     const initialization = await host.connection.connect();
     if (isStale()) return;
-    host.stateStore.dispatch({ type: "connection/initialized", initializeResponse: initialization });
+    host.sessionActor.send({ type: "connection.initialized", initializeResponse: initialization });
     if (!host.connection.isConnected()) throw new Error("Codex app-server connection did not initialize.");
     host.refreshTabHeader();
     host.setStatus(STATUS_CONNECTED, { kind: "connected" });

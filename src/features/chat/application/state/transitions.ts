@@ -1,188 +1,62 @@
-import { threadMeaningfulTitle } from "../../../../domain/threads/title";
 import { type ActiveThreadRuntimeState, initialChatRuntimeState } from "../../domain/runtime/state";
 import { turnOutcomeLabel } from "../../domain/runtime/turn-outcome";
 import { reconcileTurnSnapshot } from "../../domain/thread-stream/turn-snapshot";
 import { completeReasoningItems } from "../../domain/thread-stream/updates";
 import { initialChatRequestState, resolveChatRequest } from "../pending-requests/state";
-import { activeTurnId, STATUS_TURN_RUNNING } from "../turns/turn-state";
+import { activeTurnId, restoredTurn as restoredTurnSnapshot, STATUS_TURN_RUNNING, transitionTurn } from "../turns/turn-state";
 import { initialComposerState } from "./composer";
-import {
-  activeThreadState,
-  type ChatPanelThreadState,
-  type ChatState,
-  createAwaitingResumeThreadState,
-  initialPanelThreadState,
-  newConversationEphemeral,
-  panelThreadId,
-  panelThreadIdForState,
-  pendingForkReplacement,
-} from "./model";
+import type { ActiveThreadCreatedAction, ActiveThreadResumedAction, ActiveThreadSettingsAppliedAction, EventOf } from "./events";
+import type { SessionContext } from "./model";
+import { dataThreadId, resumedTarget } from "./model";
 import { patchObject } from "./patch";
-import { acknowledgeThreadStreamPrompt, initialChatThreadStreamState, threadStreamItems, threadStreamWithItems } from "./thread-stream";
-import type {
-  ActiveThreadCreatedAction,
-  ActiveThreadResumedAction,
-  ActiveThreadSettingsAppliedAction,
-  ChatTransitionAction,
-  RequestResolvedAction,
-  TurnCompletedAction,
-  TurnOptimisticStartedAction,
-  TurnStartAcknowledgedAction,
-  TurnStartedAction,
-  TurnStartFailedAction,
-} from "./transition-actions";
+import { advanceSubmission } from "./pending-submission";
 import {
-  activeTurnOptimisticallyStarted,
-  activeTurnStarted,
-  chatThreadStreamViewState,
-  initialChatActiveTurnState,
-  reduceThreadStream,
-} from "./turn-scope";
+  acknowledgeThreadStreamPrompt,
+  initialChatThreadStreamState,
+  reduceThreadStreamSlice,
+  settleThreadStream,
+  threadStreamActiveState,
+  threadStreamItems,
+} from "./thread-stream";
+import { activeTurnStarted, initialChatActiveTurnState } from "./turn-scope";
 import { clearAllRequestDisclosures, clearResolvedRequestDisclosures, initialUiState } from "./ui";
 
-export function reduceChatTransition(state: ChatState, action: ChatTransitionAction): ChatState {
-  switch (action.type) {
-    case "panel/ephemeral-default-set":
-      return patchObject(state, { newConversationEphemeralDefault: action.ephemeral });
-    case "panel/ephemeral-choice-set":
-      if (state.panelThread.kind !== "empty" || state.panelThread.operation) return state;
-      return { ...state, panelThread: { ...state.panelThread, ephemeral: action.ephemeral } };
-    case "panel/creation-state-set": {
-      if (state.panelThread.kind !== "empty" || state.panelTargetRevision !== action.revision) return state;
-      const panel = { ...state.panelThread };
-      delete panel.operation;
-      return {
-        ...state,
-        panelThread: { ...panel, ephemeral: newConversationEphemeral(state), ...(action.operation ? { operation: action.operation } : {}) },
-      };
-    }
-    case "active-thread/renamed": {
-      if (state.panelThread.kind !== "active" || state.panelThread.thread.id !== action.threadId) return state;
-      const thread = state.panelThread.thread;
-      return { ...state, panelThread: { ...state.panelThread, thread: { ...thread, name: action.name } } };
-    }
-    case "panel/fork-operation-set": {
-      if (state.panelThread.kind !== "fork-draft" || state.panelTargetRevision !== action.revision) return state;
-      const panel = { ...state.panelThread };
-      delete panel.operation;
-      return { ...state, panelThread: { ...panel, ...(action.operation ? { operation: action.operation } : {}) } };
-    }
-    case "panel/fork-draft-applied": {
-      const { draft, display } = action.preparation;
-      return {
-        ...clearThreadScopedState(state),
-        panelThread: { kind: "fork-draft", draft },
-        panelTargetRevision: state.panelTargetRevision + 1,
-        runtime: action.preparation.runtime,
-        threadStream: {
-          ...initialChatThreadStreamState(display.items),
-          turnDiffs: display.turnDiffs,
-          historyCursor: display.historyCursor ?? null,
-        },
-        composer: { ...initialComposerState(), draft: draft.initialPrompt ?? "" },
-        connection: {
-          ...state.connection,
-          statusText:
-            draft.kind === "side-chat" ? "Side chat draft. Send a message to begin." : "Fork draft. Send a message to create the thread.",
-        },
-      };
-    }
-    case "active-thread/fork-replacement-settled": {
-      const panelThread = state.panelThread;
-      if ((panelThread.kind !== "active" && panelThread.kind !== "awaiting-resume") || panelThreadId(state) !== action.threadId)
-        return state;
-      const settled = { ...panelThread };
-      delete settled.forkReplacement;
-      return { ...state, panelThread: settled };
-    }
-    case "connection/scoped-cleared":
-      return clearConnectionScopedState(state);
-    case "active-thread/cleared":
-      if (action.expectedPanelTargetRevision !== undefined && action.expectedPanelTargetRevision !== state.panelTargetRevision) {
-        return state;
-      }
-      return clearThreadScopedState(state);
-    case "active-thread/created":
-    case "active-thread/resumed":
-      return reduceActiveThreadActivatedTransition(state, action);
-    case "active-thread/settings-applied":
-      return reduceActiveThreadSettingsAppliedTransition(state, action);
-    case "panel/restored-thread-applied":
-      return reduceRestoredThreadAppliedTransition(state, action.threadId, action.fallbackTitle);
-    case "panel/restored-thread-renamed":
-      return reduceRestoredThreadRenamedTransition(state, action.threadId, action.name);
-    case "panel/view-state-cleared":
-      return reduceViewStateClearedTransition(state);
-    case "panel/disposed":
-      return { ...state, panelTargetRevision: state.panelTargetRevision + 1 };
-    case "turn/start-acknowledged":
-    case "turn/started":
-      return reduceTurnStartedTransition(state, action);
-    case "turn/completed":
-      return reduceTurnCompletedTransition(state, action);
-    case "turn/scoped-cleared":
-      return clearTurnScopedState(state);
-    case "turn/optimistic-started":
-      return reduceTurnOptimisticStartedTransition(state, action);
-    case "turn/start-failed":
-      return reduceTurnStartFailedTransition(state, action);
-    case "request/resolved":
-      return reduceRequestResolvedTransition(state, action);
-    case "web-submission/pending":
-      return patchObject(state, { pendingSubmission: action.submission });
-    case "web-submission/committed":
-      return state.pendingSubmission?.id === action.submissionId && state.pendingSubmission.phase === "cancellable"
-        ? patchObject(state, { pendingSubmission: { ...state.pendingSubmission, phase: "committed" } })
-        : state;
-    case "web-submission/cancelled":
-      return state.pendingSubmission?.id === action.submissionId && state.pendingSubmission.phase === "cancellable"
-        ? patchObject(state, { pendingSubmission: null })
-        : state;
-    case "web-submission/failed":
-      return state.pendingSubmission?.id === action.submissionId && state.pendingSubmission.phase === "committed"
-        ? patchObject(state, { pendingSubmission: null })
-        : state;
-    case "web-submission/steer-pending": {
-      if (state.pendingSubmission?.id !== action.submissionId || state.pendingSubmission.phase !== "committed") return state;
-      const stream = reduceThreadStream(state.activeTurn, state.threadStream, {
-        type: "thread-stream/pending-steer-added",
-        item: action.item,
-      });
-      return patchObject(state, {
-        pendingSubmission: null,
-        activeTurn: stream.activeTurn,
-        threadStream: stream.threadStream,
-      });
-    }
-  }
+export function acceptPendingSteer(state: SessionContext, action: EventOf<"web-submission.steer-pending">): SessionContext {
+  if (!state.pendingSubmission?.can(action)) return state;
+  const threadStream = reduceThreadStreamSlice(state.threadStream, {
+    type: "thread-stream.pending-steer-added",
+    item: action.item,
+  });
+  return patchObject(state, { threadStream, pendingSubmission: null });
 }
 
-function reduceActiveThreadActivatedTransition(state: ChatState, action: ActiveThreadResumedAction | ActiveThreadCreatedAction): ChatState {
-  if (action.expectedPanelTargetRevision !== undefined && action.expectedPanelTargetRevision !== state.panelTargetRevision) {
-    return state;
-  }
-  const creating =
-    action.type === "active-thread/created" && (state.panelThread.kind === "empty" || state.panelThread.kind === "fork-draft");
-  const creatingFork = creating && state.panelThread.kind === "fork-draft";
-  const sameConversation = creating || panelThreadId(state) === action.thread.id;
-  const replacement = creatingFork || panelThreadId(state) === action.thread.id ? pendingForkReplacement(state) : undefined;
+export function activateThread(state: SessionContext, action: ActiveThreadResumedAction | ActiveThreadCreatedAction): SessionContext {
+  const details = state.panel;
+  const threadId = dataThreadId(state);
+  const creating = action.type === "active-thread.created" && threadId === null;
+  const creatingFork = creating && "draft" in details;
+  const sameConversation = creating || threadId === action.thread.id;
+  const replacement =
+    creatingFork && details.draft.kind === "persistent"
+      ? details.draft.replacement
+      : threadId === action.thread.id && "forkReplacement" in details
+        ? details.forkReplacement
+        : undefined;
   const runtimeBase = action.preserveRequestedRuntimeSettings ? state.runtime : initialChatRuntimeState();
   const turnScopedState = clearTurnScopedState(state);
-  const nextPanelTargetRevision = sameConversation ? state.panelTargetRevision : state.panelTargetRevision + 1;
+  const nextPanelTargetRevision = creating
+    ? state.panelTargetRevision
+    : resumedTarget({ threadId, revision: state.panelTargetRevision }, action.thread.id).revision;
   const threadStream = initialChatThreadStreamState(
     creatingFork ? state.threadStream.stableItems : action.items,
     action.initialHistoryPage,
   );
   const restoredTurn = action.activeTurnId
-    ? activeTurnStarted(initialChatActiveTurnState(), threadStream, action.activeTurnId)
+    ? activeTurnStarted(initialChatActiveTurnState(), threadStream, action.activeTurnId, restoredTurnSnapshot(action.activeTurnId))
     : { activeTurn: initialChatActiveTurnState(), threadStream };
-  return patchObject(turnScopedState, {
-    connection: {
-      ...state.connection,
-      statusText: action.activeTurnId ? STATUS_TURN_RUNNING : state.connection.statusText,
-    },
-    panelThread: {
-      kind: "active",
+  return {
+    ...turnScopedState,
+    panel: {
       ...(replacement ? { forkReplacement: replacement } : {}),
       thread: {
         id: action.thread.id,
@@ -194,6 +68,12 @@ function reduceActiveThreadActivatedTransition(state: ChatState, action: ActiveT
         provenance: action.thread.provenance,
       },
     },
+
+    connection: {
+      ...state.connection,
+      statusText: action.activeTurnId ? STATUS_TURN_RUNNING : state.connection.statusText,
+    },
+    resumeAttempt: state.resumeAttempt?.id === action.resumeId ? state.resumeAttempt : null,
     panelTargetRevision: nextPanelTargetRevision,
     threadReadReceipt: sameConversation ? state.threadReadReceipt : null,
     runtime: {
@@ -202,18 +82,17 @@ function reduceActiveThreadActivatedTransition(state: ChatState, action: ActiveT
     },
     threadStream: {
       ...restoredTurn.threadStream,
-      ...(creatingFork ? { turnDiffs: state.threadStream.turnDiffs } : {}),
+      turnDiffs: creatingFork ? state.threadStream.turnDiffs : (action.turnDiffs ?? restoredTurn.threadStream.turnDiffs),
     },
     activeTurn: restoredTurn.activeTurn,
-    pendingSubmission: creating && state.pendingSubmission ? { ...state.pendingSubmission, targetThreadId: action.thread.id } : null,
+    pendingSubmission: creating ? advanceSubmission(state.pendingSubmission, { type: "thread/created", threadId: action.thread.id }) : null,
     requests: sameConversation ? turnScopedState.requests : initialChatRequestState(),
     composer: sameConversation ? state.composer : initialComposerState(),
     ui: action.preserveGoalEditor ? { ...initialUiState(), goalEditor: state.ui.goalEditor } : initialUiState(),
-  });
+  };
 }
 
-function reduceActiveThreadSettingsAppliedTransition(state: ChatState, action: ActiveThreadSettingsAppliedAction): ChatState {
-  if (!activeThreadState(state)) return state;
+export function applyThreadSettings(state: SessionContext, action: ActiveThreadSettingsAppliedAction): SessionContext {
   return patchObject(state, {
     runtime: {
       ...state.runtime,
@@ -222,48 +101,37 @@ function reduceActiveThreadSettingsAppliedTransition(state: ChatState, action: A
   });
 }
 
-function reduceRestoredThreadAppliedTransition(state: ChatState, threadId: string, fallbackTitle: string | null): ChatState {
+export function restoreThread(state: SessionContext, threadId: string, fallbackTitle: string | null): SessionContext {
   const cleared = clearThreadScopedState(state);
-  return patchObject(cleared, {
-    connection: { ...cleared.connection, statusText: "Thread ready to resume." },
-    panelThread: createAwaitingResumeThreadState(threadId, fallbackTitle),
-  });
+  return {
+    ...cleared,
+    connection: { ...state.connection, statusText: "Thread ready to resume." },
+    panel: { threadId, fallbackTitle, provenance: null },
+  };
 }
-
-function reduceRestoredThreadRenamedTransition(state: ChatState, threadId: string, name: string | null): ChatState {
-  if (state.panelThread.kind !== "awaiting-resume" || state.panelThread.threadId !== threadId) return state;
-  return patchObject(state, { panelThread: { ...state.panelThread, fallbackTitle: name } });
-}
-
-function reduceViewStateClearedTransition(state: ChatState): ChatState {
+export function clearView(state: SessionContext): SessionContext {
   const cleared = clearThreadScopedState(state);
-  return patchObject(cleared, { connection: { ...cleared.connection, statusText: "Idle" } });
+  return { ...cleared, connection: { ...state.connection, statusText: "Idle" } };
 }
-
-function reduceTurnStartedTransition(state: ChatState, action: TurnStartedAction | TurnStartAcknowledgedAction): ChatState {
-  if (activeThreadState(state)?.id !== action.threadId) return state;
+export function reduceTurnStartedTransition(
+  state: SessionContext,
+  action: EventOf<"turn.started" | "turn.start-acknowledged">,
+): SessionContext {
   const running = activeTurnId(state.activeTurn) === action.turnId;
   const current = state.activeTurn.lifecycle;
-  if (
-    action.type === "turn/start-acknowledged" &&
-    !running &&
-    (current.kind !== "starting" || current.anchorItemId !== action.anchorItemId)
-  )
-    return state;
   const next = running
     ? state
     : patchObject(state, {
-        ...activeTurnStarted(state.activeTurn, state.threadStream, action.turnId),
+        ...activeTurnStarted(state.activeTurn, state.threadStream, action.turnId, transitionTurn(current, action)),
         connection: { ...state.connection, statusText: STATUS_TURN_RUNNING },
       });
-  if (action.type === "turn/started") return next;
-  const activeSegment = acknowledgeThreadStreamPrompt(next.activeTurn.activeSegment, action.anchorItemId, action.turnId);
-  return patchObject(next, { activeTurn: patchObject(next.activeTurn, { activeSegment }) });
+  if (action.type === "turn.started") return next;
+  const activeSegment = acknowledgeThreadStreamPrompt(next.threadStream.activeSegment, action.anchorItemId, action.turnId);
+  return patchObject(next, { threadStream: patchObject(next.threadStream, { activeSegment }) });
 }
 
-function reduceTurnCompletedTransition(state: ChatState, action: TurnCompletedAction): ChatState {
-  if (activeTurnId(state.activeTurn) !== action.turnId) return state;
-  const segment = state.activeTurn.activeSegment?.items ?? [];
+export function reduceTurnCompletedTransition(state: SessionContext, action: EventOf<"turn.completed">): SessionContext {
+  const segment = state.threadStream.activeSegment?.items ?? [];
   const items = reconcileTurnSnapshot(action.turnItems, segment).map((item) => {
     const source = item.provenance;
     return !item.turnId && source?.source === "localUser" && source.channel === "optimistic" && source.interaction === "prompt"
@@ -271,8 +139,8 @@ function reduceTurnCompletedTransition(state: ChatState, action: TurnCompletedAc
       : item;
   });
   return patchObject(state, {
-    activeTurn: initialChatActiveTurnState(),
-    threadStream: threadStreamWithItems(state.threadStream, [
+    activeTurn: initialChatActiveTurnState(transitionTurn(state.activeTurn.lifecycle, action)),
+    threadStream: settleThreadStream(state.threadStream, [
       ...state.threadStream.stableItems,
       ...completeReasoningItems(items, action.turnId),
     ]),
@@ -280,59 +148,56 @@ function reduceTurnCompletedTransition(state: ChatState, action: TurnCompletedAc
   });
 }
 
-function reduceTurnOptimisticStartedTransition(state: ChatState, action: TurnOptimisticStartedAction): ChatState {
-  if (
-    action.pendingSubmissionId &&
-    (state.pendingSubmission?.id !== action.pendingSubmissionId || state.pendingSubmission.phase !== "committed")
-  ) {
-    return state;
-  }
+export function reduceTurnOptimisticStartedTransition(state: SessionContext, action: EventOf<"turn.optimistic-started">): SessionContext {
   return patchObject(state, {
-    activeTurn: activeTurnOptimisticallyStarted(state.activeTurn, action.item),
+    activeTurn: initialChatActiveTurnState(
+      transitionTurn(state.activeTurn.lifecycle, { type: "turn.optimistic-started", anchorItemId: action.item.id }),
+    ),
+    threadStream: { ...state.threadStream, ...threadStreamActiveState(null, [action.item], state.threadStream.pendingSteers) },
     pendingSubmission: action.pendingSubmissionId ? null : state.pendingSubmission,
   });
 }
 
-function reduceTurnStartFailedTransition(state: ChatState, action: TurnStartFailedAction): ChatState {
+export function reduceTurnStartFailedTransition(state: SessionContext, action: EventOf<"turn.start-failed">): SessionContext {
   const current = state.activeTurn.lifecycle;
-  if (panelThreadId(state) !== action.threadId || current.kind !== "starting" || current.anchorItemId !== action.anchorItemId) return state;
   return patchObject(state, {
-    activeTurn: initialChatActiveTurnState(),
-    threadStream: threadStreamWithItems(state.threadStream, [
+    activeTurn: initialChatActiveTurnState(transitionTurn(current, action)),
+    threadStream: settleThreadStream(state.threadStream, [
       ...state.threadStream.stableItems,
-      ...(state.activeTurn.activeSegment?.items ?? []).filter((item) => item.id !== action.anchorItemId),
+      ...(state.threadStream.activeSegment?.items ?? []).filter((item) => item.id !== action.anchorItemId),
     ]),
   });
 }
 
-function reduceRequestResolvedTransition(state: ChatState, action: RequestResolvedAction): ChatState {
+export function reduceRequestResolvedTransition(state: SessionContext, action: EventOf<"request.resolved">): SessionContext {
   const requests = resolveChatRequest(state.requests, action.requestId);
   if (requests === state.requests) return state;
-  const stream = action.resultItem
-    ? reduceThreadStream(state.activeTurn, state.threadStream, { type: "thread-stream/item-added", item: action.resultItem })
-    : { activeTurn: state.activeTurn, threadStream: state.threadStream };
+  const threadStream = action.resultItem
+    ? reduceThreadStreamSlice(state.threadStream, { type: "thread-stream.item-added", item: action.resultItem })
+    : state.threadStream;
   return patchObject(state, {
     requests,
     ui: clearResolvedRequestDisclosures(state.ui, action.requestId),
-    activeTurn: stream.activeTurn,
-    threadStream: stream.threadStream,
+    threadStream,
   });
 }
 
-function clearTurnScopedState(state: ChatState): ChatState {
-  const items = threadStreamItems(chatThreadStreamViewState(state.threadStream, state.activeTurn));
+export function clearTurnScopedState(state: SessionContext): SessionContext {
+  const items = threadStreamItems(state.threadStream);
   return patchObject(state, {
     activeTurn: initialChatActiveTurnState(),
-    threadStream: threadStreamWithItems(state.threadStream, items),
+    threadStream: settleThreadStream(state.threadStream, items),
     requests: { ...initialChatRequestState(), approvals: state.requests.approvals.filter((approval) => approval.kind === "humanCommand") },
     ui: clearAllRequestDisclosures(state.ui),
   });
 }
 
-function clearThreadScopedState(state: ChatState): ChatState {
+export function clearThreadScopedState(state: SessionContext): SessionContext {
   const cleared = clearTurnScopedState(state);
-  return patchObject(cleared, {
-    panelThread: initialPanelThreadState(),
+  return {
+    ...cleared,
+    resumeAttempt: null,
+    panel: {},
     requests: initialChatRequestState(),
     threadReadReceipt: null,
     panelTargetRevision: state.panelTargetRevision + 1,
@@ -341,31 +206,47 @@ function clearThreadScopedState(state: ChatState): ChatState {
     pendingSubmission: null,
     composer: initialComposerState(),
     ui: initialUiState(),
-  });
+  };
 }
 
-function clearConnectionScopedState(state: ChatState): ChatState {
+export function clearConnectionScopedState(
+  state: SessionContext,
+  details: SessionContext["panel"],
+  ephemeralExpired = false,
+): SessionContext {
   const cleared = clearTurnScopedState(state);
-  const ephemeralExpired = state.panelThread.kind === "active" && state.panelThread.thread.lifetime?.kind === "ephemeral";
-  const nextPanelThread = panelThreadAfterConnectionExit(state.panelThread);
-  return patchObject(cleared, {
+
+  return {
+    ...cleared,
+    resumeAttempt: null,
+    panel: details,
     requests: initialChatRequestState(),
-    panelThread: nextPanelThread,
-    panelTargetRevision:
-      panelThreadIdForState(nextPanelThread) === panelThreadId(state) ? state.panelTargetRevision : state.panelTargetRevision + 1,
-    runtime: state.panelThread.kind === "fork-draft" ? state.runtime : initialChatRuntimeState(),
+
+    panelTargetRevision: state.panelTargetRevision + (ephemeralExpired ? 1 : 0),
+    runtime: "draft" in state.panel ? state.runtime : initialChatRuntimeState(),
     threadStream: ephemeralExpired ? initialChatThreadStreamState() : cleared.threadStream,
     pendingSubmission: null,
     composer: state.composer,
-  });
+  };
 }
 
-function panelThreadAfterConnectionExit(panelThread: ChatPanelThreadState): ChatPanelThreadState {
-  if (panelThread.kind === "awaiting-resume" || panelThread.kind === "fork-draft" || panelThread.kind === "empty") return panelThread;
-  if (panelThread.thread.lifetime?.kind === "ephemeral") return initialPanelThreadState();
+export function prepareFork(state: SessionContext, action: EventOf<"panel.fork-draft-applied">): SessionContext {
+  const { draft, display } = action.preparation;
   return {
-    ...createAwaitingResumeThreadState(panelThread.thread.id, threadMeaningfulTitle(panelThread.thread), panelThread.thread.provenance),
-    ...(panelThread.forkReplacement ? { forkReplacement: panelThread.forkReplacement } : {}),
+    ...clearThreadScopedState(state),
+    panel: { draft },
+    runtime: action.preparation.runtime,
+    threadStream: {
+      ...initialChatThreadStreamState(display.items),
+      turnDiffs: display.turnDiffs,
+      historyCursor: display.historyCursor ?? null,
+    },
+    composer: { ...initialComposerState(), draft: draft.initialPrompt ?? "" },
+    connection: {
+      ...state.connection,
+      statusText:
+        draft.kind === "side-chat" ? "Side chat draft. Send a message to begin." : "Fork draft. Send a message to create the thread.",
+    },
   };
 }
 

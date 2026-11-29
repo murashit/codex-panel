@@ -1,17 +1,16 @@
-import type { ChatState } from "../../../../src/features/chat/application/state/model";
-import { threadStreamItems, threadStreamWithItems } from "../../../../src/features/chat/application/state/thread-stream";
-import { chatThreadStreamViewState } from "../../../../src/features/chat/application/state/turn-scope";
+import type { ChatSessionSnapshot } from "../../../../src/features/chat/application/state/model";
+import { threadStreamItems } from "../../../../src/features/chat/application/state/thread-stream";
 import type { ThreadHistoryPage } from "../../../../src/features/chat/domain/thread-stream/history";
 import type { ThreadStreamItem } from "../../../../src/features/chat/domain/thread-stream/items";
-import { chatStateWith } from "./state";
+import { withSessionPatch } from "./state";
 
-export function chatStateThreadStreamItems(state: Pick<ChatState, "threadStream" | "activeTurn">): readonly ThreadStreamItem[] {
-  return threadStreamItems(chatThreadStreamViewState(state.threadStream, state.activeTurn));
+export function sessionStreamItems(state: ChatSessionSnapshot): readonly ThreadStreamItem[] {
+  return threadStreamItems(state.context.threadStream);
 }
 
-export function withChatStateStableThreadStreamItems(state: ChatState, items: readonly ThreadStreamItem[]): ChatState {
-  return chatStateWith(state, {
-    threadStream: threadStreamWithItems(state.threadStream, items),
+export function withStableItems(state: ChatSessionSnapshot, items: readonly ThreadStreamItem[]): ChatSessionSnapshot {
+  return withSessionPatch(state, {
+    threadStream: { ...state.context.threadStream, stableItems: items },
   });
 }
 

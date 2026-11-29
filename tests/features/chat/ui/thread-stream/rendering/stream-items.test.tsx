@@ -3,6 +3,7 @@
 import { describe, expect, it, vi } from "vitest";
 import type { ThreadStreamItem } from "../../../../../../src/features/chat/domain/thread-stream/items";
 import { textContents, topLevelDetailsSummaries } from "../../../../../support/dom";
+import { userDialogueFixture } from "../../../support/dialogue";
 import { agentItemFixture } from "./fixtures";
 import { setupThreadStreamRendering } from "./setup";
 
@@ -84,7 +85,7 @@ describe("panel thread stream item rendering", () => {
   it("renders steering activity with its label and message", () => {
     const { blocks, context } = projectedThreadStream({
       items: [
-        { id: "u1", kind: "dialogue", dialogueKind: "user", role: "user", text: "do it", turnId: "turn" },
+        userDialogueFixture("u1", "do it", { turnId: "turn" }),
         {
           id: "u2",
           kind: "dialogue",
@@ -187,7 +188,7 @@ describe("panel thread stream item rendering", () => {
   it("renders hook metadata when the hook is inside a completed-turn activity group", () => {
     const { blocks, context } = projectedThreadStream({
       items: [
-        { id: "u1", kind: "dialogue", dialogueKind: "user", role: "user", text: "do it", turnId: "turn" },
+        userDialogueFixture("u1", "do it", { turnId: "turn" }),
         {
           id: "hook-1",
           kind: "hook",

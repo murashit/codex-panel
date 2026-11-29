@@ -25,9 +25,14 @@ import {
   type PendingRuntimeSettingsPatch,
 } from "../../domain/runtime/thread-settings-patch";
 import { type ActivePanelOperation, activePanelOperationDecision } from "../panel-operation-policy";
-import { activeThreadId, type ChatState, capturePanelTargetLease, type PanelTargetLease, panelTargetLeaseIsCurrent } from "../state/model";
-import type { ChatAction } from "../state/reducer";
-import type { ChatStateStore } from "../state/store";
+import type { ChatSessionActor } from "../state/actor";
+import {
+  activeThreadId,
+  type ChatSessionSnapshot,
+  capturePanelTargetLease,
+  type PanelTargetLease,
+  panelTargetLeaseIsCurrent,
+} from "../state/model";
 
 export type RuntimeSettingsUpdateResult =
   | { kind: "accepted" }
@@ -48,9 +53,9 @@ type AutoReviewState = "enabled" | "disabled";
 type FastModeState = "enabled" | "disabled";
 
 export interface RuntimeSettingsCommandsHost {
-  stateStore: ChatStateStore;
+  sessionActor: ChatSessionActor;
   runtimeSettingsPort: RuntimeSettingsPort;
-  runtimeSnapshotForState: (state: ChatState) => RuntimeSnapshot;
+  runtimeSnapshotForState: (state: ChatSessionSnapshot) => RuntimeSnapshot;
   collaborationModeLabel: () => string;
   addSystemMessage: (text: string) => void;
 }
@@ -116,13 +121,13 @@ async function commitPendingThreadSettings(
   const threadId = activeThreadId(state(host));
   if (!threadId) return { ok: true, collaborationModeApplied: true };
   if (activePanelOperationBlocked(host, "thread-settings")) return { ok: false, collaborationModeApplied: false };
-  const requested = state(host).runtime.pending;
+  const requested = state(host).context.runtime.pending;
   return host.threadCommits.run(threadId, async () => {
     let collaborationModeApplied = false;
     while (panelTargetLeaseIsCurrent(state(host), target)) {
       // UI commands report only their own intent. Turn submission reconciles all
       // outstanding intent through this same path, including changes during a send.
-      const pending = state(host).runtime.pending;
+      const pending = state(host).context.runtime.pending;
       if (fields?.some((key) => pending[key] !== requested[key] && pending[key].kind !== "unchanged"))
         return { ok: false, collaborationModeApplied: false };
       const { update, intents, collaborationModeWarning } = pendingRuntimeSettingsPatch(host);
@@ -134,18 +139,20 @@ async function commitPendingThreadSettings(
       if (
         outcome.kind === "unknown" &&
         // eslint-disable-next-line @typescript-eslint/no-unsafe-type-assertion -- intents is an owned patch constructed from PendingRuntimeIntentState fields, without arbitrary external keys.
-        (Object.keys(intents) as (keyof PendingRuntimeIntentState)[]).some((key) => state(host).runtime.pending[key] === intents[key])
+        (Object.keys(intents) as (keyof PendingRuntimeIntentState)[]).some(
+          (key) => state(host).context.runtime.pending[key] === intents[key],
+        )
       )
         reportUnconfirmedSettings(host);
       if (outcome.kind === "rejected") {
         host.addSystemMessage(`Codex did not accept the settings change: ${outcome.message}`);
-        dispatch(host, { type: "runtime/pending-intent-confirmed", intents });
+        host.sessionActor.send({ type: "runtime.pending-intent-confirmed", intents });
       }
       if (outcome.kind !== "accepted") break;
 
-      const current = state(host).runtime.pending;
+      const current = state(host).context.runtime.pending;
       const requestedApplied = !fields || fields.every((key) => current[key] === requested[key] || current[key].kind === "unchanged");
-      dispatch(host, { type: "runtime/pending-intent-confirmed", intents });
+      host.sessionActor.send({ type: "runtime.pending-intent-confirmed", intents });
       if (fields) return { ok: requestedApplied, collaborationModeApplied: requestedApplied && collaborationModeApplied };
     }
     return { ok: false, collaborationModeApplied: false };
@@ -158,7 +165,7 @@ async function updateRuntimeSettings(
   target: PanelTargetLease,
   update: RuntimeSettingsPatch,
 ): Promise<RuntimeSettingsUpdateResult> {
-  const previous = state(host).runtime.active;
+  const previous = state(host).context.runtime.active;
   let confirm!: () => void;
   let cancel!: (result: RuntimeSettingsUpdateResult) => void;
   const confirmed = new Promise<void>((resolve) => {
@@ -167,16 +174,16 @@ async function updateRuntimeSettings(
   const cancelled = new Promise<RuntimeSettingsUpdateResult>((resolve) => {
     cancel = resolve;
   });
-  const unsubscribe = host.stateStore.subscribe(() => {
+  const subscription = host.sessionActor.subscribe(() => {
     const current = state(host);
     if (
       !panelTargetLeaseIsCurrent(current, target) ||
       activeThreadId(current) !== threadId ||
-      current.connection.phase.kind === "disconnected" ||
-      current.connection.phase.kind === "failed"
+      current.context.connection.phase.kind === "disconnected" ||
+      current.context.connection.phase.kind === "failed"
     ) {
       cancel({ kind: "not-started" });
-    } else if (current.runtime.active !== previous && runtimeSettingsMatch(current.runtime.active, update)) {
+    } else if (current.context.runtime.active !== previous && runtimeSettingsMatch(current.context.runtime.active, update)) {
       confirm();
     }
   });
@@ -190,15 +197,15 @@ async function updateRuntimeSettings(
         if (result.kind !== "accepted") return result;
         // ACK queues the update. Dependent partial updates need its observed values;
         // an already matching value needs no notification (Codex may omit it).
-        if (!runtimeSettingsMatch(state(host).runtime.active, update)) await confirmed;
-        return runtimeSettingsMatch(state(host).runtime.active, update) ? result : { kind: "unknown" as const };
+        if (!runtimeSettingsMatch(state(host).context.runtime.active, update)) await confirmed;
+        return runtimeSettingsMatch(state(host).context.runtime.active, update) ? result : { kind: "unknown" as const };
       }),
     ]);
   } catch {
     return { kind: "unknown" };
   } finally {
     window.clearTimeout(timeout);
-    unsubscribe();
+    subscription.unsubscribe();
   }
 }
 
@@ -245,7 +252,7 @@ async function resetModelToConfig(host: RuntimeSettingsCommandsContext): Promise
 }
 
 function modelUpdateFields(host: RuntimeSettingsCommandsHost): readonly (keyof PendingRuntimeIntentState)[] {
-  return state(host).runtime.pending.reasoningEffort.kind === "unchanged" ? ["model"] : ["model", "reasoningEffort"];
+  return state(host).context.runtime.pending.reasoningEffort.kind === "unchanged" ? ["model"] : ["model", "reasoningEffort"];
 }
 
 function normalizedReasoningEffortForModelChange(host: RuntimeSettingsCommandsHost, model: string | null): ReasoningEffortNormalization {
@@ -298,7 +305,7 @@ async function resetPermissionProfileToConfig(host: RuntimeSettingsCommandsConte
 }
 
 function configuredResetUnavailable(host: RuntimeSettingsCommandsHost, value: string | null, label: string): boolean {
-  if (state(host).panelThread.kind === "empty" || value !== null) return false;
+  if (state(host).matches("empty") || value !== null) return false;
   host.addSystemMessage(`Cannot reset ${label}: no configured value is available. Choose an explicit value or start a new thread.`);
   return true;
 }
@@ -397,11 +404,11 @@ async function runRuntimeUiCommand(
 }
 
 function closeRuntimePanel(host: RuntimeSettingsCommandsHost): void {
-  dispatch(host, { type: "ui/panel-set", panel: null });
+  host.sessionActor.send({ type: "ui.panel-set", panel: null });
 }
 
 function requestPendingRuntime(host: RuntimeSettingsCommandsHost, patch: Partial<PendingRuntimeIntentState>): void {
-  dispatch(host, { type: "runtime/pending-intent-patched", patch });
+  host.sessionActor.send({ type: "runtime.pending-intent-patched", patch });
 }
 
 function pendingRuntimeSettingsPatch(host: RuntimeSettingsCommandsHost): PendingRuntimeSettingsPatch {
@@ -427,10 +434,6 @@ function runtimeProjection(host: RuntimeSettingsCommandsHost): {
   };
 }
 
-function state(host: RuntimeSettingsCommandsHost): ChatState {
-  return host.stateStore.getState();
-}
-
-function dispatch(host: RuntimeSettingsCommandsHost, action: ChatAction): void {
-  host.stateStore.dispatch(action);
+function state(host: RuntimeSettingsCommandsHost): ChatSessionSnapshot {
+  return host.sessionActor.getSnapshot();
 }

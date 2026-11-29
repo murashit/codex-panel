@@ -4,12 +4,12 @@ import { describe, expect, it, onTestFinished, vi } from "vitest";
 import type { ServerNotification } from "../../../../../../src/app-server/connection/rpc-messages";
 import { createChatInboundHandler } from "../../../../../../src/features/chat/app-server/inbound/handler";
 import { createLocalIdSource } from "../../../../../../src/features/chat/application/local-id-source";
-import { createChatStateStore } from "../../../../../../src/features/chat/application/state/store";
+import { createChatSessionActor } from "../../../../../../src/features/chat/application/state/actor";
 import { activeTurnId } from "../../../../../../src/features/chat/application/turns/turn-state";
 import { appServerAgentMessageFixture, appServerTurnFixture, appServerUserMessageFixture } from "../../../../../support/app-server-records";
 import { textContents } from "../../../../../support/dom";
-import { chatStateFixture } from "../../../support/state";
-import { chatStateThreadStreamItems } from "../../../support/thread-stream";
+import { sessionFixture } from "../../../support/state";
+import { sessionStreamItems } from "../../../support/thread-stream";
 import { setupThreadStreamRendering } from "./setup";
 import { projectedThreadStream, renderThreadStreamBlocksInAct, testDisclosures, unmountUiRootInAct } from "./test-helpers";
 
@@ -43,7 +43,7 @@ function completedReview(overrides: Partial<CompletedReview["params"]> = {}): Co
 }
 
 function reviewDisplay() {
-  const store = createChatStateStore(chatStateFixture({ activeThread: { id: "thread" } }));
+  const store = createChatSessionActor(sessionFixture({ activeThread: { id: "thread" } }));
   // The effect boundary would name the thread or execute a tool. Neither is part of notification presentation.
   const handler = createChatInboundHandler(
     store,
@@ -52,7 +52,7 @@ function reviewDisplay() {
   );
   const parent = document.createElement("div");
   onTestFinished(() => unmountUiRootInAct(parent));
-  const items = () => chatStateThreadStreamItems(store.getState());
+  const items = () => sessionStreamItems(store.getSnapshot());
   return {
     parent,
     items,
@@ -68,7 +68,7 @@ function reviewDisplay() {
         parent,
         projectedThreadStream({
           items: items(),
-          activeTurnId: activeTurnId(store.getState().activeTurn),
+          activeTurnId: activeTurnId(store.getSnapshot().context.activeTurn),
           disclosures: testDisclosures(
             expanded
               ? {

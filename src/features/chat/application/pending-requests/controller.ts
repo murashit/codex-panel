@@ -17,7 +17,7 @@ import {
   createUserInputResultItem,
 } from "../../domain/pending-requests/result-items";
 import type { LocalIdSource } from "../local-id-source";
-import type { ChatStateStore } from "../state/store";
+import type { ChatSessionActor } from "../state/actor";
 import { activeTurnId } from "../turns/turn-state";
 
 export interface PendingRequestResponsePort {
@@ -32,7 +32,7 @@ export interface PendingRequestResponsePort {
 }
 
 interface PendingRequestsHost {
-  stateStore: ChatStateStore;
+  sessionActor: ChatSessionActor;
   responses: PendingRequestResponsePort;
   localItemIds: LocalIdSource;
   addSystemMessage(text: string): void;
@@ -44,25 +44,25 @@ export class PendingRequests {
   constructor(private readonly host: PendingRequestsHost) {}
 
   queueApproval(approval: PendingApproval): void {
-    this.host.stateStore.dispatch({ type: "request/approval-queued", approval });
+    this.host.sessionActor.send({ type: "request.approval-queued", approval });
   }
 
   queueUserInput(input: PendingUserInput): void {
     const pending = input.params.isBlocking
       ? input
       : { ...input, autoResolutionAtMs: Date.now() + NON_BLOCKING_USER_INPUT_AUTO_RESOLUTION_MS };
-    this.host.stateStore.dispatch({ type: "request/user-input-queued", input: pending });
+    this.host.sessionActor.send({ type: "request.user-input-queued", input: pending });
     if (this.pendingUserInput(input.requestId) === pending) this.scheduleUserInputAutoResolution(pending);
   }
 
   queueMcpElicitation(elicitation: PendingMcpElicitation): void {
-    this.host.stateStore.dispatch({ type: "request/mcp-elicitation-queued", elicitation });
+    this.host.sessionActor.send({ type: "request.mcp-elicitation-queued", elicitation });
   }
 
   reconcile(): void {
-    const state = this.host.stateStore.getState();
-    const turnId = activeTurnId(state.activeTurn);
-    for (const approval of state.requests.approvals) {
+    const state = this.host.sessionActor.getSnapshot();
+    const turnId = activeTurnId(state.context.activeTurn);
+    for (const approval of state.context.requests.approvals) {
       if (approval.kind !== "humanCommand" && approval.turnId !== turnId) this.resolve(approval.requestId);
     }
     for (const requestId of this.userInputTimers.keys()) {
@@ -72,7 +72,7 @@ export class PendingRequests {
 
   resolve(requestId: PendingRequestId): void {
     this.clearUserInputTimer(requestId);
-    this.host.stateStore.dispatch({ type: "request/resolved", requestId });
+    this.host.sessionActor.send({ type: "request.resolved", requestId });
   }
 
   clear(): void {
@@ -87,8 +87,8 @@ export class PendingRequests {
       this.host.addSystemMessage("Could not send approval response because Codex app-server is not connected.");
       return true;
     }
-    this.host.stateStore.dispatch({
-      type: "request/resolved",
+    this.host.sessionActor.send({
+      type: "request.resolved",
       requestId,
       resultItem: createApprovalResultItem(approval, action, this.host.localItemIds.next("approval")),
     });
@@ -104,8 +104,8 @@ export class PendingRequests {
       return true;
     }
     this.clearUserInputTimer(requestId);
-    this.host.stateStore.dispatch({
-      type: "request/resolved",
+    this.host.sessionActor.send({
+      type: "request.resolved",
       requestId,
       resultItem: createUserInputResultItem(input, answers, "submitted", this.host.localItemIds.next("user-input")),
     });
@@ -120,8 +120,8 @@ export class PendingRequests {
       return true;
     }
     this.clearUserInputTimer(requestId);
-    this.host.stateStore.dispatch({
-      type: "request/resolved",
+    this.host.sessionActor.send({
+      type: "request.resolved",
       requestId,
       resultItem: createUserInputResultItem(input, {}, "cancelled", this.host.localItemIds.next("user-input")),
     });
@@ -143,13 +143,13 @@ export class PendingRequests {
     const input = this.pendingUserInput(requestId);
     if (!input) return;
     const autoResolutionAtMs = input.params.isBlocking ? null : Date.now() + NON_BLOCKING_USER_INPUT_AUTO_RESOLUTION_MS;
-    this.host.stateStore.dispatch({ type: "request/user-input-draft-set", requestId, questionId, value, other, autoResolutionAtMs });
+    this.host.sessionActor.send({ type: "request.user-input-draft-set", requestId, questionId, value, other, autoResolutionAtMs });
     const updated = this.pendingUserInput(requestId);
     if (updated && updated !== input) this.scheduleUserInputAutoResolution(updated);
   }
 
   setMcpElicitationField(requestId: PendingRequestId, fieldId: string, edit: McpElicitationFieldEdit): void {
-    this.host.stateStore.dispatch({ type: "request/mcp-elicitation-field-set", requestId, fieldId, edit });
+    this.host.sessionActor.send({ type: "request.mcp-elicitation-field-set", requestId, fieldId, edit });
   }
 
   resolveMcpElicitation(requestId: PendingRequestId, action: McpElicitationAction): boolean {
@@ -162,8 +162,8 @@ export class PendingRequests {
       this.host.addSystemMessage("Could not send MCP request response because Codex app-server is not connected.");
       return true;
     }
-    this.host.stateStore.dispatch({
-      type: "request/resolved",
+    this.host.sessionActor.send({
+      type: "request.resolved",
       requestId,
       resultItem: createMcpElicitationResultItem(elicitation, action, content, this.host.localItemIds.next("mcp-elicitation")),
     });
@@ -171,7 +171,7 @@ export class PendingRequests {
   }
 
   private get state() {
-    return this.host.stateStore.getState().requests;
+    return this.host.sessionActor.getSnapshot().context.requests;
   }
 
   private pendingUserInput(requestId: PendingRequestId): PendingUserInput | undefined {
@@ -186,7 +186,7 @@ export class PendingRequests {
       this.userInputTimers.delete(input.requestId);
       if (this.pendingUserInput(input.requestId) !== input) return;
       if (!this.host.responses.respondUserInput(input.requestId, null)) {
-        this.host.stateStore.dispatch({ type: "request/user-input-timeout-failed", input });
+        this.host.sessionActor.send({ type: "request.user-input-timeout-failed", input });
         this.host.addSystemMessage("Could not auto-resolve user input because Codex app-server is not connected.");
         return;
       }

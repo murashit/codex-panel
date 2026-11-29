@@ -10,7 +10,7 @@ import { ComposerInput, type ComposerInputOptions } from "../../../../src/featur
 import type { NoteCandidateProvider } from "../../../../src/features/chat/application/composer/note-context";
 import { prepareComposerInput } from "../../../../src/features/chat/application/composer/prepared-input";
 import type { ComposerSelection } from "../../../../src/features/chat/application/composer/selection";
-import { type ChatStateStore, createChatStateStore } from "../../../../src/features/chat/application/state/store";
+import { type ChatSessionActor, createChatSessionActor } from "../../../../src/features/chat/application/state/actor";
 import { panelThreadFixture } from "../../../support/panel-thread";
 import { threadActivationFixture } from "../../../support/thread-activation";
 import { substringMatcher } from "../application/composer/fuzzy-matcher.test-support";
@@ -19,7 +19,7 @@ import { substringMatcher } from "../application/composer/fuzzy-matcher.test-sup
 // reducer, suggestion preparation and claim lifecycle remain production code.
 export function composerInputOptions(overrides: Partial<ComposerInputOptions> = {}): ComposerInputOptions {
   return {
-    stateStore: createChatStateStore(),
+    sessionActor: createChatSessionActor(),
     attachmentHandler: { saveFiles: async () => attachmentSaveResult([]) },
     fuzzyMatcher: substringMatcher,
     onAttachmentError: vi.fn(),
@@ -40,12 +40,12 @@ export function installComposerInputFixtures() {
     inputs.clear();
   });
   return (overrides: Partial<Omit<ComposerInputOptions, "view">> = {}) => {
-    const stateStore = overrides.stateStore ?? createChatStateStore();
+    const sessionActor = overrides.sessionActor ?? createChatSessionActor();
     let cursor: Omit<ComposerSelection, "value"> | null = null;
     let liveValue: string | undefined;
     const view = {
       selection: () => {
-        const value = liveValue ?? stateStore.getState().composer.draft;
+        const value = liveValue ?? sessionActor.getSnapshot().context.composer.draft;
         return { value, ...(cursor ?? { start: value.length, end: value.length, direction: "none" as const }) };
       },
       setSelection: vi.fn((selection: ComposerSelection | null) => {
@@ -53,15 +53,15 @@ export function installComposerInputFixtures() {
       }),
       focus: vi.fn(),
     };
-    const options = composerInputOptions({ ...overrides, stateStore, view });
+    const options = composerInputOptions({ ...overrides, sessionActor, view });
     const input = new ComposerInput(options);
     inputs.add(input);
     return {
       input,
-      stateStore,
+      sessionActor,
       view,
       insertFirstSuggestion: () => {
-        const suggestion = stateStore.getState().composer.suggestions[0];
+        const suggestion = sessionActor.getSnapshot().context.composer.suggestions[0];
         if (!suggestion) throw new Error(`No suggestion for ${input.draft}`);
         input.insertSuggestion(suggestion, "enter");
       },
@@ -103,10 +103,10 @@ export function sharedResourcesFixture(
   };
 }
 
-export function resumeComposerThread(stateStore: ChatStateStore, threadId: string, created = false): void {
-  stateStore.dispatch({
+export function resumeComposerThread(sessionActor: ChatSessionActor, threadId: string, created = false): void {
+  sessionActor.send({
     ...threadActivationFixture(panelThreadFixture({ id: threadId })),
-    type: created ? "active-thread/created" : "active-thread/resumed",
+    type: created ? "active-thread.created" : "active-thread.resumed",
   });
 }
 

@@ -1,7 +1,6 @@
 import type { App, Component } from "obsidian";
 import { copyTextWithNotice } from "../../../../shared/ui/clipboard.obsidian";
-import type { ChatAction } from "../../application/state/reducer";
-import type { ChatStateStore } from "../../application/state/store";
+import type { ChatSessionActor } from "../../application/state/actor";
 import { renderStreamMarkdown, ThreadStreamMarkdownRenderer } from "./markdown-renderer.obsidian";
 import type { PendingRequestActions } from "./pending-request-actions";
 import type { ChatThreadStreamActions, ChatThreadStreamDependencies } from "./view-projection";
@@ -10,7 +9,7 @@ interface ChatThreadStreamDependencyOptions {
   panelId: string;
   app: App;
   owner: Component;
-  stateStore: ChatStateStore;
+  sessionActor: ChatSessionActor;
   vaultPath: string;
   loadOlderTurns: () => void;
   actions: ChatThreadStreamActions;
@@ -24,18 +23,15 @@ export function createChatThreadStreamDependencies(options: ChatThreadStreamDepe
     vaultPath: options.vaultPath,
     openThread: options.actions.openThreadInAvailableView,
   });
-  const dispatch = (action: ChatAction): void => {
-    options.stateStore.dispatch(action);
-  };
 
   return {
     panelId: options.panelId,
     vaultPath: options.vaultPath,
     setDisclosureOpen: (bucket, id, open) => {
-      dispatch({ type: "ui/disclosure-set", bucket, id, open });
+      options.sessionActor.send({ type: "ui.disclosure-set", bucket, id, open });
     },
     setForkMenuItem: (itemId) => {
-      dispatch({ type: "ui/thread-stream-fork-menu-set", itemId });
+      options.sessionActor.send({ type: "ui.thread-stream-fork-menu-set", itemId });
     },
     loadOlderTurns: options.loadOlderTurns,
     renderObsidianMarkdown: (element, text) => {

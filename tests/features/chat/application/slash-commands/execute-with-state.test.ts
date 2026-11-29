@@ -3,14 +3,13 @@ import type { CodexInput } from "../../../../../src/domain/input/input";
 import type { Thread } from "../../../../../src/domain/threads/model";
 import { createLocalIdSource } from "../../../../../src/features/chat/application/local-id-source";
 import { executePanelSlashCommand, type PanelSlashCommandHost } from "../../../../../src/features/chat/application/slash-commands/execute";
-import { createChatState } from "../../../../../src/features/chat/application/state/model";
-import { createChatStateStore } from "../../../../../src/features/chat/application/state/store";
+import { createChatSessionActor } from "../../../../../src/features/chat/application/state/actor";
 import { submitComposer } from "../../../../../src/features/chat/application/submission/composer-submit-command";
 import { deferred } from "../../../../support/async";
 import { panelThreadFixture } from "../../../../support/panel-thread";
-import { threadActivationFixture } from "../../../../support/thread-activation";
 import { threadGoalFixture } from "../../../../support/thread-goal";
 import { createThreadActivationFixture } from "../../support/activation";
+import { resumedThreadFixture } from "../../support/activation-event";
 import { emptyComposerInputSnapshot } from "../../support/composer-input";
 import { slashGoalsFixture, slashRuntimeSettingsFixture } from "../../support/slash-command-ports";
 
@@ -28,12 +27,12 @@ function thread(id: string, name: string | null = null): Thread {
 type PanelSlashCommandHostOverrides = Partial<PanelSlashCommandHost>;
 
 function createHost(overrides: PanelSlashCommandHostOverrides = {}) {
-  const stateStore = createChatStateStore(createChatState());
+  const sessionActor = createChatSessionActor();
   const compactThread = vi.fn().mockResolvedValue(undefined);
   const referThread = vi.fn().mockResolvedValue({ text: "summarize", input: [{ type: "text", text: "summarize" }] });
   const readWebUrl = vi.fn();
   const host: PanelSlashCommandHost = {
-    stateStore,
+    sessionActor,
     listedThreads: () => [],
     connectionAvailable: () => true,
     referThread,
@@ -60,37 +59,36 @@ function createHost(overrides: PanelSlashCommandHostOverrides = {}) {
     effortStatusDetails: () => [],
     ...overrides,
   };
-  return { compactThread, host, readWebUrl, referThread, stateStore };
+  return { compactThread, host, readWebUrl, referThread, sessionActor };
 }
 
 describe("executePanelSlashCommand", () => {
   it.each(["help", "doctor", "reconnect", "clear", "resume"] as const)(
     "executes /%s without first restoring an unavailable saved thread",
     async (command) => {
-      const { host, stateStore } = createHost({
+      const { host, sessionActor } = createHost({
         connectionAvailable: () => command === "resume",
         listedThreads: () => [thread("other", "Other")],
       });
-      stateStore.dispatch({ type: "panel/restored-thread-applied", threadId: "unavailable", fallbackTitle: "Old thread" });
-      const { commands: activation, resumeThread: loadSavedThread } = createThreadActivationFixture({ stateStore });
+      sessionActor.send({ type: "panel.restored-thread-applied", threadId: "unavailable", fallbackTitle: "Old thread" });
+      const { commands: activation, resumeThread: loadSavedThread } = createThreadActivationFixture({ sessionActor });
       const ensureConnected = vi.fn(async () => command === "resume");
       const draft = command === "resume" ? "/resume Other" : `/${command}`;
       const adoptPanelTarget = vi.fn();
       await submitComposer({
-        stateStore,
+        sessionActor,
         localItemIds: createLocalIdSource(),
         resolveFileReference: () => null,
         ensureRestoredThreadLoaded: () => activation.ensureRestoredThreadLoaded(),
         composer: {
           draft,
-          claimSubmission: () => ({
+          claimSubmission: async () => ({
             text: draft,
             inputSnapshot: { ...emptyComposerInputSnapshot(), sourcePath: "" },
             isCurrent: () => true,
             adoptPanelTarget,
             settle: vi.fn(),
           }),
-          isSubmissionPreparing: () => false,
           failActiveSubmissionClaim: vi.fn(),
         },
         slashCommandExecutor: {
@@ -122,11 +120,8 @@ describe("executePanelSlashCommand", () => {
   );
 
   it("routes compact through the shared thread action port before a client is connected", async () => {
-    const { compactThread, host, stateStore } = createHost({ connectionAvailable: () => false });
-    stateStore.dispatch({
-      ...threadActivationFixture(thread("thread", "Thread")),
-      type: "active-thread/resumed",
-    });
+    const { compactThread, host, sessionActor } = createHost({ connectionAvailable: () => false });
+    sessionActor.send(resumedThreadFixture(thread("thread", "Thread")));
 
     await executePanelSlashCommand(host, "compact", "");
 
@@ -147,12 +142,12 @@ describe("executePanelSlashCommand", () => {
 
   it("rejects directly typed goal and side-chat commands in a side chat", async () => {
     const openSideChat = vi.fn();
-    const { host, stateStore } = createHost({ openSideChat });
-    stateStore.dispatch({
-      ...threadActivationFixture(thread("side", "Side chat")),
-      type: "active-thread/resumed",
-      lifetime: { kind: "ephemeral", mode: "side-chat", sourceThreadId: "source", sourceThreadTitle: "Source" },
-    });
+    const { host, sessionActor } = createHost({ openSideChat });
+    sessionActor.send(
+      resumedThreadFixture(thread("side", "Side chat"), {
+        lifetime: { kind: "ephemeral", mode: "side-chat", sourceThreadId: "source", sourceThreadTitle: "Source" },
+      }),
+    );
 
     await expect(executePanelSlashCommand(host, "goal", "")).rejects.toThrow("Goals are unavailable in side chats.");
     await expect(executePanelSlashCommand(host, "goal", "set Ship this")).rejects.toThrow("Goals are unavailable in side chats.");
@@ -166,11 +161,8 @@ describe("executePanelSlashCommand", () => {
     { panel: "regular", provenance: { kind: "interactive" } },
     { panel: "subagent", provenance: { kind: "subagent", parentThreadId: "parent" } },
   ] as const)("shows the current goal for /goal in a persistent $panel panel", async ({ provenance }) => {
-    const { host, stateStore } = createHost();
-    stateStore.dispatch({
-      ...threadActivationFixture({ ...thread("current"), provenance }),
-      type: "active-thread/resumed",
-    });
+    const { host, sessionActor } = createHost();
+    sessionActor.send(resumedThreadFixture({ ...thread("current"), provenance }));
     vi.mocked(host.goals.activeGoal).mockReturnValue(threadGoalFixture({ threadId: "current", tokensUsed: 42, timeUsedSeconds: 3721 }));
 
     await expect(executePanelSlashCommand(host, "goal", "")).resolves.toBeUndefined();
@@ -189,12 +181,12 @@ describe("executePanelSlashCommand", () => {
   });
 
   it("keeps directly typed compact available in a side chat", async () => {
-    const { compactThread, host, stateStore } = createHost();
-    stateStore.dispatch({
-      ...threadActivationFixture(thread("side", "Side chat")),
-      type: "active-thread/resumed",
-      lifetime: { kind: "ephemeral", mode: "side-chat", sourceThreadId: "source", sourceThreadTitle: "Source" },
-    });
+    const { compactThread, host, sessionActor } = createHost();
+    sessionActor.send(
+      resumedThreadFixture(thread("side", "Side chat"), {
+        lifetime: { kind: "ephemeral", mode: "side-chat", sourceThreadId: "source", sourceThreadTitle: "Source" },
+      }),
+    );
 
     await executePanelSlashCommand(host, "compact", "");
 

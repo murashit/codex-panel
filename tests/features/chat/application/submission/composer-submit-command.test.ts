@@ -6,10 +6,9 @@ import { createChatInboundHandler } from "../../../../../src/features/chat/app-s
 import type { ComposerAttachment } from "../../../../../src/features/chat/application/composer/attachments";
 import type { ComposerInputOptions } from "../../../../../src/features/chat/application/composer/input";
 import { createLocalIdSource } from "../../../../../src/features/chat/application/local-id-source";
-import { runtimeSnapshotForChatState } from "../../../../../src/features/chat/application/runtime/snapshot";
+import { runtimeSnapshotForSession } from "../../../../../src/features/chat/application/runtime/snapshot";
 import { executeContextSlashCommand } from "../../../../../src/features/chat/application/slash-commands/execute-context";
-import { createChatState } from "../../../../../src/features/chat/application/state/model";
-import { createChatStateStore } from "../../../../../src/features/chat/application/state/store";
+import { createChatSessionActor } from "../../../../../src/features/chat/application/state/actor";
 import {
   type ComposerSubmitCommandHost,
   submitComposer,
@@ -23,6 +22,7 @@ import { appServerTurnFixture } from "../../../../support/app-server-records";
 import { deferred } from "../../../../support/async";
 import { panelThreadFixture } from "../../../../support/panel-thread";
 import { threadActivationFixture } from "../../../../support/thread-activation";
+import { resumedThreadFixture } from "../../support/activation-event";
 import {
   attachmentFixture,
   attachmentSaveResult,
@@ -31,8 +31,8 @@ import {
   noteProvider,
   sharedResourcesFixture,
 } from "../../support/composer-input-fixture";
-import { chatStateWith } from "../../support/state";
-import { chatStateThreadStreamItems } from "../../support/thread-stream";
+import { sessionFixture } from "../../support/state";
+import { sessionStreamItems } from "../../support/thread-stream";
 import { pendingWebSubmissionFixture } from "../../support/web-submission";
 
 function thread(id: string): Thread {
@@ -46,14 +46,16 @@ function thread(id: string): Thread {
 const createInput = installComposerInputFixtures();
 
 function createHost(draft: string, options: { subagent?: boolean; input?: Partial<ComposerInputOptions> } = {}) {
-  const stateStore =
-    options.input?.stateStore ??
-    createChatStateStore(
+  const sessionActor =
+    options.input?.sessionActor ??
+    createChatSessionActor(
       options.subagent
-        ? chatStateWith(createChatState(), { activeThread: { id: "child", provenance: { kind: "subagent", parentThreadId: "parent" } } })
-        : createChatState(),
+        ? sessionFixture({
+            activeThread: { id: "child", provenance: { kind: "subagent", parentThreadId: "parent" } },
+          })
+        : sessionFixture(),
     );
-  const fixture = createInput({ ...options.input, stateStore });
+  const fixture = createInput({ ...options.input, sessionActor });
   fixture.input.setDraft(draft);
   // Double the external effects, keeping input consumption and turn settlement real.
   const startTurn = vi.fn().mockResolvedValue({ kind: "completed", value: { turnId: "turn" } });
@@ -65,11 +67,11 @@ function createHost(draft: string, options: { subagent?: boolean; input?: Partia
   const status = { setStatus: vi.fn(), addSystemMessage: vi.fn() };
   const localItemIds = createLocalIdSource();
   const starter = createThreadStartCommand({
-    stateStore,
+    sessionActor,
     withThreadActivation: async (operation) => operation(),
     onThreadActivated: vi.fn(),
     hydrateCreatedFork: vi.fn().mockResolvedValue(undefined),
-    runtimeSnapshotForState: (state) => runtimeSnapshotForChatState(state, sharedResourcesFixture()),
+    runtimeSnapshotForState: (state) => runtimeSnapshotForSession(state, sharedResourcesFixture()),
     recordStartedThread: vi.fn(),
     effects: {
       forkSideChat: vi.fn(),
@@ -79,13 +81,13 @@ function createHost(draft: string, options: { subagent?: boolean; input?: Partia
   });
   const ensureRestoredThreadLoaded = vi.fn().mockResolvedValue(true);
   const host = {
-    stateStore,
+    sessionActor,
     localItemIds,
     resolveFileReference: options.input?.noteCandidateProvider?.resolveFileReference ?? (() => null),
     composer: fixture.input,
     slashCommandExecutor: { execute },
     turnSubmissionCommand: createTurnSubmissionCommand({
-      stateStore,
+      sessionActor,
       localItemIds,
       turnPort,
       ensureConnected,
@@ -123,11 +125,11 @@ describe("submitComposer", () => {
 
   it("restores consumed input when a web submission appears during thread loading", async () => {
     const restored = deferred<boolean>();
-    const { host, input, startTurn, stateStore } = createHost("first message");
+    const { host, input, startTurn, sessionActor } = createHost("first message");
     host.ensureRestoredThreadLoaded.mockImplementation(() => restored.promise);
     const submitting = submitComposer(host);
     expect(input.draft).toBe("");
-    stateStore.dispatch({ type: "web-submission/pending", submission: pendingWebSubmissionFixture(null) });
+    sessionActor.send({ type: "web-submission.pending", submission: pendingWebSubmissionFixture(null) });
     restored.resolve(true);
     await submitting;
     expect(startTurn).not.toHaveBeenCalled();
@@ -137,10 +139,10 @@ describe("submitComposer", () => {
 
   it("does not restore a consumed draft into another panel after thread loading", async () => {
     const restored = deferred<boolean>();
-    const { host, input, startTurn, stateStore } = createHost("first message");
+    const { host, input, startTurn, sessionActor } = createHost("first message");
     host.ensureRestoredThreadLoaded.mockImplementation(() => restored.promise);
     const submitting = submitComposer(host);
-    resumeActiveThread(stateStore, "other");
+    resumeActiveThread(sessionActor, "other");
     input.setDraft("other draft");
     restored.resolve(true);
     await submitting;
@@ -150,11 +152,12 @@ describe("submitComposer", () => {
   });
 
   it("does not cancel or restore a committed web submission", async () => {
-    const { host, execute, stateStore } = createHost("");
-    const pending = pendingWebSubmissionFixture(null, { phase: "committed" });
-    stateStore.dispatch({ type: "web-submission/pending", submission: pending });
+    const { host, execute, sessionActor } = createHost("");
+    const pending = pendingWebSubmissionFixture(null);
+    sessionActor.send({ type: "web-submission.pending", submission: pending });
+    sessionActor.send({ type: "web-submission.committed", submissionId: pending.id });
     await submitComposer(host);
-    expect(stateStore.getState().pendingSubmission).toEqual(pending);
+    expect(sessionActor.getSnapshot().context.pendingSubmission?.context).toEqual(pending);
     expect(execute).not.toHaveBeenCalled();
   });
 
@@ -257,7 +260,7 @@ describe("submitComposer", () => {
   });
 
   it("restores the original slash draft when prepared web input cannot start a turn", async () => {
-    const { host, input, execute, startTurn, stateStore } = createHost("/web https://example.com [[Note]]");
+    const { host, input, execute, startTurn, sessionActor } = createHost("/web https://example.com [[Note]]");
     const prepared = [
       { type: "text" as const, text: "https://example.com/ [[Note]]" },
       { type: "additionalContext" as const, key: "codex_panel_web_context", kind: "untrusted" as const, value: "Readable article" },
@@ -269,16 +272,16 @@ describe("submitComposer", () => {
     expect(startTurn).toHaveBeenCalledWith(expect.objectContaining({ input: prepared }));
     expect(input.draft).toBe("/web https://example.com [[Note]]");
     expect(input.isSubmissionPreparing()).toBe(false);
-    expect(stateStore.getState().pendingSubmission).toBeNull();
+    expect(sessionActor.getSnapshot().context.pendingSubmission).toBeNull();
   });
 
   it("shows a pending web message during fetch and retains its identity through the turn", async () => {
-    const { host, input, execute, startTurn, showLatest, stateStore } = createHost("/web https://example.com summarize");
+    const { host, input, execute, startTurn, showLatest, sessionActor } = createHost("/web https://example.com summarize");
     const fetch = deferred<{ sendInput: { text: string; input: [{ type: "text"; text: string }] } }>();
     execute.mockImplementation(() => fetch.promise);
     const submitting = submitComposer(host);
     await vi.waitFor(() => expect(execute).toHaveBeenCalledOnce());
-    const pending = stateStore.getState().pendingSubmission?.item;
+    const pending = sessionActor.getSnapshot().context.pendingSubmission?.context.item;
     expect(pending).toMatchObject({
       kind: "dialogue",
       text: "https://example.com/ summarize",
@@ -287,24 +290,24 @@ describe("submitComposer", () => {
     });
     expect(showLatest).toHaveBeenCalledOnce();
     expect(startTurn).not.toHaveBeenCalled();
-    expect(chatStateThreadStreamItems(stateStore.getState())).toEqual([]);
+    expect(sessionStreamItems(sessionActor.getSnapshot())).toEqual([]);
     fetch.resolve({ sendInput: { text: "https://example.com/ summarize", input: [{ type: "text", text: "prepared" }] } });
     await submitting;
     expect(startTurn).toHaveBeenCalledWith(expect.objectContaining({ input: [{ type: "text", text: "prepared" }] }));
-    expect(chatStateThreadStreamItems(stateStore.getState())).toContainEqual(
+    expect(sessionStreamItems(sessionActor.getSnapshot())).toContainEqual(
       expect.objectContaining({ id: pending?.id, text: "https://example.com/ summarize" }),
     );
     expect(input.draft).toBe("");
-    expect(stateStore.getState().pendingSubmission).toBeNull();
+    expect(sessionActor.getSnapshot().context.pendingSubmission).toBeNull();
   });
 
   it.each(["success", "failure"])("restores a cancelled web draft once and ignores late fetch %s", async (outcome) => {
     const draft = "  /web https://example.com summarize  ";
-    const { host, input, execute, startTurn, stateStore, fetch } = webFetchHost(draft);
+    const { host, input, execute, startTurn, sessionActor, fetch } = webFetchHost(draft);
     const first = submitComposer(host);
     await vi.waitFor(() => expect(execute).toHaveBeenCalledOnce());
     await submitComposer(host);
-    expect(stateStore.getState().pendingSubmission).toBeNull();
+    expect(sessionActor.getSnapshot().context.pendingSubmission).toBeNull();
     expect(input.draft).toBe(draft);
     expect(input.isSubmissionPreparing()).toBe(false);
     if (outcome === "success") fetch.resolve({ sendText: "https://example.com/ summarize" });
@@ -317,11 +320,11 @@ describe("submitComposer", () => {
 
   it.each([true, false])("ignores late connection result %s after explicit web cancellation", async (connected) => {
     const draft = "/web https://example.com summarize";
-    const { host, input, ensureConnected, execute, stateStore } = createHost(draft);
+    const { host, input, ensureConnected, execute, sessionActor } = createHost(draft);
     const connecting = deferred<boolean>();
     ensureConnected.mockImplementation(() => connecting.promise);
     const first = submitComposer(host);
-    await vi.waitFor(() => expect(stateStore.getState().pendingSubmission).not.toBeNull());
+    await vi.waitFor(() => expect(sessionActor.getSnapshot().context.pendingSubmission).not.toBeNull());
     await submitComposer(host);
     expect(input.draft).toBe(draft);
     connecting.resolve(connected);
@@ -332,48 +335,48 @@ describe("submitComposer", () => {
   });
 
   it("does not create pending UI for a web URL containing credentials", async () => {
-    const { host, execute, stateStore } = createHost("/web https://user:secret@example.com/article summarize");
+    const { host, execute, sessionActor } = createHost("/web https://user:secret@example.com/article summarize");
     const reading = deferred<undefined>();
     execute.mockImplementation(() => reading.promise);
     const submitting = submitComposer(host);
     await vi.waitFor(() => expect(execute).toHaveBeenCalledOnce());
-    expect(stateStore.getState().pendingSubmission).toBeNull();
+    expect(sessionActor.getSnapshot().context.pendingSubmission).toBeNull();
     reading.resolve(undefined);
     await submitting;
   });
 
   it.each(["success", "failure"])("does not publish or restore stale web fetch %s after changing threads", async (outcome) => {
-    const { host, input, execute, startTurn, stateStore, fetch } = webFetchHost("/web https://example.com summarize");
+    const { host, input, execute, startTurn, sessionActor, fetch } = webFetchHost("/web https://example.com summarize");
     const submitting = submitComposer(host);
     await vi.waitFor(() => expect(execute).toHaveBeenCalledOnce());
-    resumeActiveThread(stateStore, "other");
+    resumeActiveThread(sessionActor, "other");
     input.setDraft("Other draft");
     if (outcome === "success") fetch.resolve({ sendText: "https://example.com/ summarize" });
     else fetch.reject(new Error("offline"));
     await submitting;
     expect(input.draft).toBe("Other draft");
     expect(startTurn).not.toHaveBeenCalled();
-    expect(chatStateThreadStreamItems(stateStore.getState())).toEqual([]);
-    expect(stateStore.getState().pendingSubmission).toBeNull();
+    expect(sessionStreamItems(sessionActor.getSnapshot())).toEqual([]);
+    expect(sessionActor.getSnapshot().context.pendingSubmission).toBeNull();
     expect(host.status.addSystemMessage).not.toHaveBeenCalled();
   });
 
   it("recovers the exact web draft and attachments when work settles after the connection scope clears", async () => {
     const attachment = attachmentFixture("diagram");
     const prefix = "  /web https://example.com summarize  ";
-    const { host, input, execute, startTurn, stateStore, prepareInput } = createHost(prefix, {
+    const { host, input, execute, startTurn, sessionActor, prepareInput } = createHost(prefix, {
       input: { attachmentHandler: { saveFiles: async () => attachmentSaveResult([attachment]) } },
     });
     input.transferAttachments([new File(["image"], "diagram.png")]);
-    await vi.waitFor(() => expect(stateStore.getState().composer.attachmentSavePending).toBe(false));
+    await vi.waitFor(() => expect(sessionActor.getSnapshot().context.composer.attachmentSavePending).toBe(false));
     const original = `${prefix}\n![[Codex Attachments/diagram.png]]`;
     expect(input.draft).toBe(original);
     const fetch = deferred<{ sendText: string }>();
     execute.mockImplementation(() => fetch.promise);
     const submitting = submitComposer(host);
     await vi.waitFor(() => expect(execute).toHaveBeenCalledOnce());
-    stateStore.dispatch({ type: "connection/scoped-cleared" });
-    expect(stateStore.getState().pendingSubmission).toBeNull();
+    sessionActor.send({ type: "connection.scoped-cleared" });
+    expect(sessionActor.getSnapshot().context.pendingSubmission).toBeNull();
     expect(input.draft).toBe("");
     input.setDraft("Next draft");
     fetch.resolve({ sendText: "late response" });
@@ -387,26 +390,26 @@ describe("submitComposer", () => {
   });
 
   it.each(["/model example-model", "/web https://example.com summarize"])("restores %s when connection setup fails", async (draft) => {
-    const { host, input, ensureConnected, execute, stateStore } = createHost(draft);
+    const { host, input, ensureConnected, execute, sessionActor } = createHost(draft);
     ensureConnected.mockResolvedValue(false);
     await submitComposer(host);
     expect(execute).not.toHaveBeenCalled();
     expect(input.draft).toBe(draft);
     expect(input.isSubmissionPreparing()).toBe(false);
-    expect(chatStateThreadStreamItems(stateStore.getState())).toEqual([]);
-    expect(stateStore.getState().pendingSubmission).toBeNull();
+    expect(sessionStreamItems(sessionActor.getSnapshot())).toEqual([]);
+    expect(sessionActor.getSnapshot().context.pendingSubmission).toBeNull();
   });
 
   it("does not execute an old slash intent after leaving and returning during connection", async () => {
-    const { host, input, ensureConnected, execute, stateStore } = createHost("");
+    const { host, input, ensureConnected, execute, sessionActor } = createHost("");
     const connection = deferred<boolean>();
     ensureConnected.mockImplementation(() => connection.promise);
-    resumeActiveThread(stateStore, "first");
+    resumeActiveThread(sessionActor, "first");
     input.setDraft("/model example-model");
     const submitting = submitComposer(host);
     await vi.waitFor(() => expect(ensureConnected).toHaveBeenCalledOnce());
-    resumeActiveThread(stateStore, "other");
-    resumeActiveThread(stateStore, "first");
+    resumeActiveThread(sessionActor, "other");
+    resumeActiveThread(sessionActor, "first");
     input.setDraft("Returned draft");
     connection.resolve(true);
     await submitting;
@@ -441,7 +444,7 @@ describe("submitComposer", () => {
     );
     expect(showLatest).toHaveBeenCalledOnce();
     expect(startTurn).not.toHaveBeenCalled();
-    expect(chatStateThreadStreamItems(host.stateStore.getState())).toEqual([]);
+    expect(sessionStreamItems(host.sessionActor.getSnapshot())).toEqual([]);
   });
 
   it.each([
@@ -449,12 +452,12 @@ describe("submitComposer", () => {
     ["existing", "failed"],
     ["existing", "saved"],
   ] as const)("preserves the next draft and inline editor after a slash goal save from an %s panel (%s)", async (panel, outcome) => {
-    const { host, input, stateStore, starter, execute } = createHost("");
-    if (panel === "existing") resumeActiveThread(stateStore, "thread");
+    const { host, input, sessionActor, starter, execute } = createHost("");
+    if (panel === "existing") resumeActiveThread(sessionActor, "thread");
     const saving = deferred<{ kind: "completed"; value: undefined }>();
     const setThreadGoal = vi.fn(() => saving.promise);
     const goals = createGoalCommands({
-      stateStore,
+      sessionActor,
       startThread: starter.startThread,
       effects: { setThreadGoal, clearThreadGoal: vi.fn() },
       goalQueries: { snapshot: () => null },
@@ -487,7 +490,7 @@ describe("submitComposer", () => {
     await pending;
     expect(input.draft).toBe("Next input");
     expect(input.isSubmissionPreparing()).toBe(false);
-    expect(stateStore.getState().ui.goalEditor).toMatchObject({ kind: "editing", objectiveDraft: "Inline draft" });
+    expect(sessionActor.getSnapshot().context.ui.goalEditor).toMatchObject({ kind: "editing", objectiveDraft: "Inline draft" });
   });
 
   it.each(["rpc-error", "empty-history", "stale-target"] as const)(
@@ -495,11 +498,11 @@ describe("submitComposer", () => {
     async (failure) => {
       const attachments: ComposerAttachment[] = [{ kind: "file", name: "attachment", path: "attachment.md", marker: "[[attachment.md]]" }];
       const prefix = "/refer Other Consider this background and these constraints in detail";
-      const { host, input, stateStore, execute, startTurn } = createHost(prefix, {
+      const { host, input, sessionActor, execute, startTurn } = createHost(prefix, {
         input: { attachmentHandler: { saveFiles: async () => attachmentSaveResult(attachments) } },
       });
       input.transferAttachments([new File(["data"], "attachment.md")]);
-      await vi.waitFor(() => expect(stateStore.getState().composer.attachmentSavePending).toBe(false));
+      await vi.waitFor(() => expect(sessionActor.getSnapshot().context.composer.attachmentSavePending).toBe(false));
       const original = `${prefix}\n[[attachment.md]]`;
       expect(input.draft).toBe(original);
       const response = deferred<{ data: []; nextCursor: null }>();
@@ -523,7 +526,7 @@ describe("submitComposer", () => {
       );
       const pending = submitComposer(host);
       await vi.waitFor(() => expect(request).toHaveBeenCalledOnce());
-      if (failure === "stale-target") resumeActiveThread(stateStore, "another");
+      if (failure === "stale-target") resumeActiveThread(sessionActor, "another");
       input.setDraft("next message");
       if (failure === "empty-history") response.resolve({ data: [], nextCursor: null });
       else response.reject(new Error("history unavailable"));
@@ -540,11 +543,11 @@ describe("submitComposer", () => {
   );
 
   it("keeps an adopted target-changing slash command committed without restoring it over the next draft", async () => {
-    const { host, input, stateStore, execute } = createHost("/resume next");
+    const { host, input, sessionActor, execute } = createHost("/resume next");
     execute.mockImplementation(async (_command, _args, _snapshot, submission) => {
       input.setDraft("next message");
       submission.adoptPanelTarget("next");
-      resumeActiveThread(stateStore, "next");
+      resumeActiveThread(sessionActor, "next");
       return undefined;
     });
     await submitComposer(host);
@@ -555,29 +558,29 @@ describe("submitComposer", () => {
   it.each(["persistent", "ordinary", "side-chat"] as const)(
     "keeps an interrupted %s turn busy until matching completion permits switching",
     async (mode) => {
-      const { host, interruptTurn, showLatest, stateStore } = createHost("");
-      stateStore.dispatch({
-        ...threadActivationFixture(thread("thread")),
-        type: "active-thread/resumed",
-        lifetime:
-          mode === "persistent"
-            ? { kind: "persistent" }
-            : mode === "ordinary"
-              ? { kind: "ephemeral", mode }
-              : { kind: "ephemeral", mode, sourceThreadId: "source", sourceThreadTitle: null },
-      });
-      stateStore.dispatch({ type: "turn/started", threadId: "thread", turnId: "turn" });
+      const { host, interruptTurn, showLatest, sessionActor } = createHost("");
+      sessionActor.send(
+        resumedThreadFixture(thread("thread"), {
+          lifetime:
+            mode === "persistent"
+              ? { kind: "persistent" }
+              : mode === "ordinary"
+                ? { kind: "ephemeral", mode }
+                : { kind: "ephemeral", mode, sourceThreadId: "source", sourceThreadTitle: null },
+        }),
+      );
+      sessionActor.send({ type: "turn.started", threadId: "thread", turnId: "turn" });
 
       await submitComposer(host);
 
       expect(showLatest).not.toHaveBeenCalled();
       expect(interruptTurn).toHaveBeenCalledWith("thread", "turn");
       expect(host.status.setStatus).toHaveBeenCalledWith("Interrupt requested.");
-      expect(chatTurnBusy(stateStore.getState().activeTurn)).toBe(true);
-      expect(canSwitchToThread(stateStore.getState(), "next-thread")).toBe(false);
+      expect(chatTurnBusy(sessionActor.getSnapshot().context.activeTurn)).toBe(true);
+      expect(canSwitchToThread(sessionActor.getSnapshot(), "next-thread")).toBe(false);
 
       const inbound = createChatInboundHandler(
-        stateStore,
+        sessionActor,
         {
           maybeNameThread: vi.fn(),
           executeDynamicTool: vi.fn(),
@@ -602,24 +605,20 @@ describe("submitComposer", () => {
         });
 
       completion("previous-turn");
-      expect(chatTurnBusy(stateStore.getState().activeTurn)).toBe(true);
-      expect(canSwitchToThread(stateStore.getState(), "next-thread")).toBe(false);
+      expect(chatTurnBusy(sessionActor.getSnapshot().context.activeTurn)).toBe(true);
+      expect(canSwitchToThread(sessionActor.getSnapshot(), "next-thread")).toBe(false);
 
       completion("turn");
-      expect(chatTurnBusy(stateStore.getState().activeTurn)).toBe(false);
-      expect(canSwitchToThread(stateStore.getState(), "next-thread")).toBe(true);
-      expect(stateStore.getState().connection.statusText).toBe("Turn interrupted.");
+      expect(chatTurnBusy(sessionActor.getSnapshot().context.activeTurn)).toBe(false);
+      expect(canSwitchToThread(sessionActor.getSnapshot(), "next-thread")).toBe(true);
+      expect(sessionActor.getSnapshot().context.connection.statusText).toBe("Turn interrupted.");
     },
   );
 
   it("interrupts a running turn even when the thread rejects direct input", async () => {
-    const { host, input, interruptTurn, startTurn, stateStore } = createHost("unsent draft");
-    stateStore.dispatch({
-      ...threadActivationFixture(thread("thread")),
-      type: "active-thread/resumed",
-      canAcceptDirectInput: false,
-    });
-    stateStore.dispatch({ type: "turn/started", threadId: "thread", turnId: "turn" });
+    const { host, input, interruptTurn, startTurn, sessionActor } = createHost("unsent draft");
+    sessionActor.send(resumedThreadFixture(thread("thread"), { canAcceptDirectInput: false }));
+    sessionActor.send({ type: "turn.started", threadId: "thread", turnId: "turn" });
 
     input.setDraft("unsent draft");
     await submitComposer(host);
@@ -638,9 +637,6 @@ function webFetchHost(draft: string) {
   return { ...fixture, fetch };
 }
 
-function resumeActiveThread(stateStore: ReturnType<typeof createChatStateStore>, id: string): void {
-  stateStore.dispatch({
-    ...threadActivationFixture(thread(id)),
-    type: "active-thread/resumed",
-  });
+function resumeActiveThread(sessionActor: ReturnType<typeof createChatSessionActor>, id: string): void {
+  sessionActor.send(resumedThreadFixture(thread(id)));
 }

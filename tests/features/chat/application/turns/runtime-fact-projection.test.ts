@@ -1,104 +1,85 @@
 import { describe, expect, it } from "vitest";
-import type { ChatState } from "../../../../../src/features/chat/application/state/model";
-import { type ChatAction, chatReducer } from "../../../../../src/features/chat/application/state/reducer";
+import type { ChatSessionEvent } from "../../../../../src/features/chat/application/state/events";
+import type { ChatSessionSnapshot } from "../../../../../src/features/chat/application/state/model";
 import { projectTurnRuntimeFact } from "../../../../../src/features/chat/application/turns/runtime-fact-projection";
 import type { ThreadStreamItem } from "../../../../../src/features/chat/domain/thread-stream/items";
-import { chatStateFixture } from "../../support/state";
-import { chatStateThreadStreamItems, withChatStateStableThreadStreamItems } from "../../support/thread-stream";
+import { assistantDialogueFixture, userDialogueFixture } from "../../support/dialogue";
+import { sessionFixture, transitionSession } from "../../support/state";
+import { sessionStreamItems, withStableItems } from "../../support/thread-stream";
 
-function activeRunningState(): ChatState {
-  return chatReducer(chatStateFixture({ activeThread: { id: "thread-active" } }), {
-    type: "turn/started",
+function activeRunningState(): ChatSessionSnapshot {
+  return transitionSession(sessionFixture({ activeThread: { id: "thread-active" } }), {
+    type: "turn.started",
     threadId: "thread-active",
     turnId: "turn-active",
   });
 }
 
-function applyActions(state: ChatState, actions: readonly ChatAction[]): ChatState {
-  return actions.reduce(chatReducer, state);
+function applyActions(state: ChatSessionSnapshot, actions: readonly ChatSessionEvent[]): ChatSessionSnapshot {
+  return actions.reduce(transitionSession, state);
 }
 
 describe("TurnRuntimeFact projection", () => {
   it("keeps completed auth recovery visible until the next normal activity", () => {
     const state = activeRunningState();
     const completed = projectTurnRuntimeFact(state, {
-      type: "authRecoveryUpdated",
+      type: "auth-recovery.updated",
       turnId: "turn-active",
       progress: {
         message: "Authentication refreshed.",
         phase: "completed",
       },
     });
-    const completedState = applyActions(state, completed.actions);
+    const completedState = applyActions(state, completed.events);
 
-    expect(completedState.activeTurn.authRecovery).toMatchObject({ phase: "completed", message: "Authentication refreshed." });
+    expect(completedState.context.activeTurn.authRecovery).toMatchObject({ phase: "completed", message: "Authentication refreshed." });
 
     const nextActivity = projectTurnRuntimeFact(completedState, {
-      type: "assistantDelta",
+      type: "thread-stream.assistant-delta-appended",
       turnId: "turn-active",
       itemId: "assistant",
       delta: "Continuing",
     });
-    const nextState = applyActions(completedState, nextActivity.actions);
+    const nextState = applyActions(completedState, nextActivity.events);
 
-    expect(nextState.activeTurn.authRecovery).toBeNull();
+    expect(nextState.context.activeTurn.authRecovery).toBeNull();
   });
 
   it("does not apply auth recovery state from another turn", () => {
     const state = activeRunningState();
     const projection = projectTurnRuntimeFact(state, {
-      type: "authRecoveryUpdated",
+      type: "auth-recovery.updated",
       turnId: "turn-other",
       progress: { message: "Refreshing credentials...", phase: "running" },
     });
 
-    expect(applyActions(state, projection.actions).activeTurn.authRecovery).toBeNull();
+    expect(applyActions(state, projection.events).context.activeTurn.authRecovery).toBeNull();
   });
 
   it("treats normal completion items as a summary and clears pending separately", () => {
     let state = activeRunningState();
-    state = chatReducer(state, {
-      type: "thread-stream/item-upserted",
-      item: {
-        id: "before",
-        sourceItemId: "before",
-        kind: "dialogue",
-        dialogueKind: "assistantResponse",
-        role: "assistant",
-        text: "before",
-        dialogueState: "completed",
-        turnId: "turn-active",
-      },
+    state = transitionSession(state, {
+      type: "thread-stream.item-upserted",
+      item: assistantDialogueFixture("before", "before", { sourceItemId: "before", turnId: "turn-active" }),
     });
-    state = chatReducer(state, {
-      type: "thread-stream/pending-steer-added",
+    state = transitionSession(state, {
+      type: "thread-stream.pending-steer-added",
       item: pendingSteerFixture(),
     });
 
     const projection = projectTurnRuntimeFact(state, {
-      type: "turnCompleted",
+      type: "turn.completed",
       threadId: "thread-active",
       turnId: "turn-active",
       outcome: "completed",
 
       completedTurnTranscriptSummary: { userText: null, assistantText: "done" },
-      completedItems: [
-        {
-          id: "assistant",
-          sourceItemId: "assistant",
-          kind: "dialogue",
-          dialogueKind: "assistantResponse",
-          role: "assistant",
-          text: "done",
-          dialogueState: "completed",
-          turnId: "turn-active",
-        },
-      ],
+      turnItems: [assistantDialogueFixture("assistant", "done", { sourceItemId: "assistant", turnId: "turn-active" })],
     });
-    const next = applyActions(state, projection.actions);
+    const next = applyActions(state, projection.events);
 
-    expect(next.activeTurn.pendingSteers).toEqual([]);
-    expect(chatStateThreadStreamItems(next)).toEqual([
+    expect(next.context.threadStream.pendingSteers).toEqual([]);
+    expect(sessionStreamItems(next)).toEqual([
       expect.objectContaining({ id: "before", text: "before" }),
       expect.objectContaining({ id: "assistant", text: "done" }),
     ]);
@@ -106,29 +87,29 @@ describe("TurnRuntimeFact projection", () => {
 
   it("clears pending steers when a terminal fact has no item payload", () => {
     let state = activeRunningState();
-    state = chatReducer(state, {
-      type: "thread-stream/pending-steer-added",
+    state = transitionSession(state, {
+      type: "thread-stream.pending-steer-added",
       item: pendingSteerFixture(),
     });
 
     const projection = projectTurnRuntimeFact(state, {
-      type: "turnCompleted",
+      type: "turn.completed",
       threadId: "thread-active",
       turnId: "turn-active",
       outcome: "interrupted",
 
       completedTurnTranscriptSummary: null,
-      completedItems: [],
+      turnItems: [],
     });
-    const next = applyActions(state, projection.actions);
+    const next = applyActions(state, projection.events);
 
-    expect(next.activeTurn.pendingSteers).toEqual([]);
+    expect(next.context.threadStream.pendingSteers).toEqual([]);
   });
 
   it("updates auto-review results without interrupting streaming or pending guidance", () => {
     let state = activeRunningState();
-    state = withChatStateStableThreadStreamItems(state, [
-      { id: "m1", kind: "dialogue", dialogueKind: "assistantResponse", role: "assistant", text: "working", dialogueState: "completed" },
+    state = withStableItems(state, [
+      assistantDialogueFixture("m1", "working"),
       {
         reviewKind: "message",
         id: "warning-1",
@@ -138,21 +119,18 @@ describe("TurnRuntimeFact projection", () => {
         executionState: "completed",
       },
     ]);
-    state = withChatStateStableThreadStreamItems(state, [
-      ...chatStateThreadStreamItems(state),
+    state = withStableItems(state, [
+      ...sessionStreamItems(state),
       { id: "unrelated", kind: "reviewResult", reviewKind: "message", role: "tool", text: "Auto-review documentation changed" },
     ]);
-    state = chatReducer(state, { type: "thread-stream/assistant-delta-appended", itemId: "answer", turnId: "turn-active", delta: "Hello" });
-    const steer = {
-      id: "steer",
-      clientId: "steer",
-      kind: "dialogue",
-      dialogueKind: "user",
-      role: "user",
-      text: "Clarify",
+    state = transitionSession(state, {
+      type: "thread-stream.assistant-delta-appended",
+      itemId: "answer",
       turnId: "turn-active",
-    } as const;
-    state = chatReducer(state, { type: "thread-stream/pending-steer-added", item: steer });
+      delta: "Hello",
+    });
+    const steer = userDialogueFixture("steer", "Clarify", { clientId: "steer", turnId: "turn-active" });
+    state = transitionSession(state, { type: "thread-stream.pending-steer-added", item: steer });
     const item: ThreadStreamItem = {
       reviewKind: "automaticResult",
       id: "review-1",
@@ -164,16 +142,21 @@ describe("TurnRuntimeFact projection", () => {
     };
 
     const projection = projectTurnRuntimeFact(state, { type: "autoReviewUpdated", item });
-    let next = applyActions(state, projection.actions);
-    next = applyActions(next, projectTurnRuntimeFact(next, { type: "autoReviewUpdated", item }).actions);
-    expect(next.activeTurn.pendingSteers).toEqual([steer]);
-    next = chatReducer(next, { type: "thread-stream/assistant-delta-appended", itemId: "answer", turnId: "turn-active", delta: " world" });
+    let next = applyActions(state, projection.events);
+    next = applyActions(next, projectTurnRuntimeFact(next, { type: "autoReviewUpdated", item }).events);
+    expect(next.context.threadStream.pendingSteers).toEqual([steer]);
+    next = transitionSession(next, {
+      type: "thread-stream.assistant-delta-appended",
+      itemId: "answer",
+      turnId: "turn-active",
+      delta: " world",
+    });
     next = applyActions(
       next,
-      projectTurnRuntimeFact(next, { type: "userMessageObserved", item: { ...steer, id: "server-steer" } }).actions,
+      projectTurnRuntimeFact(next, { type: "thread-stream.user-message-observed", item: { ...steer, id: "server-steer" } }).events,
     );
 
-    expect(chatStateThreadStreamItems(next).map((streamItem) => streamItem.id)).toEqual([
+    expect(sessionStreamItems(next).map((streamItem) => streamItem.id)).toEqual([
       "m1",
       "warning-1",
       "unrelated",
@@ -181,22 +164,13 @@ describe("TurnRuntimeFact projection", () => {
       "review-1",
       "server-steer",
     ]);
-    expect(chatStateThreadStreamItems(next).find((streamItem) => streamItem.id === "answer")).toMatchObject({ text: "Hello world" });
-    expect(next.activeTurn.pendingSteers).toEqual([]);
+    expect(sessionStreamItems(next).find((streamItem) => streamItem.id === "answer")).toMatchObject({ text: "Hello world" });
+    expect(next.context.threadStream.pendingSteers).toEqual([]);
   });
 });
 
 function pendingSteerFixture(
   overrides: Partial<Extract<ThreadStreamItem, { kind: "dialogue"; dialogueKind: "user" }>> = {},
 ): Extract<ThreadStreamItem, { kind: "dialogue"; dialogueKind: "user" }> {
-  return {
-    id: "local-steer",
-    clientId: "local-steer",
-    kind: "dialogue",
-    dialogueKind: "user",
-    role: "user",
-    text: "follow up",
-    turnId: "turn-active",
-    ...overrides,
-  };
+  return userDialogueFixture("local-steer", "follow up", { clientId: "local-steer", turnId: "turn-active", ...overrides });
 }

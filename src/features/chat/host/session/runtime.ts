@@ -7,14 +7,14 @@ import { createReconnectPanelCommand, type ReconnectPanelOptions } from "../../a
 import { createLocalIdSource, type LocalIdSource } from "../../application/local-id-source";
 import { activePanelOperationDecision } from "../../application/panel-operation-policy";
 import { createChatRuntimeSettingsCommands } from "../../application/runtime/settings-commands";
-import { runtimeSnapshotForChatState } from "../../application/runtime/snapshot";
+import { runtimeSnapshotForSession } from "../../application/runtime/snapshot";
+import type { ChatSessionActor } from "../../application/state/actor";
 import {
   activeThreadId,
   type ChatConnectionPhase,
   capturePanelTargetLease,
   panelTargetLeaseIsCurrent,
 } from "../../application/state/model";
-import type { ChatStateStore } from "../../application/state/store";
 import type { ForkDraftPreparation } from "../../application/threads/fork-draft";
 import { sideChatDraft } from "../../application/threads/fork-draft";
 import { applyGoalChange } from "../../application/threads/goal-commands";
@@ -49,7 +49,7 @@ interface ChatPanelSessionStatus {
 
 interface ChatPanelSessionRuntimeHost {
   environment: ChatPanelEnvironment;
-  stateStore: ChatStateStore;
+  sessionActor: ChatSessionActor;
   appServerWarmup: DeferredTask;
   threadStreamScrollBinding: ChatThreadStreamScrollBinding;
   getClosing: () => boolean;
@@ -58,8 +58,8 @@ interface ChatPanelSessionRuntimeHost {
 }
 
 export function createChatPanelSessionRuntime(host: ChatPanelSessionRuntimeHost) {
-  const { environment, stateStore } = host;
-  const sharedResources = createSessionSharedResources(environment.plugin, stateStore);
+  const { environment, sessionActor } = host;
+  const sharedResources = createSessionSharedResources(environment.plugin, sessionActor);
   const localItemIds = createLocalIdSource();
   const resourceContext = environment.plugin.appServerContext;
   const connection = environment.plugin.appServerConnection.createLease();
@@ -69,9 +69,9 @@ export function createChatPanelSessionRuntime(host: ChatPanelSessionRuntimeHost)
     currentClient,
     recordThreadSubscription: connection.recordThreadSubscription,
   });
-  const status = createSessionStatus(stateStore, localItemIds);
+  const status = createSessionStatus(sessionActor, localItemIds);
   const threadReadState = createSessionThreadReadState({
-    stateStore,
+    sessionActor,
     currentClient,
     isForeground: () => {
       const doc = environment.view.panelRoot()?.ownerDocument;
@@ -79,7 +79,7 @@ export function createChatPanelSessionRuntime(host: ChatPanelSessionRuntimeHost)
     },
   });
   const unsubscribeGoalChanges = environment.plugin.threadGoalQueries.observeChanges((threadId, previous, next) => {
-    applyGoalChange(stateStore, localItemIds, threadId, previous, next);
+    applyGoalChange(sessionActor, localItemIds, threadId, previous, next);
   });
   const refreshTabHeader = () => {
     host.environment.view.refreshTabHeader();
@@ -99,7 +99,7 @@ export function createChatPanelSessionRuntime(host: ChatPanelSessionRuntimeHost)
   const sessionConnection = createSessionConnection(
     {
       environment,
-      stateStore,
+      sessionActor,
       canConnect: () => !host.getClosing(),
       invalidateThreadWork,
       refreshTabHeader,
@@ -123,11 +123,11 @@ export function createChatPanelSessionRuntime(host: ChatPanelSessionRuntimeHost)
   };
   const runtimeSettings = createChatRuntimeSettingsCommands(
     {
-      stateStore,
+      sessionActor,
       runtimeSettingsPort: appServer.runtimeSettings,
-      runtimeSnapshotForState: (state) => runtimeSnapshotForChatState(state, sharedResources),
+      runtimeSnapshotForState: (state) => runtimeSnapshotForSession(state, sharedResources),
       collaborationModeLabel: () => {
-        const runtime = stateStore.getState().runtime;
+        const runtime = sessionActor.getSnapshot().context.runtime;
         return formatCollaborationModeLabel(
           collaborationModeIntentValue(runtime.pending.collaborationMode, runtime.active.collaborationMode),
         );
@@ -137,7 +137,7 @@ export function createChatPanelSessionRuntime(host: ChatPanelSessionRuntimeHost)
     environment.plugin.runtimeSettingsCommitQueue,
   );
   const runtimeProjection = createChatPanelRuntimeNotices({
-    state: () => stateStore.getState(),
+    state: () => sessionActor.getSnapshot(),
     connected: () => connection.isConnected(),
     configuredCommand: () => environment.plugin.appServerContext.codexPath,
     vaultPath: () => environment.plugin.appServerContext.vaultPath,
@@ -145,14 +145,15 @@ export function createChatPanelSessionRuntime(host: ChatPanelSessionRuntimeHost)
   });
   const threadStart = createThreadStartCommand({
     withThreadActivation: (operation) => connection.withThreadActivation(null, operation),
-    stateStore,
+    sessionActor,
     effects: appServer.threadStart,
     onThreadActivated: (hadTurns) => {
       threadFoundation.autoTitleCoordinator.resetThreadTurnPresence(hadTurns);
       notifyActiveThreadIdentityChanged();
     },
-    hydrateCreatedFork: (threadId) => threadFoundation.history.loadLatest(threadId, stateStore.getState().threadStream.stableItems),
-    runtimeSnapshotForState: (state) => runtimeSnapshotForChatState(state, sharedResources),
+    hydrateCreatedFork: (threadId) =>
+      threadFoundation.history.loadLatest(threadId, sessionActor.getSnapshot().context.threadStream.stableItems),
+    runtimeSnapshotForState: (state) => runtimeSnapshotForSession(state, sharedResources),
     recordStartedThread: (thread) => {
       environment.plugin.threadFacts.apply({ type: "thread-upserted", thread });
     },
@@ -175,7 +176,7 @@ export function createChatPanelSessionRuntime(host: ChatPanelSessionRuntimeHost)
       app: environment.obsidian.app,
       attachmentFolder: () => environment.plugin.settings.attachmentFolder(),
     }),
-    stateStore,
+    sessionActor,
     viewId: environment.obsidian.viewId,
     referenceActiveNoteOnSend: () => environment.plugin.settings.referenceActiveNoteOnSend(),
     sendShortcut: () => environment.plugin.settings.sendShortcut(),
@@ -206,7 +207,7 @@ export function createChatPanelSessionRuntime(host: ChatPanelSessionRuntimeHost)
     applyForkDraft: host.applyForkDraft,
   });
   const reconnectHost = {
-    stateStore,
+    sessionActor,
     resetConnectionScope: () => {
       connectionCoordinator.invalidate();
       invalidateThreadWork();
@@ -257,17 +258,17 @@ export function createChatPanelSessionRuntime(host: ChatPanelSessionRuntimeHost)
     navigation: threadCommands.navigation,
     loadMoreThreads: () => environment.plugin.threadCatalog.loadMoreActiveThreads(),
     openSideChat: () => {
-      const state = stateStore.getState();
+      const state = sessionActor.getSnapshot();
       if (activePanelOperationDecision(state, "start-side-chat").kind !== "allowed") return;
       const threadId = activeThreadId(state);
       if (!threadId) return;
       const thread = environment.plugin.threadCatalog.activeThreadsSnapshot()?.find((item) => item.id === threadId);
       status.runPanelAction(() =>
-        environment.plugin.workspace.openForkDraft(sideChatDraft(threadId, thread?.name ?? thread?.preview ?? null, state.runtime)),
+        environment.plugin.workspace.openForkDraft(sideChatDraft(threadId, thread?.name ?? thread?.preview ?? null, state.context.runtime)),
       );
     },
     debugDetails: {
-      stateStore,
+      sessionActor,
       connected: () => connection.isConnected(),
       vaultPath: () => environment.plugin.appServerContext.vaultPath,
       configuredCommand: () => environment.plugin.appServerContext.codexPath,
@@ -275,7 +276,7 @@ export function createChatPanelSessionRuntime(host: ChatPanelSessionRuntimeHost)
       rateLimit: () => sharedResources.rateLimitsSnapshot(),
       availableModels: () => sharedResources.modelsSnapshot() ?? [],
       metadataDiagnostics: () => sharedResources.metadataDiagnosticsSnapshot(),
-      toolInventory: () => sharedResources.toolInventorySnapshot(activeThreadId(stateStore.getState())),
+      toolInventory: () => sharedResources.toolInventorySnapshot(activeThreadId(sessionActor.getSnapshot())),
     },
   });
   const toolbarDependencies = {
@@ -298,7 +299,7 @@ export function createChatPanelSessionRuntime(host: ChatPanelSessionRuntimeHost)
     panelId: environment.obsidian.viewId,
     app: environment.obsidian.app,
     owner: environment.obsidian.owner,
-    stateStore,
+    sessionActor,
     vaultPath: environment.plugin.appServerContext.vaultPath,
     loadOlderTurns: () => void threadFoundation.history.loadOlder(),
     actions: {
@@ -394,7 +395,7 @@ export function createChatPanelSessionRuntime(host: ChatPanelSessionRuntimeHost)
     },
     dispose: async (unmount: () => void): Promise<void> => {
       threadReadState.dispose();
-      stateStore.dispatch({ type: "panel/disposed" });
+      sessionActor.send({ type: "panel.disposed" });
       try {
         sessionConnection.deactivate();
         commands.invalidateThreadWork();
@@ -412,29 +413,29 @@ export function createChatPanelSessionRuntime(host: ChatPanelSessionRuntimeHost)
   } as const;
 }
 
-function createSessionStatus(stateStore: ChatStateStore, localItemIds: LocalIdSource): ChatPanelSessionStatus {
+function createSessionStatus(sessionActor: ChatSessionActor, localItemIds: LocalIdSource): ChatPanelSessionStatus {
   const addSystemMessage = (text: string): void => {
-    stateStore.dispatch({
-      type: "thread-stream/system-item-added",
+    sessionActor.send({
+      type: "thread-stream.system-item-added",
       item: createSystemItem(localItemIds.next("system"), text),
     });
   };
   return {
     set: (statusText, phase) => {
-      stateStore.dispatch({ type: "connection/status-set", statusText, ...(phase ? { phase } : {}) });
+      sessionActor.send({ type: "connection.status-set", statusText, ...(phase ? { phase } : {}) });
     },
     addSystemMessage,
     runPanelAction: (action) => {
-      const target = capturePanelTargetLease(stateStore.getState());
+      const target = capturePanelTargetLease(sessionActor.getSnapshot());
       void action().catch((error: unknown) => {
-        if (panelTargetLeaseIsCurrent(stateStore.getState(), target)) {
+        if (panelTargetLeaseIsCurrent(sessionActor.getSnapshot(), target)) {
           addSystemMessage(errorMessage(error));
         }
       });
     },
     addStructuredSystemMessage: (text, details) => {
-      stateStore.dispatch({
-        type: "thread-stream/system-item-added",
+      sessionActor.send({
+        type: "thread-stream.system-item-added",
         item: createStructuredSystemItem(localItemIds.next("system"), text, details),
       });
     },

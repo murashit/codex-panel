@@ -1,15 +1,22 @@
+import type { Subscription } from "xstate";
 import type { SkillMetadata } from "../../../../domain/runtime/catalog";
 import type { RuntimePermissionProfileSummary } from "../../../../domain/runtime/permissions";
 import { runtimeConfigOrDefault } from "../../../../domain/runtime/settings";
 import type { Thread } from "../../../../domain/threads/model";
 import { resolveRuntimeControls } from "../../domain/runtime/resolution";
 import { activePanelOperationDecision } from "../panel-operation-policy";
-import { type ChatRuntimeSharedResources, runtimeSnapshotForChatState } from "../runtime/snapshot";
+import { type ChatRuntimeSharedResources, runtimeSnapshotForSession } from "../runtime/snapshot";
 import { type ThreadCommandTarget, threadCommandTargetForDraft } from "../slash-commands/arguments";
 import { activePanelOperationForSlashCommandSuggestion } from "../slash-commands/catalog";
-import { activeThreadState, type ChatState, capturePanelTargetLease, type PanelTargetLease, panelTargetLeasesMatch } from "../state/model";
-import type { ChatAction } from "../state/reducer";
-import type { ChatStateStore } from "../state/store";
+import type { ChatSessionActor } from "../state/actor";
+import { sessionReply } from "../state/actor";
+import {
+  activeThreadState,
+  type ChatSessionSnapshot,
+  capturePanelTargetLease,
+  type PanelTargetLease,
+  panelTargetLeasesMatch,
+} from "../state/model";
 import { type ComposerSubmissionClaim, SubmissionInput } from "../submission/input-claim";
 import { ComposerAttachmentTransfers } from "./attachment-transfers";
 import type { ComposerAttachment, ComposerAttachmentHandler } from "./attachments";
@@ -40,7 +47,7 @@ export interface ComposerInputOptions {
   noteCandidateProvider: NoteCandidateProvider;
   contextReferenceProvider: ComposerContextReferenceProvider;
   attachmentHandler: ComposerAttachmentHandler;
-  stateStore: ChatStateStore;
+  sessionActor: ChatSessionActor;
   referenceActiveNoteOnSend: () => boolean;
   onAttachmentError: (message: string) => void;
   sharedResources: ChatRuntimeSharedResources & {
@@ -66,8 +73,10 @@ export class ComposerInput {
   private activeNoteContextSnapshots: ActiveNoteContextReference[] = [];
   private selectionContexts = new Map<string, RetainedComposerSelection>();
   private threadCommandTarget: ThreadCommandTarget | null = null;
-  private submissionInput: SubmissionInput | null = null;
-  private readonly unsubscribeState: () => void;
+  private get submissionInput() {
+    return this.state.context.inputClaim;
+  }
+  private readonly stateSubscription: Subscription;
   private readonly unsubscribeSharedResources: () => void;
   private observedPanelTarget: PanelTargetLease;
   private observedDraft: string;
@@ -75,7 +84,7 @@ export class ComposerInput {
   constructor(private readonly options: ComposerInputOptions) {
     this.attachmentTransfers = new ComposerAttachmentTransfers({
       attachmentHandler: options.attachmentHandler,
-      stateStore: options.stateStore,
+      sessionActor: options.sessionActor,
       selection: options.view.selection,
       setSelection: options.view.setSelection,
       focus: () => {
@@ -87,32 +96,27 @@ export class ComposerInput {
       },
       onError: options.onAttachmentError,
     });
-    const state = options.stateStore.getState();
+    const state = options.sessionActor.getSnapshot();
     this.observedPanelTarget = capturePanelTargetLease(state);
-    this.observedDraft = state.composer.draft;
-    this.unsubscribeState = options.stateStore.subscribe(() => {
+    this.observedDraft = state.context.composer.draft;
+    this.stateSubscription = options.sessionActor.subscribe(() => {
       this.reconcilePanelTarget();
-      this.attachmentTransfers.reconcileDraft();
     });
     this.unsubscribeSharedResources = options.sharedResources.subscribe(() => {
       if (options.view.selection()) this.updateSuggestions();
     });
   }
 
-  private get state(): ChatState {
-    return this.options.stateStore.getState();
+  private get state(): ChatSessionSnapshot {
+    return this.options.sessionActor.getSnapshot();
   }
 
   get editable(): boolean {
-    return !this.state.pendingSubmission && activePanelOperationDecision(this.state, "submit").kind !== "blocked";
-  }
-
-  private dispatch(action: ChatAction): void {
-    this.options.stateStore.dispatch(action);
+    return !this.state.context.pendingSubmission && activePanelOperationDecision(this.state, "submit").kind !== "blocked";
   }
 
   get draft(): string {
-    return this.options.view.selection()?.value ?? this.state.composer.draft;
+    return this.options.view.selection()?.value ?? this.state.context.composer.draft;
   }
 
   setDraft(
@@ -129,8 +133,8 @@ export class ComposerInput {
     if (!options.preserveContext) {
       this.pruneDraftContext(text);
     }
-    this.dispatch({
-      type: "composer/draft-set",
+    this.options.sessionActor.send({
+      type: "composer.draft-set",
       draft: text,
       ...(options.clearSuggestions === undefined ? {} : { clearSuggestions: options.clearSuggestions }),
     });
@@ -139,7 +143,7 @@ export class ComposerInput {
 
   dispose(): void {
     this.submissionInput?.settle("accepted");
-    this.unsubscribeState();
+    this.stateSubscription.unsubscribe();
     this.unsubscribeSharedResources();
     this.attachmentTransfers.dispose();
     this.clearSelectionContexts();
@@ -161,20 +165,15 @@ export class ComposerInput {
     };
   }
 
-  claimSubmission(): ComposerSubmissionClaim | null {
+  async claimSubmission(): Promise<ComposerSubmissionClaim | null> {
     if (this.submissionInput) return null;
     const text = this.draft;
     if (!text.trim()) return null;
     const inputSnapshot = this.captureInputSnapshot();
-    const claim = this.claimInput(text, inputSnapshot, this.takeSelectionContexts());
-    this.attachments = [];
-    this.activeNoteContextSnapshots = [];
-    this.threadCommandTarget = null;
-    this.setDraft("", { clearSuggestions: true, preserveContext: true, threadCommandTarget: null });
-    return claim;
+    return this.claimInput(text, inputSnapshot, true, true);
   }
 
-  claimTextSubmission(text: string, options: { restoreOnFailure?: boolean } = {}): ComposerSubmissionClaim | null {
+  async claimTextSubmission(text: string, options: { restoreOnFailure?: boolean } = {}): Promise<ComposerSubmissionClaim | null> {
     if (this.submissionInput || !text.trim()) return null;
     return this.claimInput(
       text,
@@ -186,53 +185,72 @@ export class ComposerInput {
         selectionSnapshots: [],
         attachments: [],
       },
-      new Map(),
+      false,
       options.restoreOnFailure,
     );
   }
 
-  private claimInput(
+  private async claimInput(
     text: string,
     inputSnapshot: ComposerInputSnapshot,
-    claimedSelectionContexts: Map<string, RetainedComposerSelection>,
+    consumeDraft: boolean,
     restoreOnFailure = true,
-  ): ComposerSubmissionClaim {
+  ): Promise<ComposerSubmissionClaim | null> {
+    let claimedSelectionContexts = new Map<string, RetainedComposerSelection>();
     const claim = new SubmissionInput(
       text,
       inputSnapshot,
       () => this.state,
       (outcome, replacementDraft) => {
-        this.submissionInput = null;
-        if (outcome !== "failed" || !restoreOnFailure) {
-          releaseSelectionContexts(claimedSelectionContexts);
-          if (outcome === "accepted" && replacementDraft !== undefined) {
-            this.setDraft(prependClaimedDraft(replacementDraft, this.draft), {
-              focus: true,
-              clearSuggestions: true,
-              preserveContext: true,
-            });
+        try {
+          if (outcome !== "failed" || !restoreOnFailure) {
+            releaseSelectionContexts(claimedSelectionContexts);
+            if (outcome === "accepted" && replacementDraft !== undefined) {
+              this.setDraft(prependClaimedDraft(replacementDraft, this.draft), {
+                focus: true,
+                clearSuggestions: true,
+                preserveContext: true,
+              });
+            }
+            return;
           }
-          return;
-        }
 
-        const restoredDraft = prependClaimedDraft(text, this.draft);
-        this.attachments = mergeByMarker(inputSnapshot.attachments, this.attachments, (attachment) => attachment.marker);
-        this.activeNoteContextSnapshots = mergeByMarker(
-          inputSnapshot.activeNoteSnapshots,
-          this.activeNoteContextSnapshots,
-          activeNoteContextReferenceMarker,
-        );
-        this.setDraft(restoredDraft, {
-          focus: true,
-          clearSuggestions: true,
-          preserveContext: true,
-          threadCommandTarget: inputSnapshot.threadCommandTarget ?? this.threadCommandTarget,
-        });
-        this.restoreClaimedSelectionContexts(claimedSelectionContexts);
+          const restoredDraft = prependClaimedDraft(text, this.draft);
+          this.attachments = mergeByMarker(inputSnapshot.attachments, this.attachments, (attachment) => attachment.marker);
+          this.activeNoteContextSnapshots = mergeByMarker(
+            inputSnapshot.activeNoteSnapshots,
+            this.activeNoteContextSnapshots,
+            activeNoteContextReferenceMarker,
+          );
+          this.setDraft(restoredDraft, {
+            focus: true,
+            clearSuggestions: true,
+            preserveContext: true,
+            threadCommandTarget: inputSnapshot.threadCommandTarget ?? this.threadCommandTarget,
+          });
+          this.restoreClaimedSelectionContexts(claimedSelectionContexts);
+        } finally {
+          this.options.sessionActor.send({ type: "input.released", claim });
+        }
       },
     );
-    this.submissionInput = claim;
-    return claim;
+    const receipt = sessionReply(false);
+    this.options.sessionActor.send({
+      type: "input.claimed",
+      claim,
+      revision: this.state.context.panelTargetRevision,
+      ...(consumeDraft && { draft: this.state.context.composer.draft }),
+      onAccepted: () => {
+        if (consumeDraft) {
+          claimedSelectionContexts = this.takeSelectionContexts();
+          this.attachments = [];
+          this.activeNoteContextSnapshots = [];
+          this.threadCommandTarget = null;
+        }
+        receipt.resolve(true);
+      },
+    });
+    return receipt.afterDispatch((accepted) => (accepted && this.submissionInput === claim && claim.isCurrent() ? claim : null));
   }
 
   isSubmissionPreparing(): boolean {
@@ -247,13 +265,14 @@ export class ComposerInput {
     const state = this.state;
     const panelTarget = capturePanelTargetLease(state);
     if (panelTargetLeasesMatch(panelTarget, this.observedPanelTarget)) {
-      this.observedDraft = state.composer.draft;
+      this.observedDraft = state.context.composer.draft;
+      this.attachmentTransfers.reconcileDraft();
       return;
     }
 
     const carriedDraft = this.observedDraft;
     this.observedPanelTarget = panelTarget;
-    this.observedDraft = state.composer.draft;
+    this.observedDraft = state.context.composer.draft;
 
     const adoption = this.submissionInput?.reconcilePanelTarget();
     if (adoption) {
@@ -274,10 +293,10 @@ export class ComposerInput {
   updateSuggestions(): void {
     if (!this.editable) return;
     const { suggestions, selected, dismissedSignature } = this.inputSuggestionState();
-    this.dispatch({
-      type: "composer/suggestions-set",
+    this.options.sessionActor.send({
+      type: "composer.suggestions-set",
       suggestions,
-      selected: dismissedSignature === null ? selected : this.state.composer.suggestSelected,
+      selected: dismissedSignature === null ? selected : this.state.context.composer.suggestSelected,
     });
   }
 
@@ -286,8 +305,8 @@ export class ComposerInput {
     this.pruneThreadCommandTarget(value);
     this.pruneDraftContext(value);
     const suggestionState = this.inputSuggestionState();
-    this.dispatch({
-      type: "composer/input-set",
+    this.options.sessionActor.send({
+      type: "composer.input-set",
       draft: value,
       suggestions: suggestionState.suggestions,
       selected: suggestionState.selected,
@@ -304,18 +323,18 @@ export class ComposerInput {
     if (!selection) return { suggestions: [], selected: 0, dismissedSignature: null };
     const signature = this.suggestionSignature();
     const state = this.state;
-    if (state.composer.suggestionsDismissedSignature === signature) {
+    if (state.context.composer.suggestionsDismissedSignature === signature) {
       return { suggestions: [], selected: 0, dismissedSignature: signature };
     }
     const suggestions = this.activeSuggestions(selection.value.slice(0, selection.start), state);
     return {
       suggestions,
-      selected: state.composer.suggestSelected >= suggestions.length ? 0 : state.composer.suggestSelected,
+      selected: state.context.composer.suggestSelected >= suggestions.length ? 0 : state.context.composer.suggestSelected,
       dismissedSignature: null,
     };
   }
 
-  private activeSuggestions(beforeCursor: string, state: ChatState): readonly ComposerSuggestion[] {
+  private activeSuggestions(beforeCursor: string, state: ChatSessionSnapshot): readonly ComposerSuggestion[] {
     return activeComposerSuggestions(
       beforeCursor,
       () => this.options.noteCandidateProvider.candidates(),
@@ -328,7 +347,7 @@ export class ComposerInput {
         slashCommandAvailable: (command) => {
           if (activePanelOperationDecision(state, "submit").kind === "blocked") return false;
           if (command === "fast") {
-            const snapshot = runtimeSnapshotForChatState(state, this.options.sharedResources);
+            const snapshot = runtimeSnapshotForSession(state, this.options.sharedResources);
             const config = runtimeConfigOrDefault(this.options.sharedResources.runtimeConfigSnapshot());
             if (!resolveRuntimeControls(snapshot, config).fastMode.available) return false;
           }
@@ -346,8 +365,12 @@ export class ComposerInput {
 
   selectSuggestion(index: number): void {
     if (!this.editable) return;
-    if (this.state.composer.suggestSelected === index) return;
-    this.dispatch({ type: "composer/suggestions-set", suggestions: this.state.composer.suggestions, selected: index });
+    if (this.state.context.composer.suggestSelected === index) return;
+    this.options.sessionActor.send({
+      type: "composer.suggestions-set",
+      suggestions: this.state.context.composer.suggestions,
+      selected: index,
+    });
   }
 
   insertSuggestion(suggestion: ComposerSuggestion | undefined, activation: "enter" | "tab" = "enter"): void {
@@ -393,13 +416,13 @@ export class ComposerInput {
     this.pruneSelectionContextSnapshots(insertion.value);
 
     this.options.view.setSelection(collapsedComposerSelection(insertion.value, insertion.cursor));
-    this.dispatch({ type: "composer/draft-set", draft: insertion.value, clearSuggestions: true });
+    this.options.sessionActor.send({ type: "composer.draft-set", draft: insertion.value, clearSuggestions: true });
     this.options.view.focus({ force: true });
   }
 
   dismissSuggestions(): void {
-    this.dispatch({
-      type: "composer/suggestions-set",
+    this.options.sessionActor.send({
+      type: "composer.suggestions-set",
       suggestions: [],
       selected: 0,
       dismissedSignature: this.suggestionSignature(),
@@ -414,7 +437,7 @@ export class ComposerInput {
   private currentModelForSuggestions(): string | null {
     const state = this.state;
     const config = runtimeConfigOrDefault(this.options.sharedResources.runtimeConfigSnapshot());
-    return resolveRuntimeControls(runtimeSnapshotForChatState(state, this.options.sharedResources), config).model.effective;
+    return resolveRuntimeControls(runtimeSnapshotForSession(state, this.options.sharedResources), config).model.effective;
   }
 
   private contextReferences() {
@@ -505,7 +528,7 @@ export class ComposerInput {
   }
 
   navigateSuggestions(direction: 1 | -1): void {
-    const state = this.state.composer;
+    const state = this.state.context.composer;
     this.selectSuggestion(nextComposerSuggestionIndex(state.suggestSelected, state.suggestions.length, direction));
   }
 

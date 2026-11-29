@@ -1,18 +1,12 @@
-import { markdownFileFixture as tFile } from "../../../../support/vault-file";
-import {
-  serverRequestActionsFixture,
-  threadStreamActionsFixture,
-  threadStreamDependenciesFixture,
-} from "../../support/thread-stream-dependencies";
 // @vitest-environment jsdom
 
 import { Component, MarkdownPreviewRenderer, MarkdownRenderer } from "obsidian";
 import { h } from "preact";
 import { describe, expect, it, onTestFinished, vi } from "vitest";
-import type { ChatState } from "../../../../../src/features/chat/application/state/model";
-import { chatReducer } from "../../../../../src/features/chat/application/state/reducer";
-import { type ChatStateStore, createChatStateStore } from "../../../../../src/features/chat/application/state/store";
+import { type ChatSessionActor, createChatSessionActor } from "../../../../../src/features/chat/application/state/actor";
+import type { ChatSessionSnapshot } from "../../../../../src/features/chat/application/state/model";
 import { pendingWebSubmissionItem } from "../../../../../src/features/chat/application/submission/web-submission";
+import { restoredTurn } from "../../../../../src/features/chat/application/turns/turn-state";
 import { createChatThreadStreamDependencies } from "../../../../../src/features/chat/host/thread-stream/context.obsidian";
 import { ThreadStreamMarkdownRenderer } from "../../../../../src/features/chat/host/thread-stream/markdown-renderer.obsidian";
 import {
@@ -28,8 +22,15 @@ import { ThreadStreamViewport } from "../../../../../src/features/chat/ui/thread
 import { renderUiRoot, unmountUiRoot } from "../../../../../src/shared/ui/preact-root.dom";
 import { notices } from "../../../../mocks/obsidian";
 import { installObsidianDomShims } from "../../../../support/dom";
-import { chatStateFixture, chatStateWith } from "../../support/state";
-import { withChatStateStableThreadStreamItems } from "../../support/thread-stream";
+import { markdownFileFixture as tFile } from "../../../../support/vault-file";
+import { assistantDialogueFixture, userDialogueFixture } from "../../support/dialogue";
+import { sessionFixture, transitionSession, withSessionPatch } from "../../support/state";
+import { withStableItems } from "../../support/thread-stream";
+import {
+  serverRequestActionsFixture,
+  threadStreamActionsFixture,
+  threadStreamDependenciesFixture,
+} from "../../support/thread-stream-dependencies";
 import { pendingApproval } from "../../ui/thread-stream/rendering/test-helpers";
 
 installObsidianDomShims();
@@ -38,7 +39,7 @@ function renderThreadStreamSurface(
   parent: HTMLElement,
   context: ChatThreadStreamDependencies,
   scrollPortBinding: ChatThreadStreamScrollBinding,
-  state: ChatState,
+  state: ChatSessionSnapshot,
 ): void {
   onTestFinished(() => {
     unmountUiRoot(parent);
@@ -59,19 +60,19 @@ function renderThreadStreamSurface(
 
 describe("thread stream surface", () => {
   it("binds reducer-owned disclosure and fork menu actions in the surface factory", () => {
-    const { context, stateStore } = threadStreamSurface();
+    const { context, sessionActor } = threadStreamSurface();
 
     context.setDisclosureOpen("activityGroups", "turn-1", true);
     context.setForkMenuItem("message-1");
 
-    expect(stateStore.getState().ui.disclosures.activityGroups.has("turn-1")).toBe(true);
-    expect(stateStore.getState().ui.threadStreamActionMenu.forkMenuItemId).toBe("message-1");
+    expect(sessionActor.getSnapshot().context.ui.disclosures.activityGroups.has("turn-1")).toBe(true);
+    expect(sessionActor.getSnapshot().context.ui.forkMenuItemId).toBe("message-1");
   });
 
   it("projects pending requests from the captured thread stream state", () => {
-    let state = chatStateFixture();
-    state = withChatStateStableThreadStreamItems(state, [{ id: "system", kind: "system", role: "system", text: "Waiting for approval." }]);
-    state = chatStateWith(state, { requests: { approvals: [pendingApproval()] } });
+    let state = sessionFixture();
+    state = withStableItems(state, [{ id: "system", kind: "system", role: "system", text: "Waiting for approval." }]);
+    state = withSessionPatch(state, { requests: { approvals: [pendingApproval()] } });
     const projection = projectThreadStream(selectChatPanelThreadStream(state), threadStreamDependenciesFixture({ vaultPath: "/vault" }));
 
     const pendingBlock = projection.blocks.find((block) => block.kind === "pendingRequests");
@@ -82,37 +83,26 @@ describe("thread stream surface", () => {
   it("keeps a pending web submission visible after the canonical turn completes", () => {
     const pending = pendingWebSubmissionItem("pending-web", "https://example.com", "Summarize");
     if (!pending) throw new Error("Expected pending web submission item");
-    const store = createChatStateStore(chatStateWith(chatStateFixture(), { activeThread: { id: "thread" } }));
-    store.dispatch({ type: "turn/started", threadId: "thread", turnId: "turn" });
-    store.dispatch({
-      type: "web-submission/pending",
+    const store = createChatSessionActor(sessionFixture({ activeThread: { id: "thread" } }));
+    store.send({ type: "turn.started", threadId: "thread", turnId: "turn" });
+    store.send({
+      type: "web-submission.pending",
       submission: {
         id: pending.id,
         item: pending,
         targetThreadId: "thread",
-        phase: "cancellable",
       },
     });
 
-    store.dispatch({
-      type: "turn/completed",
+    store.send({
+      type: "turn.completed",
       turnId: "turn",
       outcome: "completed",
-      turnItems: [
-        {
-          id: "assistant",
-          kind: "dialogue",
-          dialogueKind: "assistantResponse",
-          dialogueState: "completed",
-          role: "assistant",
-          text: "Previous answer",
-          turnId: "turn",
-        },
-      ],
+      turnItems: [assistantDialogueFixture("assistant", "Previous answer", { turnId: "turn" })],
     });
 
     const projection = projectThreadStream(
-      selectChatPanelThreadStream(store.getState()),
+      selectChatPanelThreadStream(store.getSnapshot()),
       threadStreamDependenciesFixture({ vaultPath: "/vault" }),
     );
 
@@ -120,12 +110,12 @@ describe("thread stream surface", () => {
   });
 
   it("keeps pending steers at the active transcript tail", () => {
-    let state = chatStateWith(chatStateFixture(), {
+    let state = sessionFixture({
       activeThread: { id: "thread" },
-      activeTurn: { lifecycle: { kind: "running", turnId: "turn" } },
+      activeTurn: { lifecycle: restoredTurn("turn") },
     });
-    state = withChatStateStableThreadStreamItems(state, [
-      { id: "prompt", kind: "dialogue", dialogueKind: "user", role: "user", text: "start", turnId: "turn" },
+    state = withStableItems(state, [
+      userDialogueFixture("prompt", "start", { turnId: "turn" }),
       {
         id: "assistant",
         kind: "dialogue",
@@ -136,17 +126,9 @@ describe("thread stream surface", () => {
         turnId: "turn",
       },
     ]);
-    state = chatReducer(state, {
-      type: "thread-stream/pending-steer-added",
-      item: {
-        id: "pending-display",
-        clientId: "local-steer",
-        kind: "dialogue",
-        dialogueKind: "user",
-        role: "user",
-        text: "follow up",
-        turnId: "turn",
-      },
+    state = transitionSession(state, {
+      type: "thread-stream.pending-steer-added",
+      item: userDialogueFixture("pending-display", "follow up", { clientId: "local-steer", turnId: "turn" }),
     });
 
     const projection = projectThreadStream(selectChatPanelThreadStream(state), threadStreamDependenciesFixture({ vaultPath: "/vault" }));
@@ -317,19 +299,8 @@ describe("thread stream surface", () => {
   });
 
   it("repins after composer growth has changed the scroll viewport height", async () => {
-    let state = chatStateFixture();
-    state = chatStateWith(state, { activeThread: { id: "thread" } });
-    state = withChatStateStableThreadStreamItems(state, [
-      {
-        id: "message",
-        kind: "dialogue",
-        role: "assistant",
-        text: "Streaming message",
-        turnId: "turn",
-        dialogueKind: "assistantResponse",
-        dialogueState: "completed",
-      },
-    ]);
+    let state = sessionFixture({ activeThread: { id: "thread" } });
+    state = withStableItems(state, [assistantDialogueFixture("message", "Streaming message", { turnId: "turn" })]);
     const parent = document.createElement("div");
     const { context, scrollPortBinding } = threadStreamSurface(state);
     renderThreadStreamSurface(parent, context, scrollPortBinding, state);
@@ -435,18 +406,18 @@ interface TestThreadStreamSurface {
   context: ChatThreadStreamDependencies;
   scrollPortBinding: ChatThreadStreamScrollBinding;
   openThreadInAvailableView: ReturnType<typeof vi.fn<(threadId: string) => void>>;
-  stateStore: ChatStateStore;
+  sessionActor: ChatSessionActor;
 }
 
 function threadStreamSurface(
-  state = chatStateFixture(),
+  state = sessionFixture(),
   openLinkText = vi.fn(),
   vaultPath = "/vault",
   vaultFiles: string[] = [],
 ): TestThreadStreamSurface {
   const files = new Map(vaultFiles.map((path) => [path, tFile(path)]));
   const scrollPortBinding = createChatThreadStreamScrollBinding();
-  const stateStore = createChatStateStore(state);
+  const sessionActor = createChatSessionActor(state);
   const openThreadInAvailableView = vi.fn<(threadId: string) => void>();
   const context = createChatThreadStreamDependencies({
     panelId: "test-panel",
@@ -461,7 +432,7 @@ function threadStreamSurface(
       },
     } as never,
     owner: markdownOwner(),
-    stateStore,
+    sessionActor,
     vaultPath,
     loadOlderTurns: vi.fn(),
     actions: { ...threadStreamActionsFixture(), openThreadInAvailableView },
@@ -470,7 +441,7 @@ function threadStreamSurface(
       consumeAutoFocus: () => false,
     },
   });
-  return { context, openThreadInAvailableView, scrollPortBinding, stateStore };
+  return { context, openThreadInAvailableView, scrollPortBinding, sessionActor };
 }
 
 function threadStreamViewport(parent: HTMLElement): HTMLElement {

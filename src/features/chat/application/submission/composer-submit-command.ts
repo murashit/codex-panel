@@ -8,9 +8,9 @@ import { activePanelOperationDecision } from "../panel-operation-policy";
 import { parseSlashCommand, parseWebCommandArgs } from "../slash-commands/arguments";
 import { type SlashCommandName, slashCommandRequiresConnection, slashCommandRequiresRestoredThread } from "../slash-commands/catalog";
 import type { SlashCommandExecutionResult } from "../slash-commands/execution-contracts";
+import type { ChatSessionActor } from "../state/actor";
 import { activeThreadState, capturePanelTargetLease, type PanelTargetLease, panelTargetLeaseIsCurrent } from "../state/model";
-import { cancellablePendingSubmissionMatches } from "../state/pending-submission";
-import type { ChatStateStore } from "../state/store";
+import { pendingSubmissionMatches } from "../state/pending-submission";
 import type { ChatTurnPort } from "../turns/turn-port";
 import { activeTurnId, chatTurnBusy } from "../turns/turn-state";
 import type { ComposerSubmissionAdoption, ComposerSubmissionClaim } from "./input-claim";
@@ -20,14 +20,13 @@ import { pendingWebSubmissionItem } from "./web-submission";
 const STATUS_INTERRUPT_REQUESTED = "Interrupt requested.";
 
 export interface ComposerSubmitCommandHost {
-  stateStore: ChatStateStore;
+  sessionActor: ChatSessionActor;
   localItemIds: LocalIdSource;
   resolveFileReference: NoteCandidateProvider["resolveFileReference"];
   ensureRestoredThreadLoaded?: () => Promise<boolean>;
   composer: {
     readonly draft: string;
-    claimSubmission(): ComposerSubmissionClaim | null;
-    isSubmissionPreparing(): boolean;
+    claimSubmission(): Promise<ComposerSubmissionClaim | null>;
     failActiveSubmissionClaim(): void;
   };
   slashCommandExecutor: {
@@ -55,19 +54,19 @@ export interface ComposerSubmitCommandHost {
 }
 
 export async function submitComposer(host: ComposerSubmitCommandHost): Promise<void> {
-  const pendingSubmission = host.stateStore.getState().pendingSubmission;
+  const pendingSubmission = host.sessionActor.getSnapshot().context.pendingSubmission;
   if (pendingSubmission) {
-    if (pendingSubmission.phase === "cancellable") {
-      rollbackPendingWebSubmission(host, pendingSubmission.id);
+    if (pendingSubmission.matches("cancellable")) {
+      rollbackPendingWebSubmission(host, pendingSubmission.context.id);
     }
     return;
   }
-  if (host.composer.isSubmissionPreparing()) return;
-  const panelTarget = capturePanelTargetLease(host.stateStore.getState());
+  if (host.sessionActor.getSnapshot().context.inputClaim) return;
+  const panelTarget = capturePanelTargetLease(host.sessionActor.getSnapshot());
   const originalDraft = host.composer.draft;
   const draft = originalDraft.trim();
   const slashCommand = parseSlashCommand(draft);
-  const submissionClaim = draft.length > 0 ? host.composer.claimSubmission() : null;
+  const submissionClaim = draft.length > 0 ? await host.composer.claimSubmission() : null;
   if (draft.length > 0 && !submissionClaim) return;
   try {
     if (
@@ -76,12 +75,13 @@ export async function submitComposer(host: ComposerSubmitCommandHost): Promise<v
       !(await host.ensureRestoredThreadLoaded())
     )
       return;
-    if (submissionClaim ? !submissionClaim.isCurrent() : !panelTargetLeaseIsCurrent(host.stateStore.getState(), panelTarget)) return;
-    const chatState = host.stateStore.getState();
-    if (chatState.pendingSubmission) return;
-    const operationDecision = activePanelOperationDecision(chatState, "submit");
+    if (submissionClaim ? !submissionClaim.isCurrent() : !panelTargetLeaseIsCurrent(host.sessionActor.getSnapshot(), panelTarget)) return;
+    const snapshot = host.sessionActor.getSnapshot();
+    if (snapshot.context.pendingSubmission) return;
+    const operationDecision = activePanelOperationDecision(snapshot, "submit");
     const action = ordinaryComposerAction({
-      canInterrupt: chatTurnBusy(chatState.activeTurn) && Boolean(activeThreadState(chatState)?.id && activeTurnId(chatState.activeTurn)),
+      canInterrupt:
+        chatTurnBusy(snapshot.context.activeTurn) && Boolean(activeThreadState(snapshot)?.id && activeTurnId(snapshot.context.activeTurn)),
       hasDraft: draft.length > 0,
       directInputBlocked: operationDecision.kind === "blocked",
     });
@@ -198,25 +198,22 @@ function beginPendingWebSubmission(host: ComposerSubmitCommandHost, command: Sla
   const id = host.localItemIds.next("local-web");
   const item = pendingWebSubmissionItem(id, parsed.url, parsed.message);
   if (!item) return null;
-  const activeThreadId = activeThreadState(host.stateStore.getState())?.id ?? null;
-  host.stateStore.dispatch({
-    type: "web-submission/pending",
-    submission: { id, item, targetThreadId: activeThreadId, phase: "cancellable" },
+  const activeThreadId = activeThreadState(host.sessionActor.getSnapshot())?.id ?? null;
+  host.sessionActor.send({
+    type: "web-submission.pending",
+    submission: { id, item, targetThreadId: activeThreadId },
   });
   host.scroll.showLatest();
   return { id };
 }
 
 function pendingWebSubmissionIsCurrent(host: ComposerSubmitCommandHost, submissionId: string): boolean {
-  const state = host.stateStore.getState();
-  return cancellablePendingSubmissionMatches(
-    { pendingSubmission: state.pendingSubmission, activeThreadId: activeThreadState(state)?.id ?? null },
-    submissionId,
-  );
+  const state = host.sessionActor.getSnapshot();
+  return !!state.context.pendingSubmission?.matches("cancellable") && pendingSubmissionMatches(state, submissionId);
 }
 
 function cancelPendingWebSubmission(host: ComposerSubmitCommandHost, id: string): void {
-  host.stateStore.dispatch({ type: "web-submission/cancelled", submissionId: id });
+  host.sessionActor.send({ type: "web-submission.cancelled", submissionId: id });
 }
 
 function rollbackPendingWebSubmission(host: ComposerSubmitCommandHost, id: string): void {
@@ -226,16 +223,16 @@ function rollbackPendingWebSubmission(host: ComposerSubmitCommandHost, id: strin
 }
 
 async function interruptTurn(host: ComposerSubmitCommandHost, panelTarget: PanelTargetLease): Promise<void> {
-  const state = host.stateStore.getState();
+  const state = host.sessionActor.getSnapshot();
   const threadId = activeThreadState(state)?.id;
-  const turnId = activeTurnId(state.activeTurn);
+  const turnId = activeTurnId(state.context.activeTurn);
   if (!threadId || !turnId) return;
   try {
     if (!(await host.turnPort.interruptTurn(threadId, turnId))) return;
-    if (!panelTargetLeaseIsCurrent(host.stateStore.getState(), panelTarget)) return;
+    if (!panelTargetLeaseIsCurrent(host.sessionActor.getSnapshot(), panelTarget)) return;
     host.status.setStatus(STATUS_INTERRUPT_REQUESTED);
   } catch (error) {
-    if (!panelTargetLeaseIsCurrent(host.stateStore.getState(), panelTarget)) return;
+    if (!panelTargetLeaseIsCurrent(host.sessionActor.getSnapshot(), panelTarget)) return;
     host.status.addSystemMessage(errorMessage(error));
   }
 }

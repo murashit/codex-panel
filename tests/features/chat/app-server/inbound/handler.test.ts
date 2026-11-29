@@ -11,14 +11,13 @@ import {
   appServerUserInputRequest,
 } from "../../../../../src/features/chat/app-server/inbound/server-request-adapter";
 import { createLocalIdSource } from "../../../../../src/features/chat/application/local-id-source";
-import { activeThreadState, type ChatState } from "../../../../../src/features/chat/application/state/model";
-import { chatReducer } from "../../../../../src/features/chat/application/state/reducer";
-import { type ChatStateStore, createChatStateStore } from "../../../../../src/features/chat/application/state/store";
+import { type ChatSessionActor, createChatSessionActor } from "../../../../../src/features/chat/application/state/actor";
+import { activeThreadState, type ChatSessionSnapshot } from "../../../../../src/features/chat/application/state/model";
 import { threadStreamRollbackCandidate } from "../../../../../src/features/chat/application/state/thread-stream";
-import { chatThreadStreamViewState } from "../../../../../src/features/chat/application/state/turn-scope";
 import { localUserDialogueItemFromInput } from "../../../../../src/features/chat/application/submission/local-user-dialogue";
 import { captureForkDisplaySnapshot } from "../../../../../src/features/chat/application/threads/fork-display-snapshot";
 import { panelThreadSubscriptions } from "../../../../../src/features/chat/application/threads/thread-subscriptions";
+import { idleTurn, restoredTurn, transitionTurn } from "../../../../../src/features/chat/application/turns/turn-state";
 import { projectThreadStream, selectChatPanelThreadStream } from "../../../../../src/features/chat/host/thread-stream/view-projection";
 import {
   appServerAgentMessageFixture,
@@ -31,26 +30,27 @@ import {
   permissionsApprovalRequestFixture,
   userInputRequestFixture,
 } from "../../../../support/server-requests";
-import { chatStateFixture, chatStateWith } from "../../support/state";
-import { chatStateThreadStreamItems, withChatStateStableThreadStreamItems } from "../../support/thread-stream";
+import { userDialogueFixture } from "../../support/dialogue";
+import { sessionFixture, transitionSession, withSessionPatch } from "../../support/state";
+import { sessionStreamItems, withStableItems } from "../../support/thread-stream";
 import { threadStreamDependenciesFixture } from "../../support/thread-stream-dependencies";
 
 type ThreadStartedNotification = Extract<ServerNotification, { method: "thread/started" }>;
 
 type TestChatInboundHandler = Omit<ChatInboundHandler, "handleServerRequest"> & {
   handleServerRequest(request: ServerRequest): boolean;
-  currentState(): ChatState;
-  stateStore: ChatStateStore;
+  currentState(): ChatSessionSnapshot;
+  sessionActor: ChatSessionActor;
 };
 
 function handlerForState(
-  state = chatStateFixture(),
+  state = sessionFixture(),
   actions: Partial<ChatInboundHandlerEffects> & {
     respondToServerRequest?: (id: string | number, result: unknown) => void;
     rejectServerRequest?: (id: string | number, code: number, message: string) => void;
   } = {},
 ): TestChatInboundHandler {
-  const store = createChatStateStore(state);
+  const store = createChatSessionActor(state);
   const handler = createChatInboundHandler(
     store,
     {
@@ -67,11 +67,20 @@ function handlerForState(
         respond: (result) => actions.respondToServerRequest?.(request.id, result),
         reject: (code, message) => actions.rejectServerRequest?.(request.id, code, message),
       }),
-    currentState: () => store.getState(),
-    stateStore: store,
+    currentState: () => store.getSnapshot(),
+    sessionActor: store,
   };
 }
 
+type ItemStarted = Extract<ServerNotification, { method: "item/started" }>;
+type ItemCompleted = Extract<ServerNotification, { method: "item/completed" }>;
+const activeScope = { threadId: "thread-active", turnId: "turn-active" };
+function itemStarted(item: ItemStarted["params"]["item"], fields: Partial<Omit<ItemStarted["params"], "item">> = {}): ItemStarted {
+  return { method: "item/started", params: { ...activeScope, startedAtMs: 1, item, ...fields } };
+}
+function itemCompleted(item: ItemCompleted["params"]["item"], fields: Partial<Omit<ItemCompleted["params"], "item">> = {}): ItemCompleted {
+  return { method: "item/completed", params: { ...activeScope, completedAtMs: 2, item, ...fields } };
+}
 function turnNotification(
   method: "turn/started" | "turn/completed",
   threadId: string,
@@ -80,9 +89,9 @@ function turnNotification(
   return { method, params: { threadId, turn: appServerTurnFixture(turn) } };
 }
 
-function activeRunningState(): ChatState {
-  return chatReducer(chatStateFixture({ activeThread: { id: "thread-active" } }), {
-    type: "turn/started",
+function activeRunningState(): ChatSessionSnapshot {
+  return transitionSession(sessionFixture({ activeThread: { id: "thread-active" } }), {
+    type: "turn.started",
     threadId: "thread-active",
     turnId: "turn-active",
   });
@@ -95,23 +104,15 @@ function projectedTextViews(handler: TestChatInboundHandler) {
 }
 
 function startedPlanHandler(): TestChatInboundHandler {
-  const handler = handlerForState(chatStateWith(activeRunningState(), { runtime: { active: { collaborationMode: "plan" } } }));
-  handler.handleNotification({
-    method: "item/started",
-    params: {
-      threadId: "thread-active",
-      turnId: "turn-active",
-      startedAtMs: 1,
-      item: { type: "plan", id: "p1", text: "" },
-    },
-  });
+  const handler = handlerForState(withSessionPatch(activeRunningState(), { runtime: { active: { collaborationMode: "plan" } } }));
+  handler.handleNotification(itemStarted({ type: "plan", id: "p1", text: "" }));
   return handler;
 }
 
-function activeRequestState(): ChatState {
-  return chatStateFixture({
+function activeRequestState(): ChatSessionSnapshot {
+  return sessionFixture({
     activeThread: { id: "thread" },
-    activeTurn: { lifecycle: { kind: "running", turnId: "turn" } },
+    activeTurn: { lifecycle: restoredTurn("turn") },
   });
 }
 
@@ -129,7 +130,7 @@ function pendingUserInputFromRequest(request: ServerRequest) {
 }
 
 function commandApprovalAction(handler: TestChatInboundHandler, requestId: number, intent: "accept" | "decline") {
-  const approval = expectPresent(handler.currentState().requests.approvals.find((item) => item.requestId === requestId));
+  const approval = expectPresent(handler.currentState().context.requests.approvals.find((item) => item.requestId === requestId));
   return expectPresent(approval.actionOptions?.find((option) => typeof option.action === "object" && option.action.intent === intent))
     .action;
 }
@@ -138,15 +139,7 @@ describe("ChatInboundHandler", () => {
   describe("active turn routing", () => {
     it("offers the completed assistant response as a fork target after streaming", () => {
       const handler = handlerForState(activeRunningState());
-      handler.handleNotification({
-        method: "item/started",
-        params: {
-          threadId: "thread-active",
-          turnId: "turn-active",
-          startedAtMs: 1,
-          item: appServerAgentMessageFixture("a1", ""),
-        },
-      });
+      handler.handleNotification(itemStarted(appServerAgentMessageFixture("a1", "")));
       expect(projectedTextViews(handler)).toEqual([]);
 
       handler.handleNotification({
@@ -158,10 +151,7 @@ describe("ChatInboundHandler", () => {
       ]);
 
       const completed = appServerAgentMessageFixture("a1", "Final answer");
-      handler.handleNotification({
-        method: "item/completed",
-        params: { threadId: "thread-active", turnId: "turn-active", completedAtMs: 2, item: completed },
-      });
+      handler.handleNotification(itemCompleted(completed));
       expect(projectedTextViews(handler)).toEqual([
         expect.objectContaining({ body: "Final answer", renderMode: "obsidianMarkdown", actionTargets: {} }),
       ]);
@@ -183,29 +173,23 @@ describe("ChatInboundHandler", () => {
 
     it("accumulates command output from inbound notifications", () => {
       const handler = handlerForState(activeRunningState());
-      handler.handleNotification({
-        method: "item/started",
-        params: {
-          threadId: "thread-active",
-          turnId: "turn-active",
-          startedAtMs: 1,
-          item: {
-            type: "commandExecution",
-            id: "command",
-            pluginId: null,
-            scriptPath: null,
-            command: "npm test",
-            cwd: "/vault",
-            processId: null,
-            source: "agent",
-            status: "inProgress",
-            commandActions: [],
-            aggregatedOutput: null,
-            exitCode: null,
-            durationMs: null,
-          },
-        },
-      });
+      handler.handleNotification(
+        itemStarted({
+          type: "commandExecution",
+          id: "command",
+          pluginId: null,
+          scriptPath: null,
+          command: "npm test",
+          cwd: "/vault",
+          processId: null,
+          source: "agent",
+          status: "inProgress",
+          commandActions: [],
+          aggregatedOutput: null,
+          exitCode: null,
+          durationMs: null,
+        }),
+      );
 
       for (const delta of ["first line\n", "second line\n"]) {
         handler.handleNotification({
@@ -214,37 +198,31 @@ describe("ChatInboundHandler", () => {
         });
       }
 
-      expect(chatStateThreadStreamItems(handler.currentState())).toMatchObject([
+      expect(sessionStreamItems(handler.currentState())).toMatchObject([
         { id: "command", kind: "command", output: "first line\nsecond line\n" },
       ]);
     });
 
     it("keeps MCP progress on the running tool instead of creating separate activity items", () => {
       const handler = handlerForState(activeRunningState());
-      handler.handleNotification({
-        method: "item/started",
-        params: {
-          threadId: "thread-active",
-          turnId: "turn-active",
-          startedAtMs: 1,
-          item: {
-            type: "mcpToolCall",
-            environmentId: "tools",
-            id: "lookup",
-            server: "notes",
-            tool: "search",
-            arguments: { query: "project" },
-            status: "inProgress",
-            result: null,
-            error: null,
-            durationMs: null,
-            appContext: null,
-            mcpAppUi: null,
-            pluginId: null,
-            readOnlyHint: null,
-          },
-        },
-      });
+      handler.handleNotification(
+        itemStarted({
+          type: "mcpToolCall",
+          environmentId: "tools",
+          id: "lookup",
+          server: "notes",
+          tool: "search",
+          arguments: { query: "project" },
+          status: "inProgress",
+          result: null,
+          error: null,
+          durationMs: null,
+          appContext: null,
+          mcpAppUi: null,
+          pluginId: null,
+          readOnlyHint: null,
+        }),
+      );
 
       for (const message of ["Reading notes\n", "Found 3 matches"]) {
         handler.handleNotification({
@@ -253,7 +231,7 @@ describe("ChatInboundHandler", () => {
         });
       }
 
-      expect(chatStateThreadStreamItems(handler.currentState())).toEqual([
+      expect(sessionStreamItems(handler.currentState())).toEqual([
         expect.objectContaining({ id: "lookup", kind: "tool", toolName: "notes.search", output: "Reading notes\nFound 3 matches" }),
       ]);
     });
@@ -298,40 +276,24 @@ describe("ChatInboundHandler", () => {
     it("shows asynchronous agent messages without completing the active turn", () => {
       const handler = handlerForState(activeRunningState());
 
-      handler.handleNotification({
-        method: "item/completed",
-        params: {
-          threadId: "thread-active",
-          turnId: "turn-active",
-          completedAtMs: 2,
-          item: appServerAgentMessageFixture("a1", "Progress update", { phase: null, delivery: "async" }),
-        },
-      } satisfies Extract<ServerNotification, { method: "item/completed" }>);
+      handler.handleNotification(itemCompleted(appServerAgentMessageFixture("a1", "Progress update", { phase: null, delivery: "async" })));
 
-      expect(chatStateThreadStreamItems(handler.currentState())).toEqual(
+      expect(sessionStreamItems(handler.currentState())).toEqual(
         expect.arrayContaining([expect.objectContaining({ id: "a1", dialogueKind: "assistantResponse", text: "Progress update" })]),
       );
-      expect(handler.currentState().activeTurn.lifecycle).toEqual({ kind: "running", turnId: "turn-active" });
+      expect(handler.currentState().context.activeTurn.lifecycle).toMatchObject({ value: "running", context: { id: "turn-active" } });
     });
 
     it("marks active reasoning completed when assistant text starts", () => {
       const handler = handlerForState(activeRunningState());
-      handler.handleNotification({
-        method: "item/started",
-        params: {
-          threadId: "thread-active",
-          turnId: "turn-active",
-          startedAtMs: 1,
-          item: { type: "reasoning", id: "r1", summary: ["thinking"], content: [] },
-        },
-      });
+      handler.handleNotification(itemStarted({ type: "reasoning", id: "r1", summary: ["thinking"], content: [] }));
 
       handler.handleNotification({
         method: "item/agentMessage/delta",
         params: { threadId: "thread-active", turnId: "turn-active", itemId: "a1", delta: "answer" },
       } satisfies Extract<ServerNotification, { method: "item/agentMessage/delta" }>);
 
-      expect(chatStateThreadStreamItems(handler.currentState())).toEqual(
+      expect(sessionStreamItems(handler.currentState())).toEqual(
         expect.arrayContaining([
           expect.objectContaining({ id: "r1", kind: "reasoning", statusLabel: "Completed", executionState: "completed" }),
           expect.objectContaining({ id: "a1", kind: "dialogue", text: "answer" }),
@@ -349,15 +311,7 @@ describe("ChatInboundHandler", () => {
         });
       }
       expect(projectedTextViews(handler)).toEqual([expect.objectContaining({ body: delta ?? "", renderMode: "text", actionTargets: {} })]);
-      handler.handleNotification({
-        method: "item/completed",
-        params: {
-          threadId: "thread-active",
-          turnId: "turn-active",
-          completedAtMs: 2,
-          item: { type: "plan", id: "p1", text: "# Final plan" },
-        },
-      });
+      handler.handleNotification(itemCompleted({ type: "plan", id: "p1", text: "# Final plan" }));
       expect(projectedTextViews(handler)).toEqual([
         expect.objectContaining({ body: "# Final plan", renderMode: "obsidianMarkdown", actionTargets: {} }),
       ]);
@@ -410,7 +364,7 @@ describe("ChatInboundHandler", () => {
         },
       } satisfies Extract<ServerNotification, { method: "turn/plan/updated" }>);
 
-      expect(chatStateThreadStreamItems(handler.currentState())).toMatchObject([
+      expect(sessionStreamItems(handler.currentState())).toMatchObject([
         {
           id: "plan-progress-turn-active",
           kind: "taskProgress",
@@ -436,7 +390,7 @@ describe("ChatInboundHandler", () => {
         params: { threadId: "thread-active", turnId: "turn-active", diff: "@@\n-old\n+second" },
       } satisfies Extract<ServerNotification, { method: "turn/diff/updated" }>);
 
-      expect(handler.currentState().threadStream.turnDiffs.get("turn-active")).toBe("@@\n-old\n+second");
+      expect(handler.currentState().context.threadStream.turnDiffs.get("turn-active")).toBe("@@\n-old\n+second");
     });
 
     it("ignores aggregated turn diffs outside the active scope", () => {
@@ -452,7 +406,7 @@ describe("ChatInboundHandler", () => {
         params: { threadId: "thread-active", turnId: "turn-other", diff: "@@\n-wrong\n+wrong" },
       } satisfies Extract<ServerNotification, { method: "turn/diff/updated" }>);
 
-      expect(handler.currentState().threadStream.turnDiffs.size).toBe(0);
+      expect(handler.currentState().context.threadStream.turnDiffs.size).toBe(0);
     });
 
     it("leaves non-prompt unscoped hook runs outside the active turn", () => {
@@ -483,8 +437,8 @@ describe("ChatInboundHandler", () => {
         },
       } satisfies Extract<ServerNotification, { method: "hook/completed" }>);
 
-      expect(chatStateThreadStreamItems(handler.currentState())[0]).toMatchObject({ id: "hook-hook-1-1", kind: "hook" });
-      expect(chatStateThreadStreamItems(handler.currentState())[0]?.turnId).toBeUndefined();
+      expect(sessionStreamItems(handler.currentState())[0]).toMatchObject({ id: "hook-hook-1-1", kind: "hook" });
+      expect(sessionStreamItems(handler.currentState())[0]?.turnId).toBeUndefined();
     });
 
     it("keeps repeated hook runs with the same run id as separate thread stream items", () => {
@@ -516,14 +470,14 @@ describe("ChatInboundHandler", () => {
         params: { threadId: "thread-active", turnId: "turn-active", run: { ...baseRun, startedAt: 3n } },
       } satisfies Extract<ServerNotification, { method: "hook/completed" }>);
 
-      expect(chatStateThreadStreamItems(handler.currentState()).map((item) => item.id)).toEqual(["hook-hook-1-1", "hook-hook-1-3"]);
+      expect(sessionStreamItems(handler.currentState()).map((item) => item.id)).toEqual(["hook-hook-1-1", "hook-hook-1-3"]);
     });
 
     it("keeps prompt submit hooks with their server turn id through completed-turn reconciliation", () => {
-      let state = chatStateFixture();
-      state = chatStateWith(state, { activeThread: { id: "thread-active" } });
-      state = chatReducer(state, {
-        type: "turn/optimistic-started",
+      let state = sessionFixture({ activeThread: { id: "thread-active" } });
+      state = transitionSession(state, {
+        type: "turn.optimistic-started",
+        target: { threadId: "thread-active", revision: 0 },
         item: localUserDialogueItemFromInput({ id: "local-user-1", text: "hello", codexInput: [] }),
       });
       const handler = handlerForState(state);
@@ -543,12 +497,12 @@ describe("ChatInboundHandler", () => {
         params: { threadId: "thread-active", turnId: "turn-active", run: promptSubmitHookRun("hook-1", 1n) },
       } satisfies Extract<ServerNotification, { method: "hook/completed" }>);
 
-      expect(chatStateThreadStreamItems(handler.currentState()).map((item) => item.id)).toEqual(["local-user-1", "hook-hook-1-1"]);
-      expect(chatStateThreadStreamItems(handler.currentState()).find((item) => item.id === "local-user-1")).not.toHaveProperty("turnId");
-      expect(chatStateThreadStreamItems(handler.currentState()).find((item) => item.id === "hook-hook-1-1")).toMatchObject({
+      expect(sessionStreamItems(handler.currentState()).map((item) => item.id)).toEqual(["local-user-1", "hook-hook-1-1"]);
+      expect(sessionStreamItems(handler.currentState()).find((item) => item.id === "local-user-1")).not.toHaveProperty("turnId");
+      expect(sessionStreamItems(handler.currentState()).find((item) => item.id === "hook-hook-1-1")).toMatchObject({
         turnId: "turn-active",
       });
-      expect(handler.currentState().activeTurn.lifecycle).toEqual({ kind: "running", turnId: "turn-active" });
+      expect(handler.currentState().context.activeTurn.lifecycle).toMatchObject({ value: "running", context: { id: "turn-active" } });
 
       handler.handleNotification(
         turnNotification("turn/completed", "thread-active", {
@@ -562,31 +516,25 @@ describe("ChatInboundHandler", () => {
         }),
       );
 
-      expect(chatStateThreadStreamItems(handler.currentState()).map((item) => item.id)).toEqual(["u1", "hook-hook-1-1", "a1"]);
-      expect(chatStateThreadStreamItems(handler.currentState())).toEqual(
+      expect(sessionStreamItems(handler.currentState()).map((item) => item.id)).toEqual(["u1", "hook-hook-1-1", "a1"]);
+      expect(sessionStreamItems(handler.currentState())).toEqual(
         expect.arrayContaining([
           expect.objectContaining({ id: "u1", text: "hello", turnId: "turn-active" }),
           expect.objectContaining({ id: "hook-hook-1-1", kind: "hook", turnId: "turn-active" }),
           expect.objectContaining({ id: "a1", text: "done", turnId: "turn-active" }),
         ]),
       );
-      expect(chatStateThreadStreamItems(handler.currentState()).some((item) => item.id === "local-user-1")).toBe(false);
+      expect(sessionStreamItems(handler.currentState()).some((item) => item.id === "local-user-1")).toBe(false);
     });
 
     it("ignores completed turn notifications while a new turn is still starting", () => {
-      let state = chatStateFixture();
-      state = chatStateWith(state, { activeThread: { id: "thread-active" } });
-      state = chatStateWith(state, {
+      let state = sessionFixture({ activeThread: { id: "thread-active" } });
+      state = withSessionPatch(state, {
         activeTurn: {
-          lifecycle: {
-            kind: "starting",
-            anchorItemId: "local-user-1",
-          },
+          lifecycle: transitionTurn(idleTurn, { type: "turn.optimistic-started", anchorItemId: "local-user-1" }),
         },
       });
-      state = withChatStateStableThreadStreamItems(state, [
-        { id: "local-user-1", kind: "dialogue", dialogueKind: "user", role: "user", text: "hello" },
-      ]);
+      state = withStableItems(state, [userDialogueFixture("local-user-1", "hello")]);
       const maybeNameThread = vi.fn();
       const handler = handlerForState(state, { maybeNameThread });
 
@@ -602,24 +550,24 @@ describe("ChatInboundHandler", () => {
         }),
       );
 
-      expect(handler.currentState().activeTurn.lifecycle).toEqual({ kind: "starting", anchorItemId: "local-user-1" });
-      expect(chatStateThreadStreamItems(handler.currentState()).map((item) => item.id)).toEqual(["local-user-1"]);
+      expect(handler.currentState().context.activeTurn.lifecycle).toMatchObject({ value: "starting", context: { id: "local-user-1" } });
+      expect(sessionStreamItems(handler.currentState()).map((item) => item.id)).toEqual(["local-user-1"]);
       expect(maybeNameThread).not.toHaveBeenCalled();
     });
   });
 
   describe("interactive server requests", () => {
     it("leaves requests for another panel unclaimed while this panel is empty", () => {
-      const handler = handlerForState(chatStateFixture());
+      const handler = handlerForState(sessionFixture());
 
       const handled = handler.handleServerRequest(userInputRequest(40));
 
       expect(handled).toBe(false);
-      expect(handler.currentState().requests.pendingUserInputs).toEqual([]);
+      expect(handler.currentState().context.requests.pendingUserInputs).toEqual([]);
     });
 
     it("keeps matching requests actionable while a subagent is active", () => {
-      const state = chatStateFixture({
+      const state = sessionFixture({
         activeThread: {
           id: "thread-active",
           provenance: {
@@ -627,7 +575,7 @@ describe("ChatInboundHandler", () => {
             parentThreadId: "parent",
           },
         },
-        activeTurn: { lifecycle: { kind: "running", turnId: "turn-active" } },
+        activeTurn: { lifecycle: restoredTurn("turn-active") },
       });
       const respondToServerRequest = vi.fn();
       const handler = handlerForState(state, { respondToServerRequest });
@@ -651,10 +599,10 @@ describe("ChatInboundHandler", () => {
         }),
       );
 
-      expect(handler.currentState().requests.pendingUserInputs).toHaveLength(1);
+      expect(handler.currentState().context.requests.pendingUserInputs).toHaveLength(1);
       handler.pendingRequests.resolveUserInput(41);
       expect(respondToServerRequest).toHaveBeenCalledExactlyOnceWith(41, { answers: { scope: { answers: ["Investigate"] } } });
-      expect(handler.currentState().requests.pendingUserInputs).toEqual([]);
+      expect(handler.currentState().context.requests.pendingUserInputs).toEqual([]);
     });
 
     it("records the accepted URL in the MCP elicitation result item", () => {
@@ -667,7 +615,7 @@ describe("ChatInboundHandler", () => {
       handler.pendingRequests.resolveMcpElicitation(46, "accept");
 
       expect(respondToServerRequest).toHaveBeenCalledWith(46, { action: "accept", content: null, _meta: null });
-      expect(chatStateThreadStreamItems(handler.currentState()).at(-1)).toMatchObject({
+      expect(sessionStreamItems(handler.currentState()).at(-1)).toMatchObject({
         kind: "userInputResult",
         text: "MCP request from github accepted.",
         executionState: "completed",
@@ -685,14 +633,14 @@ describe("ChatInboundHandler", () => {
       handler.pendingRequests.resolveMcpElicitation(46, "decline");
 
       expect(respondToServerRequest).toHaveBeenCalledWith(46, { action: "decline", content: null, _meta: null });
-      expect(handler.currentState().requests.pendingMcpElicitations).toEqual([]);
-      expect(chatStateThreadStreamItems(handler.currentState()).at(-1)).toMatchObject({
+      expect(handler.currentState().context.requests.pendingMcpElicitations).toEqual([]);
+      expect(sessionStreamItems(handler.currentState()).at(-1)).toMatchObject({
         kind: "userInputResult",
         text: "MCP request from github declined.",
         executionState: "failed",
         questions: [{ id: "url" }],
       });
-      expect(chatStateThreadStreamItems(handler.currentState()).at(-1)).not.toHaveProperty("questions.0.answer");
+      expect(sessionStreamItems(handler.currentState()).at(-1)).not.toHaveProperty("questions.0.answer");
     });
 
     it("records manual permission approvals as colored result items", () => {
@@ -707,8 +655,8 @@ describe("ChatInboundHandler", () => {
         scope: "session",
         permissions: {},
       });
-      expect(handler.currentState().requests.approvals).toEqual([]);
-      expect(chatStateThreadStreamItems(handler.currentState()).at(-1)).toMatchObject({
+      expect(handler.currentState().context.requests.approvals).toEqual([]);
+      expect(sessionStreamItems(handler.currentState()).at(-1)).toMatchObject({
         kind: "approvalResult",
         provenance: { source: "localUser", channel: "response", sourceId: 12 },
         role: "tool",
@@ -745,7 +693,7 @@ describe("ChatInboundHandler", () => {
         success: true,
         contentItems: [{ type: "inputText", text: "result" }],
       });
-      expect(chatStateThreadStreamItems(handler.currentState())).toEqual([]);
+      expect(sessionStreamItems(handler.currentState())).toEqual([]);
     });
 
     it("turns dynamic-tool executor failures into failed tool responses", () => {
@@ -776,14 +724,14 @@ describe("ChatInboundHandler", () => {
     });
 
     it("keeps unknown server request fallback out of the normal thread stream", () => {
-      const state = chatStateFixture();
+      const state = sessionFixture();
       const rejectServerRequest = vi.fn();
       const handler = handlerForState(state, { rejectServerRequest });
 
       handler.handleServerRequest(unknownRequest());
 
       expect(rejectServerRequest).toHaveBeenCalledWith(27, -32601, "Rejected unknown app-server request: appServer/newFutureRequest");
-      expect(chatStateThreadStreamItems(handler.currentState())).toEqual([]);
+      expect(sessionStreamItems(handler.currentState())).toEqual([]);
     });
 
     it("rejects unsupported command approval decisions with a specific diagnostic", () => {
@@ -797,7 +745,7 @@ describe("ChatInboundHandler", () => {
         params: { ...request.params, availableDecisions: ["accept", "restartWithNetwork"] },
       } as ServerRequest);
 
-      expect(handler.currentState().requests.approvals).toEqual([]);
+      expect(handler.currentState().context.requests.approvals).toEqual([]);
       expect(rejectServerRequest).toHaveBeenCalledWith(
         51,
         -32601,
@@ -836,9 +784,9 @@ describe("ChatInboundHandler", () => {
       );
       handler.pendingRequests.resolveApproval(53, "accept");
       expect(otherHumanThread).toBe(false);
-      expect(handler.currentState().requests.approvals).toEqual([]);
+      expect(handler.currentState().context.requests.approvals).toEqual([]);
       expect(respondToServerRequest).not.toHaveBeenCalled();
-      expect(handler.currentState().requests.pendingUserInputs).toEqual([]);
+      expect(handler.currentState().context.requests.pendingUserInputs).toEqual([]);
       expect(otherThread).toBe(false);
       expect(otherTurn).toBe(false);
       expect(rejectServerRequest).not.toHaveBeenCalled();
@@ -848,36 +796,30 @@ describe("ChatInboundHandler", () => {
       const respondToServerRequest = vi.fn();
       const handler = handlerForState(activeRunningState(), { respondToServerRequest });
       trackDirectSubagent(handler, "child", "child-turn");
-      handler.handleNotification({
-        method: "item/started",
-        params: {
-          threadId: "thread-active",
-          turnId: "turn-active",
-          startedAtMs: 1,
-          item: appServerUserMessageFixture("parent-prompt", "Continue"),
-        },
-      });
+      handler.handleNotification(itemStarted(appServerUserMessageFixture("parent-prompt", "Continue")));
 
       handler.handleServerRequest(
         commandApprovalRequestFixture(51, { threadId: "child", turnId: "child-turn", kind, availableDecisions: ["accept"] }),
       );
 
-      expect(handler.currentState().requests.approvals).toEqual([expect.objectContaining({ requestId: 51, turnId: "turn-active" })]);
+      expect(handler.currentState().context.requests.approvals).toEqual([
+        expect.objectContaining({ requestId: 51, turnId: "turn-active" }),
+      ]);
       handler.pendingRequests.resolveApproval(51, commandApprovalAction(handler, 51, "accept"));
 
       expect(respondToServerRequest).toHaveBeenCalledExactlyOnceWith(51, { decision: "accept" });
-      expect(handler.currentState().requests.approvals).toEqual([]);
-      expect(chatStateThreadStreamItems(handler.currentState())).toMatchObject([
+      expect(handler.currentState().context.requests.approvals).toEqual([]);
+      expect(sessionStreamItems(handler.currentState())).toMatchObject([
         { id: "parent-prompt", turnId: "turn-active" },
         { kind: "approvalResult" },
       ]);
-      expect(chatStateThreadStreamItems(handler.currentState()).at(-1)?.turnId).toBe("turn-active");
+      expect(sessionStreamItems(handler.currentState()).at(-1)?.turnId).toBe("turn-active");
     });
 
     it.each(["running", "starting"] as const)("keeps a child answer with its parent work while newer work is %s", (phase) => {
       const respondToServerRequest = vi.fn();
       const handler = handlerForState(activeRunningState(), { respondToServerRequest });
-      const { stateStore } = handler;
+      const { sessionActor } = handler;
       trackDirectSubagent(handler, "child", "child-turn");
       handler.handleServerRequest(
         commandApprovalRequestFixture(81, {
@@ -914,8 +856,9 @@ describe("ChatInboundHandler", () => {
       });
       if (phase === "starting") {
         completeParent("next-turn");
-        stateStore.dispatch({
-          type: "turn/optimistic-started",
+        sessionActor.send({
+          type: "turn.optimistic-started",
+          target: { threadId: "thread-active", revision: sessionActor.getSnapshot().context.panelTargetRevision },
           item: localUserDialogueItemFromInput({
             id: "pending-prompt",
             text: "Continue again",
@@ -926,15 +869,19 @@ describe("ChatInboundHandler", () => {
       handler.pendingRequests.resolveApproval(81, action);
       handler.pendingRequests.resolveApproval(81, action);
       if (phase === "starting") {
-        stateStore.dispatch({ type: "turn/start-failed", threadId: "thread-active", anchorItemId: "pending-prompt" });
+        sessionActor.send({
+          type: "turn.start-failed",
+          target: { threadId: "thread-active", revision: sessionActor.getSnapshot().context.panelTargetRevision },
+          anchorItemId: "pending-prompt",
+        });
       } else {
         completeParent("next-turn");
       }
       expect(respondToServerRequest).toHaveBeenCalledExactlyOnceWith(81, { decision: "accept" });
-      expect(stateStore.getState().requests.approvals).toEqual([]);
-      const state = stateStore.getState();
-      const stream = chatThreadStreamViewState(state.threadStream, state.activeTurn);
-      const result = chatStateThreadStreamItems(state).find((item) => item.kind === "approvalResult");
+      expect(sessionActor.getSnapshot().context.requests.approvals).toEqual([]);
+      const state = sessionActor.getSnapshot();
+      const stream = state.context.threadStream;
+      const result = sessionStreamItems(state).find((item) => item.kind === "approvalResult");
       expect(result).toMatchObject({ turnId: "turn-active", approval: { status: "allowed", scope: "command" } });
       expect(threadStreamRollbackCandidate(stream)).toMatchObject({ turnId: "next-turn", itemId: "next-turn-prompt" });
       expect(captureForkDisplaySnapshot(stream, { kind: "through-turn", turnId: "turn-active" }).items).toContain(result);
@@ -951,8 +898,8 @@ describe("ChatInboundHandler", () => {
         params: { threadId: "child", requestId: 51 },
       } satisfies Extract<ServerNotification, { method: "serverRequest/resolved" }>);
 
-      expect(handler.currentState().requests.approvals).toEqual([]);
-      expect(chatStateThreadStreamItems(handler.currentState()).filter((item) => item.kind === "approvalResult")).toEqual([]);
+      expect(handler.currentState().context.requests.approvals).toEqual([]);
+      expect(sessionStreamItems(handler.currentState()).filter((item) => item.kind === "approvalResult")).toEqual([]);
     });
 
     it("does not send an approval after connection scope cleanup", () => {
@@ -965,7 +912,7 @@ describe("ChatInboundHandler", () => {
       handler.pendingRequests.resolveApproval(51, action);
 
       expect(respondToServerRequest).not.toHaveBeenCalled();
-      expect(chatStateThreadStreamItems(handler.currentState()).filter((item) => item.kind === "approvalResult")).toEqual([]);
+      expect(sessionStreamItems(handler.currentState()).filter((item) => item.kind === "approvalResult")).toEqual([]);
     });
 
     it("does not carry delayed child activity into the parent turn that follows", () => {
@@ -986,7 +933,7 @@ describe("ChatInboundHandler", () => {
           items: [],
         }),
       );
-      expect(handler.currentState().requests.approvals).toEqual([]);
+      expect(handler.currentState().context.requests.approvals).toEqual([]);
       handler.handleNotification(
         turnNotification("turn/started", "thread-active", {
           id: "next-turn",
@@ -1009,8 +956,8 @@ describe("ChatInboundHandler", () => {
 
       handler.pendingRequests.resolveApproval(51, action);
       expect(respondToServerRequest).not.toHaveBeenCalled();
-      expect(handler.currentState().activeTurn.lifecycle).toEqual({ kind: "running", turnId: "next-turn" });
-      expect(handler.currentState().activeTurn.subagents.byThreadId).toEqual(new Map());
+      expect(handler.currentState().context.activeTurn.lifecycle).toMatchObject({ value: "running", context: { id: "next-turn" } });
+      expect(handler.currentState().context.activeTurn.subagents.byThreadId).toEqual(new Map());
     });
 
     it("delivers independent decisions to concurrent parent and child command callbacks", () => {
@@ -1024,7 +971,7 @@ describe("ChatInboundHandler", () => {
       handler.pendingRequests.resolveApproval(52, commandApprovalAction(handler, 52, "decline"));
 
       expect(respondToServerRequest).toHaveBeenCalledExactlyOnceWith(52, { decision: "decline" });
-      expect(handler.currentState().requests.approvals).toEqual([expect.objectContaining({ requestId: 51 })]);
+      expect(handler.currentState().context.requests.approvals).toEqual([expect.objectContaining({ requestId: 51 })]);
 
       handler.pendingRequests.resolveApproval(51, commandApprovalAction(handler, 51, "accept"));
 
@@ -1032,13 +979,12 @@ describe("ChatInboundHandler", () => {
         [52, { decision: "decline" }],
         [51, { decision: "accept" }],
       ]);
-      expect(handler.currentState().requests.approvals).toEqual([]);
+      expect(handler.currentState().context.requests.approvals).toEqual([]);
     });
 
     it("leaves delayed turn-scoped server requests unclaimed after the active thread returns to idle", () => {
-      let state = chatStateFixture();
-      state = chatStateWith(state, { activeThread: { id: "thread-active" } });
-      state = chatStateWith(state, { activeTurn: { lifecycle: { kind: "idle" } } });
+      let state = sessionFixture({ activeThread: { id: "thread-active" } });
+      state = withSessionPatch(state, { activeTurn: { lifecycle: idleTurn } });
       const rejectServerRequest = vi.fn();
       const handler = handlerForState(state, { rejectServerRequest });
 
@@ -1050,7 +996,7 @@ describe("ChatInboundHandler", () => {
         }),
       );
 
-      expect(handler.currentState().requests.pendingUserInputs).toEqual([]);
+      expect(handler.currentState().context.requests.pendingUserInputs).toEqual([]);
       expect(handled).toBe(false);
       expect(rejectServerRequest).not.toHaveBeenCalled();
     });
@@ -1069,7 +1015,7 @@ describe("ChatInboundHandler", () => {
         },
         expectedMessages: ["Could not send approval response because Codex app-server is not connected."],
         pending(handler: TestChatInboundHandler) {
-          return handler.currentState().requests.approvals.length;
+          return handler.currentState().context.requests.approvals.length;
         },
       },
       {
@@ -1085,7 +1031,7 @@ describe("ChatInboundHandler", () => {
         },
         expectedMessages: ["Could not cancel user input because Codex app-server is not connected."],
         pending(handler: TestChatInboundHandler) {
-          return handler.currentState().requests.pendingUserInputs.length;
+          return handler.currentState().context.requests.pendingUserInputs.length;
         },
       },
       {
@@ -1101,7 +1047,7 @@ describe("ChatInboundHandler", () => {
         },
         expectedMessages: ["Could not send MCP request response because Codex app-server is not connected."],
         pending(handler: TestChatInboundHandler) {
-          return handler.currentState().requests.pendingMcpElicitations.length;
+          return handler.currentState().context.requests.pendingMcpElicitations.length;
         },
       },
     ])("reports failed $name delivery without resolving pending actions", ({ actions, exercise, expectedMessages, pending }) => {
@@ -1110,12 +1056,12 @@ describe("ChatInboundHandler", () => {
       exercise(handler);
 
       expect(pending(handler)).toBe(1);
-      expect(chatStateThreadStreamItems(handler.currentState()).map((item) => ("text" in item ? item.text : ""))).toEqual(expectedMessages);
+      expect(sessionStreamItems(handler.currentState()).map((item) => ("text" in item ? item.text : ""))).toEqual(expectedMessages);
     });
 
     it("clears only the resolved request and its draft across request families", () => {
       let state = activeRunningState();
-      state = chatStateWith(state, {
+      state = withSessionPatch(state, {
         requests: {
           approvals: [
             pendingApprovalFromRequest({
@@ -1130,7 +1076,7 @@ describe("ChatInboundHandler", () => {
           ],
         },
       });
-      state = chatStateWith(state, {
+      state = withSessionPatch(state, {
         requests: {
           pendingUserInputs: [
             pendingUserInputFromRequest({
@@ -1148,7 +1094,7 @@ describe("ChatInboundHandler", () => {
           ],
         },
       });
-      state = chatStateWith(state, {
+      state = withSessionPatch(state, {
         requests: {
           pendingMcpElicitations: [
             {
@@ -1181,23 +1127,23 @@ describe("ChatInboundHandler", () => {
         params: { threadId: "thread-active", requestId: 50 },
       } satisfies Extract<ServerNotification, { method: "serverRequest/resolved" }>);
 
-      expect(handler.currentState().requests.approvals).toEqual([]);
-      expect(handler.currentState().requests.pendingUserInputs).toHaveLength(1);
-      expect(handler.currentState().requests.pendingMcpElicitations).toHaveLength(1);
+      expect(handler.currentState().context.requests.approvals).toEqual([]);
+      expect(handler.currentState().context.requests.pendingUserInputs).toHaveLength(1);
+      expect(handler.currentState().context.requests.pendingMcpElicitations).toHaveLength(1);
 
       handler.handleNotification({ method: "serverRequest/resolved", params: { threadId: "thread-active", requestId: 51 } });
-      expect(handler.currentState().requests.pendingUserInputs).toEqual([]);
-      expect(handler.currentState().requests.pendingMcpElicitations).toHaveLength(1);
+      expect(handler.currentState().context.requests.pendingUserInputs).toEqual([]);
+      expect(handler.currentState().context.requests.pendingMcpElicitations).toHaveLength(1);
 
       handler.handleNotification({ method: "serverRequest/resolved", params: { threadId: "thread-active", requestId: 52 } });
-      expect(handler.currentState().requests.pendingUserInputs).toEqual([]);
-      expect(handler.currentState().requests.pendingMcpElicitations).toEqual([]);
+      expect(handler.currentState().context.requests.pendingUserInputs).toEqual([]);
+      expect(handler.currentState().context.requests.pendingMcpElicitations).toEqual([]);
     });
   });
 
   describe("thread lifecycle and reconciliation", () => {
     it("keeps user-visible app-server notices in the thread stream", () => {
-      const state = chatStateFixture();
+      const state = sessionFixture();
       const handler = handlerForState(state);
 
       handler.handleNotification({
@@ -1205,7 +1151,7 @@ describe("ChatInboundHandler", () => {
         params: { threadId: null, message: "careful" },
       } satisfies Extract<ServerNotification, { method: "warning" }>);
 
-      expect(chatStateThreadStreamItems(handler.currentState())).toEqual([
+      expect(sessionStreamItems(handler.currentState())).toEqual([
         expect.objectContaining({
           kind: "system",
           text: "careful",
@@ -1214,7 +1160,7 @@ describe("ChatInboundHandler", () => {
     });
 
     it("leaves context-owned archive notifications out of panel state", () => {
-      const state = chatStateWith(chatStateFixture(), { activeThread: { id: "thread-active" } });
+      const state = sessionFixture({ activeThread: { id: "thread-active" } });
       const handler = handlerForState(state);
 
       handler.handleNotification({
@@ -1226,14 +1172,14 @@ describe("ChatInboundHandler", () => {
     });
 
     it("keeps ephemeral thread-started notifications out of the shared catalog and an empty panel", () => {
-      const handler = handlerForState(chatStateFixture());
+      const handler = handlerForState(sessionFixture());
 
       handler.handleNotification({
         method: "thread/started",
         params: { thread: { ...appServerThread("side", "/workspace/active"), ephemeral: true } },
       } satisfies Extract<ServerNotification, { method: "thread/started" }>);
 
-      expect(handler.currentState().panelThread).toEqual({ kind: "empty" });
+      expect(handler.currentState().matches("empty")).toBe(true);
     });
 
     it("tracks direct subagent activity without admitting unrelated inactive notifications", () => {
@@ -1262,15 +1208,12 @@ describe("ChatInboundHandler", () => {
           delta: "Inspecting notification routing",
         },
       } satisfies Extract<ServerNotification, { method: "item/reasoning/summaryTextDelta" }>);
-      handler.handleNotification({
-        method: "item/started",
-        params: {
+      handler.handleNotification(
+        itemStarted(appServerUserMessageFixture("child-user", "child prompt", { clientId: "child-client" }), {
           threadId: "child",
           turnId: "child-turn",
-          startedAtMs: 1,
-          item: appServerUserMessageFixture("child-user", "child prompt", { clientId: "child-client" }),
-        },
-      } satisfies Extract<ServerNotification, { method: "item/started" }>);
+        }),
+      );
       handler.handleNotification({
         method: "item/reasoning/summaryTextDelta",
         params: {
@@ -1282,7 +1225,7 @@ describe("ChatInboundHandler", () => {
         },
       } satisfies Extract<ServerNotification, { method: "item/reasoning/summaryTextDelta" }>);
 
-      expect(handler.currentState().activeTurn.subagents.byThreadId.get("child")).toMatchObject({
+      expect(handler.currentState().context.activeTurn.subagents.byThreadId.get("child")).toMatchObject({
         childTurnId: "child-turn",
         latestItem: {
           id: "child-reasoning",
@@ -1290,7 +1233,7 @@ describe("ChatInboundHandler", () => {
           text: "reasoning: Inspecting notification routing",
         },
       });
-      expect(handler.currentState().activeTurn.subagents.byThreadId.has("unrelated")).toBe(false);
+      expect(handler.currentState().context.activeTurn.subagents.byThreadId.has("unrelated")).toBe(false);
 
       handler.handleNotification(
         turnNotification("turn/completed", "child", {
@@ -1304,7 +1247,7 @@ describe("ChatInboundHandler", () => {
         }),
       );
 
-      expect(handler.currentState().activeTurn.subagents.byThreadId.get("child")).toMatchObject({
+      expect(handler.currentState().context.activeTurn.subagents.byThreadId.get("child")).toMatchObject({
         liveness: "stopped",
         outcome: null,
       });
@@ -1318,42 +1261,36 @@ describe("ChatInboundHandler", () => {
         params: { thread: directSubagentThread("grandchild", "child") },
       } satisfies Extract<ServerNotification, { method: "thread/started" }>);
 
-      expect(handler.currentState().activeTurn.subagents.byThreadId.size).toBe(0);
+      expect(handler.currentState().context.activeTurn.subagents.byThreadId.size).toBe(0);
     });
 
     it.each([false, true])("preserves presented v2 child activity and release interest (ephemeral=%s)", (ephemeral) => {
       const handler = handlerForState(
-        chatStateWith(activeRunningState(), {
+        withSessionPatch(activeRunningState(), {
           activeThread: { lifetime: ephemeral ? { kind: "ephemeral", mode: "ordinary" } : { kind: "persistent" } },
         }),
       );
 
-      handler.handleNotification({
-        method: "item/started",
-        params: {
-          threadId: "thread-active",
-          turnId: "turn-active",
-          startedAtMs: 1,
-          item: {
-            model: null,
-            reasoningEffort: null,
-            type: "subAgentActivity",
-            id: "subagent-started",
-            kind: "started",
-            agentThreadId: "child",
-            agentPath: "child",
-          },
-        },
-      } satisfies Extract<ServerNotification, { method: "item/started" }>);
+      handler.handleNotification(
+        itemStarted({
+          model: null,
+          reasoningEffort: null,
+          type: "subAgentActivity",
+          id: "subagent-started",
+          kind: "started",
+          agentThreadId: "child",
+          agentPath: "child",
+        }),
+      );
 
-      expect(handler.currentState().activeTurn.subagents.byThreadId.get("child")).toMatchObject({
+      expect(handler.currentState().context.activeTurn.subagents.byThreadId.get("child")).toMatchObject({
         threadId: "child",
         agentLabel: "child",
         liveness: "running",
         outcome: null,
         latestItem: null,
       });
-      expect(chatStateThreadStreamItems(handler.currentState())).toMatchObject([
+      expect(sessionStreamItems(handler.currentState())).toMatchObject([
         {
           id: "subagent-activity:subagent-started",
           kind: "agent",
@@ -1379,31 +1316,25 @@ describe("ChatInboundHandler", () => {
     it("preserves an interrupted v2 activity as stopped without inventing a failure", () => {
       const handler = handlerForState(activeRunningState());
 
-      handler.handleNotification({
-        method: "item/completed",
-        params: {
-          threadId: "thread-active",
-          turnId: "turn-active",
-          completedAtMs: 2,
-          item: {
-            model: null,
-            reasoningEffort: null,
-            type: "subAgentActivity",
-            id: "subagent-interrupted",
-            kind: "interrupted",
-            agentThreadId: "child",
-            agentPath: "child",
-          },
-        },
-      } satisfies Extract<ServerNotification, { method: "item/completed" }>);
+      handler.handleNotification(
+        itemCompleted({
+          model: null,
+          reasoningEffort: null,
+          type: "subAgentActivity",
+          id: "subagent-interrupted",
+          kind: "interrupted",
+          agentThreadId: "child",
+          agentPath: "child",
+        }),
+      );
 
-      expect(handler.currentState().activeTurn.subagents.byThreadId.get("child")).toMatchObject({
+      expect(handler.currentState().context.activeTurn.subagents.byThreadId.get("child")).toMatchObject({
         threadId: "child",
         agentLabel: "child",
         liveness: "stopped",
         outcome: null,
       });
-      expect(chatStateThreadStreamItems(handler.currentState())).toMatchObject([
+      expect(sessionStreamItems(handler.currentState())).toMatchObject([
         {
           id: "subagent-activity:subagent-interrupted",
           kind: "agent",
@@ -1411,38 +1342,18 @@ describe("ChatInboundHandler", () => {
           coordinationUpdate: "interrupted",
         },
       ]);
-      expect(chatStateThreadStreamItems(handler.currentState())[0]).not.toHaveProperty("executionState");
+      expect(sessionStreamItems(handler.currentState())[0]).not.toHaveProperty("executionState");
     });
 
     it("shows parent input without a client id once per server id through lifecycle and summary completion", () => {
       const handler = handlerForState(activeRunningState());
-      handler.handleNotification({
-        method: "item/started",
-        params: {
-          threadId: "thread-active",
-          turnId: "turn-active",
-          startedAtMs: 1,
-          item: appServerUserMessageFixture("external", "Parent instruction", { clientId: null }),
-        },
-      });
-      handler.handleNotification({
-        method: "item/completed",
-        params: {
-          threadId: "thread-active",
-          turnId: "turn-active",
-          completedAtMs: 2,
-          item: appServerUserMessageFixture("external", "Canonical parent instruction", { clientId: null }),
-        },
-      });
-      handler.handleNotification({
-        method: "item/completed",
-        params: {
-          threadId: "thread-active",
-          turnId: "turn-active",
-          completedAtMs: 2,
-          item: appServerUserMessageFixture("external-2", "Canonical parent instruction", { clientId: null }),
-        },
-      });
+      handler.handleNotification(itemStarted(appServerUserMessageFixture("external", "Parent instruction", { clientId: null })));
+      handler.handleNotification(
+        itemCompleted(appServerUserMessageFixture("external", "Canonical parent instruction", { clientId: null })),
+      );
+      handler.handleNotification(
+        itemCompleted(appServerUserMessageFixture("external-2", "Canonical parent instruction", { clientId: null })),
+      );
       handler.handleNotification({
         method: "item/agentMessage/delta",
         params: { threadId: "thread-active", turnId: "turn-active", itemId: "answer", delta: "Done" },
@@ -1454,30 +1365,25 @@ describe("ChatInboundHandler", () => {
           turn: appServerTurnFixture({ id: "turn-active", status: "completed", itemsView: "summary", items: [] }),
         },
       });
-      expect(chatStateThreadStreamItems(handler.currentState())).toMatchObject([
+      expect(sessionStreamItems(handler.currentState())).toMatchObject([
         { id: "external", text: "Canonical parent instruction" },
         { id: "external-2", text: "Canonical parent instruction" },
         { id: "answer", text: "Done" },
       ]);
-      expect(handler.currentState().activeTurn.lifecycle.kind).toBe("idle");
+      expect(handler.currentState().context.activeTurn.lifecycle.value).toBe("idle");
     });
 
     it("places an observed steer in canonical order and preserves it through the normal completion summary", () => {
-      let state = chatReducer(activeRunningState(), {
-        type: "thread-stream/pending-steer-added",
-        item: {
-          id: "local-steer-1",
+      let state = transitionSession(activeRunningState(), {
+        type: "thread-stream.pending-steer-added",
+        item: userDialogueFixture("local-steer-1", "steer", {
           clientId: "local-steer-1",
-          kind: "dialogue",
-          dialogueKind: "user",
-          role: "user",
-          text: "steer",
           contextAttachments: [{ label: "Web page", detail: "https://example.com/" }],
           turnId: "turn-active",
-        },
+        }),
       });
-      state = withChatStateStableThreadStreamItems(state, [
-        { id: "local-user-1", kind: "dialogue", dialogueKind: "user", role: "user", text: "start", turnId: "turn-active" },
+      state = withStableItems(state, [
+        userDialogueFixture("local-user-1", "start", { turnId: "turn-active" }),
         {
           id: "a1",
           sourceItemId: "a1",
@@ -1491,18 +1397,10 @@ describe("ChatInboundHandler", () => {
       ]);
       const handler = handlerForState(state);
 
-      handler.handleNotification({
-        method: "item/started",
-        params: {
-          threadId: "thread-active",
-          turnId: "turn-active",
-          startedAtMs: 1,
-          item: appServerUserMessageFixture("server-steer", "steer", { clientId: "local-steer-1" }),
-        },
-      } satisfies Extract<ServerNotification, { method: "item/started" }>);
+      handler.handleNotification(itemStarted(appServerUserMessageFixture("server-steer", "steer", { clientId: "local-steer-1" })));
 
-      expect(handler.currentState().activeTurn.pendingSteers).toEqual([]);
-      expect(chatStateThreadStreamItems(handler.currentState()).map((item) => item.id)).toEqual(["local-user-1", "a1", "server-steer"]);
+      expect(handler.currentState().context.threadStream.pendingSteers).toEqual([]);
+      expect(sessionStreamItems(handler.currentState()).map((item) => item.id)).toEqual(["local-user-1", "a1", "server-steer"]);
 
       handler.handleNotification(
         turnNotification("turn/completed", "thread-active", {
@@ -1513,14 +1411,9 @@ describe("ChatInboundHandler", () => {
         }),
       );
 
-      expect(handler.currentState().activeTurn.pendingSteers).toEqual([]);
-      expect(chatStateThreadStreamItems(handler.currentState()).map((item) => item.id)).toEqual([
-        "local-user-1",
-        "a1",
-        "server-steer",
-        "a2",
-      ]);
-      expect(chatStateThreadStreamItems(handler.currentState())).toEqual(
+      expect(handler.currentState().context.threadStream.pendingSteers).toEqual([]);
+      expect(sessionStreamItems(handler.currentState()).map((item) => item.id)).toEqual(["local-user-1", "a1", "server-steer", "a2"]);
+      expect(sessionStreamItems(handler.currentState())).toEqual(
         expect.arrayContaining([
           expect.objectContaining({ id: "local-user-1", text: "start" }),
           expect.objectContaining({ id: "a1", text: "first partial" }),
@@ -1570,9 +1463,8 @@ describe("ChatInboundHandler", () => {
     });
 
     it.each(["fast", null])("syncs active runtime state including service tier %s from settings notifications", (serviceTier) => {
-      let state = chatStateFixture();
-      state = chatStateWith(state, { activeThread: { id: "thread-active" } });
-      state = chatStateWith(state, { runtime: { active: { serviceTier: "flex" } } });
+      let state = sessionFixture({ activeThread: { id: "thread-active" } });
+      state = withSessionPatch(state, { runtime: { active: { serviceTier: "flex" } } });
       const handler = handlerForState(state);
 
       handler.handleNotification({
@@ -1602,25 +1494,24 @@ describe("ChatInboundHandler", () => {
         },
       } satisfies Extract<ServerNotification, { method: "thread/settings/updated" }>);
 
-      expect(handler.currentState().runtime.active.model).toBe("gpt-5.5");
-      expect(handler.currentState().runtime.active.modelProvider).toBe("team-provider");
-      expect(handler.currentState().runtime.active.serviceTier).toBe(serviceTier);
-      expect(handler.currentState().runtime.active.approvalsReviewer).toBe("auto_review");
-      expect(handler.currentState().runtime.active.approvalPolicy).toBe("on-request");
-      expect(handler.currentState().runtime.active.sandboxPolicy).toEqual({ type: "readOnly", networkAccess: false });
-      expect(handler.currentState().runtime.active.activePermissionProfile).toBeNull();
-      expect(chatStateThreadStreamItems(handler.currentState())).toEqual([]);
+      expect(handler.currentState().context.runtime.active.model).toBe("gpt-5.5");
+      expect(handler.currentState().context.runtime.active.modelProvider).toBe("team-provider");
+      expect(handler.currentState().context.runtime.active.serviceTier).toBe(serviceTier);
+      expect(handler.currentState().context.runtime.active.approvalsReviewer).toBe("auto_review");
+      expect(handler.currentState().context.runtime.active.approvalPolicy).toBe("on-request");
+      expect(handler.currentState().context.runtime.active.sandboxPolicy).toEqual({ type: "readOnly", networkAccess: false });
+      expect(handler.currentState().context.runtime.active.activePermissionProfile).toBeNull();
+      expect(sessionStreamItems(handler.currentState())).toEqual([]);
     });
 
     it("ignores settings notifications for inactive threads", () => {
-      let state = chatStateFixture();
-      state = chatStateWith(state, { activeThread: { id: "thread-active" } });
-      state = chatStateWith(state, { runtime: { active: { model: "gpt-active" } } });
-      state = chatStateWith(state, { runtime: { active: { serviceTier: "flex" } } });
-      state = chatStateWith(state, { runtime: { active: { approvalsReviewer: "user" } } });
-      state = chatStateWith(state, { runtime: { active: { approvalPolicy: "on-request" } } });
-      state = chatStateWith(state, { runtime: { active: { sandboxPolicy: { type: "readOnly", networkAccess: false } } } });
-      state = chatStateWith(state, { runtime: { active: { activePermissionProfile: null } } });
+      let state = sessionFixture({ activeThread: { id: "thread-active" } });
+      state = withSessionPatch(state, { runtime: { active: { model: "gpt-active" } } });
+      state = withSessionPatch(state, { runtime: { active: { serviceTier: "flex" } } });
+      state = withSessionPatch(state, { runtime: { active: { approvalsReviewer: "user" } } });
+      state = withSessionPatch(state, { runtime: { active: { approvalPolicy: "on-request" } } });
+      state = withSessionPatch(state, { runtime: { active: { sandboxPolicy: { type: "readOnly", networkAccess: false } } } });
+      state = withSessionPatch(state, { runtime: { active: { activePermissionProfile: null } } });
       const handler = handlerForState(state);
 
       handler.handleNotification({
@@ -1650,12 +1541,12 @@ describe("ChatInboundHandler", () => {
         },
       } satisfies Extract<ServerNotification, { method: "thread/settings/updated" }>);
 
-      expect(handler.currentState().runtime.active.model).toBe("gpt-active");
-      expect(handler.currentState().runtime.active.serviceTier).toBe("flex");
-      expect(handler.currentState().runtime.active.approvalsReviewer).toBe("user");
-      expect(handler.currentState().runtime.active.approvalPolicy).toBe("on-request");
-      expect(handler.currentState().runtime.active.sandboxPolicy).toEqual({ type: "readOnly", networkAccess: false });
-      expect(handler.currentState().runtime.active.activePermissionProfile).toBeNull();
+      expect(handler.currentState().context.runtime.active.model).toBe("gpt-active");
+      expect(handler.currentState().context.runtime.active.serviceTier).toBe("flex");
+      expect(handler.currentState().context.runtime.active.approvalsReviewer).toBe("user");
+      expect(handler.currentState().context.runtime.active.approvalPolicy).toBe("on-request");
+      expect(handler.currentState().context.runtime.active.sandboxPolicy).toEqual({ type: "readOnly", networkAccess: false });
+      expect(handler.currentState().context.runtime.active.activePermissionProfile).toBeNull();
     });
   });
 
@@ -1703,7 +1594,7 @@ describe("ChatInboundHandler", () => {
       } satisfies Extract<ServerNotification, { method: "error" }>);
       completeTurnWithError(handler, "failed", error);
 
-      expect(chatStateThreadStreamItems(handler.currentState())).toMatchObject([
+      expect(sessionStreamItems(handler.currentState())).toMatchObject([
         { kind: "system", text: error.message, noticeSections: [{ body: "First detail." }, { body: "Codex will retry automatically." }] },
         { id: "turn-error:turn-active", kind: "system", text: error.message, noticeSections: [{ body: "Final detail." }] },
       ]);

@@ -7,7 +7,7 @@ import {
 describe("subagent activity state", () => {
   it("keeps v2 identity, liveness, and outcome as separate facts", () => {
     let state = reduceSubagentActivitySlice(initialSubagentActivityState(), {
-      type: "subagent-activity/coordination-observed",
+      type: "subagent-activity.coordination-observed",
       threadId: "child",
       parentTurnId: "parent-turn",
       agentLabel: "/root/scout",
@@ -15,7 +15,7 @@ describe("subagent activity state", () => {
     });
     expect(state.byThreadId.get("child")).toMatchObject({ liveness: "running", outcome: null });
     state = reduceSubagentActivitySlice(state, {
-      type: "subagent-activity/coordination-observed",
+      type: "subagent-activity.coordination-observed",
       threadId: "child",
       parentTurnId: "parent-turn",
       agentLabel: "/root/scout",
@@ -28,7 +28,7 @@ describe("subagent activity state", () => {
     });
 
     state = reduceSubagentActivitySlice(state, {
-      type: "subagent-activity/coordination-observed",
+      type: "subagent-activity.coordination-observed",
       threadId: "child",
       parentTurnId: "parent-turn",
       agentLabel: "/root/scout",
@@ -44,13 +44,13 @@ describe("subagent activity state", () => {
   it("does not let delayed v2 lifecycle hints overwrite child turn facts", () => {
     let state = trackedState();
     state = reduceSubagentActivitySlice(state, {
-      type: "subagent-activity/runtime-fact",
+      type: "subagent-activity.runtime-fact",
       threadId: "child",
       fact: {
-        type: "turnCompleted",
+        type: "turn.completed",
         threadId: "child",
         turnId: "child-turn",
-        completedItems: [],
+        turnItems: [],
         outcome: "completed",
 
         completedTurnTranscriptSummary: null,
@@ -58,7 +58,7 @@ describe("subagent activity state", () => {
     });
     for (const coordinationUpdate of ["started", "interrupted"] as const) {
       state = reduceSubagentActivitySlice(state, {
-        type: "subagent-activity/coordination-observed",
+        type: "subagent-activity.coordination-observed",
         threadId: "child",
         parentTurnId: "parent-turn",
         agentLabel: "/root/scout",
@@ -76,14 +76,14 @@ describe("subagent activity state", () => {
 
   it("does not revive a v2 agent when started arrives after interrupted", () => {
     let state = reduceSubagentActivitySlice(initialSubagentActivityState(), {
-      type: "subagent-activity/coordination-observed",
+      type: "subagent-activity.coordination-observed",
       threadId: "child",
       parentTurnId: "parent-turn",
       agentLabel: "/root/scout",
       coordinationUpdate: "interrupted",
     });
     state = reduceSubagentActivitySlice(state, {
-      type: "subagent-activity/coordination-observed",
+      type: "subagent-activity.coordination-observed",
       threadId: "child",
       parentTurnId: "parent-turn",
       agentLabel: "/root/scout",
@@ -96,12 +96,12 @@ describe("subagent activity state", () => {
   it("stops a running child immediately when v2 interruption arrives", () => {
     let state = trackedState();
     state = reduceSubagentActivitySlice(state, {
-      type: "subagent-activity/runtime-fact",
+      type: "subagent-activity.runtime-fact",
       threadId: "child",
-      fact: { type: "turnStarted", threadId: "child", turnId: "child-turn" },
+      fact: { type: "turn.started", threadId: "child", turnId: "child-turn" },
     });
     state = reduceSubagentActivitySlice(state, {
-      type: "subagent-activity/coordination-observed",
+      type: "subagent-activity.coordination-observed",
       threadId: "child",
       parentTurnId: "parent-turn",
       agentLabel: "/root/scout",
@@ -119,7 +119,7 @@ describe("subagent activity state", () => {
   it("records a v2 completion as a terminal successful outcome", () => {
     let state = trackedState();
     state = reduceSubagentActivitySlice(state, {
-      type: "subagent-activity/coordination-observed",
+      type: "subagent-activity.coordination-observed",
       threadId: "child",
       parentTurnId: "parent-turn",
       agentLabel: "/root/scout",
@@ -136,7 +136,7 @@ describe("subagent activity state", () => {
 
 function trackedState() {
   return reduceSubagentActivitySlice(initialSubagentActivityState(), {
-    type: "subagent-activity/tracked",
+    type: "subagent-activity.tracked",
     threadId: "child",
     parentTurnId: "parent-turn",
   });

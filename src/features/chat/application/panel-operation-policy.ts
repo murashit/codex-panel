@@ -1,4 +1,4 @@
-import { type ChatState, isSideChatLifetime, newConversationEphemeral } from "./state/model";
+import { type ChatActiveThreadState, type ChatSessionSnapshot, isSideChatLifetime, newConversationEphemeral } from "./state/model";
 
 /**
  * Operations whose availability derives from the panel's current thread mode.
@@ -28,53 +28,54 @@ type ConversationMode = "regular" | "temporary" | "side-chat";
 
 const ALLOWED: ActivePanelOperationDecision = { kind: "allowed" };
 
-export function activePanelOperationDecision(state: ChatState, operation: ActivePanelOperation): ActivePanelOperationDecision {
-  const panel = state.panelThread;
-  switch (panel.kind) {
-    case "awaiting-resume":
-      if (panel.provenance?.kind === "subagent") return agentThreadBlocked(operation);
-      if (operation === "thread-settings" || operation === "permission-settings") {
-        return { kind: "blocked", message: "Wait for the conversation to load before changing its settings." };
-      }
-      return operation === "goal-mutation" ? { kind: "resume-required" } : ALLOWED;
-    case "empty":
-      return panel.operation
-        ? { kind: "blocked", message: "Wait for conversation creation to finish." }
-        : conversationModeDecision(newConversationEphemeral(state) ? "temporary" : "regular", operation);
-    case "fork-draft":
-      if (panel.operation) return { kind: "blocked", message: "Wait for the current fork operation to finish." };
-      if (panel.draft.kind === "side-chat") {
-        return operation === "compact" ? uncreatedFork("side chat") : sideChatDecision(operation);
-      }
-      switch (operation) {
-        case "submit":
-        case "fork":
-        case "rollback":
-        case "thread-settings":
-        case "permission-settings":
-        case "implement-plan":
-          return ALLOWED;
-        default:
-          return uncreatedFork("fork");
-      }
-    case "active": {
-      const { lifetime, canAcceptDirectInput, provenance } = panel.thread;
-      const mode = isSideChatLifetime(lifetime) ? "side-chat" : lifetime?.kind === "ephemeral" ? "temporary" : "regular";
-      if (operation === "submit" && canAcceptDirectInput !== null) {
-        return canAcceptDirectInput ? ALLOWED : directInputBlocked();
-      }
-      if (provenance?.kind === "subagent") {
-        if (mode === "side-chat" && operation !== "goal-read") return agentThreadBlocked(operation);
-        const decision = agentThreadBlocked(operation);
-        if (decision.kind !== "allowed") return decision;
-      }
-      return conversationModeDecision(mode, operation);
+export function activePanelOperationDecision(state: ChatSessionSnapshot, operation: ActivePanelOperation): ActivePanelOperationDecision {
+  const { panel: details } = state.context;
+
+  if ("threadId" in details) {
+    if (details.provenance?.kind === "subagent") return permission(agentRestrictions[operation]);
+    if (operation === "thread-settings" || operation === "permission-settings") {
+      return { kind: "blocked", message: "Wait for the conversation to load before changing its settings." };
+    }
+    return operation === "goal-mutation" ? { kind: "resume-required" } : ALLOWED;
+  }
+  if (state.matches("empty")) {
+    return state.matches({ empty: "creating" })
+      ? { kind: "blocked", message: "Wait for conversation creation to finish." }
+      : conversationModeDecision(newConversationEphemeral(state) ? "temporary" : "regular", operation);
+  }
+  if ("draft" in details) {
+    if (!state.matches({ "fork-draft": "ready" })) return { kind: "blocked", message: "Wait for the current fork operation to finish." };
+    if (details.draft.kind === "side-chat") {
+      return operation === "compact" ? uncreatedFork("side chat") : permission(sideChatRestrictions[operation]);
+    }
+    switch (operation) {
+      case "submit":
+      case "fork":
+      case "rollback":
+      case "thread-settings":
+      case "permission-settings":
+      case "implement-plan":
+        return ALLOWED;
+      default:
+        return uncreatedFork("fork");
     }
   }
+  if ("thread" in details) {
+    const { lifetime, provenance } = details.thread;
+    const mode = isSideChatLifetime(lifetime) ? "side-chat" : lifetime?.kind === "ephemeral" ? "temporary" : "regular";
+    if (operation === "submit") return threadInputDecision(details.thread);
+    if (provenance?.kind === "subagent") {
+      if (mode === "side-chat" && operation !== "goal-read") return permission(agentRestrictions[operation]);
+      const decision = permission(agentRestrictions[operation]);
+      if (decision.kind !== "allowed") return decision;
+    }
+    return conversationModeDecision(mode, operation);
+  }
+  throw new Error("Missing panel context");
 }
 
 function conversationModeDecision(mode: ConversationMode, operation: ActivePanelOperation): ActivePanelOperationDecision {
-  if (mode === "side-chat") return sideChatDecision(operation);
+  if (mode === "side-chat") return permission(sideChatRestrictions[operation]);
   if (mode === "regular") return ALLOWED;
   switch (operation) {
     case "goal-read":
@@ -92,50 +93,32 @@ function uncreatedFork(kind: "fork" | "side chat"): ActivePanelOperationDecision
   return { kind: "blocked", message: `Send a message to create this ${kind} before using this action.` };
 }
 
-function directInputBlocked(): ActivePanelOperationDecision {
-  return { kind: "blocked", message: "This thread cannot accept messages." };
+export function threadInputDecision(thread: ChatActiveThreadState): ActivePanelOperationDecision {
+  if (thread.canAcceptDirectInput === false) return { kind: "blocked", message: "This thread cannot accept messages." };
+  return thread.canAcceptDirectInput === null && thread.provenance?.kind === "subagent" ? permission(agentRestrictions.submit) : ALLOWED;
 }
 
-function agentThreadBlocked(operation: ActivePanelOperation): ActivePanelOperationDecision {
-  switch (operation) {
-    case "submit":
-      return { kind: "blocked", message: "Messages are unavailable in agent threads. Start a new chat to continue." };
-    case "goal-mutation":
-      return { kind: "blocked", message: "Goals are read-only in agent threads." };
-    case "goal-read":
-      return ALLOWED;
-    case "implement-plan":
-      return { kind: "blocked", message: "Plans cannot be implemented from agent threads." };
-    case "compact":
-      return { kind: "blocked", message: "Agent threads cannot be compacted." };
-    case "fork":
-      return ALLOWED;
-    case "rollback":
-      return { kind: "blocked", message: "Agent threads cannot be rolled back." };
-    case "start-side-chat":
-      return { kind: "blocked", message: "Side chats cannot be started from agent threads." };
-    case "thread-settings":
-    case "permission-settings":
-      return { kind: "blocked", message: "Thread settings are unavailable in agent threads." };
-  }
-}
+const agentRestrictions: Record<ActivePanelOperation, string | null> = {
+  submit: "Messages are unavailable in agent threads. Start a new chat to continue.",
+  "goal-mutation": "Goals are read-only in agent threads.",
+  "goal-read": null,
+  "implement-plan": "Plans cannot be implemented from agent threads.",
+  compact: "Agent threads cannot be compacted.",
+  fork: null,
+  rollback: "Agent threads cannot be rolled back.",
+  "start-side-chat": "Side chats cannot be started from agent threads.",
+  "thread-settings": "Thread settings are unavailable in agent threads.",
+  "permission-settings": "Thread settings are unavailable in agent threads.",
+};
 
-function sideChatDecision(operation: ActivePanelOperation): ActivePanelOperationDecision {
-  switch (operation) {
-    case "goal-mutation":
-    case "goal-read":
-      return { kind: "blocked", message: "Goals are unavailable in side chats." };
-    case "fork":
-      return { kind: "blocked", message: "Side chats cannot be forked." };
-    case "rollback":
-      return { kind: "blocked", message: "Side chats cannot be rolled back." };
-    case "start-side-chat":
-      return { kind: "blocked", message: "Side chats cannot be started from another side chat." };
-    case "permission-settings":
-    case "submit":
-    case "thread-settings":
-    case "implement-plan":
-    case "compact":
-      return ALLOWED;
-  }
+const sideChatRestrictions: Partial<Record<ActivePanelOperation, string>> = {
+  "goal-mutation": "Goals are unavailable in side chats.",
+  "goal-read": "Goals are unavailable in side chats.",
+  fork: "Side chats cannot be forked.",
+  rollback: "Side chats cannot be rolled back.",
+  "start-side-chat": "Side chats cannot be started from another side chat.",
+};
+
+function permission(message: string | null | undefined): ActivePanelOperationDecision {
+  return message ? { kind: "blocked", message } : ALLOWED;
 }

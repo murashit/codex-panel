@@ -1,11 +1,11 @@
 import type { PendingRequests } from "../../application/pending-requests/controller";
-import type { ChatStateStore } from "../../application/state/store";
+import type { ChatSessionActor } from "../../application/state/actor";
 import { approvalDetailsDisclosureId } from "../../domain/pending-requests/disclosure-ids";
 import { pendingRequestFocusSignature } from "../../domain/pending-requests/signatures";
 import type { PendingRequestBlockActions } from "../../ui/thread-stream/context";
 
 export interface PendingRequestActionsHost {
-  stateStore: ChatStateStore;
+  sessionActor: ChatSessionActor;
   requests: PendingRequests;
   composerHasFocus: () => boolean;
   focusComposer: () => void;
@@ -36,8 +36,8 @@ export function createPendingRequestActions(host: PendingRequestActionsHost): Pe
       if (host.requests.resolveMcpElicitation(requestId, action)) host.focusComposer();
     },
     setApprovalDetailsExpanded: (requestId, expanded) => {
-      host.stateStore.dispatch({
-        type: "ui/disclosure-set",
+      host.sessionActor.send({
+        type: "ui.disclosure-set",
         bucket: "approvalDetails",
         id: approvalDetailsDisclosureId(requestId),
         open: expanded,
@@ -55,11 +55,11 @@ export function createPendingRequestActions(host: PendingRequestActionsHost): Pe
     actions: blockActions,
 
     consumeAutoFocus: (): boolean => {
-      const state = host.stateStore.getState();
+      const state = host.sessionActor.getSnapshot();
       const signature = pendingRequestFocusSignature(
-        state.requests.approvals,
-        state.requests.pendingUserInputs,
-        state.requests.pendingMcpElicitations,
+        state.context.requests.approvals,
+        state.context.requests.pendingUserInputs,
+        state.context.requests.pendingMcpElicitations,
       );
       if (!signature) {
         lastFocusSignature = "";

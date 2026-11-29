@@ -1,0 +1,220 @@
+import { assign, enqueueActions, setup } from "xstate";
+import { threadMeaningfulTitle } from "../../../../domain/threads/title";
+import { canSwitchThread } from "../threads/thread-switching";
+import { activeTurnTransitions, dataTransitions } from "./data-transitions";
+import type { ChatSessionEvent, EventOf } from "./events";
+import { dataThreadId, initialSessionContext, type SessionContext } from "./model";
+import {
+  activateThread,
+  applyThreadSettings,
+  clearConnectionScopedState,
+  clearThreadScopedState,
+  clearView,
+  prepareFork,
+  restoreThread,
+} from "./transitions";
+
+type Args<E> = { context: SessionContext; event: E };
+function currentRevision({ context, event }: Args<{ expectedPanelTargetRevision?: number }>) {
+  return event.expectedPanelTargetRevision === undefined || event.expectedPanelTargetRevision === context.panelTargetRevision;
+}
+function currentOperation({ context, event }: Args<{ revision: number }>) {
+  return event.revision === context.panelTargetRevision;
+}
+function sameThread({ context, event }: Args<{ threadId: string }>) {
+  return dataThreadId(context) === event.threadId;
+}
+function settledTarget({ context, event }: Args<EventOf<"active-thread.fork-replacement-settled">>) {
+  return context.panelTargetRevision === event.target.revision && dataThreadId(context) === event.target.threadId;
+}
+function freezeEphemeral({ context }: { context: SessionContext }) {
+  return {
+    panel: { ephemeral: ("ephemeral" in context.panel ? context.panel.ephemeral : undefined) ?? context.newConversationEphemeralDefault },
+  };
+}
+function acceptPanelOperation({ event }: Args<EventOf<"panel.creation-started" | "panel.cancellation-started">>) {
+  event.onAccepted?.(true);
+}
+function resumeRequest(creatingFork: boolean) {
+  return {
+    guard: ({ context, event }: Args<EventOf<"resume.requested">>) =>
+      currentOperation({ context, event }) && canSwitchThread(context, event.attempt.threadId, creatingFork),
+    actions: enqueueActions<SessionContext, EventOf<"resume.requested">, undefined, ChatSessionEvent, never, never, never>(
+      ({ context, event, enqueue }) => {
+        const current = context.resumeAttempt;
+        const requested = event.attempt;
+        let owner: typeof requested | "current" = requested;
+        if (current?.phase === "loading" && current.threadId === requested.threadId) {
+          owner = current;
+        } else if (current?.phase === "loading" && event.intent === "focus") {
+          owner = "current";
+        } else if (event.intent !== "restore" && "thread" in context.panel && context.panel.thread.id === requested.threadId) {
+          enqueue.assign({ resumeAttempt: null });
+          owner = "current";
+        } else {
+          enqueue.assign({ resumeAttempt: requested });
+        }
+        enqueue(() => {
+          event.reply(owner);
+        });
+      },
+    ),
+  };
+}
+const beginCreation = { target: "creating", guard: currentOperation, actions: acceptPanelOperation };
+const finishOperation = { "panel.operation-finished": { target: "ready", guard: currentOperation } };
+export const sessionMachine = setup<SessionContext, ChatSessionEvent>({}).createMachine({
+  id: "session",
+  initial: "empty",
+  context: () => initialSessionContext(),
+  on: {
+    ...dataTransitions,
+    "input.claimed": {
+      guard: ({ context, event }) =>
+        !context.inputClaim &&
+        context.panelTargetRevision === event.revision &&
+        (event.draft === undefined || event.draft === context.composer.draft),
+      actions: [
+        assign(({ context, event }) => ({
+          inputClaim: event.claim,
+          composer: event.draft === undefined ? context.composer : { ...context.composer, draft: "", suggestions: [], suggestSelected: 0 },
+        })),
+        ({ event }) => {
+          event.onAccepted();
+        },
+      ],
+    },
+    "input.released": { guard: ({ context, event }) => context.inputClaim === event.claim, actions: assign({ inputClaim: null }) },
+    "resume.requested": resumeRequest(false),
+    "resume.invalidated": { guard: ({ context }) => context.resumeAttempt !== null, actions: assign({ resumeAttempt: null }) },
+    "resume.finished": {
+      guard: ({ context, event }) => context.resumeAttempt?.id === event.id,
+      actions: assign({
+        resumeAttempt: ({ context, event }) =>
+          context.resumeAttempt && { id: event.id, threadId: context.resumeAttempt.threadId, phase: "settled" as const },
+      }),
+    },
+
+    "panel.disposed": { actions: assign({ resumeAttempt: null, panelTargetRevision: ({ context }) => context.panelTargetRevision + 1 }) },
+    "panel.ephemeral-default-set": {
+      guard: ({ context, event }) => context.newConversationEphemeralDefault !== event.ephemeral,
+      actions: assign({ newConversationEphemeralDefault: ({ event }) => event.ephemeral }),
+    },
+    "active-thread.created": {
+      target: ".active",
+      guard: currentRevision,
+      actions: assign(({ context, event }) => activateThread(context, event)),
+    },
+    "active-thread.resumed": {
+      target: ".active",
+      guard: ({ context, event }) =>
+        currentRevision({ context, event }) && (event.resumeId === undefined || context.resumeAttempt?.id === event.resumeId),
+      actions: assign(({ context, event }) => activateThread(context, event)),
+    },
+    "panel.fork-draft-applied": {
+      target: ".fork-draft",
+      actions: assign(({ context, event }) => prepareFork(context, event)),
+    },
+    "panel.restored-thread-applied": {
+      target: ".awaiting-resume",
+      actions: assign(({ context, event }) => restoreThread(context, event.threadId, event.fallbackTitle)),
+    },
+    "active-thread.cleared": {
+      target: ".empty",
+      guard: currentRevision,
+      actions: assign(({ context }) => clearThreadScopedState(context)),
+    },
+    "panel.view-state-cleared": { target: ".empty", actions: assign(({ context }) => clearView(context)) },
+    "connection.scoped-cleared": {
+      actions: assign(({ context }) => clearConnectionScopedState(context, context.panel)),
+    },
+  },
+  states: {
+    empty: {
+      initial: "ready",
+      states: {
+        ready: {
+          on: {
+            "panel.ephemeral-choice-set": { actions: assign({ panel: ({ event }) => ({ ephemeral: event.ephemeral }) }) },
+            "panel.creation-started": beginCreation,
+          },
+        },
+        creating: { entry: assign(freezeEphemeral), on: finishOperation },
+      },
+    },
+    "fork-draft": {
+      initial: "ready",
+      states: {
+        ready: {
+          on: {
+            "panel.creation-started": beginCreation,
+            "panel.cancellation-started": {
+              target: "cancelling",
+              actions: acceptPanelOperation,
+              guard: ({ context, event }) =>
+                currentOperation({ context, event }) &&
+                !context.inputClaim &&
+                !context.pendingSubmission &&
+                !context.composer.attachmentSavePending,
+            },
+          },
+        },
+        creating: { on: { ...finishOperation, "resume.requested": resumeRequest(true) } },
+        cancelling: { on: { ...finishOperation, "input.claimed": {} } },
+      },
+    },
+    "awaiting-resume": {
+      on: {
+        "panel.restored-thread-renamed": {
+          guard: sameThread,
+          actions: assign({
+            panel: ({ context, event }) => ({ ...context.panel, fallbackTitle: event.name }),
+          }),
+        },
+        "active-thread.fork-replacement-settled": { guard: settledTarget, actions: assign({ panel: settleReplacement }) },
+      },
+    },
+    active: {
+      on: {
+        ...activeTurnTransitions,
+        "active-thread.settings-applied": {
+          actions: assign(({ context, event }) => applyThreadSettings(context, event)),
+        },
+        "active-thread.renamed": {
+          guard: sameThread,
+          actions: assign({
+            panel: ({ context: { panel: details }, event }) =>
+              "thread" in details ? { ...details, thread: { ...details.thread, name: event.name } } : details,
+          }),
+        },
+        "active-thread.fork-replacement-settled": { guard: settledTarget, actions: assign({ panel: settleReplacement }) },
+        "connection.scoped-cleared": [
+          {
+            target: "#session.empty",
+            guard: ({ context: { panel: details } }) => "thread" in details && details.thread.lifetime?.kind === "ephemeral",
+            actions: assign(({ context }) => clearConnectionScopedState(context, {}, true)),
+          },
+          {
+            target: "#session.awaiting-resume",
+            actions: assign(({ context }) => {
+              const { panel: details } = context;
+              if (!("thread" in details)) throw new Error("Missing active thread");
+              return clearConnectionScopedState(context, {
+                threadId: details.thread.id,
+                fallbackTitle: threadMeaningfulTitle(details.thread),
+                provenance: details.thread.provenance,
+                ...(details.forkReplacement && { forkReplacement: details.forkReplacement }),
+              });
+            }),
+          },
+        ],
+      },
+    },
+  },
+});
+
+function settleReplacement({ context: { panel: details } }: { context: SessionContext }) {
+  if (!("forkReplacement" in details)) return details;
+  const { forkReplacement: _settled, ...remaining } = details;
+  return remaining;
+}

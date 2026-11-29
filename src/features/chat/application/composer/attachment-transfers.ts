@@ -1,14 +1,13 @@
 import { errorMessage } from "../../../../domain/text/error-message";
 import { OwnerLifetime } from "../../../../shared/async/owner-lifetime";
-import type { ChatState } from "../state/model";
-import type { ChatAction } from "../state/reducer";
-import type { ChatStateStore } from "../state/store";
+import type { ChatSessionActor } from "../state/actor";
+import type { ChatSessionSnapshot } from "../state/model";
 import type { ComposerAttachment, ComposerAttachmentHandler } from "./attachments";
 import { type ComposerSelection, collapsedComposerSelection } from "./selection";
 
 interface ComposerAttachmentTransfersOptions {
   attachmentHandler: ComposerAttachmentHandler;
-  stateStore: ChatStateStore;
+  sessionActor: ChatSessionActor;
   selection: () => ComposerSelection | null;
   focus: () => void;
   setSelection: (selection: ComposerSelection | null) => void;
@@ -23,12 +22,8 @@ export class ComposerAttachmentTransfers {
 
   constructor(private readonly options: ComposerAttachmentTransfersOptions) {}
 
-  private get state(): ChatState {
-    return this.options.stateStore.getState();
-  }
-
-  private dispatch(action: ChatAction): void {
-    this.options.stateStore.dispatch(action);
+  private get state(): ChatSessionSnapshot {
+    return this.options.sessionActor.getSnapshot();
   }
 
   transfer(files: readonly File[]): void {
@@ -38,11 +33,11 @@ export class ComposerAttachmentTransfers {
     void this.saveFiles(files, pending, lifetime);
   }
 
-  reconcileDraft(draft = this.state.composer.draft, options: { clearSuggestions?: boolean } = {}): void {
+  reconcileDraft(draft = this.state.context.composer.draft, options: { clearSuggestions?: boolean } = {}): void {
     const attachmentSavePending = this.insertions.size > 0 && pendingAttachmentLinks(draft).some((link) => this.insertions.has(link.id));
-    const composer = this.state.composer;
+    const composer = this.state.context.composer;
     if (!options.clearSuggestions && draft === composer.draft && attachmentSavePending === composer.attachmentSavePending) return;
-    this.dispatch({ type: "composer/draft-set", draft, attachmentSavePending, ...options });
+    this.options.sessionActor.send({ type: "composer.draft-set", draft, attachmentSavePending, ...options });
   }
 
   reset(): void {
@@ -51,13 +46,13 @@ export class ComposerAttachmentTransfers {
   }
 
   blocksSubmission(canInterrupt: boolean): boolean {
-    if (!this.state.composer.attachmentSavePending) return false;
-    return !(canInterrupt && this.state.composer.draft.trim().length === 0);
+    if (!this.state.context.composer.attachmentSavePending) return false;
+    return !(canInterrupt && this.state.context.composer.draft.trim().length === 0);
   }
 
   dispose(): void {
     this.lifetime.dispose();
-    for (const pending of this.insertions.values()) this.settlePendingSave(pending, null);
+    this.settlePendingSaves(Array.from(this.insertions.values()).reverse(), null);
   }
 
   private async saveFiles(files: readonly File[], pending: PendingAttachmentSave, lifetime: AbortSignal): Promise<void> {
@@ -65,7 +60,7 @@ export class ComposerAttachmentTransfers {
     try {
       const result = await this.options.attachmentHandler.saveFiles(files);
       if (!this.lifetime.isCurrent(lifetime)) return;
-      this.settlePendingSave(pending, result.attachments);
+      this.settlePendingSaves([pending], result.attachments);
       if (result.failures.length > 0) {
         this.options.onError(
           `Could not save attachments:\n${result.failures.map((failure) => `${failure.name}: ${failure.message}`).join("\n")}`,
@@ -73,14 +68,14 @@ export class ComposerAttachmentTransfers {
       }
     } catch (error) {
       if (!this.lifetime.isCurrent(lifetime)) return;
-      this.settlePendingSave(pending, null);
+      this.settlePendingSaves([pending], null);
       this.options.onError(errorMessage(error));
     }
   }
 
   private startPendingSave(files: readonly File[]): PendingAttachmentSave {
     const id = ++this.pendingSaveId;
-    const draft = this.state.composer.draft;
+    const draft = this.state.context.composer.draft;
     const source = this.options.selection();
     const selection = source && source.value === draft ? source : null;
     let start = selection?.start ?? draft.length;
@@ -109,22 +104,27 @@ export class ComposerAttachmentTransfers {
     return pending;
   }
 
-  private settlePendingSave(pending: PendingAttachmentSave, savedAttachments: readonly ComposerAttachment[] | null): void {
-    this.insertions.delete(pending.id);
-    let draft = this.state.composer.draft;
-    const ranges = pendingAttachmentLinks(draft).filter((link) => link.id === pending.id);
-    if (ranges.length === 0) return;
+  private settlePendingSaves(saves: Iterable<PendingAttachmentSave>, savedAttachments: readonly ComposerAttachment[] | null): void {
+    const original = this.state.context.composer.draft;
+    let draft = original;
     let selection = this.options.selection();
     const markers = savedAttachments?.map((attachment) => attachment.marker).join("\n");
-    for (const range of ranges.reverse()) {
-      const replacement = markers
-        ? replaceDraftRange(draft, range.start, range.end, markers)
-        : replacePendingAttachmentWithOriginalText(draft, pending, range);
-      selection = adjustedComposerSelection(selection, draft, replacement);
-      draft = replacement.value;
+    for (const pending of saves) {
+      this.insertions.delete(pending.id);
+      for (const range of pendingAttachmentLinks(draft)
+        .filter((link) => link.id === pending.id)
+        .reverse()) {
+        const replacement = markers
+          ? replaceDraftRange(draft, range.start, range.end, markers)
+          : replacePendingAttachmentWithOriginalText(draft, pending, range);
+        selection = adjustedComposerSelection(selection, draft, replacement);
+        draft = replacement.value;
+      }
     }
-    this.options.setSelection(selection);
-    if (savedAttachments !== null) this.options.onDraftReplaced(draft, savedAttachments);
+    if (draft !== original) {
+      this.options.setSelection(selection);
+      if (savedAttachments) this.options.onDraftReplaced(draft, savedAttachments);
+    }
     this.reconcileDraft(draft);
   }
 }

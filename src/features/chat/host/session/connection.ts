@@ -5,8 +5,8 @@ import { type ChatInboundHandler, createChatInboundHandler } from "../../app-ser
 import { type ChatConnectionCoordinator, createChatConnectionCoordinator } from "../../application/connection/connection-coordinator";
 import { executePanelDynamicTool } from "../../application/dynamic-tools";
 import type { LocalIdSource } from "../../application/local-id-source";
+import type { ChatSessionActor } from "../../application/state/actor";
 import { activeThreadId, type ChatConnectionPhase } from "../../application/state/model";
-import type { ChatStateStore } from "../../application/state/store";
 import type { AutoTitleCoordinator } from "../../application/threads/auto-title-coordinator";
 import { panelThreadSubscriptions } from "../../application/threads/thread-subscriptions";
 import type { ChatPanelEnvironment } from "../contracts";
@@ -38,7 +38,7 @@ interface SessionConnectionHost {
       threadCatalog: Pick<ChatPanelEnvironment["plugin"]["threadCatalog"], "fetchActiveThreads" | "refreshActiveThreads">;
     };
   };
-  stateStore: ChatStateStore;
+  sessionActor: ChatSessionActor;
   canConnect: () => boolean;
   invalidateThreadWork: () => void;
   refreshTabHeader: () => void;
@@ -53,13 +53,13 @@ export interface SessionConnection {
 }
 
 export function createSessionConnection(host: SessionConnectionHost, input: SessionConnectionInput): SessionConnection {
-  const { environment, stateStore } = host;
+  const { environment, sessionActor } = host;
   const { connection, localItemIds, status, autoTitleCoordinator } = input;
   let active = true;
   const updateThreadSubscriptions = () => {
-    connection.updateThreadSubscriptions(panelThreadSubscriptions(stateStore.getState()));
+    connection.updateThreadSubscriptions(panelThreadSubscriptions(sessionActor.getSnapshot()));
   };
-  const stopObservingSubscriptions = stateStore.subscribe(updateThreadSubscriptions);
+  const subscription = sessionActor.subscribe(updateThreadSubscriptions);
   updateThreadSubscriptions();
   const refreshSharedThreads = async (): Promise<void> => {
     await environment.plugin.threadCatalog.refreshActiveThreads();
@@ -68,7 +68,7 @@ export function createSessionConnection(host: SessionConnectionHost, input: Sess
     await environment.plugin.threadCatalog.fetchActiveThreads();
   };
   const inboundHandler = createChatInboundHandler(
-    stateStore,
+    sessionActor,
     {
       maybeNameThread: (threadId, turnId, completedTurnTranscriptSummary) => {
         autoTitleCoordinator.maybeAutoTitleThread(threadId, turnId, completedTurnTranscriptSummary);
@@ -85,7 +85,7 @@ export function createSessionConnection(host: SessionConnectionHost, input: Sess
     inboundHandler.clearServerRequests();
   };
   const connectionCoordinator = createChatConnectionCoordinator({
-    stateStore,
+    sessionActor,
     invalidateThreadWork: () => {
       host.invalidateThreadWork();
     },
@@ -127,7 +127,7 @@ export function createSessionConnection(host: SessionConnectionHost, input: Sess
         await input.ensureModels();
       }
     },
-    refreshToolInventory: () => environment.plugin.toolInventoryQueries.refresh(activeThreadId(stateStore.getState())),
+    refreshToolInventory: () => environment.plugin.toolInventoryQueries.refresh(activeThreadId(sessionActor.getSnapshot())),
     ensureSharedThreads,
     refreshSharedThreads,
     refreshTabHeader: () => {
@@ -147,7 +147,7 @@ export function createSessionConnection(host: SessionConnectionHost, input: Sess
     invalidateConnectionScope,
     deactivate: () => {
       active = false;
-      stopObservingSubscriptions();
+      subscription.unsubscribe();
       connection.updateThreadSubscriptions([]);
       connectionCoordinator.invalidate();
       inboundHandler.clearServerRequests("close");
