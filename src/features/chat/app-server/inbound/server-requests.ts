@@ -5,8 +5,8 @@ import type { DynamicToolCallResponse } from "../../../../generated/app-server/v
 import { dynamicToolFailure, type PanelDynamicToolCall, type PanelDynamicToolResponse } from "../../application/dynamic-tools";
 import type { LocalIdSource } from "../../application/local-id-source";
 import { type PendingRequestResponsePort, PendingRequests } from "../../application/pending-requests/controller";
-import { activeThreadId, type ChatState } from "../../application/state/model";
-import type { ChatStateStore } from "../../application/state/store";
+import type { ChatSessionActor } from "../../application/state/actor";
+import { activeThreadId, type ChatSessionSnapshot } from "../../application/state/model";
 import { activeTurnId } from "../../application/turns/turn-state";
 import {
   appServerApprovalResponse,
@@ -18,7 +18,7 @@ import {
 import { routeServerRequest } from "./server-request-routing";
 
 interface ServerRequestsHost {
-  stateStore: ChatStateStore;
+  sessionActor: ChatSessionActor;
   localItemIds: LocalIdSource;
   addSystemMessage(text: string): void;
   executeDynamicTool(call: PanelDynamicToolCall): PanelDynamicToolResponse;
@@ -51,7 +51,7 @@ export class ChatServerRequests {
       respondMcpElicitation: (requestId, action, content) => this.respond(requestId, appServerMcpElicitationResponse(action, content)),
     };
     this.pending = new PendingRequests({
-      stateStore: host.stateStore,
+      sessionActor: host.sessionActor,
       localItemIds: host.localItemIds,
       responses,
       addSystemMessage: (text) => {
@@ -62,8 +62,8 @@ export class ChatServerRequests {
 
   handle(request: ServerRequest, responder: AppServerServerRequestResponder): boolean {
     this.pending.reconcile();
-    const current = this.host.stateStore.getState();
-    const activeScope = { activeThreadId: activeThreadId(current), activeTurnId: activeTurnId(current.activeTurn) };
+    const current = this.host.sessionActor.getSnapshot();
+    const activeScope = { activeThreadId: activeThreadId(current), activeTurnId: activeTurnId(current.context.activeTurn) };
     let route = routeServerRequest(request, activeScope);
     let trackedSubagent = false;
     if (route.kind === "inactive") {
@@ -77,7 +77,7 @@ export class ChatServerRequests {
     this.entries.set(request.id, { request, responder });
     switch (route.kind) {
       case "approval": {
-        const parentTurnId = activeTurnId(current.activeTurn) ?? route.approval.turnId;
+        const parentTurnId = activeTurnId(current.context.activeTurn) ?? route.approval.turnId;
         if (!parentTurnId) {
           this.rejectUnsupported(request, `Rejected approval without a turn: ${request.method}`);
           break;
@@ -111,7 +111,7 @@ export class ChatServerRequests {
 
   resolved(requestId: RequestId): boolean {
     this.entries.delete(requestId);
-    if (!this.host.stateStore.getState().requests.approvals.some((approval) => approval.requestId === requestId)) return false;
+    if (!this.host.sessionActor.getSnapshot().context.requests.approvals.some((approval) => approval.requestId === requestId)) return false;
     this.pending.resolve(requestId);
     return true;
   }
@@ -171,10 +171,13 @@ export class ChatServerRequests {
   }
 }
 
-function trackedSubagentApprovalScope(current: ChatState, request: ServerRequest): { activeThreadId: string; activeTurnId: string } | null {
+function trackedSubagentApprovalScope(
+  current: ChatSessionSnapshot,
+  request: ServerRequest,
+): { activeThreadId: string; activeTurnId: string } | null {
   if (!isApprovalServerRequest(request)) return null;
-  const parentTurnId = activeTurnId(current.activeTurn);
-  const tracked = current.activeTurn.subagents.byThreadId.get(request.params.threadId);
+  const parentTurnId = activeTurnId(current.context.activeTurn);
+  const tracked = current.context.activeTurn.subagents.byThreadId.get(request.params.threadId);
   if (!parentTurnId || !tracked?.childTurnId || tracked.childTurnId !== request.params.turnId || tracked.liveness !== "running") {
     return null;
   }

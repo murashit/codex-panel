@@ -4,7 +4,7 @@ import type { RuntimePermissionProfileSummary } from "../../../../domain/runtime
 import type { ToolInventorySnapshot } from "../../../../domain/runtime/tool-inventory";
 import type { Thread } from "../../../../domain/threads/model";
 import type { ChatRuntimeSharedResources } from "../../application/runtime/snapshot";
-import type { ChatStateStore } from "../../application/state/store";
+import type { ChatSessionActor } from "../../application/state/actor";
 import type { ChatMetadataSource, CodexChatHost } from "../contracts";
 
 export interface SessionSharedResources extends ChatRuntimeSharedResources, ChatMetadataSource {
@@ -20,12 +20,17 @@ export interface SessionSharedResources extends ChatRuntimeSharedResources, Chat
 
 export function createSessionSharedResources(
   plugin: Pick<CodexChatHost, "appServerQueries" | "threadCatalog" | "toolInventoryQueries">,
-  stateStore: ChatStateStore,
+  sessionActor: ChatSessionActor,
 ): SessionSharedResources {
   const queries = plugin.appServerQueries;
-  const modelProvider = () => stateStore.getState().runtime.active.modelProvider ?? undefined;
+  const modelProvider = () => sessionActor.getSnapshot().context.runtime.active.modelProvider ?? undefined;
   const observeModels: ChatMetadataSource["observeModels"] = (listener) =>
-    queries.observeModelsResource(listener, modelProvider, (changed) => stateStore.subscribe(changed));
+    queries.observeModelsResource(listener, modelProvider, (changed) => {
+      const sub = sessionActor.subscribe(changed);
+      return () => {
+        sub.unsubscribe();
+      };
+    });
   return {
     ensureModels: async () => {
       const provider = modelProvider();

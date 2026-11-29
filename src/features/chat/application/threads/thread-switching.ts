@@ -1,9 +1,12 @@
-import { activeThreadId, activeThreadState, type ChatState } from "../state/model";
+import type { ChatSessionSnapshot, SessionContext } from "../state/model";
 import { chatTurnBusy } from "../turns/turn-state";
 
-export function canSwitchToThread(state: ChatState, threadId: string | null): boolean {
-  if (threadId !== null && threadId === activeThreadId(state)) return true;
-  if (state.panelThread.kind === "fork-draft" && state.panelThread.draft.kind === "side-chat") return true;
-  if (state.pendingSubmission || (state.panelThread.kind === "fork-draft" && state.panelThread.operation === "creating")) return false;
-  return !chatTurnBusy(state.activeTurn) || activeThreadState(state)?.provenance?.kind === "subagent";
+export function canSwitchToThread(state: ChatSessionSnapshot, threadId: string | null) {
+  return canSwitchThread(state.context, threadId, state.matches({ "fork-draft": "creating" }));
+}
+export function canSwitchThread({ panel, pendingSubmission, activeTurn }: SessionContext, threadId: string | null, creatingFork: boolean) {
+  if ("thread" in panel && panel.thread.id === threadId) return true;
+  if ("draft" in panel && panel.draft.kind === "side-chat") return true;
+  if (pendingSubmission || creatingFork) return false;
+  return !chatTurnBusy(activeTurn) || ("thread" in panel && panel.thread.provenance?.kind === "subagent");
 }

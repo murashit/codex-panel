@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { type ActivePanelOperation, activePanelOperationDecision } from "../../../../src/features/chat/application/panel-operation-policy";
-import { type ChatActiveThreadState, type ChatState, createChatState } from "../../../../src/features/chat/application/state/model";
-import { chatStateFixture } from "../support/state";
+import type { ChatActiveThreadState, ChatSessionSnapshot } from "../../../../src/features/chat/application/state/model";
+import { sessionFixture, withSessionFixture } from "../support/state";
 
 const operations: readonly ActivePanelOperation[] = [
   "submit",
@@ -64,7 +64,7 @@ const activeCases: { name: string; patch: Partial<ChatActiveThreadState>; allowe
 
 describe("active panel operation policy", () => {
   it.each(activeCases)("applies mode and capability precedence for $name", ({ patch, allowed }) => {
-    const state = chatStateFixture({
+    const state = sessionFixture({
       activeThread: {
         id: "thread",
         lifetime: { kind: "persistent" },
@@ -77,12 +77,12 @@ describe("active panel operation policy", () => {
   });
 
   it.each([false, true])("uses the uncreated conversation choice (temporary=%s)", (ephemeral) => {
-    const state = { ...createChatState(), newConversationEphemeralDefault: ephemeral };
+    const state = withSessionFixture(sessionFixture(), { newConversationEphemeralDefault: ephemeral });
     expectAllowedOperations(state, ephemeral ? temporaryControls : operations);
   });
 
   it("blocks conflicting operations during creation", () => {
-    const state: ChatState = { ...createChatState(), panelThread: { kind: "empty", ephemeral: true, operation: "creating" } };
+    const state: ChatSessionSnapshot = withSessionFixture(sessionFixture(), {}, { empty: "creating" }, { ephemeral: true });
     expectAllowedOperations(state, []);
   });
 
@@ -90,10 +90,11 @@ describe("active panel operation policy", () => {
     { provenance: { kind: "interactive" } as const, decision: { kind: "resume-required" } },
     { provenance: agent, decision: { kind: "blocked", message: "Goals are read-only in agent threads." } },
   ])("applies restored conversation restrictions ($provenance.kind)", ({ provenance, decision }) => {
-    const state: ChatState = {
-      ...createChatState(),
-      panelThread: { kind: "awaiting-resume", threadId: "thread", fallbackTitle: null, provenance },
-    };
+    const state: ChatSessionSnapshot = withSessionFixture(sessionFixture(), {}, "awaiting-resume", {
+      threadId: "thread",
+      fallbackTitle: null,
+      provenance,
+    });
     expect(activePanelOperationDecision(state, "goal-mutation")).toEqual(decision);
     expect(activePanelOperationDecision(state, "thread-settings").kind).toBe("blocked");
     expect(activePanelOperationDecision(state, "permission-settings").kind).toBe("blocked");
@@ -101,7 +102,7 @@ describe("active panel operation policy", () => {
   });
 });
 
-function expectAllowedOperations(state: ChatState, allowed: readonly ActivePanelOperation[]): void {
+function expectAllowedOperations(state: ChatSessionSnapshot, allowed: readonly ActivePanelOperation[]): void {
   for (const operation of operations) {
     expect(activePanelOperationDecision(state, operation).kind, operation).toBe(allowed.includes(operation) ? "allowed" : "blocked");
   }

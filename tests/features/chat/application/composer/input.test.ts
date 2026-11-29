@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import type { ComposerContextReferences } from "../../../../../src/features/chat/application/composer/context-references";
-import { createChatStateStore } from "../../../../../src/features/chat/application/state/store";
+import { createChatSessionActor } from "../../../../../src/features/chat/application/state/actor";
+import { sideChatDraft } from "../../../../../src/features/chat/application/threads/fork-draft";
 import { panelThreadFixture } from "../../../../support/panel-thread";
 import {
   contextProvider,
@@ -11,100 +12,146 @@ import {
   resumeComposerThread,
   sharedResourcesFixture,
 } from "../../support/composer-input-fixture";
-import { chatStateFixture } from "../../support/state";
+import { sessionFixture } from "../../support/state";
 
 const createInput = installComposerInputFixtures();
 
 describe("ComposerInput", () => {
-  it("settles accepted and failed claims without losing newer drafts", () => {
-    const { input, stateStore } = createInput();
+  it.each(["cancel", "submit"] as const)("admits only the first queued fork operation (%s)", async (first) => {
+    const { input, sessionActor } = createInput();
+    sessionActor.send({ type: "panel.fork-draft-applied", preparation: sideChatDraft("source", null) });
+    const accepted = vi.fn();
+    const cancel = () =>
+      sessionActor.send({
+        type: "panel.cancellation-started",
+        revision: sessionActor.getSnapshot().context.panelTargetRevision,
+        onAccepted: accepted,
+      });
+    let submission: ReturnType<typeof input.claimSubmission> | undefined;
+    const subscription = sessionActor
+      .select((s) => s.context.composer.draft)
+      .subscribe((draft) => {
+        if (draft !== "ready") return;
+        if (first === "cancel") cancel();
+        submission = input.claimSubmission();
+        cancel();
+      });
+    input.setDraft("ready");
+    const claim = await submission;
+    expect(accepted).toHaveBeenCalledTimes(first === "cancel" ? 1 : 0);
+    expect(claim?.text).toBe(first === "submit" ? "ready" : undefined);
+    expect(input.draft).toBe(first === "submit" ? "" : "ready");
+    subscription.unsubscribe();
+    claim?.settle("accepted");
+  });
+
+  it("grants one claim when two submissions are requested from a session subscriber", async () => {
+    const { input, sessionActor } = createInput();
+    const pending: ReturnType<typeof input.claimSubmission>[] = [];
+    const subscription = sessionActor
+      .select((s) => s.context.composer.draft)
+      .subscribe((draft) => {
+        if (draft === "first") pending.push(input.claimSubmission(), input.claimSubmission());
+      });
+    input.setDraft("first");
+    const [first, second] = await Promise.all(pending);
+    expect(first?.text).toBe("first");
+    expect(second).toBeNull();
+    subscription.unsubscribe();
+    input.setDraft("next");
+    first?.settle("failed");
+    expect(input.draft).toBe("first\n\nnext");
+  });
+
+  it("settles accepted and failed claims without losing newer drafts", async () => {
+    const { input, sessionActor } = createInput();
     input.setDraft("first message");
-    const claim = input.claimSubmission();
+    const claim = await input.claimSubmission();
     expect(claim?.text).toBe("first message");
-    expect(stateStore.getState().composer.draft).toBe("");
+    expect(sessionActor.getSnapshot().context.composer.draft).toBe("");
 
     input.setDraft("next message");
     claim?.settle("accepted");
 
-    expect(stateStore.getState().composer.draft).toBe("next message");
-    const nextClaim = input.claimSubmission();
+    expect(sessionActor.getSnapshot().context.composer.draft).toBe("next message");
+    const nextClaim = await input.claimSubmission();
     claim?.settle("failed");
     claim?.adoptPanelTarget("obsolete");
     expect(input.isSubmissionPreparing()).toBe(true);
     expect(nextClaim?.isCurrent()).toBe(true);
     input.setDraft("later message");
     nextClaim?.settle("failed");
-    expect(stateStore.getState().composer.draft).toBe("next message\n\nlater message");
+    expect(sessionActor.getSnapshot().context.composer.draft).toBe("next message\n\nlater message");
   });
 
-  it("places a slash command replacement before a draft typed while the command was running", () => {
-    const { input, stateStore } = createInput();
+  it("places a slash command replacement before a draft typed while the command was running", async () => {
+    const { input, sessionActor } = createInput();
     input.setDraft("/goal");
-    const claim = input.claimSubmission();
+    const claim = await input.claimSubmission();
 
     input.setDraft("next message");
     claim?.settle("accepted", "/goal set Current objective");
 
-    expect(stateStore.getState().composer.draft).toBe("/goal set Current objective\n\nnext message");
+    expect(sessionActor.getSnapshot().context.composer.draft).toBe("/goal set Current objective\n\nnext message");
   });
 
-  it.each(["composer", "literal"])("does not revive stale %s input after returning to its original thread", (source) => {
-    const stateStore = createChatStateStore();
-    resumeComposerThread(stateStore, "first");
-    const { input } = createInput({ stateStore });
+  it.each(["composer", "literal"])("does not revive stale %s input after returning to its original thread", async (source) => {
+    const sessionActor = createChatSessionActor();
+    resumeComposerThread(sessionActor, "first");
+    const { input } = createInput({ sessionActor });
     input.setDraft("/web https://example.com");
-    const staleClaim = source === "composer" ? input.claimSubmission() : input.claimTextSubmission("Side message");
+    const staleClaim = source === "composer" ? await input.claimSubmission() : await input.claimTextSubmission("Side message");
 
-    resumeComposerThread(stateStore, "second");
-    resumeComposerThread(stateStore, "first");
+    resumeComposerThread(sessionActor, "second");
+    resumeComposerThread(sessionActor, "first");
     input.setDraft("returned-thread draft");
 
     expect(input.isSubmissionPreparing()).toBe(false);
     expect(staleClaim?.isCurrent()).toBe(false);
     staleClaim?.settle("failed");
-    expect(stateStore.getState().composer.draft).toBe("returned-thread draft");
-    expect(input.claimSubmission()).not.toBeNull();
+    expect(sessionActor.getSnapshot().context.composer.draft).toBe("returned-thread draft");
+    expect(await input.claimSubmission()).not.toBeNull();
   });
 
-  it("does not carry an adopted submission into an unexpected panel target", () => {
-    const stateStore = createChatStateStore();
-    resumeComposerThread(stateStore, "source");
-    const { input } = createInput({ stateStore });
+  it("does not carry an adopted submission into an unexpected panel target", async () => {
+    const sessionActor = createChatSessionActor();
+    resumeComposerThread(sessionActor, "source");
+    const { input } = createInput({ sessionActor });
     input.setDraft("/resume intended");
-    const claim = input.claimSubmission();
+    const claim = await input.claimSubmission();
     input.setDraft("source draft");
     claim?.adoptPanelTarget("intended");
 
-    resumeComposerThread(stateStore, "other");
+    resumeComposerThread(sessionActor, "other");
 
-    expect(stateStore.getState().composer.draft).toBe("");
+    expect(sessionActor.getSnapshot().context.composer.draft).toBe("");
     expect(input.isSubmissionPreparing()).toBe(false);
     claim?.settle("failed");
-    expect(stateStore.getState().composer.draft).toBe("");
+    expect(sessionActor.getSnapshot().context.composer.draft).toBe("");
   });
 
-  it("places a rollback replacement before the next draft across its adopted target", () => {
-    const stateStore = createChatStateStore();
-    resumeComposerThread(stateStore, "source");
-    const { input } = createInput({ stateStore });
+  it("places a rollback replacement before the next draft across its adopted target", async () => {
+    const sessionActor = createChatSessionActor();
+    resumeComposerThread(sessionActor, "source");
+    const { input } = createInput({ sessionActor });
     input.setDraft("/rollback");
-    const claim = input.claimSubmission();
+    const claim = await input.claimSubmission();
     input.setDraft("next message");
     claim?.adoptPanelTarget("rolled-back", "rolled back prompt");
 
-    resumeComposerThread(stateStore, "rolled-back");
+    resumeComposerThread(sessionActor, "rolled-back");
 
-    expect(stateStore.getState().composer.draft).toBe("rolled back prompt\n\nnext message");
+    expect(sessionActor.getSnapshot().context.composer.draft).toBe("rolled back prompt\n\nnext message");
     claim?.settle("accepted");
-    expect(stateStore.getState().composer.draft).toBe("rolled back prompt\n\nnext message");
+    expect(sessionActor.getSnapshot().context.composer.draft).toBe("rolled back prompt\n\nnext message");
   });
 
   it("captures completed thread identity across message edits and drops it when the title token changes", () => {
-    const stateStore = createChatStateStore();
+    const sessionActor = createChatSessionActor();
     const completedTitle = "Target thread";
     const threads = [panelThreadFixture({ id: "target-thread", name: completedTitle })];
     const { input, edit, insertFirstSuggestion } = createInput({
-      stateStore,
+      sessionActor,
       sharedResources: sharedResourcesFixture({ threads }),
     });
     edit("/refer target");
@@ -132,22 +179,22 @@ describe("ComposerInput", () => {
     ["/g", "/goal", false],
     ["/c", "/compact", true],
   ])("applies ephemeral-thread suggestion policy for %s -> %s", (draft, suggestion, available) => {
-    const stateStore = createChatStateStore(
-      chatStateFixture({
+    const sessionActor = createChatSessionActor(
+      sessionFixture({
         activeThread: {
           id: "side-thread",
           lifetime: { kind: "ephemeral", mode: "side-chat", sourceThreadId: "source-thread", sourceThreadTitle: "Source" },
         },
       }),
     );
-    const { edit } = createInput({ stateStore });
+    const { edit } = createInput({ sessionActor });
 
     edit(draft);
 
     expect(
-      stateStore
-        .getState()
-        .composer.suggestions.map((item) => item.replacement)
+      sessionActor
+        .getSnapshot()
+        .context.composer.suggestions.map((item) => item.replacement)
         .includes(suggestion),
     ).toBe(available);
   });
@@ -187,7 +234,7 @@ describe("ComposerInput", () => {
     expect(prepareInput(input.draft).input.some((item) => item.type === "fileReference")).toBe(false);
   });
 
-  it("completes external @selection as a Markdown file URI and restores its snapshot after a failed submission", () => {
+  it("completes external @selection as a Markdown file URI and restores its snapshot after a failed submission", async () => {
     const selection = {
       name: "A`B.md",
       path: "/outside/A`B.md",
@@ -202,7 +249,7 @@ describe("ComposerInput", () => {
     insertFirstSuggestion();
     const marker = '[A\\`B.md](file:///outside/A%60B.md) "selected text"';
     expect(input.draft).toBe(marker);
-    const claim = input.claimSubmission();
+    const claim = await input.claimSubmission();
     expect(claim).not.toBeNull();
     claim?.settle("failed");
     expect(input.draft).toBe(marker);
@@ -210,14 +257,14 @@ describe("ComposerInput", () => {
   });
 
   it("rejects a closed @active candidate, resolves the open note at acceptance, then preserves that reference for sending", () => {
-    const stateStore = createChatStateStore();
+    const sessionActor = createChatSessionActor();
     const alpha = { name: "Alpha", path: "notes/Alpha.md", linktext: "Alpha" };
     let references: ComposerContextReferences = {
       activeNote: alpha,
       selection: null,
     };
     const { prepareInput, input, edit, insertFirstSuggestion } = createInput({
-      stateStore,
+      sessionActor,
       noteCandidateProvider: noteProvider({ resolveFileReference: () => null }),
       contextReferenceProvider: contextProvider(() => references),
     });
@@ -226,12 +273,12 @@ describe("ComposerInput", () => {
     references = { activeNote: null, selection: null };
     insertFirstSuggestion();
     expect(input.draft).toBe("@active");
-    expect(stateStore.getState().composer.suggestions).toEqual([]);
+    expect(sessionActor.getSnapshot().context.composer.suggestions).toEqual([]);
     expect(input.captureInputSnapshot().activeNoteSnapshots).toEqual([]);
 
     references = { activeNote: alpha, selection: null };
     edit("@active");
-    expect(stateStore.getState().composer.suggestions[0]?.replacement).toBe("[[Alpha]]");
+    expect(sessionActor.getSnapshot().context.composer.suggestions[0]?.replacement).toBe("[[Alpha]]");
     references = {
       activeNote: { name: "Beta", path: "notes/Beta.md", linktext: "Beta" },
       selection: null,
@@ -256,7 +303,7 @@ describe("ComposerInput", () => {
     });
   });
 
-  it("keeps Reading excerpts distinct through claims and failed restoration", () => {
+  it("keeps Reading excerpts distinct through claims and failed restoration", async () => {
     const prefix = "x".repeat(60);
     let selection = readingReference("capture-a", `${prefix} first excerpt`);
     const { input, prepareInput, edit, insertFirstSuggestion } = createInput({
@@ -266,7 +313,7 @@ describe("ComposerInput", () => {
     insertFirstSuggestion();
     const firstDraft = input.draft;
     expect(firstDraft).toBe(`[[Alpha]] "${"x".repeat(48)}…"`);
-    const claim = input.claimSubmission();
+    const claim = await input.claimSubmission();
     selection = readingReference("capture-b", `${prefix} second excerpt`);
     edit("@sel");
     insertFirstSuggestion();
@@ -285,7 +332,7 @@ describe("ComposerInput", () => {
     expect(context.value).toContain(`${secondDraft}:\n${prefix} second excerpt`);
   });
 
-  it("keeps later exact source locations separate when the quoted text is identical", () => {
+  it("keeps later exact source locations separate when the quoted text is identical", async () => {
     const first = editorReference("same text", 0);
     let selection = first;
     const { input, prepareInput, edit, insertFirstSuggestion } = createInput({
@@ -295,7 +342,7 @@ describe("ComposerInput", () => {
     insertFirstSuggestion();
     const plain = '[[Alpha]] "same text"';
     expect(input.draft).toBe(plain);
-    const claim = input.claimSubmission();
+    const claim = await input.claimSubmission();
     selection = { ...first, range: { from: { line: 19, ch: 0 }, to: { line: 19, ch: 9 } } };
     edit("@sel");
     insertFirstSuggestion();
@@ -397,7 +444,7 @@ describe("ComposerInput", () => {
     );
   });
 
-  it("restores claimed emphasis but keeps the newer owner of a duplicate citation", () => {
+  it("restores claimed emphasis but keeps the newer owner of a duplicate citation", async () => {
     let selection = editorReference("first excerpt", 0);
     const first = { release: vi.fn(), setEnabled: vi.fn() };
     const claimedDuplicate = { release: vi.fn(), setEnabled: vi.fn() };
@@ -415,7 +462,7 @@ describe("ComposerInput", () => {
     selection = editorReference("second excerpt", 19);
     edit(`${input.draft}\n@sel`);
     insertFirstSuggestion();
-    const claim = input.claimSubmission();
+    const claim = await input.claimSubmission();
     expect(first.setEnabled).toHaveBeenLastCalledWith(false);
     expect(claimedDuplicate.setEnabled).toHaveBeenLastCalledWith(false);
     expect(first.release).not.toHaveBeenCalled();
@@ -439,7 +486,7 @@ describe("ComposerInput", () => {
     expect(newerDuplicate.release).toHaveBeenCalledOnce();
   });
 
-  it("releases claimed selection emphasis when the submission is accepted", () => {
+  it("releases claimed selection emphasis when the submission is accepted", async () => {
     const emphasis = { release: vi.fn(), setEnabled: vi.fn() };
     const { input, edit, insertFirstSuggestion } = createInput({
       contextReferenceProvider: {
@@ -449,7 +496,7 @@ describe("ComposerInput", () => {
     });
     edit("@sel");
     insertFirstSuggestion();
-    const claim = input.claimSubmission();
+    const claim = await input.claimSubmission();
     expect(emphasis.setEnabled).toHaveBeenLastCalledWith(false);
     expect(emphasis.release).not.toHaveBeenCalled();
     claim?.settle("accepted");

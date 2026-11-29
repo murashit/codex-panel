@@ -1,8 +1,8 @@
+import type { ChatSessionActor } from "../state/actor";
 import { activeThreadId, awaitingResumeThreadState } from "../state/model";
-import type { ChatStateStore } from "../state/store";
 
 export interface ActiveThreadIdentitySyncHost {
-  stateStore: ChatStateStore;
+  sessionActor: ChatSessionActor;
   invalidateThreadWork: () => void;
   resetThreadTurnPresence: (hadTurns: boolean) => void;
   notifyActiveThreadIdentityChanged: () => void;
@@ -30,13 +30,13 @@ export function createActiveThreadIdentitySync(host: ActiveThreadIdentitySyncHos
 
 function clearActiveThreadIdentity(host: ActiveThreadIdentitySyncHost): void {
   host.invalidateThreadWork();
-  host.stateStore.dispatch({ type: "active-thread/cleared" });
+  host.sessionActor.send({ type: "active-thread.cleared" });
   host.resetThreadTurnPresence(false);
   host.notifyActiveThreadIdentityChanged();
 }
 
 function applyThreadUnavailableToActiveIdentity(host: ActiveThreadIdentitySyncHost, threadId: string): void {
-  const state = host.stateStore.getState();
+  const state = host.sessionActor.getSnapshot();
   if (activeThreadId(state) !== threadId && awaitingResumeThreadState(state)?.threadId !== threadId) {
     return;
   }
@@ -44,11 +44,11 @@ function applyThreadUnavailableToActiveIdentity(host: ActiveThreadIdentitySyncHo
 }
 
 function applyThreadRenameToActiveIdentity(host: ActiveThreadIdentitySyncHost, threadId: string, name: string | null): void {
-  const state = host.stateStore.getState();
+  const state = host.sessionActor.getSnapshot();
   const restoredThreadChanged = awaitingResumeThreadState(state)?.threadId === threadId;
   const activeThreadChanged = activeThreadId(state) === threadId;
   if (!restoredThreadChanged && !activeThreadChanged) return;
-  if (activeThreadChanged) host.stateStore.dispatch({ type: "active-thread/renamed", threadId, name });
-  if (restoredThreadChanged) host.stateStore.dispatch({ type: "panel/restored-thread-renamed", threadId, name });
+  if (activeThreadChanged) host.sessionActor.send({ type: "active-thread.renamed", threadId, name });
+  if (restoredThreadChanged) host.sessionActor.send({ type: "panel.restored-thread-renamed", threadId, name });
   host.notifyActiveThreadIdentityChanged();
 }

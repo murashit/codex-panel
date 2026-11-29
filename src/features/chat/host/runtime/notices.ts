@@ -1,8 +1,8 @@
 import type { SkillMetadata } from "../../../../domain/runtime/catalog";
 import type { MetadataResourceDiagnostics } from "../../../../domain/runtime/diagnostics";
 import type { ToolInventorySnapshot } from "../../../../domain/runtime/tool-inventory";
-import { type ChatRuntimeSharedResources, runtimeSnapshotForChatState } from "../../application/runtime/snapshot";
-import { activeThreadId, type ChatState } from "../../application/state/model";
+import { type ChatRuntimeSharedResources, runtimeSnapshotForSession } from "../../application/runtime/snapshot";
+import { activeThreadId, type ChatSessionSnapshot } from "../../application/state/model";
 import type { ThreadStreamNoticeSection } from "../../domain/thread-stream/items";
 import { appServerDiagnosticSections } from "../../ui/runtime/diagnostics";
 import { runtimePermissionSections } from "../../ui/runtime/permissions";
@@ -24,7 +24,7 @@ export interface ChatPanelRuntimeNotices {
 }
 
 interface ChatPanelRuntimeNoticesInput {
-  state: () => ChatState;
+  state: () => ChatSessionSnapshot;
   connected: () => boolean;
   configuredCommand: () => string;
   vaultPath: () => string;
@@ -42,7 +42,7 @@ export function createChatPanelRuntimeNotices(input: ChatPanelRuntimeNoticesInpu
       const sections = appServerDiagnosticSections({
         connected: input.connected(),
         configuredCommand: input.configuredCommand(),
-        initializeResponse: state.connection.initializeResponse,
+        initializeResponse: state.context.connection.initializeResponse,
         diagnostics: input.sharedResources.metadataDiagnosticsSnapshot(),
       });
       return noticeSectionsFromDiagnostics(sections);
@@ -51,25 +51,25 @@ export function createChatPanelRuntimeNotices(input: ChatPanelRuntimeNoticesInpu
       const state = input.state();
       return noticeSectionsFromDiagnostics(
         runtimePermissionSections({
-          snapshot: runtimeSnapshotForChatState(state, input.sharedResources),
+          snapshot: runtimeSnapshotForSession(state, input.sharedResources),
           vaultPath: input.vaultPath(),
         }),
       );
     },
     modelStatusDetails: () => {
       const state = input.state();
-      const snapshot = runtimeSnapshotForChatState(state, input.sharedResources);
+      const snapshot = runtimeSnapshotForSession(state, input.sharedResources);
       return noticeSectionsFromRows(buildModelStatusDetails(snapshot));
     },
     effortStatusDetails: () => {
       const state = input.state();
-      return noticeSectionsFromRows(buildEffortStatusDetails(runtimeSnapshotForChatState(state, input.sharedResources)));
+      return noticeSectionsFromRows(buildEffortStatusDetails(runtimeSnapshotForSession(state, input.sharedResources)));
     },
     statusDetails: () => {
       const state = input.state();
       return noticeSectionsFromRows(
         buildStatusDetails({
-          snapshot: runtimeSnapshotForChatState(state, input.sharedResources),
+          snapshot: runtimeSnapshotForSession(state, input.sharedResources),
           nowMs: Date.now(),
         }),
       );

@@ -1,5 +1,5 @@
 import type { ThreadStreamItem } from "../../domain/thread-stream/items";
-import type { ChatThreadStreamViewState } from "../state/thread-stream";
+import type { ChatThreadStreamState } from "../state/thread-stream";
 import { threadStreamItems } from "../state/thread-stream";
 
 export type ForkDisplayBoundary =
@@ -13,7 +13,7 @@ export interface ForkDisplaySnapshot {
   readonly turnDiffs: ReadonlyMap<string, string>;
 }
 
-export function captureForkDisplaySnapshot(state: ChatThreadStreamViewState, boundary: ForkDisplayBoundary): ForkDisplaySnapshot {
+export function captureForkDisplaySnapshot(state: ChatThreadStreamState, boundary: ForkDisplayBoundary): ForkDisplaySnapshot {
   const items = threadStreamItems(state);
   const retainedTurnIds = forkDisplayRetainedTurnIds(items, boundary);
   return {

@@ -2,8 +2,7 @@
 
 import { describe, expect, it, vi } from "vitest";
 import { createMetadataResourceDiagnostics } from "../../../../../src/domain/runtime/diagnostics";
-import { createChatState } from "../../../../../src/features/chat/application/state/model";
-import { createChatStateStore } from "../../../../../src/features/chat/application/state/store";
+import { createChatSessionActor } from "../../../../../src/features/chat/application/state/actor";
 import type { ThreadCommands } from "../../../../../src/features/chat/application/threads/thread-commands";
 import { createToolbarPanelActions, createToolbarUiActions } from "../../../../../src/features/chat/host/toolbar/actions";
 
@@ -12,45 +11,45 @@ describe("createToolbarPanelActions", () => {
     { method: "toggleChatActions", panel: "chat-actions" },
     { method: "toggleStatus", panel: "status-panel" },
   ] as const)("closes $panel when the same toolbar action is repeated", ({ method, panel }) => {
-    const { stateStore, actions } = toolbarPanelActionsFixture();
+    const { sessionActor, actions } = toolbarPanelActionsFixture();
     actions[method]();
-    expect(stateStore.getState().ui.toolbarPanel).toBe(panel);
+    expect(sessionActor.getSnapshot().context.ui.toolbarPanel).toBe(panel);
     actions[method]();
-    expect(stateStore.getState().ui.toolbarPanel).toBeNull();
+    expect(sessionActor.getSnapshot().context.ui.toolbarPanel).toBeNull();
   });
 
   it("tracks archive confirmation and delegates archive actions", async () => {
-    const stateStore = createChatStateStore(createChatState());
+    const sessionActor = createChatSessionActor();
     const archiveThread = vi.fn().mockResolvedValue(undefined);
     const actions = createToolbarPanelActions({
-      stateStore,
+      sessionActor,
       threadCommands: { archiveThread } as unknown as ThreadCommands,
     });
 
     actions.startArchive("thread");
-    expect(stateStore.getState().ui.archiveConfirmThreadId).toBe("thread");
+    expect(sessionActor.getSnapshot().context.ui.archiveConfirmThreadId).toBe("thread");
 
     await actions.archiveThread("thread", true);
 
     expect(archiveThread).toHaveBeenCalledWith("thread", true);
-    expect(stateStore.getState().ui.archiveConfirmThreadId).toBeNull();
+    expect(sessionActor.getSnapshot().context.ui.archiveConfirmThreadId).toBeNull();
   });
 
   it("closes mutually exclusive toolbar panels on outside pointers", () => {
-    const { stateStore, actions } = toolbarPanelActionsFixture();
+    const { sessionActor, actions } = toolbarPanelActionsFixture();
     actions.toggleHistory();
-    expect(stateStore.getState().ui.toolbarPanel).toBe("history");
+    expect(sessionActor.getSnapshot().context.ui.toolbarPanel).toBe("history");
 
     actions.closeOnOutsidePointer({
       hit: { insideToolbarPanel: false, insideArchiveConfirm: false },
       renameEditing: false,
     });
 
-    expect(stateStore.getState().ui.toolbarPanel).toBeNull();
+    expect(sessionActor.getSnapshot().context.ui.toolbarPanel).toBeNull();
   });
 
   it("keeps the panel open during rename while clearing archive confirmation on an outside pointer", () => {
-    const { stateStore, actions } = toolbarPanelActionsFixture();
+    const { sessionActor, actions } = toolbarPanelActionsFixture();
     actions.toggleHistory();
     actions.startArchive("thread");
 
@@ -59,12 +58,12 @@ describe("createToolbarPanelActions", () => {
       renameEditing: true,
     });
 
-    expect(stateStore.getState().ui.toolbarPanel).toBe("history");
-    expect(stateStore.getState().ui.archiveConfirmThreadId).toBeNull();
+    expect(sessionActor.getSnapshot().context.ui.toolbarPanel).toBe("history");
+    expect(sessionActor.getSnapshot().context.ui.archiveConfirmThreadId).toBeNull();
   });
 
   it("keeps archive confirmation only for pointers inside its confirmation row", () => {
-    const { stateStore, actions } = toolbarPanelActionsFixture();
+    const { sessionActor, actions } = toolbarPanelActionsFixture();
     actions.toggleHistory();
     actions.startArchive("thread");
 
@@ -73,33 +72,33 @@ describe("createToolbarPanelActions", () => {
       renameEditing: false,
     });
 
-    expect(stateStore.getState().ui.toolbarPanel).toBe("history");
-    expect(stateStore.getState().ui.archiveConfirmThreadId).toBe("thread");
+    expect(sessionActor.getSnapshot().context.ui.toolbarPanel).toBe("history");
+    expect(sessionActor.getSnapshot().context.ui.archiveConfirmThreadId).toBe("thread");
 
     actions.closeOnOutsidePointer({
       hit: { insideToolbarPanel: true, insideArchiveConfirm: false },
       renameEditing: false,
     });
 
-    expect(stateStore.getState().ui.toolbarPanel).toBe("history");
-    expect(stateStore.getState().ui.archiveConfirmThreadId).toBeNull();
+    expect(sessionActor.getSnapshot().context.ui.toolbarPanel).toBe("history");
+    expect(sessionActor.getSnapshot().context.ui.archiveConfirmThreadId).toBeNull();
   });
 
   it("keeps header archive confirmation on its buttons and dismisses it outside even without a panel", () => {
-    const { stateStore, actions } = toolbarPanelActionsFixture();
+    const { sessionActor, actions } = toolbarPanelActionsFixture();
     actions.startArchive("thread");
     actions.closeOnOutsidePointer({ hit: { insideToolbarPanel: false, insideArchiveConfirm: true }, renameEditing: false });
-    expect(stateStore.getState().ui.archiveConfirmThreadId).toBe("thread");
+    expect(sessionActor.getSnapshot().context.ui.archiveConfirmThreadId).toBe("thread");
     actions.closeOnOutsidePointer({ hit: { insideToolbarPanel: false, insideArchiveConfirm: false }, renameEditing: false });
-    expect(stateStore.getState().ui.archiveConfirmThreadId).toBeNull();
+    expect(sessionActor.getSnapshot().context.ui.archiveConfirmThreadId).toBeNull();
     actions.toggleHistory();
     actions.startArchive("thread");
     actions.closeOnOutsidePointer({ hit: { insideToolbarPanel: false, insideArchiveConfirm: true }, renameEditing: false });
-    expect(stateStore.getState().ui.archiveConfirmThreadId).toBe("thread");
+    expect(sessionActor.getSnapshot().context.ui.archiveConfirmThreadId).toBe("thread");
   });
 
   it("copies debug details from the latest state at invocation time", () => {
-    const stateStore = createChatStateStore();
+    const sessionActor = createChatSessionActor();
     const actions = createToolbarUiActions({
       runPanelAction: (action) => void action(),
       connectionCoordinator: {} as never,
@@ -112,7 +111,7 @@ describe("createToolbarPanelActions", () => {
       loadMoreThreads: async () => undefined,
       openSideChat: vi.fn(),
       debugDetails: {
-        stateStore,
+        sessionActor,
         connected: () => true,
         vaultPath: () => "/vault",
         configuredCommand: () => "codex",
@@ -131,8 +130,8 @@ describe("createToolbarPanelActions", () => {
         }),
       },
     });
-    stateStore.dispatch({
-      type: "runtime/pending-intent-patched",
+    sessionActor.send({
+      type: "runtime.pending-intent-patched",
       patch: { model: { kind: "set", value: "gpt-live" } },
     });
 
@@ -165,10 +164,10 @@ describe("createToolbarPanelActions", () => {
 });
 
 function toolbarPanelActionsFixture() {
-  const stateStore = createChatStateStore(createChatState());
+  const sessionActor = createChatSessionActor();
   const actions = createToolbarPanelActions({
-    stateStore,
+    sessionActor,
     threadCommands: { archiveThread: vi.fn() } as unknown as ThreadCommands,
   });
-  return { stateStore, actions };
+  return { sessionActor, actions };
 }

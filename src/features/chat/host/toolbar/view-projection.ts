@@ -7,7 +7,7 @@ import { compareThreadsPinnedFirst, type Thread } from "../../../../domain/threa
 import { threadRowCoreProjection } from "../../../threads/list/row-projection";
 import { activePanelOperationDecision } from "../../application/panel-operation-policy";
 import { runtimeSnapshotForChatSlices } from "../../application/runtime/snapshot";
-import { activeThreadState, type ChatState, panelThreadProvenance } from "../../application/state/model";
+import { activeThreadState, type ChatSessionSnapshot, panelThreadProvenance } from "../../application/state/model";
 import { chatTurnBusy } from "../../application/turns/turn-state";
 import type { RuntimeSnapshot } from "../../domain/runtime/state";
 import { appServerDiagnosticSections } from "../../ui/runtime/diagnostics";
@@ -125,22 +125,22 @@ export interface ChatPanelToolbarModel extends RuntimeSnapshot {
   readonly goalMutationDisabled: boolean;
   readonly turnBusy: boolean;
   readonly availableSkills: readonly SkillMetadata[];
-  readonly initializeResponse: ChatState["connection"]["initializeResponse"];
+  readonly initializeResponse: ChatSessionSnapshot["context"]["connection"]["initializeResponse"];
   readonly metadataDiagnostics: MetadataResourceDiagnostics;
   readonly toolInventory: ToolInventorySnapshot | null;
-  readonly toolbarPanel: ChatState["ui"]["toolbarPanel"];
-  readonly archiveConfirmThreadId: ChatState["ui"]["archiveConfirmThreadId"];
-  readonly rename: ChatState["ui"]["rename"];
+  readonly toolbarPanel: ChatSessionSnapshot["context"]["ui"]["toolbarPanel"];
+  readonly archiveConfirmThreadId: ChatSessionSnapshot["context"]["ui"]["archiveConfirmThreadId"];
+  readonly rename: ChatSessionSnapshot["context"]["ui"]["rename"];
 }
 
-export function selectChatPanelToolbar(state: ChatState, shared: ChatPanelToolbarSharedValues): ChatPanelToolbarModel {
+export function selectChatPanelToolbar(state: ChatSessionSnapshot, shared: ChatPanelToolbarSharedValues): ChatPanelToolbarModel {
   const activeThread = activeThreadState(state);
   const threads = shared.activeThreads;
   return {
     ...runtimeSnapshotForChatSlices({
       runtimeConfig: shared.runtimeConfig,
       activeThread: { id: activeThread?.id ?? null, tokenUsage: activeThread?.tokenUsage ?? null },
-      runtime: state.runtime,
+      runtime: state.context.runtime,
       rateLimit: shared.rateLimit,
       hasThreadTurns: false,
       availableModels: shared.models,
@@ -155,13 +155,13 @@ export function selectChatPanelToolbar(state: ChatState, shared: ChatPanelToolba
     sideChatStartDisabled: !activeThread || activePanelOperationDecision(state, "start-side-chat").kind !== "allowed",
     compactDisabled: !activeThread || activePanelOperationDecision(state, "compact").kind !== "allowed",
     goalMutationDisabled: activePanelOperationDecision(state, "goal-mutation").kind === "blocked",
-    turnBusy: chatTurnBusy(state.activeTurn),
+    turnBusy: chatTurnBusy(state.context.activeTurn),
     availableSkills: shared.skills,
-    initializeResponse: state.connection.initializeResponse,
+    initializeResponse: state.context.connection.initializeResponse,
     metadataDiagnostics: shared.metadataDiagnostics,
     toolInventory: shared.toolInventory,
-    toolbarPanel: state.ui.toolbarPanel,
-    archiveConfirmThreadId: state.ui.archiveConfirmThreadId,
-    rename: state.ui.rename,
+    toolbarPanel: state.context.ui.toolbarPanel,
+    archiveConfirmThreadId: state.context.ui.archiveConfirmThreadId,
+    rename: state.context.ui.rename,
   };
 }

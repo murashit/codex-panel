@@ -1,65 +1,30 @@
-import { useLayoutEffect, useReducer, useRef } from "preact/hooks";
+import { useLayoutEffect, useMemo, useReducer, useRef } from "preact/hooks";
 import { isObjectValue } from "../../../../domain/objects/object-value";
-import type { ChatState } from "../../application/state/model";
-import type { ChatStateSource } from "../../application/state/store";
+import type { ChatSessionSource } from "../../application/state/actor";
+import type { ChatSessionSnapshot } from "../../application/state/model";
 
-type ChatSelector<Selection> = (state: ChatState) => Selection;
+type ChatSelector<Selection> = (state: ChatSessionSnapshot) => Selection;
 
-interface SelectionCache<Selection> {
-  store: ChatStateSource;
-  selector: ChatSelector<Selection>;
-  state: ChatState;
-  selection: Selection;
-}
-
-export function useChatSelector<Selection extends object>(store: ChatStateSource, selector: ChatSelector<Selection>): Selection {
-  const cacheRef = useRef<SelectionCache<Selection> | null>(null);
-  const [, rerender] = useReducer((version: number) => version + 1, 0);
-  const state = store.getState();
-  const previous = cacheRef.current;
-  const selection = selectionFor(previous, store, selector, state);
-  cacheRef.current = { store, selector, state, selection };
-
+export function useChatSelector<Selection extends object>(actor: ChatSessionSource, selector: ChatSelector<Selection>): Selection {
+  const selected = useMemo(() => actor.select(selector, shallowEqual), [actor, selector]);
+  const [, refresh] = useReducer((count: number) => count + 1, 0);
+  const current = selected.get();
+  const rendered = useRef(current);
+  if (!shallowEqual(rendered.current, current)) rendered.current = current;
   useLayoutEffect(() => {
-    let active = true;
-    const update = (): void => {
-      if (!active) return;
-      const current = cacheRef.current;
-      if (!current || current.store !== store || current.selector !== selector) return;
-      const nextState = store.getState();
-      if (nextState === current.state) return;
-      const nextSelection = selector(nextState);
-      if (shallowEqual(current.selection, nextSelection)) {
-        cacheRef.current = { store, selector, state: nextState, selection: current.selection };
-        return;
+    const update = (next: Selection) => {
+      if (!shallowEqual(rendered.current, next)) {
+        rendered.current = next;
+        refresh(undefined);
       }
-      cacheRef.current = { store, selector, state: nextState, selection: nextSelection };
-      rerender(undefined);
     };
-
-    const unsubscribe = store.subscribe(update);
-    update();
+    const subscription = selected.subscribe(update);
+    update(selected.get());
     return () => {
-      active = false;
-      unsubscribe();
+      subscription.unsubscribe();
     };
-  }, [store, selector]);
-
-  return selection;
-}
-
-function selectionFor<Selection extends object>(
-  previous: SelectionCache<Selection> | null,
-  store: ChatStateSource,
-  selector: ChatSelector<Selection>,
-  state: ChatState,
-): Selection {
-  if (previous?.store === store && previous.selector === selector) {
-    if (previous.state === state) return previous.selection;
-    const next = selector(state);
-    return shallowEqual(previous.selection, next) ? previous.selection : next;
-  }
-  return selector(state);
+  }, [selected]);
+  return rendered.current;
 }
 
 function shallowEqual(left: unknown, right: unknown): boolean {

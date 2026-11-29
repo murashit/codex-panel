@@ -1,19 +1,22 @@
+import { assign, createActor, fromPromise, setup, toPromise } from "xstate";
 import type { RuntimeServiceTierRequest, RuntimeSettingsPatch } from "../../../../domain/runtime/settings";
 import { runtimeConfigOrDefault } from "../../../../domain/runtime/settings";
 import type { Thread, ThreadActivationSnapshot } from "../../../../domain/threads/model";
 import type { RuntimeSnapshot } from "../../domain/runtime/state";
 import { permissionProfileRequestForThreadStart, serviceTierRequestForThreadStart } from "../../domain/runtime/thread-settings-patch";
 import type { EffectOutcome } from "../effect-outcome";
+import { type ChatSessionActor, sessionReply } from "../state/actor";
+import { resumedThreadAction } from "../state/events";
 import {
+  type ActiveThreadTarget,
   activeThreadId,
-  type ChatState,
+  activeThreadTargetIsCurrent,
+  type ChatSessionSnapshot,
   capturePanelTargetLease,
+  forkDraft,
   newConversationEphemeral,
-  type PanelTargetLease,
   panelTargetLeaseIsCurrent,
 } from "../state/model";
-import type { ChatStateStore } from "../state/store";
-import { resumedThreadAction } from "../state/transition-actions";
 import { forkRuntimeSettings, type ThreadForkOptions, type ThreadForkRuntimeOverrides } from "./fork-draft";
 
 interface ThreadStartRequest {
@@ -35,14 +38,14 @@ export interface ThreadStartEffects {
 
 type ThreadStartOutcome =
   | { readonly kind: "not-started" }
-  | { readonly kind: "created-activated"; readonly target: PanelTargetLease & { readonly threadId: string } }
+  | { readonly kind: "created-activated"; readonly target: ActiveThreadTarget }
   | { readonly kind: "created-not-activated" };
 
 export interface ThreadStartCommandHost {
-  stateStore: ChatStateStore;
+  sessionActor: ChatSessionActor;
   effects: ThreadStartEffects;
   withThreadActivation<T>(operation: () => Promise<T>): Promise<T>;
-  runtimeSnapshotForState: (state: ChatState) => RuntimeSnapshot;
+  runtimeSnapshotForState: (state: ChatSessionSnapshot) => RuntimeSnapshot;
   recordStartedThread: (thread: Thread) => void;
   hydrateCreatedFork: (threadId: string) => Promise<void>;
   onThreadActivated: (hadTurns: boolean) => void;
@@ -56,47 +59,51 @@ export function createThreadStartCommand(host: ThreadStartCommandHost): ThreadSt
   let creation: { revision: number; promise: Promise<ThreadStartOutcome> } | null = null;
   return {
     startThread: (preview, recordStartedThread) => {
-      const state = host.stateStore.getState();
-      if (creation?.revision === state.panelTargetRevision) {
+      const state = host.sessionActor.getSnapshot();
+      if (creation?.revision === state.context.panelTargetRevision) {
         return creation.promise;
       }
       const threadId = activeThreadId(state);
-      if (threadId) return Promise.resolve({ kind: "created-activated", target: { revision: state.panelTargetRevision, threadId } });
-      const draft = state.panelThread.kind === "fork-draft";
-      if (state.panelThread.kind !== "empty" && !draft) return Promise.resolve({ kind: "not-started" });
-      if (state.panelThread.operation) return Promise.resolve({ kind: "not-started" });
-      if (draft) host.stateStore.dispatch({ type: "panel/fork-operation-set", revision: state.panelTargetRevision, operation: "creating" });
-      else host.stateStore.dispatch({ type: "panel/creation-state-set", revision: state.panelTargetRevision, operation: "creating" });
-      const promise = startThread(host, preview, recordStartedThread).finally(() => {
+      if (threadId)
+        return Promise.resolve({ kind: "created-activated", target: { revision: state.context.panelTargetRevision, threadId } });
+      const revision = state.context.panelTargetRevision;
+      const start = { type: "panel.creation-started", revision } as const;
+      if (!state.can(start)) return Promise.resolve({ kind: "not-started" });
+      const receipt = sessionReply(false);
+      const workflow = createActor(threadCreationWorkflow(host, state, receipt, preview, recordStartedThread));
+      const promise = toPromise(workflow).finally(() => {
         if (creation?.promise === promise) creation = null;
-        if (draft) host.stateStore.dispatch({ type: "panel/fork-operation-set", revision: state.panelTargetRevision });
-        else {
-          const panel = host.stateStore.getState().panelThread;
-          if (panel.kind === "empty") host.stateStore.dispatch({ type: "panel/creation-state-set", revision: state.panelTargetRevision });
-        }
+        if (receipt.value) host.sessionActor.send({ type: "panel.operation-finished", revision });
       });
-      creation = { revision: state.panelTargetRevision, promise };
+      creation = { revision, promise };
+      host.sessionActor.send({
+        ...start,
+        onAccepted: receipt.resolve,
+      });
+      workflow.start();
       return promise;
     },
   };
 }
 
-async function startThread(
+function threadCreationWorkflow(
   host: ThreadStartCommandHost,
+  requestState: ChatSessionSnapshot,
+  receipt: ReturnType<typeof sessionReply<boolean>>,
   preview?: string,
   recordStartedThread = host.recordStartedThread,
-): Promise<ThreadStartOutcome> {
-  const requestState = host.stateStore.getState();
-  const draft = requestState.panelThread.kind === "fork-draft" ? requestState.panelThread.draft : null;
+) {
+  const draft = forkDraft(requestState);
+  const panelTarget = capturePanelTargetLease(requestState);
   const create = async (): Promise<ThreadStartOutcome> => {
-    const panelTarget = capturePanelTargetLease(requestState);
+    if (!panelTargetLeaseIsCurrent(host.sessionActor.getSnapshot(), panelTarget)) return { kind: "not-started" };
     const runtimeSnapshot = host.runtimeSnapshotForState(requestState);
     const runtimeConfig = runtimeConfigOrDefault(runtimeSnapshot.runtimeConfig);
-    const active = requestState.runtime.active;
+    const active = requestState.context.runtime.active;
     const sideChat = draft?.kind === "side-chat" ? draft : null;
     const effect = sideChat
       ? await host.effects.forkSideChat(sideChat.sourceThreadId, forkRuntimeSettings(active), () =>
-          panelTargetLeaseIsCurrent(host.stateStore.getState(), panelTarget),
+          panelTargetLeaseIsCurrent(host.sessionActor.getSnapshot(), panelTarget),
         )
       : draft?.kind === "persistent"
         ? await host.effects.forkThread(draft.sourceThreadId, {
@@ -118,7 +125,7 @@ async function startThread(
         : { ...activation.thread, preview: fallbackPreview };
     const patchedActivation = thread === activation.thread ? activation : { ...activation, thread };
     if (!sideChat && !thread.ephemeral) recordStartedThread(thread);
-    const current = host.stateStore.getState();
+    const current = host.sessionActor.getSnapshot();
     if (!panelTargetLeaseIsCurrent(current, panelTarget)) {
       return { kind: "created-not-activated" };
     }
@@ -127,10 +134,10 @@ async function startThread(
       ...resumedThreadAction({
         response: patchedActivation,
         preserveRequestedRuntimeSettings: activeThreadId(requestState) === null,
-        preserveGoalEditor: requestState.panelThread.kind === "empty",
+        preserveGoalEditor: requestState.matches("empty"),
         expectedPanelTargetRevision: panelTarget.revision,
       }),
-      type: "active-thread/created" as const,
+      type: "active-thread.created" as const,
       ...(sideChat
         ? {
             lifetime: {
@@ -142,18 +149,74 @@ async function startThread(
           }
         : {}),
     };
-    const applied = host.stateStore.dispatch(action);
-    if (activeThreadId(applied) !== action.thread.id) {
+    host.sessionActor.send(action);
+    const target = { revision: panelTarget.revision, threadId: action.thread.id };
+    if (!activeThreadTargetIsCurrent(host.sessionActor.getSnapshot(), target)) {
       return { kind: "created-not-activated" };
     }
-    return { kind: "created-activated", target: { revision: applied.panelTargetRevision, threadId: action.thread.id } };
+    return { kind: "created-activated", target };
   };
-  const outcome = await host.withThreadActivation(create);
-  if (outcome.kind !== "created-activated") return outcome;
-  if (draft?.kind === "persistent") {
-    await host.hydrateCreatedFork(outcome.target.threadId);
-    if (!panelTargetLeaseIsCurrent(host.stateStore.getState(), outcome.target)) return { kind: "created-not-activated" };
-  }
-  host.onThreadActivated(draft?.kind === "persistent");
-  return outcome;
+  // The subscription guard must span both the server call and local adoption.
+  // History hydration runs after the guard releases.
+  const isActivatedTarget = (outcome: ThreadStartOutcome) => {
+    return outcome.kind === "created-activated" && activeThreadTargetIsCurrent(host.sessionActor.getSnapshot(), outcome.target);
+  };
+  const initialContext: { outcome: ThreadStartOutcome } = { outcome: { kind: "not-started" } };
+  return setup({
+    types: { context: initialContext, output: initialContext.outcome },
+    actors: {
+      create: fromPromise(() =>
+        receipt.afterDispatch<ThreadStartOutcome>((accepted) => (accepted ? host.withThreadActivation(create) : { kind: "not-started" })),
+      ),
+      hydrate: fromPromise(({ input }: { input: string }) => host.hydrateCreatedFork(input)),
+    },
+  }).createMachine({
+    id: "threadCreation",
+    initial: "requesting",
+    context: initialContext,
+    output: ({ context }) => context.outcome,
+    states: {
+      requesting: {
+        invoke: {
+          src: "create",
+          onDone: {
+            target: "created",
+            actions: assign({ outcome: ({ event }) => event.output }),
+          },
+        },
+      },
+      created: {
+        always: [
+          { guard: ({ context }) => context.outcome.kind !== "created-activated", target: "finished" },
+          { guard: ({ context }) => !isActivatedTarget(context.outcome), target: "superseded" },
+          { guard: () => draft?.kind === "persistent", target: "hydrating" },
+          { target: "activated" },
+        ],
+      },
+      hydrating: {
+        invoke: {
+          src: "hydrate",
+          input: ({ context }) => {
+            if (context.outcome.kind !== "created-activated") throw new Error("Missing created fork");
+            return context.outcome.target.threadId;
+          },
+          onDone: [
+            {
+              guard: ({ context }) => isActivatedTarget(context.outcome),
+              target: "activated",
+            },
+            { target: "superseded" },
+          ],
+        },
+      },
+      superseded: { entry: assign({ outcome: () => ({ kind: "created-not-activated" }) as const }), type: "final" },
+      activated: {
+        entry: () => {
+          host.onThreadActivated(draft?.kind === "persistent");
+        },
+        type: "final",
+      },
+      finished: { type: "final" },
+    },
+  });
 }

@@ -7,11 +7,11 @@ import type { AppServerClient } from "../../../../src/app-server/connection/clie
 import type { ConnectionManagerHandlers } from "../../../../src/app-server/connection/connection-manager";
 import { AppServerContextConnection } from "../../../../src/app-server/connection/context-connection";
 import type { ServerNotification } from "../../../../src/app-server/connection/rpc-messages";
-import { createChatState } from "../../../../src/features/chat/application/state/model";
 import { notices } from "../../../mocks/obsidian";
 import { appServerTurnFixture } from "../../../support/app-server-records";
 import { deferred, waitForAsyncWork } from "../../../support/async";
 import { commandApprovalRequestFixture } from "../../../support/server-requests";
+import { sessionFixture } from "../support/state";
 import {
   chatHost,
   chatView,
@@ -81,7 +81,7 @@ describe("CodexChatView thread state", () => {
     else if (destination === "fork-draft") {
       await view.surface.applyForkDraft({
         draft: { kind: "persistent", sourceThreadId: "child", boundary: { kind: "through-turn", turnId: "turn-child" } },
-        runtime: createChatState().runtime,
+        runtime: sessionFixture().context.runtime,
         display: { items: [], turnDiffs: new Map() },
       });
     } else await view.surface.activateThread(destination);
@@ -254,7 +254,7 @@ describe("CodexChatView thread state", () => {
     const creating = view.surface.applyForkDraft(
       {
         draft: { kind: "persistent", sourceThreadId: "source", boundary: { kind: "through-turn", turnId: "source-turn" } },
-        runtime: createChatState().runtime,
+        runtime: sessionFixture().context.runtime,
         display: { items: [], turnDiffs: new Map() },
       },
       "Continue this fork",
@@ -316,7 +316,7 @@ describe("CodexChatView thread state", () => {
               boundary: { kind: "through-turn", turnId: "source-last" },
               replacement: { sourceThreadId: "source", sourceLatestTurnId: "source-last", saveMarkdown: false },
             },
-            runtime: createChatState().runtime,
+            runtime: sessionFixture().context.runtime,
             display: { items: [], turnDiffs: new Map() },
           },
           "Continue this fork",

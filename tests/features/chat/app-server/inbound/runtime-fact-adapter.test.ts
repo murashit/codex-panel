@@ -14,7 +14,7 @@ describe("app-server turn runtime fact adapter", () => {
     } satisfies Extract<ServerNotification, { method: typeof method }>;
 
     expect(turnRuntimeFactFromNotification(notification, (prefix) => `${prefix}-1`)).toEqual({
-      type: "authRecoveryUpdated",
+      type: "auth-recovery.updated",
       turnId: "turn-active",
       progress: {
         message: "Refreshing AWS authentication.",
@@ -30,7 +30,7 @@ describe("app-server turn runtime fact adapter", () => {
     } satisfies Extract<ServerNotification, { method: "modelProvider/authRecoveryCompleted" }>;
 
     expect(turnRuntimeFactFromNotification(notification, () => "unused")).toEqual({
-      type: "authRecoveryUpdated",
+      type: "auth-recovery.updated",
       turnId: "turn-active",
       progress: { message: "Credentials refreshed.", phase: "completed" },
     });
@@ -50,7 +50,7 @@ describe("app-server turn runtime fact adapter", () => {
     const facts = turnRuntimeFactFromNotification(notification, (prefix) => `${prefix}-1`);
 
     expect(facts).toEqual({
-      type: "userMessageObserved",
+      type: "thread-stream.user-message-observed",
       item: expect.objectContaining({
         id: "server-steer",
         clientId: "local-steer",
@@ -83,7 +83,7 @@ describe("app-server turn runtime fact adapter", () => {
 
     expect(facts).toEqual(
       expect.objectContaining({
-        type: "turnCompleted",
+        type: "turn.completed",
         threadId: "thread-active",
         turnId: "turn-active",
         outcome: "completed",
@@ -92,7 +92,7 @@ describe("app-server turn runtime fact adapter", () => {
       }),
     );
     expect(facts).toMatchObject({
-      completedItems: [expect.objectContaining({ id: "a1", kind: "dialogue", role: "assistant", text: "done" })],
+      turnItems: [expect.objectContaining({ id: "a1", kind: "dialogue", role: "assistant", text: "done" })],
     });
   });
 
@@ -160,7 +160,7 @@ describe("app-server turn runtime fact adapter", () => {
       },
       () => "unused",
     );
-    expect(fact).toMatchObject({ type: "turnCompleted", outcome: status, completedItems: [] });
+    expect(fact).toMatchObject({ type: "turn.completed", outcome: status, turnItems: [] });
   });
 
   it("does not treat items accompanying an unacquired completion as a replacement snapshot", () => {
@@ -179,7 +179,7 @@ describe("app-server turn runtime fact adapter", () => {
       },
       () => "unused",
     );
-    expect(fact).toMatchObject({ type: "turnCompleted", completedItems: [], completedTurnTranscriptSummary: null });
+    expect(fact).toMatchObject({ type: "turn.completed", turnItems: [], completedTurnTranscriptSummary: null });
   });
 
   it("keeps a failed turn reason when the completed notification omits history items", () => {
@@ -204,9 +204,9 @@ describe("app-server turn runtime fact adapter", () => {
     );
 
     expect(fact).toMatchObject({
-      type: "turnCompleted",
+      type: "turn.completed",
       outcome: "failed",
-      completedItems: [{ id: "turn-error:turn-active", kind: "system", text: "The request failed." }],
+      turnItems: [{ id: "turn-error:turn-active", kind: "system", text: "The request failed." }],
     });
   });
 });

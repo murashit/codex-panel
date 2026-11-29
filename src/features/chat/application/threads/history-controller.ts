@@ -1,16 +1,22 @@
 import { errorMessage } from "../../../../domain/text/error-message";
 import type { ThreadHistoryPage } from "../../domain/thread-stream/history";
 import type { ThreadStreamItem } from "../../domain/thread-stream/items";
-import { activeThreadId, type ChatState, capturePanelTargetLease, type PanelTargetLease, panelTargetLeaseIsCurrent } from "../state/model";
-import type { ChatAction } from "../state/reducer";
-import type { ChatStateStore } from "../state/store";
+import type { ChatSessionActor } from "../state/actor";
+import {
+  activeThreadId,
+  type ChatSessionSnapshot,
+  capturePanelTargetLease,
+  forkDraft,
+  type PanelTargetLease,
+  panelTargetLeaseIsCurrent,
+} from "../state/model";
 
 export interface ThreadHistorySource {
   readHistoryPage(threadId: string, cursor: string | null, limit: number): Promise<ThreadHistoryPage | null>;
 }
 
 export interface HistoryControllerHost {
-  stateStore: ChatStateStore;
+  sessionActor: ChatSessionActor;
   source: ThreadHistorySource;
   addSystemMessage: (text: string) => void;
   showLatestPageAtBottom: () => void;
@@ -27,17 +33,13 @@ export class HistoryController {
 
   constructor(private readonly host: HistoryControllerHost) {}
 
-  private get state(): ChatState {
-    return this.host.stateStore.getState();
-  }
-
-  private dispatch(action: ChatAction): void {
-    this.host.stateStore.dispatch(action);
+  private get state(): ChatSessionSnapshot {
+    return this.host.sessionActor.getSnapshot();
   }
 
   invalidate(): void {
     this.activeLoad = null;
-    this.dispatch({ type: "thread-stream/history-loading-set", loading: false });
+    this.host.sessionActor.send({ type: "thread-stream.history-loading-set", loading: false });
   }
 
   loadLatest(threadId = activeThreadId(this.state), displayItems: readonly ThreadStreamItem[] = []): Promise<void> {
@@ -52,16 +54,16 @@ export class HistoryController {
   loadOlder(): Promise<void> {
     const state = this.state;
     const threadId = historySourceThreadId(state);
-    if (!threadId || !state.threadStream.historyCursor || state.threadStream.loadingHistory) return Promise.resolve();
-    return this.loadPage(threadId, state.threadStream.historyCursor, state.threadStream.stableItems);
+    if (!threadId || !state.context.threadStream.historyCursor || state.context.threadStream.loadingHistory) return Promise.resolve();
+    return this.loadPage(threadId, state.context.threadStream.historyCursor, state.context.threadStream.stableItems);
   }
 
   private async loadPage(threadId: string, cursor: string | null, displayItems: readonly ThreadStreamItem[]): Promise<void> {
     const state = this.state;
-    const stableItemsAtStart = state.threadStream.stableItems;
+    const stableItemsAtStart = state.context.threadStream.stableItems;
     const load = { threadId, panelTarget: capturePanelTargetLease(state) };
     this.activeLoad = load;
-    this.dispatch({ type: "thread-stream/history-loading-set", loading: true });
+    this.host.sessionActor.send({ type: "thread-stream.history-loading-set", loading: true });
     try {
       const page = await this.host.source.readHistoryPage(threadId, cursor, 20);
       if (!page || !this.isCurrent(load)) return;
@@ -69,7 +71,7 @@ export class HistoryController {
         if (page.turns.length > 0) this.host.setThreadTurnPresence(true);
         this.showLatestPageAtBottom();
       }
-      this.dispatch({ type: "thread-stream/history-loaded", page, stableItemsAtStart, displayItems, older: cursor !== null });
+      this.host.sessionActor.send({ type: "thread-stream.history-loaded", page, stableItemsAtStart, displayItems, older: cursor !== null });
     } catch (error) {
       if (this.isCurrent(load)) this.host.addSystemMessage(errorMessage(error));
     } finally {
@@ -86,10 +88,7 @@ export class HistoryController {
   }
 }
 
-function historySourceThreadId(state: ChatState): string | null {
-  return state.panelThread.kind === "fork-draft"
-    ? state.panelThread.draft.kind === "persistent"
-      ? state.panelThread.draft.sourceThreadId
-      : null
-    : activeThreadId(state);
+function historySourceThreadId(state: ChatSessionSnapshot): string | null {
+  const draft = forkDraft(state);
+  return draft ? (draft.kind === "persistent" ? draft.sourceThreadId : null) : activeThreadId(state);
 }

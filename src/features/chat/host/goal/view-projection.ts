@@ -1,7 +1,7 @@
 import type { SendShortcut } from "../../../../domain/input/send-shortcut";
 import type { ThreadGoal } from "../../../../domain/threads/goal";
 import { activePanelOperationDecision } from "../../application/panel-operation-policy";
-import type { ChatState } from "../../application/state/model";
+import type { ChatSessionSnapshot } from "../../application/state/model";
 import type { GoalCommands } from "../../application/threads/goal-commands";
 import type { GoalPanelProps, GoalPanelState } from "../../ui/goal/goal";
 
@@ -53,11 +53,11 @@ export function projectChatPanelGoal(model: GoalPanelState, dependencies: ChatPa
   };
 }
 
-export function selectChatPanelGoal(state: ChatState, goal: ThreadGoal | null = null): GoalPanelState {
+export function selectChatPanelGoal(state: ChatSessionSnapshot, goal: ThreadGoal | null = null): GoalPanelState {
   return {
     goal,
     readOnly: activePanelOperationDecision(state, "goal-mutation").kind !== "allowed",
-    editor: state.ui.goalEditor.kind === "editing" ? state.ui.goalEditor : null,
-    objectiveExpanded: goal ? state.ui.disclosures.goalObjectiveExpanded.has(goal.threadId) : false,
+    editor: state.context.ui.goalEditor.kind === "editing" ? state.context.ui.goalEditor : null,
+    objectiveExpanded: goal ? state.context.ui.disclosures.goalObjectiveExpanded.has(goal.threadId) : false,
   };
 }

@@ -6,12 +6,12 @@ import { runtimeSnapshotForChatSlices, threadStreamItemsHaveThreadTurns } from "
 import {
   activeThreadState,
   type ChatActiveThreadState,
-  type ChatState,
+  type ChatSessionSnapshot,
+  forkDraft,
   isSideChatLifetime,
   panelThreadProvenance,
 } from "../../application/state/model";
 import { threadStreamItems } from "../../application/state/thread-stream";
-import { chatThreadStreamViewState } from "../../application/state/turn-scope";
 import { activeTurnId, chatTurnBusy } from "../../application/turns/turn-state";
 import type { RuntimeSnapshot } from "../../domain/runtime/state";
 import type { ComposerShellProps } from "../../ui/composer/composer";
@@ -55,13 +55,14 @@ export interface ChatPanelComposerSharedValues {
 }
 
 export interface ChatPanelComposerModel extends RuntimeSnapshot {
-  readonly connectionPhase: ChatState["connection"]["phase"];
+  readonly connectionPhase: ChatSessionSnapshot["context"]["connection"]["phase"];
   readonly sideChatActive: boolean;
   readonly forkDraft: boolean;
-  readonly draft: ChatState["composer"]["draft"];
+  readonly canCancelFork: boolean;
+  readonly draft: ChatSessionSnapshot["context"]["composer"]["draft"];
   readonly attachmentSavePending: boolean;
-  readonly suggestions: ChatState["composer"]["suggestions"];
-  readonly selectedSuggestionIndex: ChatState["composer"]["suggestSelected"];
+  readonly suggestions: ChatSessionSnapshot["context"]["composer"]["suggestions"];
+  readonly selectedSuggestionIndex: ChatSessionSnapshot["context"]["composer"]["suggestSelected"];
   readonly activeThreadSubagent: boolean;
   readonly canAcceptDirectInput: ChatActiveThreadState["canAcceptDirectInput"];
   readonly submissionBlockedByPanelPolicy: boolean;
@@ -72,39 +73,40 @@ export interface ChatPanelComposerModel extends RuntimeSnapshot {
   readonly activeTurnId: string | null;
 }
 
-export function selectChatPanelComposer(state: ChatState, shared: ChatPanelComposerSharedValues): ChatPanelComposerModel {
+export function selectChatPanelComposer(state: ChatSessionSnapshot, shared: ChatPanelComposerSharedValues): ChatPanelComposerModel {
   const activeThread = activeThreadState(state);
   const lifetime = activeThread?.lifetime;
-  const draft = state.panelThread.kind === "fork-draft" ? state.panelThread.draft : null;
+  const draft = forkDraft(state);
   const sideChat = draft?.kind === "side-chat" ? draft : isSideChatLifetime(lifetime) ? lifetime : null;
   return {
     ...runtimeSnapshotForChatSlices({
       runtimeConfig: shared.runtimeConfig,
       activeThread: { id: activeThread?.id ?? null, tokenUsage: activeThread?.tokenUsage ?? null },
-      runtime: state.runtime,
+      runtime: state.context.runtime,
       rateLimit: shared.rateLimit,
       hasThreadTurns: hasThreadTurns(state),
       availableModels: shared.models,
     }),
-    connectionPhase: state.connection.phase,
+    connectionPhase: state.context.connection.phase,
     sideChatActive: sideChat !== null,
-    forkDraft: state.panelThread.kind === "fork-draft",
-    draft: state.composer.draft,
-    attachmentSavePending: state.composer.attachmentSavePending,
-    suggestions: state.composer.suggestions,
-    selectedSuggestionIndex: state.composer.suggestSelected,
+    forkDraft: state.matches("fork-draft"),
+    canCancelFork: state.can({ type: "panel.cancellation-started", revision: state.context.panelTargetRevision }),
+    draft: state.context.composer.draft,
+    attachmentSavePending: state.context.composer.attachmentSavePending,
+    suggestions: state.context.composer.suggestions,
+    selectedSuggestionIndex: state.context.composer.suggestSelected,
     activeThreadSubagent: panelThreadProvenance(state)?.kind === "subagent",
     canAcceptDirectInput: activeThread?.canAcceptDirectInput ?? null,
     submissionBlockedByPanelPolicy: activePanelOperationDecision(state, "submit").kind === "blocked",
     runtimeSettingsDisabled: activePanelOperationDecision(state, "thread-settings").kind !== "allowed",
-    webSubmissionPending: state.pendingSubmission !== null,
-    webSubmissionCancellable: state.pendingSubmission?.phase === "cancellable",
-    turnBusy: chatTurnBusy(state.activeTurn),
-    activeTurnId: activeTurnId(state.activeTurn),
+    webSubmissionPending: state.context.pendingSubmission !== null,
+    webSubmissionCancellable: !!state.context.pendingSubmission?.matches("cancellable"),
+    turnBusy: chatTurnBusy(state.context.activeTurn),
+    activeTurnId: activeTurnId(state.context.activeTurn),
   };
 }
 
-function hasThreadTurns(state: ChatState): boolean {
-  const stream = chatThreadStreamViewState(state.threadStream, state.activeTurn);
+function hasThreadTurns(state: ChatSessionSnapshot): boolean {
+  const stream = state.context.threadStream;
   return threadStreamItemsHaveThreadTurns(threadStreamItems(stream));
 }

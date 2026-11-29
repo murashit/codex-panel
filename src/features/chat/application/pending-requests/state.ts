@@ -15,19 +15,19 @@ export interface ChatRequestState {
 }
 
 export type RequestAction =
-  | { type: "request/approval-queued"; approval: PendingApproval }
-  | { type: "request/user-input-queued"; input: PendingUserInput }
-  | { type: "request/user-input-timeout-failed"; input: PendingUserInput }
-  | { type: "request/mcp-elicitation-queued"; elicitation: PendingMcpElicitation }
+  | { type: "request.approval-queued"; approval: PendingApproval }
+  | { type: "request.user-input-queued"; input: PendingUserInput }
+  | { type: "request.user-input-timeout-failed"; input: PendingUserInput }
+  | { type: "request.mcp-elicitation-queued"; elicitation: PendingMcpElicitation }
   | {
-      type: "request/user-input-draft-set";
+      type: "request.user-input-draft-set";
       requestId: PendingRequestId;
       questionId: string;
       value: string;
       other?: boolean;
       autoResolutionAtMs: number | null;
     }
-  | { type: "request/mcp-elicitation-field-set"; requestId: PendingRequestId; fieldId: string; edit: McpElicitationFieldEdit };
+  | { type: "request.mcp-elicitation-field-set"; requestId: PendingRequestId; fieldId: string; edit: McpElicitationFieldEdit };
 
 export function initialChatRequestState(): ChatRequestState {
   return {
@@ -39,21 +39,21 @@ export function initialChatRequestState(): ChatRequestState {
 
 export function reduceRequestSlice(state: ChatRequestState, action: RequestAction): ChatRequestState {
   switch (action.type) {
-    case "request/approval-queued":
+    case "request.approval-queued":
       if (state.approvals.some((existing) => existing.requestId === action.approval.requestId)) return state;
       return patchObject(state, { approvals: [...state.approvals, action.approval] });
-    case "request/user-input-queued":
+    case "request.user-input-queued":
       if (state.pendingUserInputs.some((existing) => existing.requestId === action.input.requestId)) return state;
       return patchObject(state, { pendingUserInputs: [...state.pendingUserInputs, action.input] });
-    case "request/user-input-timeout-failed":
+    case "request.user-input-timeout-failed":
       if (!state.pendingUserInputs.includes(action.input)) return state;
       return patchObject(state, {
         pendingUserInputs: state.pendingUserInputs.map((item) => (item === action.input ? { ...item, autoResolutionAtMs: null } : item)),
       });
-    case "request/mcp-elicitation-queued":
+    case "request.mcp-elicitation-queued":
       if (state.pendingMcpElicitations.some((existing) => existing.requestId === action.elicitation.requestId)) return state;
       return patchObject(state, { pendingMcpElicitations: [...state.pendingMcpElicitations, action.elicitation] });
-    case "request/user-input-draft-set": {
+    case "request.user-input-draft-set": {
       const input = state.pendingUserInputs.find((item) => item.requestId === action.requestId);
       const question = input?.params.questions.find((item) => item.id === action.questionId);
       if (!input || !question) return state;
@@ -62,7 +62,7 @@ export function reduceRequestSlice(state: ChatRequestState, action: RequestActio
       const updated = { ...input, autoResolutionAtMs: action.autoResolutionAtMs, params: { ...input.params, questions } };
       return patchObject(state, { pendingUserInputs: state.pendingUserInputs.map((item) => (item === input ? updated : item)) });
     }
-    case "request/mcp-elicitation-field-set": {
+    case "request.mcp-elicitation-field-set": {
       const elicitation = state.pendingMcpElicitations.find((item) => item.requestId === action.requestId);
       if (elicitation?.params.mode !== "form") return state;
       const field = elicitation.params.fields.find((item) => item.id === action.fieldId);

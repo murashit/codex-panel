@@ -1,10 +1,16 @@
 import { errorMessage } from "../../../../domain/text/error-message";
 import type { EffectOutcome } from "../effect-outcome";
 import { type ActivePanelOperation, activePanelOperationDecision } from "../panel-operation-policy";
-import { activeThreadId, type ChatState, capturePanelTargetLease, type PanelTargetLease, panelTargetLeaseIsCurrent } from "../state/model";
-import type { ChatStateStore } from "../state/store";
+import type { ChatSessionActor } from "../state/actor";
+import {
+  activeThreadId,
+  type ChatSessionSnapshot,
+  capturePanelTargetLease,
+  forkDraft,
+  type PanelTargetLease,
+  panelTargetLeaseIsCurrent,
+} from "../state/model";
 import { threadStreamItems, threadStreamRollbackCandidate } from "../state/thread-stream";
-import { chatThreadStreamViewState } from "../state/turn-scope";
 import type { ComposerSubmissionAdoption } from "../submission/input-claim";
 import { chatTurnBusy } from "../turns/turn-state";
 import { captureForkDisplaySnapshot } from "./fork-display-snapshot";
@@ -17,7 +23,7 @@ export interface ThreadCommandEffects {
 const STATUS_COMPACTION_REQUESTED = "Compaction requested.";
 
 export interface ThreadCommandsHost {
-  stateStore: ChatStateStore;
+  sessionActor: ChatSessionActor;
   mutations: ThreadManagementMutations;
   effects: ThreadCommandEffects;
   ensureConnected: () => Promise<boolean>;
@@ -119,19 +125,19 @@ async function prepareFork(
   adoption?: ComposerSubmissionAdoption["adoptPanelTarget"],
 ): Promise<void> {
   const state = threadCommandState(host);
-  const previous =
-    state.panelThread.kind === "fork-draft" && state.panelThread.draft.kind === "persistent" ? state.panelThread.draft : null;
+  const draft = forkDraft(state);
+  const previous = draft?.kind === "persistent" ? draft : null;
   const sourceThreadId = previous?.sourceThreadId ?? activeThreadId(state);
   if (sourceThreadId !== threadId) {
     host.addSystemMessage("Open the source thread before forking it.");
     return;
   }
   if (activePanelOperationBlocked(host, threadId, "fork")) return;
-  if (chatTurnBusy(state.activeTurn)) {
+  if (chatTurnBusy(state.context.activeTurn)) {
     host.addSystemMessage("Finish or interrupt the current turn before forking threads.");
     return;
   }
-  const stream = chatThreadStreamViewState(state.threadStream, state.activeTurn);
+  const stream = state.context.threadStream;
   const turnIds = threadStreamItems(stream).flatMap((item) => (item.turnId ? [item.turnId] : []));
   const latest = turnIds.at(-1);
   const selected = boundary ?? previous?.boundary ?? (latest ? { kind: "through-turn" as const, turnId: latest } : null);
@@ -152,7 +158,7 @@ async function prepareFork(
       ...(composerText === undefined ? {} : { initialPrompt: composerText }),
       ...(replacement ? { replacement } : {}),
     },
-    runtime: forkDraftRuntime(state.runtime),
+    runtime: forkDraftRuntime(state.context.runtime),
     display: captureForkDisplaySnapshot(stream, !boundary && previous ? { kind: "latest" } : selected),
   };
   if (archiveSource) adoption?.(null, composerText);
@@ -166,7 +172,7 @@ async function rollbackThread(
 ): Promise<void> {
   if (activePanelOperationBlocked(host, threadId, "rollback")) return;
   const state = threadCommandState(host);
-  const candidate = threadStreamRollbackCandidate(chatThreadStreamViewState(state.threadStream, state.activeTurn));
+  const candidate = threadStreamRollbackCandidate(state.context.threadStream);
   if (!candidate) {
     host.addSystemMessage("No completed turn to roll back.");
     return;
@@ -184,7 +190,7 @@ async function rollbackThread(
 
 function activePanelOperationBlocked(host: ThreadCommandsHost, threadId: string, operation: ActivePanelOperation): boolean {
   const state = threadCommandState(host);
-  const targetId = state.panelThread.kind === "fork-draft" ? state.panelThread.draft.sourceThreadId : activeThreadId(state);
+  const targetId = forkDraft(state)?.sourceThreadId ?? activeThreadId(state);
   if (targetId !== threadId) return false;
   const decision = activePanelOperationDecision(state, operation);
   if (decision.kind !== "blocked") return false;
@@ -192,8 +198,8 @@ function activePanelOperationBlocked(host: ThreadCommandsHost, threadId: string,
   return true;
 }
 
-function threadCommandState(host: ThreadCommandsHost): ChatState {
-  return host.stateStore.getState();
+function threadCommandState(host: ThreadCommandsHost): ChatSessionSnapshot {
+  return host.sessionActor.getSnapshot();
 }
 
 function captureThreadCommandPanelScope(host: ThreadCommandsHost, targetThreadId: string): ThreadCommandPanelScope {

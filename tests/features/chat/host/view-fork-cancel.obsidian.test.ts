@@ -2,10 +2,10 @@
 
 import { type App, Modal } from "obsidian";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { createChatState } from "../../../../src/features/chat/application/state/model";
 import { sideChatDraft } from "../../../../src/features/chat/application/threads/fork-draft";
 import * as confirmation from "../../../../src/features/chat/host/composer/confirm-fork-discard.obsidian";
 import { deferred, waitForAsyncWork } from "../../../support/async";
+import { sessionFixture } from "../support/state";
 import {
   chatHost,
   chatView,
@@ -54,7 +54,7 @@ describe("fork cancellation", () => {
               boundary: { kind: "before-turn", turnId: "last" },
               initialPrompt: "original prompt",
             },
-            runtime: createChatState().runtime,
+            runtime: sessionFixture().context.runtime,
             display: { items: [], turnDiffs: new Map() },
           },
     );
@@ -107,6 +107,20 @@ describe("fork cancellation", () => {
     expect(composerElement(view).value).toBe("original prompt");
     button.click();
     await waitForAsyncWork(() => expect(host.workspace.returnFromForkDraft).toHaveBeenCalledTimes(2));
+    await view.onClose();
+  });
+
+  it("enables Cancel after a slash command completes with the draft still empty", async () => {
+    const { host, view, button } = await setup("/tools");
+    const inventory = await host.toolInventoryQueries.ensure(null);
+    const pending = deferred<typeof inventory>();
+    vi.mocked(host.toolInventoryQueries.ensure).mockReturnValue(pending.promise);
+    await submitComposerByEnter(view);
+    await waitForAsyncWork(() => expect(button.disabled).toBe(true));
+    expect(composerElement(view).value).toBe("");
+    pending.resolve(inventory);
+    await waitForAsyncWork(() => expect(button.disabled).toBe(false));
+    expect(composerElement(view).value).toBe("");
     await view.onClose();
   });
 

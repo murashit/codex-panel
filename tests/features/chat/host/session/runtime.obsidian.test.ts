@@ -1,13 +1,3 @@
-import { chatMetadataCacheFixture, chatVaultFixture, chatWorkspaceFixture } from "../../../../support/chat-obsidian";
-import { threadGoalFixture } from "../../../../support/thread-goal";
-import {
-  appServerQueriesFixture,
-  disconnectedChatLeaseFixture,
-  threadCatalogPublicationFixture,
-  threadGoalQueriesFixture,
-  threadTitlePortFixture,
-  toolInventoryQueriesFixture,
-} from "../../support/host-contracts";
 // @vitest-environment jsdom
 
 import { Component } from "obsidian";
@@ -21,8 +11,8 @@ import type { ServerInitialization } from "../../../../../src/domain/runtime/met
 import type { ThreadGoal } from "../../../../../src/domain/threads/goal";
 import type { Thread } from "../../../../../src/domain/threads/model";
 import { prepareComposerInput } from "../../../../../src/features/chat/application/composer/prepared-input";
+import { type ChatSessionActor, createChatSessionActor } from "../../../../../src/features/chat/application/state/actor";
 import { activeThreadId } from "../../../../../src/features/chat/application/state/model";
-import { type ChatStateStore, createChatStateStore } from "../../../../../src/features/chat/application/state/store";
 import { selectChatPanelComposer } from "../../../../../src/features/chat/host/composer/view-projection";
 import type { ChatPanelEnvironment, CodexChatHost } from "../../../../../src/features/chat/host/contracts";
 import { createChatPanelSessionRuntime } from "../../../../../src/features/chat/host/session/runtime";
@@ -38,12 +28,24 @@ import {
   appServerUserMessageFixture,
 } from "../../../../support/app-server-records";
 import { deferred, waitForAsyncWork } from "../../../../support/async";
+import { chatMetadataCacheFixture, chatVaultFixture, chatWorkspaceFixture } from "../../../../support/chat-obsidian";
 import { installObsidianDomShims } from "../../../../support/dom";
 import { modelMetadataFixture } from "../../../../support/model-metadata";
 import { panelThreadFixture } from "../../../../support/panel-thread";
 import { runtimeConfigFixture } from "../../../../support/runtime-config";
 import { threadActivationFixture } from "../../../../support/thread-activation";
+import { threadGoalFixture } from "../../../../support/thread-goal";
 import { observeNoThreadActivity, threadMutationCommandsMock } from "../../../../support/thread-mutations";
+import { resumedThreadFixture } from "../../support/activation-event";
+import { userDialogueFixture } from "../../support/dialogue";
+import {
+  appServerQueriesFixture,
+  disconnectedChatLeaseFixture,
+  threadCatalogPublicationFixture,
+  threadGoalQueriesFixture,
+  threadTitlePortFixture,
+  toolInventoryQueriesFixture,
+} from "../../support/host-contracts";
 import { chatPanelSettingsAccess } from "../../support/settings";
 import { chatComposerSharedValuesFixture } from "../../support/shared-display-values";
 
@@ -90,7 +92,7 @@ describe("chat panel session runtime", () => {
         );
         const client = { request: vi.fn().mockResolvedValue({}) } as unknown as AppServerClient;
         const contextConnection = contextConnectionHarness({ currentClient: () => client });
-        const { runtime, stateStore } = sessionRuntimeFixture({
+        const { runtime, sessionActor } = sessionRuntimeFixture({
           environment: {
             plugin: {
               appServerConnection: contextConnection.connection,
@@ -105,11 +107,7 @@ describe("chat panel session runtime", () => {
           },
         });
         await runtime.connection.coordinator.ensureConnected();
-        stateStore.dispatch({
-          type: "active-thread/resumed",
-          ...threadActivationFixture(origin),
-          items: [{ id: "prompt", kind: "dialogue", dialogueKind: "user", role: "user", text: "Old prompt", turnId: "turn" }],
-        });
+        sessionActor.send(resumedThreadFixture(origin, { items: [userDialogueFixture("prompt", "Old prompt", { turnId: "turn" })] }));
         let submission: Promise<void> | undefined;
         if (operation === "pin") runtime.shell.parts.toolbar.actions.threads.setPinned(origin.id, true);
         else if (operation === "archive-result") runtime.shell.parts.toolbar.actions.threads.archive.confirm(origin.id, false);
@@ -124,9 +122,9 @@ describe("chat panel session runtime", () => {
         }
         await waitForAsyncWork(() => expect(operation.includes("archive") ? archiveMutation : mutation).toHaveBeenCalledOnce());
         if (destination !== "current") {
-          stateStore.dispatch({ type: "active-thread/resumed", ...threadActivationFixture(threadFixture({ id: "another" })) });
+          sessionActor.send(resumedThreadFixture(threadFixture({ id: "another" })));
           if (destination === "returned") {
-            stateStore.dispatch({ type: "active-thread/resumed", ...threadActivationFixture(origin) });
+            sessionActor.send(resumedThreadFixture(origin));
           }
         }
         runtime.composer.input.setDraft("Keep this draft");
@@ -135,13 +133,13 @@ describe("chat panel session runtime", () => {
         await submission;
         if (operation !== "archive-result") await pending.promise.catch(() => undefined);
         await new Promise((resolve) => setTimeout(resolve, 0));
-        const text = stateStore
-          .getState()
-          .threadStream.stableItems.flatMap((item) => ("text" in item ? [item.text] : []))
+        const text = sessionActor
+          .getSnapshot()
+          .context.threadStream.stableItems.flatMap((item) => ("text" in item ? [item.text] : []))
           .join("\n");
         expect(text.includes("Storage unavailable"), `${operation}: ${destination}`).toBe(destination === "current");
         expect(runtime.composer.input.draft).toBe("Keep this draft");
-        expect(activeThreadId(stateStore.getState())).toBe(destination === "another" ? "another" : origin.id);
+        expect(activeThreadId(sessionActor.getSnapshot())).toBe(destination === "another" ? "another" : origin.id);
         expect(archiveMutation).toHaveBeenCalledTimes(operation.includes("archive") ? 1 : 0);
         expect(archiveMutation.mock.calls[0]?.[1]?.saveMarkdown).toBe(operation === "archive-result" ? false : undefined);
         await runtime.dispose(() => undefined);
@@ -154,19 +152,19 @@ describe("chat panel session runtime", () => {
     const request = vi.fn();
     const client = { request } as unknown as AppServerClient;
     const contextConnection = contextConnectionHarness({ initialization: connecting.promise, currentClient: () => client });
-    const { runtime, stateStore } = sessionRuntimeFixture({
+    const { runtime, sessionActor } = sessionRuntimeFixture({
       environment: { plugin: { appServerConnection: contextConnection.connection } },
     });
-    stateStore.dispatch({ type: "panel/restored-thread-applied", threadId: "thread-1", fallbackTitle: null });
+    sessionActor.send({ type: "panel.restored-thread-applied", threadId: "thread-1", fallbackTitle: null });
     const restoring = runtime.thread.ensureRestoredThreadLoaded();
     await waitForAsyncWork(() => expect(contextConnection.connect).toHaveBeenCalledOnce());
-    stateStore.dispatch({ type: "thread-stream/history-loading-set", loading: true });
+    sessionActor.send({ type: "thread-stream.history-loading-set", loading: true });
 
     runtime.commands.invalidateThreadWork();
     connecting.resolve(serverInitializationFixture());
 
     await expect(restoring).resolves.toBe(false);
-    expect(stateStore.getState().threadStream.loadingHistory).toBe(false);
+    expect(sessionActor.getSnapshot().context.threadStream.loadingHistory).toBe(false);
     expect(request).not.toHaveBeenCalled();
     await runtime.dispose(() => undefined);
   });
@@ -180,7 +178,7 @@ describe("chat panel session runtime", () => {
         .fn<ChatPanelEnvironment["plugin"]["threadTitlePort"]["generateTitle"]>()
         .mockReturnValueOnce(oldTitle.promise)
         .mockResolvedValueOnce("Fresh title");
-      const { runtime, stateStore } = sessionRuntimeFixture({
+      const { runtime, sessionActor } = sessionRuntimeFixture({
         environment: {
           plugin: {
             threadTitlePort: { persistedContext: vi.fn().mockResolvedValue(context), generateTitle },
@@ -190,7 +188,7 @@ describe("chat panel session runtime", () => {
       });
       const rename = runtime.shell.parts.toolbar.actions.threads.rename;
       rename.start("thread");
-      await waitForAsyncWork(() => expect(stateStore.getState().ui.rename).toMatchObject({ autoName: { kind: "ready" } }));
+      await waitForAsyncWork(() => expect(sessionActor.getSnapshot().context.ui.rename).toMatchObject({ autoName: { kind: "ready" } }));
       rename.updateDraft("thread", "Keep my draft");
       rename.autoName("thread");
       await waitForAsyncWork(() => expect(generateTitle).toHaveBeenCalledOnce());
@@ -201,21 +199,25 @@ describe("chat panel session runtime", () => {
 
       expect(generateTitle.mock.calls[0]?.[1].aborted).toBe(true);
       // Clearing the active identity also resets its UI; cancellation itself does not.
-      expect(stateStore.getState().ui.rename).toEqual(
+      expect(sessionActor.getSnapshot().context.ui.rename).toEqual(
         scope === "active-thread"
           ? { kind: "idle" }
           : { kind: "editing", threadId: "thread", draft: "Keep my draft", autoName: { kind: "ready", context } },
       );
       if (scope === "active-thread") rename.start("thread");
-      await waitForAsyncWork(() => expect(stateStore.getState().ui.rename).toMatchObject({ autoName: { kind: "ready" } }));
+      await waitForAsyncWork(() => expect(sessionActor.getSnapshot().context.ui.rename).toMatchObject({ autoName: { kind: "ready" } }));
       rename.autoName("thread");
-      await waitForAsyncWork(() => expect(stateStore.getState().ui.rename).toMatchObject({ kind: "editing", draft: "Fresh title" }));
+      await waitForAsyncWork(() =>
+        expect(sessionActor.getSnapshot().context.ui.rename).toMatchObject({ kind: "editing", draft: "Fresh title" }),
+      );
       oldTitle.reject(new Error("Cancelled generation"));
       await Promise.resolve();
       await Promise.resolve();
-      expect(stateStore.getState().ui.rename).toMatchObject({ draft: "Fresh title" });
+      expect(sessionActor.getSnapshot().context.ui.rename).toMatchObject({ draft: "Fresh title" });
       expect(
-        stateStore.getState().threadStream.stableItems.some((item) => "text" in item && item.text.includes("Cancelled generation")),
+        sessionActor
+          .getSnapshot()
+          .context.threadStream.stableItems.some((item) => "text" in item && item.text.includes("Cancelled generation")),
       ).toBe(false);
       await runtime.dispose(() => undefined);
     },
@@ -231,12 +233,12 @@ describe("chat panel session runtime", () => {
     });
     const client = { request: vi.fn().mockResolvedValue({}) } as unknown as AppServerClient;
     const contextConnection = contextConnectionHarness({ currentClient: () => client });
-    const { runtime, stateStore } = sessionRuntimeFixture({
+    const { runtime, sessionActor } = sessionRuntimeFixture({
       environment: { plugin: { appServerConnection: contextConnection.connection, threadAutoTitleWork: sharedTitleWork } },
     });
     await runtime.connection.coordinator.ensureConnected();
-    stateStore.dispatch({ type: "active-thread/created", ...threadActivationFixture(threadFixture()) });
-    stateStore.dispatch({ type: "turn/started", threadId: "thread", turnId: "turn" });
+    sessionActor.send({ type: "active-thread.created", ...threadActivationFixture(threadFixture()) });
+    sessionActor.send({ type: "turn.started", threadId: "thread", turnId: "turn" });
     contextConnection.notify({
       method: "turn/completed",
       params: {
@@ -265,27 +267,24 @@ describe("chat panel session runtime", () => {
       publishGoalChange = listener;
       return () => undefined;
     });
-    const { stateStore } = sessionRuntimeFixture({
+    const { sessionActor } = sessionRuntimeFixture({
       environment: { plugin: { threadGoalQueries: { ...threadGoalQueriesFixture(), observeChanges } } },
     });
-    stateStore.dispatch({
-      ...threadActivationFixture(threadFixture({ id: "thread-1" })),
-      type: "active-thread/resumed",
-    });
-    stateStore.dispatch({ type: "ui/disclosure-set", bucket: "goalObjectiveExpanded", id: "thread-1", open: true });
+    sessionActor.send(resumedThreadFixture(threadFixture({ id: "thread-1" })));
+    sessionActor.send({ type: "ui.disclosure-set", bucket: "goalObjectiveExpanded", id: "thread-1", open: true });
     const initial = goalFixture({ objective: "Initial" });
     expect(observeChanges).toHaveBeenCalledOnce();
     expect(publishGoalChange).toBeTypeOf("function");
 
     publishGoalChange?.("thread-other", null, { ...initial, threadId: "thread-other", objective: "Other" });
-    expect(stateStore.getState().ui.disclosures.goalObjectiveExpanded.has("thread-1")).toBe(true);
-    expect(stateStore.getState().threadStream.stableItems).toEqual([]);
+    expect(sessionActor.getSnapshot().context.ui.disclosures.goalObjectiveExpanded.has("thread-1")).toBe(true);
+    expect(sessionActor.getSnapshot().context.threadStream.stableItems).toEqual([]);
 
     publishGoalChange?.("thread-1", initial, { ...initial, tokensUsed: 1 });
-    expect(stateStore.getState().ui.disclosures.goalObjectiveExpanded.has("thread-1")).toBe(true);
+    expect(sessionActor.getSnapshot().context.ui.disclosures.goalObjectiveExpanded.has("thread-1")).toBe(true);
 
     publishGoalChange?.("thread-1", initial, { ...initial, objective: "Replacement" });
-    expect(stateStore.getState().ui.disclosures.goalObjectiveExpanded.has("thread-1")).toBe(false);
+    expect(sessionActor.getSnapshot().context.ui.disclosures.goalObjectiveExpanded.has("thread-1")).toBe(false);
   });
 
   it("does not connect for a submission after the panel starts closing", async () => {
@@ -336,7 +335,7 @@ describe("chat panel session runtime", () => {
 
   it("retains a submission when initialization settles without a current client", async () => {
     const contextConnection = contextConnectionHarness({ currentClient: () => null });
-    const { runtime, stateStore } = sessionRuntimeFixture({
+    const { runtime, sessionActor } = sessionRuntimeFixture({
       environment: { plugin: { appServerConnection: contextConnection.connection } },
     });
     runtime.composer.input.setDraft("hello");
@@ -344,17 +343,14 @@ describe("chat panel session runtime", () => {
     await runtime.turn.submissionCommands.composerSubmit.submit();
 
     expect(contextConnection.connect).toHaveBeenCalledOnce();
-    expect(stateStore.getState().panelThread).toEqual({ kind: "empty" });
+    expect(sessionActor.getSnapshot().matches("empty")).toBe(true);
     expect(runtime.composer.input.draft).toBe("hello");
     expect(runtime.composer.input.isSubmissionPreparing()).toBe(false);
   });
 
   it("wires reconnect cleanup through the runtime toolbar action", async () => {
-    const { runtime, stateStore } = sessionRuntimeFixture();
-    stateStore.dispatch({
-      ...threadActivationFixture(threadFixture({ id: "thread-1", preview: "Active" })),
-      type: "active-thread/resumed",
-    });
+    const { runtime, sessionActor } = sessionRuntimeFixture();
+    sessionActor.send(resumedThreadFixture(threadFixture({ id: "thread-1", preview: "Active" })));
     vi.spyOn(runtime.connection.coordinator, "ensureConnected").mockResolvedValue(undefined);
     vi.spyOn(runtime.connection.manager, "isConnected").mockReturnValue(true);
     const resumeThread = vi.spyOn(runtime.thread.activation, "resumeThread").mockResolvedValue({
@@ -366,16 +362,16 @@ describe("chat panel session runtime", () => {
     await waitForAsyncWork(() => {
       expect(resumeThread).toHaveBeenCalledWith("thread-1");
     });
-    expect(stateStore.getState().connection.statusText).toBe("Reconnecting...");
+    expect(sessionActor.getSnapshot().context.connection.statusText).toBe("Reconnecting...");
   });
 
   it("keeps a Side Chat /reconnect submission adopted across the runtime target reset", async () => {
-    const { runtime, stateStore } = sessionRuntimeFixture();
-    stateStore.dispatch({
-      ...threadActivationFixture(threadFixture({ id: "side-thread", preview: "Side chat" })),
-      type: "active-thread/resumed",
-      lifetime: { kind: "ephemeral", mode: "side-chat", sourceThreadId: "source-thread", sourceThreadTitle: "Source" },
-    });
+    const { runtime, sessionActor } = sessionRuntimeFixture();
+    sessionActor.send(
+      resumedThreadFixture(threadFixture({ id: "side-thread", preview: "Side chat" }), {
+        lifetime: { kind: "ephemeral", mode: "side-chat", sourceThreadId: "source-thread", sourceThreadTitle: "Source" },
+      }),
+    );
     const reconnecting = deferred<void>();
     const ensureConnected = vi.spyOn(runtime.connection.coordinator, "ensureConnected").mockReturnValue(reconnecting.promise);
     runtime.composer.input.setDraft("/reconnect");
@@ -385,7 +381,7 @@ describe("chat panel session runtime", () => {
       expect(ensureConnected).toHaveBeenCalledOnce();
     });
 
-    expect(stateStore.getState().panelThread).toEqual({ kind: "empty" });
+    expect(sessionActor.getSnapshot().matches("empty")).toBe(true);
     expect(runtime.composer.input.isSubmissionPreparing()).toBe(true);
 
     runtime.composer.input.setDraft("next message");
@@ -405,7 +401,7 @@ describe("chat panel session runtime", () => {
     vi.useFakeTimers();
     const unsubscribeThreads = vi.fn();
     const unsubscribeMetadata = vi.fn();
-    const { runtime, stateStore, appServerWarmup, threadStreamScrollBinding } = sessionRuntimeFixture({
+    const { runtime, sessionActor, appServerWarmup, threadStreamScrollBinding } = sessionRuntimeFixture({
       environment: {
         plugin: {
           threadCatalog: { observeActiveThreadsResult: vi.fn(() => unsubscribeThreads) },
@@ -415,7 +411,7 @@ describe("chat panel session runtime", () => {
         },
       },
     });
-    stateStore.dispatch({ type: "thread-stream/history-loading-set", loading: true });
+    sessionActor.send({ type: "thread-stream.history-loading-set", loading: true });
     runtime.observers.threadCatalog.subscribe();
     const warmup = vi.fn();
     appServerWarmup.schedule(warmup);
@@ -423,7 +419,7 @@ describe("chat panel session runtime", () => {
     threadStreamScrollBinding.mountScrollPort({ dispatchScrollCommand });
     const composer = document.body.createEl("textarea");
     runtime.composer.controller
-      .renderState(selectChatPanelComposer(stateStore.getState(), emptySharedResources), { submit: vi.fn() })
+      .renderState(selectChatPanelComposer(sessionActor.getSnapshot(), emptySharedResources), { submit: vi.fn() })
       .onComposer(composer);
     composer.focus();
     expect(runtime.composer.controller.hasFocus()).toBe(true);
@@ -432,7 +428,7 @@ describe("chat panel session runtime", () => {
 
     const disposal = runtime.dispose(unmount);
 
-    expect(stateStore.getState().threadStream.loadingHistory).toBe(false);
+    expect(sessionActor.getSnapshot().context.threadStream.loadingHistory).toBe(false);
     expect(unmount).toHaveBeenCalledOnce();
 
     await disposal;
@@ -462,7 +458,7 @@ describe("chat panel session runtime", () => {
     ];
     const client = { request: vi.fn().mockResolvedValue({}) } as unknown as AppServerClient;
     const context = contextConnectionHarness({ currentClient: () => client });
-    const { runtime, stateStore } = sessionRuntimeFixture({
+    const { runtime, sessionActor } = sessionRuntimeFixture({
       environment: {
         plugin: {
           appServerConnection: context.connection,
@@ -475,7 +471,7 @@ describe("chat panel session runtime", () => {
     });
     await runtime.connection.coordinator.ensureConnected();
     const presentation = runtime.composer.controller.renderState(
-      selectChatPanelComposer(stateStore.getState(), chatComposerSharedValuesFixture({ runtimeConfig: config, models })),
+      selectChatPanelComposer(sessionActor.getSnapshot(), chatComposerSharedValuesFixture({ runtimeConfig: config, models })),
       { submit: vi.fn() },
     );
     const high = presentation.meta.effortChoices.find((choice) => choice.label === "high");
@@ -485,7 +481,7 @@ describe("chat panel session runtime", () => {
     presentation.callbacks.onToggleAutoReview();
     presentation.callbacks.onToggleFast();
     await waitForAsyncWork(() => {
-      expect(stateStore.getState().runtime.pending).toMatchObject({
+      expect(sessionActor.getSnapshot().context.runtime.pending).toMatchObject({
         reasoningEffort: { kind: "set", value: "high" },
         collaborationMode: { kind: "set", value: "plan" },
         approvalsReviewer: { kind: "set", value: "auto_review" },
@@ -509,11 +505,11 @@ describe("chat panel session runtime", () => {
       const environment = { plugin: { appServerConnection: context.connection, runtimeSettingsCommitQueue: queue } };
       const first = sessionRuntimeFixture({ environment });
       await first.runtime.connection.coordinator.ensureConnected();
-      first.stateStore.dispatch({ ...threadActivationFixture(threadFixture()), type: "active-thread/resumed" });
+      first.sessionActor.send(resumedThreadFixture(threadFixture()));
       const selectModel = (panel: typeof first, model: string) => {
         const availableModels = ["old", "queued", "new"].map((id) => modelMetadataFixture(id));
         const presentation = panel.runtime.composer.controller.renderState(
-          selectChatPanelComposer(panel.stateStore.getState(), chatComposerSharedValuesFixture({ models: availableModels })),
+          selectChatPanelComposer(panel.sessionActor.getSnapshot(), chatComposerSharedValuesFixture({ models: availableModels })),
           { submit: vi.fn() },
         );
         const choice = presentation.meta.modelChoices.find((choice) => choice.label === model);
@@ -526,7 +522,7 @@ describe("chat panel session runtime", () => {
       await first.runtime.dispose(vi.fn());
       const reopened = sessionRuntimeFixture({ environment });
       await reopened.runtime.connection.coordinator.ensureConnected();
-      reopened.stateStore.dispatch({ ...threadActivationFixture(threadFixture()), type: "active-thread/resumed" });
+      reopened.sessionActor.send(resumedThreadFixture(threadFixture()));
       request.mockResolvedValue({});
       selectModel(reopened, "new");
       await vi.waitFor(() => expect(settingsCalls()).toHaveLength(2));
@@ -537,7 +533,7 @@ describe("chat panel session runtime", () => {
         ["thread/settings/update", { threadId: "thread", model: "old" }],
         ["thread/settings/update", { threadId: "thread", model: "new" }],
       ]);
-      expect(first.stateStore.getState().runtime.active.model).toBeNull();
+      expect(first.sessionActor.getSnapshot().context.runtime.active.model).toBeNull();
       await reopened.runtime.dispose(vi.fn());
     },
   );
@@ -545,7 +541,7 @@ describe("chat panel session runtime", () => {
   it("invalidates an inline rename before releasing the panel runtime", async () => {
     const renamed = deferred<boolean>();
     const renameThread = vi.fn<ReturnType<typeof threadMutationCommandsMock>["renameThread"]>(() => renamed.promise);
-    const { runtime, stateStore } = sessionRuntimeFixture({
+    const { runtime, sessionActor } = sessionRuntimeFixture({
       environment: {
         plugin: {
           threadCatalog: { activeThreadsSnapshot: vi.fn(() => [threadFixture({ id: "thread", name: "Current" })]) },
@@ -564,7 +560,7 @@ describe("chat panel session runtime", () => {
     await runtime.dispose(vi.fn());
 
     expect(shouldStart()).toBe(false);
-    expect(stateStore.getState().ui.rename.kind).toBe("idle");
+    expect(sessionActor.getSnapshot().context.ui.rename.kind).toBe("idle");
     renamed.resolve(false);
     await Promise.resolve();
   });
@@ -592,7 +588,7 @@ describe("chat panel session runtime", () => {
         disconnect: disconnectSharedProcess,
       },
     );
-    const { runtime, stateStore } = sessionRuntimeFixture({
+    const { runtime, sessionActor } = sessionRuntimeFixture({
       environment: { plugin: { appServerConnection: contextConnection } },
     });
     await runtime.connection.coordinator.ensureConnected();
@@ -606,12 +602,12 @@ describe("chat panel session runtime", () => {
     });
     const created = await client.request("thread/fork", { threadId: "source-thread" });
     runtime.connection.manager.recordThreadSubscription(created.thread.id, client);
-    stateStore.dispatch({
-      ...threadActivationFixture(threadFixture({ id: "side-thread", preview: "Side chat" })),
-      type: "active-thread/resumed",
-      lifetime: { kind: "ephemeral", mode: "side-chat", sourceThreadId: "source-thread", sourceThreadTitle: "Source" },
-    });
-    stateStore.dispatch({ type: "turn/started", threadId: "side-thread", turnId: "turn-1" });
+    sessionActor.send(
+      resumedThreadFixture(threadFixture({ id: "side-thread", preview: "Side chat" }), {
+        lifetime: { kind: "ephemeral", mode: "side-chat", sourceThreadId: "source-thread", sourceThreadTitle: "Source" },
+      }),
+    );
+    sessionActor.send({ type: "turn.started", threadId: "side-thread", turnId: "turn-1" });
     const releasePanelLease = vi.spyOn(runtime.connection.manager, "disconnect");
 
     const disposal = runtime.dispose(vi.fn());
@@ -663,24 +659,24 @@ describe("chat panel session runtime", () => {
 
   function sessionRuntimeFixture(options: { environment?: PartialChatPanelEnvironment; getClosing?: () => boolean } = {}): {
     runtime: ReturnType<typeof createChatPanelSessionRuntime>;
-    stateStore: ChatStateStore;
+    sessionActor: ChatSessionActor;
     appServerWarmup: DeferredTask;
     threadStreamScrollBinding: ReturnType<typeof createChatThreadStreamScrollBinding>;
   } {
-    const stateStore = createChatStateStore();
+    const sessionActor = createChatSessionActor();
     const appServerWarmup = new DeferredTask(() => window, 0);
     const threadStreamScrollBinding = createChatThreadStreamScrollBinding();
     const environment = chatPanelEnvironmentFixture(options.environment);
     const runtime = createChatPanelSessionRuntime({
       environment,
-      stateStore,
+      sessionActor,
       appServerWarmup,
       threadStreamScrollBinding,
       getClosing: options.getClosing ?? (() => false),
       applyForkDraft: vi.fn().mockResolvedValue(undefined),
       cancelForkDraft: vi.fn(),
     });
-    return { runtime, stateStore, appServerWarmup, threadStreamScrollBinding };
+    return { runtime, sessionActor, appServerWarmup, threadStreamScrollBinding };
   }
 
   interface PartialChatPanelEnvironment {

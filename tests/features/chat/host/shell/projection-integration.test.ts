@@ -1,8 +1,3 @@
-import { panelThreadFixture } from "../../../../support/panel-thread";
-import { runtimeConfigFromAppServerFixture } from "../../../../support/runtime-config";
-import { threadGoalFixture } from "../../../../support/thread-goal";
-import { threadStreamDependenciesFixture } from "../../support/thread-stream-dependencies";
-import { toolbarActionsFixture } from "../../support/toolbar-actions";
 // @vitest-environment jsdom
 
 import { h } from "preact";
@@ -10,11 +5,11 @@ import { describe, expect, it, vi } from "vitest";
 import { codexTextInput } from "../../../../../src/domain/input/input";
 import type { ThreadGoal } from "../../../../../src/domain/threads/goal";
 import type { Thread } from "../../../../../src/domain/threads/model";
-import type { ChatState } from "../../../../../src/features/chat/application/state/model";
-import { chatReducer } from "../../../../../src/features/chat/application/state/reducer";
-import { createChatStateStore } from "../../../../../src/features/chat/application/state/store";
+import { createChatSessionActor } from "../../../../../src/features/chat/application/state/actor";
+import type { ChatSessionSnapshot } from "../../../../../src/features/chat/application/state/model";
 import { localUserDialogueItemFromInput } from "../../../../../src/features/chat/application/submission/local-user-dialogue";
 import { createGoalCommands } from "../../../../../src/features/chat/application/threads/goal-commands";
+import { restoredTurn } from "../../../../../src/features/chat/application/turns/turn-state";
 import { setCollaborationModeIntent } from "../../../../../src/features/chat/domain/runtime/intent";
 import type { ChatPanelComposerRuntimeActions } from "../../../../../src/features/chat/host/composer/view-projection";
 import {
@@ -40,9 +35,15 @@ import { Toolbar, type ToolbarActions } from "../../../../../src/features/chat/u
 import { renderUiRoot, unmountUiRoot } from "../../../../../src/shared/ui/preact-root.dom";
 import { changeInputValue, installObsidianDomShims } from "../../../../support/dom";
 import { modelMetadataFixture } from "../../../../support/model-metadata";
+import { panelThreadFixture } from "../../../../support/panel-thread";
+import { runtimeConfigFromAppServerFixture } from "../../../../support/runtime-config";
+import { threadGoalFixture } from "../../../../support/thread-goal";
+import { assistantDialogueFixture, planDialogueFixture, userDialogueFixture } from "../../support/dialogue";
 import { chatComposerSharedValuesFixture, chatToolbarSharedValuesFixture } from "../../support/shared-display-values";
-import { chatStateFixture, chatStateWith } from "../../support/state";
-import { withChatStateStableThreadStreamItems } from "../../support/thread-stream";
+import { sessionFixture, transitionSession, withSessionPatch } from "../../support/state";
+import { withStableItems } from "../../support/thread-stream";
+import { threadStreamDependenciesFixture } from "../../support/thread-stream-dependencies";
+import { toolbarActionsFixture } from "../../support/toolbar-actions";
 
 installObsidianDomShims();
 
@@ -57,19 +58,9 @@ const EXPECTED_EMPTY_CONTEXT_CELLS = [
 
 describe("chat panel projection integration", () => {
   it("routes the rendered Implement plan action through the host projection", () => {
-    let state = chatStateFixture({ activeThread: { id: "thread-plan" } });
-    state = chatStateWith(state, { runtime: { pending: { collaborationMode: setCollaborationModeIntent("plan") } } });
-    state = withChatStateStableThreadStreamItems(state, [
-      {
-        id: "plan-item",
-        turnId: "plan-turn",
-        kind: "dialogue",
-        role: "assistant",
-        dialogueKind: "proposedPlan",
-        dialogueState: "completed",
-        text: "# Plan",
-      },
-    ]);
+    let state = sessionFixture({ activeThread: { id: "thread-plan" } });
+    state = withSessionPatch(state, { runtime: { pending: { collaborationMode: setCollaborationModeIntent("plan") } } });
+    state = withStableItems(state, [planDialogueFixture("plan-item", "# Plan", { turnId: "plan-turn" })]);
     const dependencies = threadStreamDependenciesFixture();
     const projection = projectThreadStream(selectChatPanelThreadStream(state), dependencies);
     const block = projection.blocks.find((item) => item.kind === "text");
@@ -85,24 +76,18 @@ describe("chat panel projection integration", () => {
 
     expect(blocks()).toMatchObject([{ kind: "text", key: "item:local-user-1", view: { body: "Start this work" } }]);
 
-    store.dispatch({ type: "turn/start-acknowledged", threadId: "thread", turnId: "turn", anchorItemId: prompt.id });
+    store.send({
+      type: "turn.start-acknowledged",
+      target: { threadId: "thread", revision: store.getSnapshot().context.panelTargetRevision },
+      turnId: "turn",
+      anchorItemId: prompt.id,
+    });
     expect(blocks()).toMatchObject([{ kind: "text", key: "item:local-user-1", view: { body: "Start this work" } }]);
-    store.dispatch({
-      type: "turn/completed",
+    store.send({
+      type: "turn.completed",
       turnId: "turn",
       outcome: "completed",
-      turnItems: [
-        { ...prompt, turnId: "turn" },
-        {
-          id: "assistant",
-          kind: "dialogue",
-          dialogueKind: "assistantResponse",
-          dialogueState: "completed",
-          role: "assistant",
-          text: "Finished",
-          turnId: "turn",
-        },
-      ],
+      turnItems: [{ ...prompt, turnId: "turn" }, assistantDialogueFixture("assistant", "Finished", { turnId: "turn" })],
     });
     expect(blocks()).toMatchObject([
       { kind: "text", key: "item:local-user-1", view: { body: "Start this work" } },
@@ -114,13 +99,17 @@ describe("chat panel projection integration", () => {
     const { store, prompt, blocks } = optimisticThreadStream();
 
     expect(blocks()).toMatchObject([{ kind: "text", key: "item:local-user-1", view: { body: "Start this work" } }]);
-    store.dispatch({ type: "turn/start-failed", threadId: "thread", anchorItemId: prompt.id });
+    store.send({
+      type: "turn.start-failed",
+      target: { threadId: "thread", revision: store.getSnapshot().context.panelTargetRevision },
+      anchorItemId: prompt.id,
+    });
     expect(blocks()).toEqual([{ kind: "empty", key: "empty" }]);
   });
 
   it("selects the visible replacement row and disables archive only for the actual busy targets", () => {
-    const state = chatStateWith(chatStateFixture({ activeThread: { id: "replacement" } }), {
-      activeTurn: { lifecycle: { kind: "running", turnId: "turn" } },
+    const state = withSessionPatch(sessionFixture({ activeThread: { id: "replacement" } }), {
+      activeTurn: { lifecycle: restoredTurn("turn") },
       ui: { toolbarPanel: "history" },
     });
     const shared = chatToolbarSharedValuesFixture({
@@ -143,8 +132,7 @@ describe("chat panel projection integration", () => {
   });
 
   it("disables compact context without an active thread", () => {
-    let state = chatStateFixture();
-    state = chatStateWith(state, { ui: { toolbarPanel: "chat-actions" } });
+    const state = sessionFixture({ ui: { toolbarPanel: "chat-actions" } });
     const actions = toolbarActionsFixture();
     const parent = renderToolbar(state, emptyToolbarShared, toolbarSurfaceFixture(), actions);
 
@@ -158,11 +146,11 @@ describe("chat panel projection integration", () => {
   });
 
   it("disables other rename actions while a rename save is pending", () => {
-    let state = chatStateFixture({ activeThread: { id: "thread" } });
+    let state = sessionFixture({ activeThread: { id: "thread" } });
     const shared = chatToolbarSharedValuesFixture({
       activeThreads: { ...emptyToolbarShared.activeThreads, threads: [threadFixture("thread", "Thread"), threadFixture("other", "Other")] },
     });
-    state = chatStateWith(state, {
+    state = withSessionPatch(state, {
       ui: {
         toolbarPanel: "history",
         rename: {
@@ -182,8 +170,7 @@ describe("chat panel projection integration", () => {
   });
 
   it("disables subagent chat actions except starting a new chat", () => {
-    let state = chatStateFixture();
-    state = chatStateWith(state, {
+    const state = sessionFixture({
       activeThread: {
         id: "child",
         provenance: {
@@ -191,7 +178,7 @@ describe("chat panel projection integration", () => {
           parentThreadId: "parent",
         },
       },
-      activeTurn: { lifecycle: { kind: "running", turnId: "child-turn" } },
+      activeTurn: { lifecycle: restoredTurn("child-turn") },
       ui: { toolbarPanel: "chat-actions" },
     });
     const actions = toolbarActionsFixture();
@@ -208,19 +195,19 @@ describe("chat panel projection integration", () => {
   });
 
   it("routes draft fork and rollback actions to the source without claiming an active thread", () => {
-    const initial = chatStateFixture();
-    const state = chatReducer(initial, {
-      type: "panel/fork-draft-applied",
+    const initial = sessionFixture();
+    const state = transitionSession(initial, {
+      type: "panel.fork-draft-applied",
       preparation: {
         draft: {
           kind: "persistent",
           sourceThreadId: "source",
           boundary: { kind: "through-turn", turnId: "turn" },
         },
-        runtime: initial.runtime,
+        runtime: initial.context.runtime,
         display: {
           items: [
-            { id: "user", kind: "dialogue", dialogueKind: "user", role: "user", text: "Question", turnId: "turn" },
+            userDialogueFixture("user", "Question", { turnId: "turn" }),
             {
               id: "assistant",
               kind: "dialogue",
@@ -249,15 +236,14 @@ describe("chat panel projection integration", () => {
   });
 
   it("does not project rollback actions for side chats", () => {
-    let state = chatStateFixture();
-    state = chatStateWith(state, {
+    let state = sessionFixture({
       activeThread: {
         id: "side-thread",
         lifetime: { kind: "ephemeral", mode: "side-chat", sourceThreadId: "source", sourceThreadTitle: "Source" },
       },
     });
-    state = withChatStateStableThreadStreamItems(state, [
-      { id: "user", kind: "dialogue", dialogueKind: "user", role: "user", text: "Question", turnId: "turn" },
+    state = withStableItems(state, [
+      userDialogueFixture("user", "Question", { turnId: "turn" }),
       {
         id: "assistant",
         kind: "dialogue",
@@ -278,14 +264,14 @@ describe("chat panel projection integration", () => {
   });
 
   it("projects the latest direct subagent activity into the live agent summary", () => {
-    let state = chatStateFixture({ activeThread: { id: "parent" } });
-    state = chatReducer(state, {
-      type: "turn/started",
+    let state = sessionFixture({ activeThread: { id: "parent" } });
+    state = transitionSession(state, {
+      type: "turn.started",
       threadId: "parent",
       turnId: "parent-turn",
     });
-    state = chatReducer(state, {
-      type: "thread-stream/item-added",
+    state = transitionSession(state, {
+      type: "thread-stream.item-added",
       item: {
         id: "agent",
         kind: "agent",
@@ -303,16 +289,16 @@ describe("chat panel projection integration", () => {
         executionState: "running",
       },
     });
-    state = chatReducer(state, {
-      type: "subagent-activity/tracked",
+    state = transitionSession(state, {
+      type: "subagent-activity.tracked",
       threadId: "child",
       parentTurnId: "parent-turn",
     });
-    state = chatReducer(state, {
-      type: "subagent-activity/runtime-fact",
+    state = transitionSession(state, {
+      type: "subagent-activity.runtime-fact",
       threadId: "child",
       fact: {
-        type: "textDelta",
+        type: "thread-stream.item-text-appended",
         turnId: "child-turn",
         itemId: "reasoning",
         label: "reasoning",
@@ -335,8 +321,7 @@ describe("chat panel projection integration", () => {
   });
 
   it("keeps side-chat settings and compact available while disabling saved goals", () => {
-    let state = chatStateFixture();
-    state = chatStateWith(state, {
+    const state = sessionFixture({
       activeThread: {
         id: "side",
         lifetime: { kind: "ephemeral", mode: "side-chat", sourceThreadId: "source", sourceThreadTitle: "Source" },
@@ -359,10 +344,10 @@ describe("chat panel projection integration", () => {
   });
 
   it("keeps Set goal enabled while a restored thread still needs hydration", () => {
-    const store = createChatStateStore(chatStateFixture());
-    store.dispatch({ type: "panel/restored-thread-applied", threadId: "restored", fallbackTitle: "Restored" });
-    store.dispatch({ type: "ui/panel-set", panel: "chat-actions" });
-    const restored = store.getState();
+    const store = createChatSessionActor();
+    store.send({ type: "panel.restored-thread-applied", threadId: "restored", fallbackTitle: "Restored" });
+    store.send({ type: "ui.panel-set", panel: "chat-actions" });
+    const restored = store.getSnapshot();
     const parent = renderToolbar(restored, emptyToolbarShared);
 
     const goalAction = [...parent.querySelectorAll<HTMLElement>(".codex-panel__chat-actions-panel-item")].find(
@@ -374,8 +359,7 @@ describe("chat panel projection integration", () => {
   });
 
   it("renders new thread permission baseline in the status panel before a thread is active", () => {
-    let state = chatStateFixture();
-    state = chatStateWith(state, { ui: { toolbarPanel: "status-panel" } });
+    let state = sessionFixture({ ui: { toolbarPanel: "status-panel" } });
     const shared = chatToolbarSharedValuesFixture({
       runtimeConfig: runtimeConfigFromAppServerFixture({
         default_permissions: ":workspace",
@@ -383,7 +367,7 @@ describe("chat panel projection integration", () => {
         approvals_reviewer: "user",
       }),
     });
-    state = chatStateWith(state, {
+    state = withSessionPatch(state, {
       runtime: {
         pending: {
           approvalsReviewer: { kind: "set", value: "auto_review" },
@@ -406,7 +390,7 @@ describe("chat panel projection integration", () => {
   });
 
   it("projects usage-limit reset labels from the supplied current time", () => {
-    const state = chatStateFixture();
+    const state = sessionFixture();
     const shared = chatToolbarSharedValuesFixture({
       rateLimit: {
         limitId: "codex",
@@ -431,9 +415,8 @@ describe("chat panel projection integration", () => {
   });
 
   it("builds composer meta from context and runtime state", () => {
-    let state = chatStateFixture();
-    state = chatStateWith(state, { activeThread: { id: "thread-1" } });
-    state = chatStateWith(state, { runtime: { pending: { collaborationMode: setCollaborationModeIntent("plan") } } });
+    let state = sessionFixture({ activeThread: { id: "thread-1" } });
+    state = withSessionPatch(state, { runtime: { pending: { collaborationMode: setCollaborationModeIntent("plan") } } });
     const shared = chatComposerSharedValuesFixture({
       runtimeConfig: runtimeConfigFromAppServerFixture({
         model: "gpt-5.5",
@@ -443,7 +426,7 @@ describe("chat panel projection integration", () => {
       }),
       models: [modelFixture("gpt-5.5", "fast")],
     });
-    state = chatStateWith(state, {
+    state = withSessionPatch(state, {
       activeThread: {
         tokenUsage: {
           last: { inputTokens: 42, cachedInputTokens: 0, outputTokens: 2, reasoningOutputTokens: 0, totalTokens: 44 },
@@ -475,19 +458,8 @@ describe("chat panel projection integration", () => {
   });
 
   it("uses a neutral composer context indicator when usage is unavailable", () => {
-    let state = chatStateFixture();
-    state = chatStateWith(state, { activeThread: { id: "thread-1" } });
-    state = withChatStateStableThreadStreamItems(state, [
-      {
-        id: "item",
-        turnId: "turn-1",
-        kind: "dialogue",
-        dialogueKind: "assistantResponse",
-        dialogueState: "completed",
-        text: "Existing turn",
-        role: "assistant",
-      },
-    ]);
+    let state = sessionFixture({ activeThread: { id: "thread-1" } });
+    state = withStableItems(state, [assistantDialogueFixture("item", "Existing turn", { turnId: "turn-1" })]);
     const shared = chatComposerSharedValuesFixture({ runtimeConfig: runtimeConfigFromAppServerFixture({ model: "gpt-5.5" }) });
 
     expect(composerProjectionFromState(composerProjectionActionsFixture(), state, shared).meta).toMatchObject({
@@ -503,7 +475,7 @@ describe("chat panel projection integration", () => {
   });
 
   it("shows zero percent composer context before a thread starts", () => {
-    expect(composerProjectionFromState(composerProjectionActionsFixture(), chatStateFixture(), emptyComposerShared).meta).toMatchObject({
+    expect(composerProjectionFromState(composerProjectionActionsFixture(), sessionFixture(), emptyComposerShared).meta).toMatchObject({
       fatal: null,
       context: {
         cells: EXPECTED_EMPTY_CONTEXT_CELLS,
@@ -514,9 +486,8 @@ describe("chat panel projection integration", () => {
   });
 
   it("projects reported zero context usage as placeholder cells and 0%", () => {
-    let state = chatStateFixture();
-    state = chatStateWith(state, { activeThread: { id: "thread-1" } });
-    state = chatStateWith(state, {
+    let state = sessionFixture({ activeThread: { id: "thread-1" } });
+    state = withSessionPatch(state, {
       activeThread: {
         tokenUsage: {
           last: { inputTokens: 0, cachedInputTokens: 0, outputTokens: 0, reasoningOutputTokens: 0, totalTokens: 0 },
@@ -536,8 +507,7 @@ describe("chat panel projection integration", () => {
   });
 
   it("replaces composer meta with fatal connection state", () => {
-    let state = chatStateFixture();
-    state = chatStateWith(state, { connection: { phase: { kind: "failed", message: "Connection failed." } } });
+    const state = sessionFixture({ connection: { phase: { kind: "failed", message: "Connection failed." } } });
 
     expect(composerProjectionFromState(composerProjectionActionsFixture(), state, emptyComposerShared).meta).toMatchObject({
       fatal: "Codex app-server disconnected",
@@ -554,7 +524,7 @@ describe("chat panel projection integration", () => {
   });
 
   it("builds runtime composer choices from a shared resource snapshot", () => {
-    const state = chatStateFixture();
+    const state = sessionFixture();
     const shared = chatComposerSharedValuesFixture({
       runtimeConfig: runtimeConfigFromAppServerFixture({ model: "gpt-5.5", model_reasoning_effort: "high" }),
       models: [modelFixture("gpt-5.5"), modelFixture("gpt-5-mini")],
@@ -588,7 +558,7 @@ describe("chat panel projection integration", () => {
   });
 
   it("routes goal status actions to the rendered goal thread", () => {
-    const state = chatStateFixture({ activeThread: { id: "thread-current" } });
+    const state = sessionFixture({ activeThread: { id: "thread-current" } });
     const statuses: [string, string][] = [];
     const clears: string[] = [];
     const edits: [string | null, string | null, number | null][] = [];
@@ -630,8 +600,7 @@ describe("chat panel projection integration", () => {
   });
 
   it("renders persistent subagent goals without mutation controls", () => {
-    let state = chatStateFixture();
-    state = chatStateWith(state, {
+    const state = sessionFixture({
       activeThread: {
         id: "child",
         provenance: {
@@ -650,7 +619,7 @@ describe("chat panel projection integration", () => {
   });
 
   it.each([false, true])("derives normal and side-chat placeholders without conversation titles (side chat=%s)", (sideChat) => {
-    const state = chatStateFixture({
+    const state = sessionFixture({
       activeThread: {
         id: "thread",
         ...(sideChat ? { lifetime: { kind: "ephemeral", mode: "side-chat", sourceThreadId: "source", sourceThreadTitle: null } } : {}),
@@ -662,14 +631,14 @@ describe("chat panel projection integration", () => {
   });
 
   it("projects direct-input capability independently of conversation placeholders", () => {
-    let activeState = chatStateFixture({ activeThread: { id: "thread" } });
+    let activeState = sessionFixture({ activeThread: { id: "thread" } });
     const shared = emptyComposerShared;
-    activeState = chatStateWith(activeState, { activeThread: { canAcceptDirectInput: false } });
+    activeState = withSessionPatch(activeState, { activeThread: { canAcceptDirectInput: false } });
     expect(selectChatPanelComposer(activeState, shared).submissionBlockedByPanelPolicy).toBe(true);
     expect(composerProjectionFromState(composerProjectionActionsFixture(), activeState, shared).placeholder).toBe(
       "This thread cannot accept messages.",
     );
-    const writableSubagentState = chatStateWith(chatStateFixture(), {
+    const writableSubagentState = sessionFixture({
       activeThread: {
         id: "child",
         canAcceptDirectInput: true,
@@ -684,11 +653,11 @@ describe("chat panel projection integration", () => {
   });
 
   it("edits and saves a goal through its real owner without inheriting a refreshed budget", async () => {
-    const stateStore = createChatStateStore(chatStateFixture({ activeThread: { id: "thread-1" } }));
+    const sessionActor = createChatSessionActor(sessionFixture({ activeThread: { id: "thread-1" } }));
     let currentGoal = goalFixture("thread-1");
     const setThreadGoal = vi.fn(async () => ({ kind: "completed" as const, value: undefined }));
     const commands = createGoalCommands({
-      stateStore,
+      sessionActor,
       effects: { setThreadGoal, clearThreadGoal: vi.fn() },
       goalQueries: { snapshot: () => currentGoal },
       ensureConnected: async () => true,
@@ -699,7 +668,7 @@ describe("chat panel projection integration", () => {
     const dependencies: ChatPanelGoalDependencies = { sendShortcut: () => "enter", actions: commands };
     const parent = document.body.appendChild(document.createElement("div"));
     const render = () =>
-      renderUiRoot(parent, h(GoalPanel, projectChatPanelGoal(selectChatPanelGoal(stateStore.getState(), currentGoal), dependencies)));
+      renderUiRoot(parent, h(GoalPanel, projectChatPanelGoal(selectChatPanelGoal(sessionActor.getSnapshot(), currentGoal), dependencies)));
     try {
       render();
       clickLabeledButton(parent, "Edit goal");
@@ -713,7 +682,7 @@ describe("chat panel projection integration", () => {
       render();
       expect(parent.querySelector<HTMLTextAreaElement>("textarea")?.value).toBe("Draft goal");
       clickLabeledButton(parent, "Save goal");
-      await vi.waitFor(() => expect(stateStore.getState().ui.goalEditor.kind).toBe("closed"));
+      await vi.waitFor(() => expect(sessionActor.getSnapshot().context.ui.goalEditor.kind).toBe("closed"));
       expect(setThreadGoal).toHaveBeenCalledExactlyOnceWith("thread-1", { objective: "Draft goal", status: "active", tokenBudget: null });
       render();
       expect(parent.querySelector("textarea")).toBeNull();
@@ -737,28 +706,32 @@ describe("chat panel projection integration", () => {
 });
 
 function optimisticThreadStream() {
-  const store = createChatStateStore(chatStateFixture({ activeThread: { id: "thread" } }));
+  const store = createChatSessionActor(sessionFixture({ activeThread: { id: "thread" } }));
   const prompt = localUserDialogueItemFromInput({
     id: "local-user-1",
     text: "Start this work",
     codexInput: codexTextInput("Start this work"),
   });
   const dependencies = threadStreamDependenciesFixture();
-  store.dispatch({ type: "turn/optimistic-started", item: prompt });
+  store.send({ type: "turn.optimistic-started", target: { threadId: "thread", revision: 0 }, item: prompt });
   return {
     store,
     prompt,
-    blocks: () => projectThreadStream(selectChatPanelThreadStream(store.getState()), dependencies).blocks,
+    blocks: () => projectThreadStream(selectChatPanelThreadStream(store.getSnapshot()), dependencies).blocks,
   };
 }
 
-function renderGoal(state: ChatState, goal: ThreadGoal | null, dependencies: ChatPanelGoalDependencies): HTMLElement {
+function renderGoal(state: ChatSessionSnapshot, goal: ThreadGoal | null, dependencies: ChatPanelGoalDependencies): HTMLElement {
   const parent = document.createElement("div");
   renderUiRoot(parent, h(GoalPanel, projectChatPanelGoal(selectChatPanelGoal(state, goal), dependencies)));
   return parent;
 }
 
-function composerProjectionFromState(actions: ChatPanelComposerRuntimeActions, state: ChatState, shared: ChatPanelComposerSharedValues) {
+function composerProjectionFromState(
+  actions: ChatPanelComposerRuntimeActions,
+  state: ChatSessionSnapshot,
+  shared: ChatPanelComposerSharedValues,
+) {
   return projectChatPanelComposer(selectChatPanelComposer(state, shared), actions);
 }
 
@@ -823,7 +796,7 @@ function goalFixture(threadId: string): ThreadGoal {
 }
 
 function renderToolbar(
-  state: ChatState,
+  state: ChatSessionSnapshot,
   shared: ChatPanelToolbarSharedValues,
   dependencies: ChatPanelToolbarDependencies = toolbarSurfaceFixture(),
   actions: ToolbarActions = toolbarActionsFixture(),

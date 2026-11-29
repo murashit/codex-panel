@@ -4,17 +4,18 @@ import { errorMessage } from "../../../../domain/text/error-message";
 import { threadMeaningfulTitle, threadWindowTitle } from "../../../../domain/threads/title";
 import { DeferredTask } from "../../../../shared/async/deferred-task";
 import { disposeDomListeners, listenDomEvent } from "../../../../shared/ui/events.dom";
+import { type ChatSessionActor, createChatSessionActor, sessionReply } from "../../application/state/actor";
 import {
   activeThreadState,
   awaitingResumeThreadState,
-  type ChatState,
+  type ChatSessionSnapshot,
   capturePanelTargetLease,
+  forkDraft,
   isSideChatLifetime,
   panelTargetLeaseIsCurrent,
   panelThreadId,
   panelThreadProvenance,
 } from "../../application/state/model";
-import { type ChatStateStore, createChatStateStore } from "../../application/state/store";
 import type { ForkDisplaySnapshot } from "../../application/threads/fork-display-snapshot";
 import type { ForkDraftPreparation } from "../../application/threads/fork-draft";
 import { canSwitchToThread } from "../../application/threads/thread-switching";
@@ -28,7 +29,7 @@ import { chatPanelViewState, parseChatPanelViewState } from "../view-state";
 import { createChatPanelSessionRuntime } from "./runtime";
 
 export class ChatPanelSession implements ChatPanelHandle {
-  private readonly stateStore: ChatStateStore = createChatStateStore();
+  private readonly sessionActor: ChatSessionActor = createChatSessionActor();
   private readonly runtime: ReturnType<typeof createChatPanelSessionRuntime>;
 
   private readonly appServerWarmup: DeferredTask;
@@ -45,7 +46,7 @@ export class ChatPanelSession implements ChatPanelHandle {
     viewState: Record<string, unknown> | null = null,
   ) {
     this.appServerWarmup = new DeferredTask(() => this.viewWindow(), 0);
-    this.stateStore.dispatch({ type: "panel/ephemeral-default-set", ephemeral: environment.plugin.settings.newConversationsEphemeral() });
+    this.sessionActor.send({ type: "panel.ephemeral-default-set", ephemeral: environment.plugin.settings.newConversationsEphemeral() });
     this.runtime = this.createSessionRuntime();
     if (viewState) {
       this.applyViewState(viewState);
@@ -53,7 +54,7 @@ export class ChatPanelSession implements ChatPanelHandle {
   }
 
   displayTitle(): string {
-    const draft = this.state.panelThread.kind === "fork-draft" ? this.state.panelThread.draft : null;
+    const draft = forkDraft(this.state);
     if (draft) return draft.kind === "side-chat" ? "Side chat" : "Fork draft";
     if (isSideChatLifetime(activeThreadState(this.state)?.lifetime)) return "Side chat";
     return threadWindowTitle(panelThreadId(this.state), this.sharedThreads(), this.activeThreadTitle() ?? this.restoredThreadTitle());
@@ -72,8 +73,8 @@ export class ChatPanelSession implements ChatPanelHandle {
     const restoredState = parseChatPanelViewState(state);
     this.runtime.commands.invalidateThreadWork();
     if (restoredState.kind === "thread") {
-      this.stateStore.dispatch({
-        type: "panel/restored-thread-applied",
+      this.sessionActor.send({
+        type: "panel.restored-thread-applied",
         threadId: restoredState.threadId,
         fallbackTitle: restoredState.fallbackTitle,
       });
@@ -81,14 +82,14 @@ export class ChatPanelSession implements ChatPanelHandle {
       return;
     }
 
-    this.stateStore.dispatch({ type: "panel/view-state-cleared" });
+    this.sessionActor.send({ type: "panel.view-state-cleared" });
     this.environment.view.refreshTabHeader();
     this.scheduleWarmup();
   }
 
   refreshSettings(): void {
-    this.stateStore.dispatch({
-      type: "panel/ephemeral-default-set",
+    this.sessionActor.send({
+      type: "panel.ephemeral-default-set",
       ephemeral: this.environment.plugin.settings.newConversationsEphemeral(),
     });
     this.mountOrRepairShell();
@@ -107,48 +108,52 @@ export class ChatPanelSession implements ChatPanelHandle {
       threadId: this.closing ? null : activity.threadId,
       availableForReuse:
         !this.closing &&
-        state.panelThread.kind === "empty" &&
-        !state.panelThread.operation &&
-        !this.runtime.thread.activation.isLoading() &&
-        !state.pendingSubmission &&
-        !this.runtime.composer.input.isSubmissionPreparing() &&
-        state.composer.draft.trim().length === 0 &&
-        state.ui.goalEditor.kind === "closed",
+        state.matches({ empty: "ready" }) &&
+        state.context.resumeAttempt?.phase !== "loading" &&
+        !state.context.pendingSubmission &&
+        !state.context.inputClaim &&
+        state.context.composer.draft.trim().length === 0 &&
+        state.context.ui.goalEditor.kind === "closed",
     };
   }
 
   async applyForkDraft(preparation: ForkDraftPreparation, initialMessage?: string): Promise<boolean> {
     if (this.closing || !canSwitchToThread(this.state, null)) return false;
     this.runtime.commands.invalidateThreadWork();
-    this.stateStore.dispatch({ type: "panel/fork-draft-applied", preparation });
+    this.sessionActor.send({ type: "panel.fork-draft-applied", preparation });
     this.environment.view.refreshTabHeader();
     this.environment.obsidian.requestWorkspaceLayoutSave();
     const text = initialMessage?.trim();
     if (!text) return true;
-    const submissionClaim = this.runtime.composer.input.claimTextSubmission(text);
+    const submissionClaim = await this.runtime.composer.input.claimTextSubmission(text);
     if (!submissionClaim) return false;
     return this.runtime.turn.submissionCommands.sendTurnText({ preparedInput: { text, input: codexTextInput(text) }, submissionClaim });
   }
 
   private async cancelForkDraft(): Promise<void> {
     const state = this.state;
-    const panel = state.panelThread;
-    if (
-      panel.kind !== "fork-draft" ||
-      panel.operation ||
-      state.pendingSubmission ||
-      state.composer.attachmentSavePending ||
-      this.runtime.composer.input.isSubmissionPreparing()
-    )
-      return;
+    const draft = forkDraft(state);
+    const cancel = { type: "panel.cancellation-started", revision: state.context.panelTargetRevision } as const;
+    if (!draft || !state.can(cancel)) return;
     const target = capturePanelTargetLease(state);
     const isCurrent = () => !this.closing && panelTargetLeaseIsCurrent(this.state, target);
-    this.stateStore.dispatch({ type: "panel/fork-operation-set", revision: target.revision, operation: "cancelling" });
+    const receipt = sessionReply(false);
+    this.sessionActor.send({
+      ...cancel,
+      onAccepted: receipt.resolve,
+    });
+    if (!(await receipt.afterDispatch((accepted) => accepted)) || !isCurrent()) return;
     try {
-      if (state.composer.draft !== (panel.draft.initialPrompt ?? "") && !(await confirmForkDiscard(this.environment.obsidian.app))) return;
-      if (!isCurrent() || this.state.composer.draft !== state.composer.draft || this.state.composer.attachmentSavePending) return;
+      if (state.context.composer.draft !== (draft.initialPrompt ?? "") && !(await confirmForkDiscard(this.environment.obsidian.app)))
+        return;
+      if (
+        !isCurrent() ||
+        this.state.context.composer.draft !== state.context.composer.draft ||
+        this.state.context.composer.attachmentSavePending
+      )
+        return;
       const returned = await this.environment.plugin.workspace.returnFromForkDraft(
-        panel.draft.sourceThreadId,
+        draft.sourceThreadId,
         this.environment.obsidian.viewId,
         isCurrent,
       );
@@ -157,7 +162,7 @@ export class ChatPanelSession implements ChatPanelHandle {
       if (isCurrent()) new Notice(`Could not return to the source thread: ${errorMessage(error)}`);
     } finally {
       if (isCurrent()) {
-        this.stateStore.dispatch({ type: "panel/fork-operation-set", revision: target.revision });
+        this.sessionActor.send({ type: "panel.operation-finished", revision: target.revision });
         this.focusComposer();
       }
     }
@@ -225,7 +230,11 @@ export class ChatPanelSession implements ChatPanelHandle {
         this.notifyPanelActivityChanged();
       }, 0);
     } finally {
-      await disposal;
+      try {
+        await disposal;
+      } finally {
+        this.sessionActor.stop();
+      }
     }
   }
 
@@ -241,17 +250,17 @@ export class ChatPanelSession implements ChatPanelHandle {
     await this.runtime.commands.startNewThread(options);
   }
 
-  private get state(): ChatState {
-    return this.stateStore.getState();
+  private get state(): ChatSessionSnapshot {
+    return this.sessionActor.getSnapshot();
   }
 
   private mountOrRepairShell(): void {
     const root = this.environment.view.panelRoot();
     if (!root) return;
     renderChatPanelShell(root, {
-      stateStore: this.stateStore,
+      sessionActor: this.sessionActor,
       setNewConversationEphemeral: (ephemeral) => {
-        this.stateStore.dispatch({ type: "panel/ephemeral-choice-set", ephemeral });
+        this.sessionActor.send({ type: "panel.ephemeral-choice-set", ephemeral });
       },
       metadata: this.runtime.sharedResources,
       toolInventoryQueries: this.environment.plugin.toolInventoryQueries,
@@ -299,12 +308,15 @@ export class ChatPanelSession implements ChatPanelHandle {
   private observePanelActivity(): void {
     this.unsubscribePanelActivity?.();
     this.observedPanelActivity = panelActivity(this.state);
-    this.unsubscribePanelActivity = this.stateStore.subscribe(() => {
+    const subscription = this.sessionActor.subscribe(() => {
       const next = panelActivity(this.state);
       if (panelActivityEquals(this.observedPanelActivity, next)) return;
       this.observedPanelActivity = next;
       this.notifyPanelActivityChanged();
     });
+    this.unsubscribePanelActivity = () => {
+      subscription.unsubscribe();
+    };
     this.notifyPanelActivityChanged();
   }
 
@@ -334,7 +346,7 @@ export class ChatPanelSession implements ChatPanelHandle {
   private createSessionRuntime(): ReturnType<typeof createChatPanelSessionRuntime> {
     return createChatPanelSessionRuntime({
       environment: this.environment,
-      stateStore: this.stateStore,
+      sessionActor: this.sessionActor,
       appServerWarmup: this.appServerWarmup,
       threadStreamScrollBinding: this.threadStreamScrollBinding,
       getClosing: () => this.closing,
@@ -353,12 +365,12 @@ interface PanelActivity {
   readonly unread: boolean;
 }
 
-function panelActivity(state: ChatState): PanelActivity {
+function panelActivity(state: ChatSessionSnapshot): PanelActivity {
   return {
     threadId: panelThreadId(state),
-    turnBusy: chatTurnBusy(state.activeTurn),
-    unread: state.threadReadReceipt?.unread ?? false,
-    pending: hasPendingRequests(pendingRequestCountsFromQueues(state.requests)),
+    turnBusy: chatTurnBusy(state.context.activeTurn),
+    unread: state.context.threadReadReceipt?.unread ?? false,
+    pending: hasPendingRequests(pendingRequestCountsFromQueues(state.context.requests)),
   };
 }
 

@@ -1,5 +1,11 @@
 import type { ComposerInputSnapshot } from "../composer/input-snapshot";
-import { type ChatState, capturePanelTargetLease, type PanelTargetLease, panelTargetLeaseIsCurrent, panelThreadId } from "../state/model";
+import {
+  type ChatSessionSnapshot,
+  capturePanelTargetLease,
+  type PanelTargetLease,
+  panelTargetLeaseIsCurrent,
+  panelThreadId,
+} from "../state/model";
 
 export interface ComposerSubmissionAdoption {
   readonly isCurrent: () => boolean;
@@ -22,7 +28,7 @@ export class SubmissionInput implements ComposerSubmissionClaim {
   constructor(
     readonly text: string,
     readonly inputSnapshot: ComposerInputSnapshot,
-    private readonly state: () => ChatState,
+    private readonly state: () => ChatSessionSnapshot,
     private readonly finish: (outcome: "accepted" | "failed" | "discarded", replacementDraft?: string) => void,
   ) {
     this.panelTarget = capturePanelTargetLease(state());

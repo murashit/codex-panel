@@ -11,8 +11,8 @@ import type { PendingRequests } from "../../application/pending-requests/control
 import type { ChatRuntimeSettingsCommands } from "../../application/runtime/settings-commands";
 import type { ChatRuntimeSharedResources } from "../../application/runtime/snapshot";
 import { executePanelSlashCommand, type PanelSlashCommandHost } from "../../application/slash-commands/execute";
+import type { ChatSessionActor } from "../../application/state/actor";
 import { activeThreadId } from "../../application/state/model";
-import type { ChatStateStore } from "../../application/state/store";
 import { type ComposerSubmitCommandHost, submitComposer } from "../../application/submission/composer-submit-command";
 import { implementPlan, type PlanImplementationHost } from "../../application/submission/plan-implementation";
 import { createTurnSubmissionCommand, type TurnSubmissionRequest } from "../../application/submission/turn-submission-command";
@@ -37,7 +37,7 @@ interface SessionTurnStatus {
 
 interface SessionTurnHost {
   environment: ChatPanelEnvironment;
-  stateStore: ChatStateStore;
+  sessionActor: ChatSessionActor;
   threadStreamScrollBinding: {
     showLatest(): void;
   };
@@ -96,7 +96,7 @@ export function createSessionTurn(host: SessionTurnHost, input: SessionTurnInput
     sharedResources,
   } = input;
   const pendingRequests = createPendingRequestActions({
-    stateStore: host.stateStore,
+    sessionActor: host.sessionActor,
     requests: requestController,
     composerHasFocus: () => composerController.hasFocus(),
     focusComposer: () => {
@@ -120,7 +120,7 @@ export function createSessionTurn(host: SessionTurnHost, input: SessionTurnInput
         new Notice(message);
       },
     },
-    stateStore: host.stateStore,
+    sessionActor: host.sessionActor,
     localItemIds,
     turnPort: appServer.turn,
     ensureConnected,
@@ -131,7 +131,7 @@ export function createSessionTurn(host: SessionTurnHost, input: SessionTurnInput
     addSystemMessage: status.addSystemMessage,
   });
   const slashCommandHost: PanelSlashCommandHost = {
-    stateStore: host.stateStore,
+    sessionActor: host.sessionActor,
     connectionAvailable: () => appServer.connectionAvailable(),
     listedThreads: () => host.environment.plugin.threadCatalog.activeThreadsSnapshot() ?? [],
     referThread,
@@ -153,7 +153,7 @@ export function createSessionTurn(host: SessionTurnHost, input: SessionTurnInput
     openSideChat: async (threadId, message) => {
       const source = host.environment.plugin.threadCatalog.activeThreadsSnapshot()?.find((thread) => thread.id === threadId);
       await host.environment.plugin.workspace.openForkDraft(
-        sideChatDraft(threadId, source?.name ?? source?.preview ?? null, host.stateStore.getState().runtime),
+        sideChatDraft(threadId, source?.name ?? source?.preview ?? null, host.sessionActor.getSnapshot().context.runtime),
         message,
       );
     },
@@ -165,7 +165,7 @@ export function createSessionTurn(host: SessionTurnHost, input: SessionTurnInput
     permissionDetails: runtimeProjection.permissionDetails,
     connectionDiagnosticDetails: runtimeProjection.connectionDiagnosticDetails,
     toolInventoryDetails: async () => {
-      const threadId = activeThreadId(host.stateStore.getState());
+      const threadId = activeThreadId(host.sessionActor.getSnapshot());
       await sharedResources.ensureToolInventory(threadId);
       return runtimeProjection.toolInventoryDetails();
     },
@@ -173,7 +173,7 @@ export function createSessionTurn(host: SessionTurnHost, input: SessionTurnInput
     effortStatusDetails: runtimeProjection.effortStatusDetails,
   };
   const planImplementationHost: PlanImplementationHost = {
-    stateStore: host.stateStore,
+    sessionActor: host.sessionActor,
     ensureConnected,
     claimSubmission: (text) => composerInput.claimTextSubmission(text, { restoreOnFailure: false }),
     sendTurnText: async (claim) => {
@@ -187,7 +187,7 @@ export function createSessionTurn(host: SessionTurnHost, input: SessionTurnInput
     },
   };
   const composerSubmitHost: ComposerSubmitCommandHost = {
-    stateStore: host.stateStore,
+    sessionActor: host.sessionActor,
     localItemIds,
     ensureRestoredThreadLoaded: threadLifecycle.ensureRestoredThreadLoaded,
     composer: composerInput,

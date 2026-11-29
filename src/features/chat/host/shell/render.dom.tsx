@@ -6,8 +6,8 @@ import { unmountUiRoot } from "../../../../shared/ui/preact-root.dom";
 import { renderObsidianUiRoot } from "../../../../shared/ui/preact-root.obsidian";
 import type { ThreadCatalogPaginatedActiveReader } from "../../../threads/catalog/thread-catalog";
 import { activePanelOperationDecision } from "../../application/panel-operation-policy";
-import { activeThreadId, type ChatState } from "../../application/state/model";
-import type { ChatStateSource } from "../../application/state/store";
+import type { ChatSessionSource } from "../../application/state/actor";
+import { activeThreadId, activeThreadState, type ChatSessionSnapshot } from "../../application/state/model";
 import { ComposerShell } from "../../ui/composer/composer";
 import { GoalPanel } from "../../ui/goal/goal";
 import { ConversationHeader } from "../../ui/header/header";
@@ -60,7 +60,7 @@ export interface ChatPanelShellParts {
 }
 
 interface ChatPanelShellProps {
-  stateStore: ChatStateSource;
+  sessionActor: ChatSessionSource;
   setNewConversationEphemeral: (ephemeral: boolean) => void;
   metadata: ChatMetadataSource;
   toolInventoryQueries: ChatToolInventoryDisplayQueries;
@@ -92,7 +92,7 @@ export function unmountChatPanelShell(container: HTMLElement | null): void {
 }
 
 function ChatPanelShell({
-  stateStore,
+  sessionActor,
   setNewConversationEphemeral,
   metadata,
   toolInventoryQueries,
@@ -107,7 +107,7 @@ function ChatPanelShell({
       {showToolbar ? (
         <div key="toolbar" className="codex-panel__toolbar">
           <ChatPanelToolbarRegion
-            stateStore={stateStore}
+            sessionActor={sessionActor}
             metadata={metadata}
             toolInventoryQueries={toolInventoryQueries}
             threadCatalog={threadCatalog}
@@ -120,7 +120,7 @@ function ChatPanelShell({
       <div key="body" className="codex-panel__body">
         <div className="codex-panel__region codex-panel__region--heading">
           <ChatPanelIdentityRegion
-            stateStore={stateStore}
+            sessionActor={sessionActor}
             setNewConversationEphemeral={setNewConversationEphemeral}
             threadCatalog={threadCatalog}
             archiveBlockedThreadIds={archiveBlockedThreadIds}
@@ -129,17 +129,17 @@ function ChatPanelShell({
             showToolbar={showToolbar}
           />
           <div className="codex-panel__region--goal">
-            <ChatPanelGoalRegion stateStore={stateStore} threadGoalQueries={threadGoalQueries} dependencies={parts.goal} />
+            <ChatPanelGoalRegion sessionActor={sessionActor} threadGoalQueries={threadGoalQueries} dependencies={parts.goal} />
           </div>
         </div>
         <ChatPanelThreadStreamRegion
           toolInventoryQueries={toolInventoryQueries}
-          stateStore={stateStore}
+          sessionActor={sessionActor}
           dependencies={parts.threadStream}
         />
         <div className="codex-panel__region codex-panel__region--composer">
           <ChatPanelComposerRegion
-            stateStore={stateStore}
+            sessionActor={sessionActor}
             metadata={metadata}
             presenter={parts.composer.presenter}
             actions={parts.composer.actions}
@@ -151,36 +151,36 @@ function ChatPanelShell({
 }
 
 function ChatPanelIdentityRegion({
-  stateStore,
+  sessionActor,
   setNewConversationEphemeral,
   threadCatalog,
   dependencies,
   archiveBlockedThreadIds,
   actions,
   showToolbar,
-}: Pick<ChatPanelShellProps, "stateStore" | "setNewConversationEphemeral" | "threadCatalog" | "showToolbar"> & {
+}: Pick<ChatPanelShellProps, "sessionActor" | "setNewConversationEphemeral" | "threadCatalog" | "showToolbar"> & {
   dependencies: ChatPanelToolbarDependencies;
   archiveBlockedThreadIds: ReadonlySet<string>;
   actions: ToolbarActions;
 }): UiNode {
   const resource = useActiveThreadsResource(threadCatalog);
   const selector = useMemo(
-    () => (state: ChatState) => {
+    () => (state: ChatSessionSnapshot) => {
+      const active = activeThreadState(state);
       const identity = conversationIdentity(state, resource.threads);
       return {
         ...identity,
-        selectable: state.panelThread.kind === "empty",
-        disabled: state.panelThread.kind === "empty" && state.panelThread.operation !== undefined,
-        active:
-          state.panelThread.kind === "active" && state.panelThread.thread.lifetime?.kind === "persistent" ? state.panelThread.thread : null,
-        rename: state.ui.rename,
-        historyOpen: showToolbar && state.ui.toolbarPanel === "history",
-        archiveConfirmThreadId: state.ui.archiveConfirmThreadId,
+        selectable: state.matches("empty"),
+        disabled: state.matches({ empty: "creating" }),
+        active: active?.lifetime?.kind === "persistent" ? active : null,
+        rename: state.context.ui.rename,
+        historyOpen: showToolbar && state.context.ui.toolbarPanel === "history",
+        archiveConfirmThreadId: state.context.ui.archiveConfirmThreadId,
       };
     },
     [resource.threads, showToolbar],
   );
-  const model = useChatSelector(stateStore, selector);
+  const model = useChatSelector(sessionActor, selector);
   const thread = model.active ? resource.threads.find((item) => item.id === model.active?.id) : undefined;
   const row =
     thread && !thread.ephemeral && !thread.archived
@@ -224,7 +224,7 @@ function ChatPanelIdentityRegion({
 }
 
 function ChatPanelToolbarRegion({
-  stateStore,
+  sessionActor,
   metadata,
   toolInventoryQueries,
   threadCatalog,
@@ -232,7 +232,7 @@ function ChatPanelToolbarRegion({
   archiveBlockedThreadIds,
   actions,
 }: {
-  stateStore: ChatStateSource;
+  sessionActor: ChatSessionSource;
   metadata: ChatMetadataSource;
   toolInventoryQueries: ChatToolInventoryDisplayQueries;
   threadCatalog: ThreadCatalogPaginatedActiveReader;
@@ -246,14 +246,14 @@ function ChatPanelToolbarRegion({
   const skills = useSkillsResource(metadata);
   const permissionProfilesProbe = usePermissionProfilesProbe(metadata);
   const rateLimits = useRateLimitsResource(metadata);
-  const { threadId, enabled: toolInventoryEnabled } = useChatSelector(stateStore, selectToolInventoryKey);
+  const { threadId, enabled: toolInventoryEnabled } = useChatSelector(sessionActor, selectToolInventoryKey);
   const toolInventory = useToolInventoryResource(toolInventoryQueries, threadId, toolInventoryEnabled);
   const metadataDiagnostics = useMemo(
     () => metadataDiagnosticsFromResources({ models, skills, permissionProfilesProbe, rateLimits }),
     [models, skills, permissionProfilesProbe, rateLimits],
   );
   const selector = useMemo(
-    () => (state: ChatState) =>
+    () => (state: ChatSessionSnapshot) =>
       selectChatPanelToolbar(state, {
         activeThreads,
         runtimeConfig,
@@ -265,30 +265,30 @@ function ChatPanelToolbarRegion({
       }),
     [activeThreads, runtimeConfig, models, skills, rateLimits, metadataDiagnostics, toolInventory],
   );
-  const model = useChatSelector(stateStore, selector);
+  const model = useChatSelector(sessionActor, selector);
   return <Toolbar model={projectChatPanelToolbar(model, dependencies, Date.now(), archiveBlockedThreadIds)} actions={actions} />;
 }
 
-function selectToolInventoryKey(state: ChatState): { threadId: string | null; enabled: boolean } {
+function selectToolInventoryKey(state: ChatSessionSnapshot): { threadId: string | null; enabled: boolean } {
   return {
     threadId: activeThreadId(state),
-    enabled: state.connection.phase.kind === "connected" && state.ui.toolbarPanel === "status-panel",
+    enabled: state.context.connection.phase.kind === "connected" && state.context.ui.toolbarPanel === "status-panel",
   };
 }
 
 function ChatPanelGoalRegion({
-  stateStore,
+  sessionActor,
   threadGoalQueries,
   dependencies,
 }: {
-  stateStore: ChatStateSource;
+  sessionActor: ChatSessionSource;
   threadGoalQueries: ChatThreadGoalQueries;
   dependencies: ChatPanelGoalDependencies;
 }): UiNode {
-  const { threadId, enabled } = useChatSelector(stateStore, selectThreadGoalKey);
+  const { threadId, enabled } = useChatSelector(sessionActor, selectThreadGoalKey);
   const goalResource = useThreadGoalResource(threadGoalQueries, threadId, enabled);
-  const selector = useMemo(() => (state: ChatState) => selectChatPanelGoal(state, goalResource.goal), [goalResource.goal]);
-  const model = useChatSelector(stateStore, selector);
+  const selector = useMemo(() => (state: ChatSessionSnapshot) => selectChatPanelGoal(state, goalResource.goal), [goalResource.goal]);
+  const model = useChatSelector(sessionActor, selector);
   return (
     <>
       {goalResource.error ? <div className="codex-panel__goal-load-error">Could not load thread goal: {goalResource.error}</div> : null}
@@ -297,23 +297,23 @@ function ChatPanelGoalRegion({
   );
 }
 
-function selectThreadGoalKey(state: ChatState): { threadId: string | null; enabled: boolean } {
+function selectThreadGoalKey(state: ChatSessionSnapshot): { threadId: string | null; enabled: boolean } {
   return {
     threadId: activeThreadId(state),
-    enabled: state.connection.phase.kind === "connected" && activePanelOperationDecision(state, "goal-read").kind === "allowed",
+    enabled: state.context.connection.phase.kind === "connected" && activePanelOperationDecision(state, "goal-read").kind === "allowed",
   };
 }
 
 function ChatPanelThreadStreamRegion({
   toolInventoryQueries,
-  stateStore,
+  sessionActor,
   dependencies,
 }: {
-  stateStore: ChatStateSource;
+  sessionActor: ChatSessionSource;
   dependencies: ChatPanelShellParts["threadStream"];
   toolInventoryQueries: ChatToolInventoryDisplayQueries;
 }): UiNode {
-  const model = useChatSelector(stateStore, selectChatPanelThreadStream);
+  const model = useChatSelector(sessionActor, selectChatPanelThreadStream);
   const registrations = useMcpRegistrations(toolInventoryQueries, model.mcpRegistrationThreadId);
   return useMemo(() => {
     const projection = projectThreadStream(model, dependencies.context, registrations);
@@ -330,12 +330,12 @@ function ChatPanelThreadStreamRegion({
 }
 
 function ChatPanelComposerRegion({
-  stateStore,
+  sessionActor,
   metadata,
   presenter,
   actions,
 }: {
-  stateStore: ChatStateSource;
+  sessionActor: ChatSessionSource;
   metadata: ChatMetadataSource;
   presenter: ChatPanelComposerPresenter;
   actions: ChatPanelComposerActions;
@@ -344,7 +344,7 @@ function ChatPanelComposerRegion({
   const models = useModelsResource(metadata);
   const rateLimits = useRateLimitsResource(metadata);
   const selector = useMemo(
-    () => (state: ChatState) =>
+    () => (state: ChatSessionSnapshot) =>
       selectChatPanelComposer(state, {
         runtimeConfig,
         models: models.value,
@@ -352,7 +352,7 @@ function ChatPanelComposerRegion({
       }),
     [runtimeConfig, models.value, rateLimits.value],
   );
-  const model = useChatSelector(stateStore, selector);
+  const model = useChatSelector(sessionActor, selector);
   return useMemo(() => <ComposerShell {...presenter.renderState(model, actions)} />, [model, presenter, actions]);
 }
 

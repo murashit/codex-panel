@@ -1,187 +1,51 @@
-import type { ThreadStreamItem } from "../../domain/thread-stream/items";
-import type { ChatState } from "../state/model";
-import type { ChatAction } from "../state/reducer";
+import type { ChatSessionEvent } from "../state/events";
+import type { ChatSessionSnapshot } from "../state/model";
 import type { TurnRuntimeFact } from "./runtime-facts";
 import { activeTurnId } from "./turn-state";
 
-export interface TurnRuntimeProjectionOutcome {
-  type: "turn-completed";
-  threadId: string;
-  turnId: string;
-  completedTurnTranscriptSummary: TurnRuntimeFactCompletedTurnTranscriptSummary;
+type Completion = Extract<TurnRuntimeFact, { type: "turn.completed" }>;
+interface TurnRuntimeProjection {
+  events: readonly ChatSessionEvent[];
+  completion?: Completion;
 }
 
-type TurnRuntimeFactCompletedTurnTranscriptSummary = Extract<TurnRuntimeFact, { type: "turnCompleted" }>["completedTurnTranscriptSummary"];
-
-export interface TurnRuntimeProjection {
-  actions: readonly ChatAction[];
-  outcomes: readonly TurnRuntimeProjectionOutcome[];
-}
-
-const EMPTY_PROJECTION: TurnRuntimeProjection = { actions: [], outcomes: [] };
-
-export function projectTurnRuntimeFact(state: ChatState, fact: TurnRuntimeFact): TurnRuntimeProjection {
-  return withCompletedAuthRecoveryCleared(state, fact, runtimeFactProjection(state, fact));
-}
-
-function runtimeFactProjection(state: ChatState, fact: TurnRuntimeFact): TurnRuntimeProjection {
+export function projectTurnRuntimeFact(state: ChatSessionSnapshot, fact: TurnRuntimeFact): TurnRuntimeProjection {
   switch (fact.type) {
-    case "authRecoveryUpdated":
-      return actionProjection({ type: "auth-recovery/updated", turnId: fact.turnId, progress: fact.progress });
-    case "assistantDelta":
-      return actionProjection({
-        type: "thread-stream/assistant-delta-appended",
-        itemId: fact.itemId,
-        turnId: fact.turnId,
-        delta: fact.delta,
-      });
-    case "planDelta":
-      return actionProjection({
-        type: "thread-stream/plan-delta-appended",
-        itemId: fact.itemId,
-        turnId: fact.turnId,
-        delta: fact.delta,
-      });
-    case "textDelta":
-      return actionProjection({
-        type: "thread-stream/item-text-appended",
-        itemId: fact.itemId,
-        turnId: fact.turnId,
-        label: fact.label,
-        delta: fact.delta,
-        kind: fact.kind,
-      });
-    case "toolOutputDelta":
-      return actionProjection({
-        type: "thread-stream/tool-output-appended",
-        itemId: fact.itemId,
-        turnId: fact.turnId,
-        delta: fact.delta,
-        fallbackLabel: fact.fallbackLabel,
-      });
-    case "itemOutputDelta":
-      return actionProjection({
-        type: "thread-stream/item-output-appended",
-        itemId: fact.itemId,
-        turnId: fact.turnId,
-        delta: fact.delta,
-        kind: fact.kind,
-        fallbackText: fact.fallbackText,
-      });
-    case "itemStarted":
-    case "itemContentUpdated":
-    case "hookRunObserved":
-    case "taskProgressUpdated":
-      return actionProjection({ type: "thread-stream/item-upserted", item: fact.item });
-    case "userMessageObserved":
-      return actionProjection({ type: "thread-stream/user-message-observed", item: fact.item });
-    case "itemCompleted":
-      return completedItemProjection(fact.item, fact.turnId);
-    case "autoReviewUpdated":
-      return actionProjection({ type: "thread-stream/item-upserted", item: fact.item });
-    case "turnStarted":
-      return turnStartedProjection(fact);
-    case "turnCompleted":
-      return turnCompletedProjection(state, fact);
-    case "turnDiffUpdated":
-      return actionProjection({ type: "thread-stream/turn-diff-updated", turnId: fact.turnId, diff: fact.diff });
-    case "requestResolved":
-      return actionProjection({ type: "request/resolved", requestId: fact.requestId });
-    case "reviewWarning":
-      return reviewWarningProjection(state, fact.item);
-    case "systemNotice":
-      return actionProjection({ type: "thread-stream/system-item-added", item: fact.item });
+    case "turn.completed":
+      return state.can(fact) ? { events: [fact], completion: fact } : { events: [] };
+    case "turn.started":
+    case "auth-recovery.updated":
+    case "request.resolved":
+      return { events: [fact] };
+    default: {
+      const events = activityEvents(state, fact);
+      if (state.context.activeTurn.authRecovery?.phase === "completed") events.unshift({ type: "auth-recovery.cleared" });
+      return { events };
+    }
   }
 }
 
-function withCompletedAuthRecoveryCleared(
-  state: ChatState,
-  fact: TurnRuntimeFact,
-  projection: TurnRuntimeProjection,
-): TurnRuntimeProjection {
-  if (state.activeTurn.authRecovery?.phase !== "completed" || !turnRuntimeFactAdvancesActivity(fact)) return projection;
-  return {
-    actions: [{ type: "auth-recovery/cleared" }, ...projection.actions],
-    outcomes: projection.outcomes,
-  };
-}
-
-function turnRuntimeFactAdvancesActivity(fact: TurnRuntimeFact): boolean {
+function activityEvents(
+  state: ChatSessionSnapshot,
+  fact: Exclude<TurnRuntimeFact, { type: "turn.completed" | "turn.started" | "auth-recovery.updated" | "request.resolved" }>,
+): ChatSessionEvent[] {
   switch (fact.type) {
-    case "assistantDelta":
-    case "planDelta":
-    case "textDelta":
-    case "toolOutputDelta":
-    case "itemOutputDelta":
     case "itemStarted":
     case "itemContentUpdated":
     case "taskProgressUpdated":
-    case "userMessageObserved":
-    case "itemCompleted":
     case "autoReviewUpdated":
-    case "turnDiffUpdated":
     case "hookRunObserved":
-    case "reviewWarning":
-    case "systemNotice":
-      return true;
-    case "authRecoveryUpdated":
-    case "turnStarted":
-    case "turnCompleted":
-    case "requestResolved":
-      return false;
+      return [{ type: "thread-stream.item-upserted", item: fact.item }];
+    case "itemCompleted": {
+      const events: ChatSessionEvent[] = [{ type: "thread-stream.item-upserted", item: fact.item }];
+      if (fact.item.kind === "reasoning") events.push({ type: "thread-stream.reasoning-completed", turnId: fact.turnId });
+      return events;
+    }
+    case "reviewWarning": {
+      const turnId = activeTurnId(state.context.activeTurn);
+      return [{ type: "thread-stream.item-upserted", item: turnId ? { ...fact.item, turnId } : fact.item }];
+    }
+    default:
+      return [fact];
   }
-}
-
-function turnStartedProjection(fact: Extract<TurnRuntimeFact, { type: "turnStarted" }>): TurnRuntimeProjection {
-  return {
-    actions: [
-      {
-        type: "turn/started",
-        threadId: fact.threadId,
-        turnId: fact.turnId,
-      },
-    ],
-    outcomes: [],
-  };
-}
-
-function turnCompletedProjection(state: ChatState, fact: Extract<TurnRuntimeFact, { type: "turnCompleted" }>): TurnRuntimeProjection {
-  if (activeTurnId(state.activeTurn) !== fact.turnId) return EMPTY_PROJECTION;
-  return {
-    actions: [
-      {
-        type: "turn/completed",
-        turnId: fact.turnId,
-        outcome: fact.outcome,
-        turnItems: fact.completedItems,
-      },
-    ],
-    outcomes: [
-      {
-        type: "turn-completed",
-        threadId: fact.threadId,
-        turnId: fact.turnId,
-        completedTurnTranscriptSummary: fact.completedTurnTranscriptSummary,
-      },
-    ],
-  };
-}
-
-function completedItemProjection(item: ThreadStreamItem, turnId: string): TurnRuntimeProjection {
-  return {
-    actions: [
-      { type: "thread-stream/item-upserted", item },
-      ...(item.kind === "reasoning" ? ([{ type: "thread-stream/reasoning-completed", turnId: turnId }] satisfies ChatAction[]) : []),
-    ],
-    outcomes: [],
-  };
-}
-
-function reviewWarningProjection(state: ChatState, item: ThreadStreamItem): TurnRuntimeProjection {
-  const turnId = activeTurnId(state.activeTurn);
-  return actionProjection({ type: "thread-stream/item-upserted", item: turnId ? { ...item, turnId } : item });
-}
-
-function actionProjection(action: ChatAction): TurnRuntimeProjection {
-  return { actions: [action], outcomes: [] };
 }

@@ -2,12 +2,12 @@
 
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { VIEW_TYPE_CODEX_PANEL } from "../../src/constants";
-import { createChatState } from "../../src/features/chat/application/state/model";
 import type { ForkDraftPreparation } from "../../src/features/chat/application/threads/fork-draft";
 import { sideChatDraft } from "../../src/features/chat/application/threads/fork-draft";
 import { CodexChatView } from "../../src/features/chat/host/view.obsidian";
 import type CodexPanelPlugin from "../../src/main";
 import { WorkspacePanelCoordinator } from "../../src/workspace/panel-coordinator";
+import { sessionFixture } from "../features/chat/support/state";
 import { deferred, eventOrders } from "../support/async";
 import { installObsidianDomShims } from "../support/dom";
 import { chatView, leaf, panelSnapshot, pluginWithLeaves } from "../support/plugin-fixtures";
@@ -555,7 +555,7 @@ describe("WorkspacePanelCoordinator", () => {
                 sourceThreadId: "source",
                 boundary: { kind: "through-turn", turnId: "turn" },
               },
-              runtime: createChatState().runtime,
+              runtime: sessionFixture().context.runtime,
               display: { items: [], turnDiffs: new Map() },
             };
       const coordinator = panels(plugin);

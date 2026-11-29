@@ -3,16 +3,15 @@ import {
   type ChatConnectionCoordinatorHost,
   createChatConnectionCoordinator,
 } from "../../../../../src/features/chat/application/connection/connection-coordinator";
-import { createChatState } from "../../../../../src/features/chat/application/state/model";
-import { createChatStateStore } from "../../../../../src/features/chat/application/state/store";
+import { createChatSessionActor } from "../../../../../src/features/chat/application/state/actor";
 import { deferred, waitForAsyncWork } from "../../../../support/async";
 import { panelThreadFixture } from "../../../../support/panel-thread";
-import { threadActivationFixture } from "../../../../support/thread-activation";
+import { resumedThreadFixture } from "../../support/activation-event";
 
 type ChatConnectionPort = ChatConnectionCoordinatorHost["connection"];
 
 function createCoordinatorHarness({ connected = false, canConnect = true } = {}) {
-  const stateStore = createChatStateStore(createChatState());
+  const sessionActor = createChatSessionActor();
   let isConnected = connected;
   const connect = vi.fn().mockImplementation(async () => {
     isConnected = true;
@@ -26,7 +25,7 @@ function createCoordinatorHarness({ connected = false, canConnect = true } = {})
   const refreshAppServerMetadata = vi.fn().mockResolvedValue(null);
   const refreshToolInventory = vi.fn().mockResolvedValue(undefined);
   const host: ChatConnectionCoordinatorHost = {
-    stateStore,
+    sessionActor,
     connection,
     canConnect: () => canConnect,
     ensureAppServerMetadata,
@@ -52,7 +51,7 @@ function createCoordinatorHarness({ connected = false, canConnect = true } = {})
     setConnected: (value: boolean) => {
       isConnected = value;
     },
-    stateStore,
+    sessionActor,
   };
 }
 
@@ -80,7 +79,7 @@ describe("ChatConnectionCoordinator", () => {
   });
 
   it("starts fresh work after invalidation and ignores the obsolete result", async () => {
-    const { coordinator, connect, setConnected, stateStore } = createCoordinatorHarness();
+    const { coordinator, connect, setConnected, sessionActor } = createCoordinatorHarness();
     const obsolete = deferred<Awaited<ReturnType<ChatConnectionPort["connect"]>>>();
     const current = deferred<Awaited<ReturnType<ChatConnectionPort["connect"]>>>();
     connect.mockImplementationOnce(() => obsolete.promise).mockImplementationOnce(() => current.promise);
@@ -95,18 +94,18 @@ describe("ChatConnectionCoordinator", () => {
     await first;
 
     expect(connect).toHaveBeenCalledTimes(2);
-    expect(stateStore.getState().connection.initializeResponse?.codexHome).toBe("/current");
+    expect(sessionActor.getSnapshot().context.connection.initializeResponse?.codexHome).toBe("/current");
   });
 
   it.each(["metadata", "threads"] as const)("starts independent hydration without waiting for %s", async (resource) => {
-    const { connect, coordinator, ensureAppServerMetadata, host, stateStore } = createCoordinatorHarness();
+    const { connect, coordinator, ensureAppServerMetadata, host, sessionActor } = createCoordinatorHarness();
     const pending = deferred<void>();
     vi.mocked(resource === "metadata" ? ensureAppServerMetadata : host.ensureSharedThreads).mockReturnValueOnce(pending.promise);
 
     await coordinator.ensureConnected();
 
     expect(connect).toHaveBeenCalledOnce();
-    expect(stateStore.getState().connection.initializeResponse).toEqual({
+    expect(sessionActor.getSnapshot().context.connection.initializeResponse).toEqual({
       codexHome: "/codex",
       platformFamily: "unix",
       platformOs: "macos",
@@ -182,7 +181,7 @@ describe("ChatConnectionCoordinator", () => {
     { resource: "ensureAppServerMetadata", owner: "retired", notificationCalls: [] },
     { resource: "ensureSharedThreads", owner: "retired", notificationCalls: [] },
   ] as const)("keeps the connection usable after $resource fails ($owner owner)", async ({ resource, owner, notificationCalls }) => {
-    const { coordinator, host, stateStore } = createCoordinatorHarness();
+    const { coordinator, host, sessionActor } = createCoordinatorHarness();
     const pending = deferred<void>();
     vi.mocked(host[resource]).mockReturnValueOnce(pending.promise);
     const hydration = coordinator.ensureHydrated();
@@ -192,7 +191,7 @@ describe("ChatConnectionCoordinator", () => {
     pending.reject(new Error("unavailable"));
     await hydration;
 
-    expect(stateStore.getState().connection.initializeResponse).toMatchObject({ codexHome: "/codex" });
+    expect(sessionActor.getSnapshot().context.connection.initializeResponse).toMatchObject({ codexHome: "/codex" });
     expect(host.ensureAppServerMetadata).toHaveBeenCalledOnce();
     expect(host.ensureSharedThreads).toHaveBeenCalledOnce();
     expect(host.setStatus).toHaveBeenCalledWith("Connected.", { kind: "connected" });
@@ -221,13 +220,10 @@ describe("ChatConnectionCoordinator", () => {
   });
 
   it("clears disconnected connection state on server exit while keeping last startup metadata", () => {
-    const { coordinator, host, stateStore } = createCoordinatorHarness({ connected: true });
+    const { coordinator, host, sessionActor } = createCoordinatorHarness({ connected: true });
     const initializeResponse = { codexHome: "/codex", platformFamily: "unix", platformOs: "macos", userAgent: "test" } as const;
-    stateStore.dispatch({ type: "connection/initialized", initializeResponse });
-    stateStore.dispatch({
-      ...threadActivationFixture(panelThreadFixture({ id: "thread-1", preview: "Thread 1", name: "Thread 1" })),
-      type: "active-thread/resumed",
-    });
+    sessionActor.send({ type: "connection.initialized", initializeResponse });
+    sessionActor.send(resumedThreadFixture(panelThreadFixture({ id: "thread-1", preview: "Thread 1", name: "Thread 1" })));
 
     coordinator.handleExit();
 
@@ -237,8 +233,9 @@ describe("ChatConnectionCoordinator", () => {
       message: "Codex app-server stopped.",
     });
     expect(host.resetThreadTurnPresence).toHaveBeenCalledWith(false);
-    expect(stateStore.getState()).toMatchObject({
-      panelThread: { kind: "awaiting-resume", threadId: "thread-1", fallbackTitle: "Thread 1" },
+    expect(sessionActor.getSnapshot().matches("awaiting-resume")).toBe(true);
+    expect(sessionActor.getSnapshot().context.panel).toMatchObject({ threadId: "thread-1", fallbackTitle: "Thread 1" });
+    expect(sessionActor.getSnapshot().context).toMatchObject({
       connection: {
         initializeResponse,
       },

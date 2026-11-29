@@ -1,4 +1,6 @@
 import { errorMessage } from "../../../../domain/text/error-message";
+import type { ChatSessionActor } from "../state/actor";
+import type { ThreadResumeActivation } from "../state/model";
 import {
   activeThreadId,
   activeThreadState,
@@ -7,13 +9,11 @@ import {
   panelTargetLeaseIsCurrent,
   panelThreadId,
 } from "../state/model";
-import type { ChatStateStore } from "../state/store";
-import type { ThreadResumeActivation } from "../threads/activation";
 
 const STATUS_RECONNECTING = "Reconnecting...";
 
 export interface ChatReconnectCommandHost {
-  stateStore: ChatStateStore;
+  sessionActor: ChatSessionActor;
   resetConnectionScope: () => void;
   setStatus: (statusText: string, phase?: ChatConnectionPhase) => void;
   ensureConnected: () => Promise<void>;
@@ -41,24 +41,24 @@ export function createReconnectPanelCommand(host: ChatReconnectCommandHost): (op
 }
 
 async function reconnectPanel(host: ChatReconnectCommandHost, options: ReconnectPanelOptions = {}): Promise<boolean> {
-  const currentState = host.stateStore.getState();
+  const currentState = host.sessionActor.getSnapshot();
   const panelTarget = capturePanelTargetLease(currentState);
   const ephemeral = activeThreadState(currentState)?.lifetime?.kind === "ephemeral";
   const threadId = ephemeral ? null : panelThreadId(currentState);
   if (ephemeral) options.beforeTargetReset?.();
-  host.stateStore.dispatch({ type: "ui/panel-set", panel: null });
+  host.sessionActor.send({ type: "ui.panel-set", panel: null });
   host.resetConnectionScope();
-  host.stateStore.dispatch({ type: "connection/scoped-cleared" });
+  host.sessionActor.send({ type: "connection.scoped-cleared" });
   host.setStatus(STATUS_RECONNECTING, { kind: "connecting" });
 
   await host.ensureConnected();
-  if (!host.isConnected() || !panelTargetLeaseIsCurrent(host.stateStore.getState(), panelTarget)) return false;
+  if (!host.isConnected() || !panelTargetLeaseIsCurrent(host.sessionActor.getSnapshot(), panelTarget)) return false;
   if (!threadId) return true;
   try {
     const activation = await host.resumeThread(threadId);
     if (!activation || !(await activation.hydrate())) return false;
-    if (!panelTargetLeaseIsCurrent(host.stateStore.getState(), panelTarget)) return false;
-    return activeThreadId(host.stateStore.getState()) === threadId;
+    if (!panelTargetLeaseIsCurrent(host.sessionActor.getSnapshot(), panelTarget)) return false;
+    return activeThreadId(host.sessionActor.getSnapshot()) === threadId;
   } catch (error) {
     host.addSystemMessage(errorMessage(error));
     return false;

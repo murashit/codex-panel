@@ -1,13 +1,3 @@
-import {
-  appServerQueriesFixture,
-  disconnectedChatLeaseFixture,
-  threadCatalogPublicationFixture,
-  threadGoalQueriesFixture,
-  threadTitlePortFixture,
-  toolInventoryQueriesFixture,
-  workspacePanelsFixture,
-} from "../features/chat/support/host-contracts";
-import { chatMetadataCacheFixture, chatVaultFixture, chatWorkspaceFixture } from "./chat-obsidian";
 // @vitest-environment jsdom
 
 import { FileSystemAdapter } from "obsidian";
@@ -20,7 +10,17 @@ import type { CodexChatView } from "../../src/features/chat/host/view.obsidian";
 import type CodexPanelPlugin from "../../src/main";
 import { type CodexPanelSettings, DEFAULT_SETTINGS } from "../../src/settings/preferences";
 import { createKeyedOperationCoordinator } from "../../src/shared/async/keyed-operation-coordinator";
+import {
+  appServerQueriesFixture,
+  disconnectedChatLeaseFixture,
+  threadCatalogPublicationFixture,
+  threadGoalQueriesFixture,
+  threadTitlePortFixture,
+  toolInventoryQueriesFixture,
+  workspacePanelsFixture,
+} from "../features/chat/support/host-contracts";
 import { chatPanelSettingsAccess } from "../features/chat/support/settings";
+import { chatMetadataCacheFixture, chatVaultFixture, chatWorkspaceFixture } from "./chat-obsidian";
 import { panelThreadFixture } from "./panel-thread";
 import { observeNoThreadActivity, threadMutationCommandsMock } from "./thread-mutations";
 

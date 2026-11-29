@@ -3,9 +3,9 @@ import type { ServerNotification, ServerRequest } from "../../../../../src/app-s
 import { planChatInboundNotification } from "../../../../../src/features/chat/app-server/inbound/notification-plan";
 import { routeServerNotification } from "../../../../../src/features/chat/app-server/inbound/notification-routing";
 import { routeServerRequest } from "../../../../../src/features/chat/app-server/inbound/server-request-routing";
-import { chatReducer } from "../../../../../src/features/chat/application/state/reducer";
+import { restoredTurn } from "../../../../../src/features/chat/application/turns/turn-state";
 import { appServerAgentMessageFixture, appServerTurnFixture, appServerUserMessageFixture } from "../../../../support/app-server-records";
-import { chatStateFixture, chatStateWith } from "../../support/state";
+import { sessionFixture, transitionSession, withSessionPatch } from "../../support/state";
 
 const activeScope = { activeThreadId: "thread-active", activeTurnId: "turn-active" };
 type RouteScope = Parameters<typeof routeServerNotification>[1];
@@ -44,9 +44,8 @@ describe("chat inbound routing", () => {
     { kind: "ephemeral", mode: "ordinary" },
     { kind: "ephemeral", mode: "side-chat", sourceThreadId: "parent", sourceThreadTitle: null },
   ] as const)("does not schedule automatic naming for $mode conversations", (lifetime) => {
-    let state = chatStateFixture();
-    state = chatStateWith(state, { activeThread: { id: "thread-active", lifetime } });
-    state = chatStateWith(state, { activeTurn: { lifecycle: { kind: "running", turnId: "turn-active" } } });
+    let state = sessionFixture({ activeThread: { id: "thread-active", lifetime } });
+    state = withSessionPatch(state, { activeTurn: { lifecycle: restoredTurn("turn-active") } });
 
     const plan = planChatInboundNotification(state, turnCompletedNotification(), (prefix) => `${prefix}-1`);
 
@@ -122,7 +121,7 @@ describe("chat inbound routing", () => {
   });
 
   it("keeps scoped running-turn content out of an empty panel", () => {
-    const emptyState = chatStateFixture();
+    const emptyState = sessionFixture();
     const notification = {
       method: "turn/plan/updated",
       params: {
@@ -201,10 +200,9 @@ describe("chat inbound routing", () => {
       params: { threadId: "thread-active", turnId: "turn-active" },
     } as unknown as ServerNotification,
   ])("leaves chat state and follow-up effects unchanged for unused $method notifications", (notification) => {
-    let state = chatStateFixture();
-    state = chatStateWith(state, { activeThread: { id: "thread-active" } });
-    state = chatStateWith(state, { activeTurn: { lifecycle: { kind: "running", turnId: "turn-active" } } });
-    state = chatReducer(state, { type: "subagent-activity/tracked", threadId: "thread-child", parentTurnId: "turn-active" });
+    let state = sessionFixture({ activeThread: { id: "thread-active" } });
+    state = withSessionPatch(state, { activeTurn: { lifecycle: restoredTurn("turn-active") } });
+    state = transitionSession(state, { type: "subagent-activity.tracked", threadId: "thread-child", parentTurnId: "turn-active" });
 
     expect(planChatInboundNotification(state, notification, (prefix) => `${prefix}-1`)).toEqual({ actions: [], effects: [] });
   });

@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+
 import { describe, expect, it, vi } from "vitest";
 import type { ModelMetadata } from "../../../../../src/domain/runtime/catalog";
 import {
@@ -7,9 +8,9 @@ import {
   type RuntimeSettingsPort,
   type RuntimeSettingsUpdateResult,
 } from "../../../../../src/features/chat/application/runtime/settings-commands";
-import { runtimeSnapshotForChatState } from "../../../../../src/features/chat/application/runtime/snapshot";
-import { activeThreadId, type ChatState } from "../../../../../src/features/chat/application/state/model";
-import { createChatStateStore } from "../../../../../src/features/chat/application/state/store";
+import { runtimeSnapshotForSession } from "../../../../../src/features/chat/application/runtime/snapshot";
+import { createChatSessionActor } from "../../../../../src/features/chat/application/state/actor";
+import { activeThreadId, type ChatSessionSnapshot } from "../../../../../src/features/chat/application/state/model";
 import { sideChatDraft } from "../../../../../src/features/chat/application/threads/fork-draft";
 import {
   resetRuntimeIntentToConfig,
@@ -20,13 +21,13 @@ import { deferred } from "../../../../support/async";
 import { modelMetadataFixture } from "../../../../support/model-metadata";
 import { panelThreadFixture } from "../../../../support/panel-thread";
 import { runtimeConfigFixture } from "../../../../support/runtime-config";
-import { threadActivationFixture } from "../../../../support/thread-activation";
-import { chatStateFixture, chatStateWith } from "../../support/state";
+import { resumedThreadFixture } from "../../support/activation-event";
+import { sessionFixture, withSessionFixture, withSessionPatch } from "../../support/state";
 
 describe("createChatRuntimeSettingsCommands", () => {
   it("does not publish Fast intent or send settings for an unsupported model", async () => {
-    const store = createChatStateStore(
-      chatStateWith(chatStateFixture(), {
+    const store = createChatSessionActor(
+      sessionFixture({
         activeThread: { id: "thread" },
         runtime: { active: { model: "no-fast", serviceTier: null } },
       }),
@@ -41,13 +42,13 @@ describe("createChatRuntimeSettingsCommands", () => {
     await commands.toggleFastMode();
 
     expect(port.updateThreadSettings).not.toHaveBeenCalled();
-    expect(store.getState().runtime.pending.fastMode).toEqual({ kind: "unchanged" });
-    expect(store.getState().runtime.active.serviceTier).toBeNull();
+    expect(store.getSnapshot().context.runtime.pending.fastMode).toEqual({ kind: "unchanged" });
+    expect(store.getSnapshot().context.runtime.active.serviceTier).toBeNull();
     expect(messages).toEqual([expect.stringContaining("unavailable")]);
   });
 
   it("does not confirm a notification superseded before its acknowledgement", async () => {
-    const store = createChatStateStore(chatStateWith(chatStateFixture(), { activeThread: { id: "thread" } }));
+    const store = createChatSessionActor(sessionFixture({ activeThread: { id: "thread" } }));
     const ack = deferred<RuntimeSettingsUpdateResult>();
     const port = settingsPortFixture({ updateThreadSettings: vi.fn().mockReturnValue(ack.promise) });
     const commands = runtimeCommandsFixture(store, port, []);
@@ -57,12 +58,12 @@ describe("createChatRuntimeSettingsCommands", () => {
     applySettingsNotification(store, { approvalsReviewer: "user" });
     ack.resolve({ kind: "accepted" });
     await update;
-    expect(store.getState().runtime.active.approvalsReviewer).toBe("user");
-    expect(store.getState().runtime.pending.approvalsReviewer).toEqual({ kind: "set", value: "auto_review" });
+    expect(store.getSnapshot().context.runtime.active.approvalsReviewer).toBe("user");
+    expect(store.getSnapshot().context.runtime.pending.approvalsReviewer).toEqual({ kind: "set", value: "auto_review" });
   });
 
   it("rolls back rejected intent but preserves a newer choice made during the request", async () => {
-    const store = createChatStateStore(chatStateWith(chatStateFixture(), { activeThread: { id: "thread" } }));
+    const store = createChatSessionActor(sessionFixture({ activeThread: { id: "thread" } }));
     applySettingsNotification(store, { approvalsReviewer: "user" });
     const first = deferred<RuntimeSettingsUpdateResult>();
     const port = settingsPortFixture({
@@ -75,31 +76,31 @@ describe("createChatRuntimeSettingsCommands", () => {
     first.resolve({ kind: "rejected", message: "Reviewer is not allowed." });
     await Promise.all([enabling, disabling]);
     expect(port.updateThreadSettings).toHaveBeenNthCalledWith(2, "thread", { approvalsReviewer: "user" });
-    expect(store.getState().runtime.pending.approvalsReviewer.kind).toBe("unchanged");
+    expect(store.getSnapshot().context.runtime.pending.approvalsReviewer.kind).toBe("unchanged");
   });
 
   it("uses an accepted same-value update before sending without a notification", async () => {
-    const store = createChatStateStore(chatStateWith(chatStateFixture(), { activeThread: { id: "thread" } }));
+    const store = createChatSessionActor(sessionFixture({ activeThread: { id: "thread" } }));
     applySettingsNotification(store, { approvalsReviewer: "user" });
-    store.dispatch({ type: "runtime/pending-intent-patched", patch: { approvalsReviewer: setRuntimeIntentValue("user") } });
+    store.send({ type: "runtime.pending-intent-patched", patch: { approvalsReviewer: setRuntimeIntentValue("user") } });
     const port = settingsPortFixture();
     const commands = runtimeCommandsFixture(store, port, []);
     await expect(commands.applyPendingThreadSettings()).resolves.toBe(true);
     expect(port.updateThreadSettings).toHaveBeenCalledWith("thread", { approvalsReviewer: "user" });
-    expect(store.getState().runtime.active.approvalsReviewer).toBe("user");
-    expect(store.getState().runtime.pending.approvalsReviewer.kind).toBe("unchanged");
+    expect(store.getSnapshot().context.runtime.active.approvalsReviewer).toBe("user");
+    expect(store.getSnapshot().context.runtime.pending.approvalsReviewer.kind).toBe("unchanged");
   });
 
-  it.each(["panel/disposed", "connection/scoped-cleared", "connection/status-set"] as const)(
+  it.each(["panel.disposed", "connection.scoped-cleared", "connection.status-set"] as const)(
     "cancels settings confirmation on %s",
     async (type) => {
-      const store = createChatStateStore(chatStateWith(chatStateFixture(), { activeThread: { id: "thread" } }));
+      const store = createChatSessionActor(sessionFixture({ activeThread: { id: "thread" } }));
       const port = settingsPortFixture();
       const commands = runtimeCommandsFixture(store, port, [], {}, []);
       const request = commands.requestModel("gpt-new");
       await vi.waitFor(() => expect(port.updateThreadSettings).toHaveBeenCalledOnce());
-      store.dispatch(
-        type === "connection/status-set"
+      store.send(
+        type === "connection.status-set"
           ? { type, statusText: "Disconnected", phase: { kind: "disconnected", message: "Disconnected" } }
           : { type },
       );
@@ -108,7 +109,7 @@ describe("createChatRuntimeSettingsCommands", () => {
   );
 
   it("cancels even after notification when acknowledgement is pending and ignores its late failure", async () => {
-    const store = createChatStateStore(chatStateWith(chatStateFixture(), { activeThread: { id: "thread" } }));
+    const store = createChatSessionActor(sessionFixture({ activeThread: { id: "thread" } }));
     const accepted = deferred<RuntimeSettingsUpdateResult>();
     const port = settingsPortFixture({ updateThreadSettings: vi.fn().mockImplementation(() => accepted.promise) });
     const messages: string[] = [];
@@ -116,7 +117,7 @@ describe("createChatRuntimeSettingsCommands", () => {
     const request = commands.requestModel("gpt-new");
     await vi.waitFor(() => expect(port.updateThreadSettings).toHaveBeenCalledOnce());
     applySettingsNotification(store, { model: "gpt-new" });
-    store.dispatch({ type: "panel/disposed" });
+    store.send({ type: "panel.disposed" });
     await expect(request).resolves.toBe(false);
     accepted.reject(new Error("late settings failure"));
     await accepted.promise.catch(() => undefined);
@@ -126,15 +127,15 @@ describe("createChatRuntimeSettingsCommands", () => {
   it("preserves timed-out intent and rejects its late notification while a newer update waits", async () => {
     vi.useFakeTimers();
     try {
-      const store = createChatStateStore(chatStateWith(chatStateFixture(), { activeThread: { id: "thread" } }));
+      const store = createChatSessionActor(sessionFixture({ activeThread: { id: "thread" } }));
       const port = settingsPortFixture();
       const messages: string[] = [];
       const commands = runtimeCommandsFixture(store, port, messages);
       const old = commands.requestModel("model-B");
       await vi.advanceTimersByTimeAsync(10_000);
       await expect(old).resolves.toBe(false);
-      expect(store.getState().runtime.active.model).toBeNull();
-      expect(store.getState().runtime.pending.model).toEqual({ kind: "set", value: "model-B" });
+      expect(store.getSnapshot().context.runtime.active.model).toBeNull();
+      expect(store.getSnapshot().context.runtime.pending.model).toEqual({ kind: "set", value: "model-B" });
       expect(vi.getTimerCount()).toBe(0);
 
       let resolved = false;
@@ -147,12 +148,12 @@ describe("createChatRuntimeSettingsCommands", () => {
       applySettingsNotification(store, { model: "model-B" });
       await vi.advanceTimersByTimeAsync(0);
       expect(resolved).toBe(false);
-      expect(store.getState().runtime.active.model).toBe("model-B");
-      expect(store.getState().runtime.pending.model).toEqual({ kind: "set", value: "model-C" });
+      expect(store.getSnapshot().context.runtime.active.model).toBe("model-B");
+      expect(store.getSnapshot().context.runtime.pending.model).toEqual({ kind: "set", value: "model-C" });
       applySettingsNotification(store, { model: "model-C" });
       await expect(current).resolves.toBe(true);
-      expect(store.getState().runtime.active.model).toBe("model-C");
-      expect(store.getState().runtime.pending.model).toEqual({ kind: "unchanged" });
+      expect(store.getSnapshot().context.runtime.active.model).toBe("model-C");
+      expect(store.getSnapshot().context.runtime.pending.model).toEqual({ kind: "unchanged" });
       expect(port.updateThreadSettings).toHaveBeenCalledTimes(2);
       expect(vi.getTimerCount()).toBe(0);
     } finally {
@@ -161,15 +162,14 @@ describe("createChatRuntimeSettingsCommands", () => {
   });
 
   it.each(["persistent", "ephemeral"] as const)("requests and resets permission profiles in a %s thread", async (kind) => {
-    let state = chatStateFixture();
-    state = chatStateWith(state, {
+    let state = sessionFixture({
       activeThread: {
         id: "thread",
         lifetime:
           kind === "ephemeral" ? { kind, mode: "side-chat" as const, sourceThreadId: "source", sourceThreadTitle: "Source" } : { kind },
       },
     });
-    state = chatStateWith(state, {
+    state = withSessionPatch(state, {
       runtime: {
         active: {
           activePermissionProfile: { id: ":read-only", extends: null },
@@ -177,7 +177,7 @@ describe("createChatRuntimeSettingsCommands", () => {
         },
       },
     });
-    const store = createChatStateStore(state);
+    const store = createChatSessionActor(state);
     const port = settingsPortFixture();
     const messages: string[] = [];
     const commands = runtimeCommandsFixture(
@@ -202,7 +202,7 @@ describe("createChatRuntimeSettingsCommands", () => {
     );
 
     await expect(commands.requestPermissionProfile(":workspace")).resolves.toBe(true);
-    expect(store.getState().runtime.active).toMatchObject({
+    expect(store.getSnapshot().context.runtime.active).toMatchObject({
       activePermissionProfile: { id: ":workspace", extends: null },
       permissionProfileKnown: true,
       sandboxPolicy: null,
@@ -212,15 +212,14 @@ describe("createChatRuntimeSettingsCommands", () => {
 
     expect(port.updateThreadSettings).toHaveBeenNthCalledWith(1, "thread", { permissions: ":workspace" });
     expect(port.updateThreadSettings).toHaveBeenNthCalledWith(2, "thread", { permissions: ":read-only" });
-    expect(store.getState().runtime.pending.permissionProfile).toEqual({ kind: "unchanged" });
-    expect(store.getState().runtime.active.activePermissionProfile).toEqual({ id: ":read-only", extends: null });
-    expect(store.getState().runtime.active.permissionProfileKnown).toBe(true);
+    expect(store.getSnapshot().context.runtime.pending.permissionProfile).toEqual({ kind: "unchanged" });
+    expect(store.getSnapshot().context.runtime.active.activePermissionProfile).toEqual({ id: ":read-only", extends: null });
+    expect(store.getSnapshot().context.runtime.active.permissionProfileKnown).toBe(true);
     expect(messages).toEqual([]);
   });
 
   it("blocks all thread setting changes for subagent threads", async () => {
-    let state = chatStateFixture();
-    state = chatStateWith(state, {
+    const state = sessionFixture({
       activeThread: {
         id: "child",
         provenance: {
@@ -229,7 +228,7 @@ describe("createChatRuntimeSettingsCommands", () => {
         },
       },
     });
-    const store = createChatStateStore(state);
+    const store = createChatSessionActor(state);
     const port = settingsPortFixture();
     const messages: string[] = [];
     const commands = runtimeCommandsFixture(store, port, messages);
@@ -247,7 +246,7 @@ describe("createChatRuntimeSettingsCommands", () => {
   });
 
   it("reserves thread runtime settings when no thread is active", async () => {
-    const store = createChatStateStore(chatStateFixture());
+    const store = createChatSessionActor();
     const port = settingsPortFixture();
     const messages: string[] = [];
     const commands = runtimeCommandsFixture(store, port, messages);
@@ -261,12 +260,12 @@ describe("createChatRuntimeSettingsCommands", () => {
     commands.requestDefaultCollaborationModeForNextTurn();
 
     expect(port.updateThreadSettings).not.toHaveBeenCalled();
-    expect(store.getState().runtime.pending.model).toEqual({ kind: "set", value: "gpt-5.5" });
-    expect(store.getState().runtime.pending.permissionProfile).toEqual({ kind: "set", value: ":workspace" });
-    expect(store.getState().runtime.pending.reasoningEffort).toEqual({ kind: "set", value: "high" });
-    expect(store.getState().runtime.pending.fastMode).toEqual({ kind: "set", value: "enabled" });
-    expect(store.getState().runtime.pending.approvalsReviewer).toEqual({ kind: "set", value: "auto_review" });
-    expect(store.getState().runtime.pending.collaborationMode).toEqual(setCollaborationModeIntent("default"));
+    expect(store.getSnapshot().context.runtime.pending.model).toEqual({ kind: "set", value: "gpt-5.5" });
+    expect(store.getSnapshot().context.runtime.pending.permissionProfile).toEqual({ kind: "set", value: ":workspace" });
+    expect(store.getSnapshot().context.runtime.pending.reasoningEffort).toEqual({ kind: "set", value: "high" });
+    expect(store.getSnapshot().context.runtime.pending.fastMode).toEqual({ kind: "set", value: "enabled" });
+    expect(store.getSnapshot().context.runtime.pending.approvalsReviewer).toEqual({ kind: "set", value: "auto_review" });
+    expect(store.getSnapshot().context.runtime.pending.collaborationMode).toEqual(setCollaborationModeIntent("default"));
     expect(messages).toEqual([
       "Fast mode on for subsequent turns.",
       "Auto-review on for subsequent turns.",
@@ -275,7 +274,7 @@ describe("createChatRuntimeSettingsCommands", () => {
   });
 
   it("rejects an explicit reasoning effort that the selected model does not support", async () => {
-    const store = createChatStateStore(chatStateFixture());
+    const store = createChatSessionActor();
     const port = settingsPortFixture();
     const messages: string[] = [];
     const commands = runtimeCommandsFixture(store, port, messages, {
@@ -285,13 +284,13 @@ describe("createChatRuntimeSettingsCommands", () => {
 
     await expect(commands.requestReasoningEffort("ultra")).resolves.toBe(false);
 
-    expect(store.getState().runtime.pending.reasoningEffort).toEqual({ kind: "unchanged" });
+    expect(store.getSnapshot().context.runtime.pending.reasoningEffort).toEqual({ kind: "unchanged" });
     expect(port.updateThreadSettings).not.toHaveBeenCalled();
     expect(messages).toEqual(["Reasoning effort ultra is unavailable for gpt-5.5. Supported: low, medium."]);
   });
 
   it("normalizes a pending reasoning intent when changing models", async () => {
-    const store = createChatStateStore(chatStateFixture());
+    const store = createChatSessionActor();
     const port = settingsPortFixture();
     const messages: string[] = [];
     const commands = runtimeCommandsFixture(store, port, messages, {
@@ -302,7 +301,7 @@ describe("createChatRuntimeSettingsCommands", () => {
     await expect(commands.requestReasoningEffort("high")).resolves.toBe(true);
     const pendingSnapshots: unknown[] = [];
     store.subscribe(() => {
-      pendingSnapshots.push(store.getState().runtime.pending);
+      pendingSnapshots.push(store.getSnapshot().context.runtime.pending);
     });
     await expect(commands.requestModel("gpt-5.4-mini")).resolves.toBe(true);
 
@@ -312,15 +311,15 @@ describe("createChatRuntimeSettingsCommands", () => {
         model: { kind: "set", value: "gpt-5.4-mini" },
       }),
     ]);
-    expect(store.getState().runtime.pending.reasoningEffort).toEqual({ kind: "set", value: "medium" });
-    expect(store.getState().runtime.pending.model).toEqual({ kind: "set", value: "gpt-5.4-mini" });
+    expect(store.getSnapshot().context.runtime.pending.reasoningEffort).toEqual({ kind: "set", value: "medium" });
+    expect(store.getSnapshot().context.runtime.pending.model).toEqual({ kind: "set", value: "gpt-5.4-mini" });
     expect(port.updateThreadSettings).not.toHaveBeenCalled();
     expect(messages).toEqual([]);
   });
 
   it.each(["request", "reset"] as const)("updates model and normalized effort atomically through %s", async (kind) => {
-    const store = createChatStateStore(
-      chatStateFixture({
+    const store = createChatSessionActor(
+      sessionFixture({
         activeThread: { id: "thread" },
         runtime: { active: { model: "gpt-5.5", reasoningEffort: "high" } },
       }),
@@ -341,21 +340,21 @@ describe("createChatRuntimeSettingsCommands", () => {
     await expect(kind === "request" ? commands.requestModel("gpt-5.4-mini") : commands.resetModelToConfig()).resolves.toBe(true);
 
     expect(port.updateThreadSettings).toHaveBeenCalledWith("thread", { model: "gpt-5.4-mini", effort: "medium" });
-    expect(store.getState().runtime.active.model).toBe("gpt-5.4-mini");
-    expect(store.getState().runtime.active.reasoningEffort).toBe("medium");
-    expect(store.getState().runtime.pending.model).toEqual({ kind: "unchanged" });
-    expect(store.getState().runtime.pending.reasoningEffort).toEqual({ kind: "unchanged" });
+    expect(store.getSnapshot().context.runtime.active.model).toBe("gpt-5.4-mini");
+    expect(store.getSnapshot().context.runtime.active.reasoningEffort).toBe("medium");
+    expect(store.getSnapshot().context.runtime.pending.model).toEqual({ kind: "unchanged" });
+    expect(store.getSnapshot().context.runtime.pending.reasoningEffort).toEqual({ kind: "unchanged" });
     expect(messages).toEqual([]);
   });
 
   it.each([null, "low"] as const)(
     "preserves server effort or pending %s effort when the selected model exposes no reasoning efforts",
     async (pendingEffort) => {
-      let state = chatStateFixture();
-      state = chatStateWith(state, { activeThread: { id: "thread" } });
-      state = chatStateWith(state, { runtime: { active: { model: "gpt-5.5", reasoningEffort: "high" } } });
-      if (pendingEffort) state = chatStateWith(state, { runtime: { pending: { reasoningEffort: setRuntimeIntentValue(pendingEffort) } } });
-      const store = createChatStateStore(state);
+      let state = sessionFixture({ activeThread: { id: "thread" } });
+      state = withSessionPatch(state, { runtime: { active: { model: "gpt-5.5", reasoningEffort: "high" } } });
+      if (pendingEffort)
+        state = withSessionPatch(state, { runtime: { pending: { reasoningEffort: setRuntimeIntentValue(pendingEffort) } } });
+      const store = createChatSessionActor(state);
       const port = settingsPortFixture();
       const commands = runtimeCommandsFixture(
         store,
@@ -381,14 +380,14 @@ describe("createChatRuntimeSettingsCommands", () => {
         model: "non-reasoning-model",
         ...(pendingEffort ? { effort: pendingEffort } : {}),
       });
-      expect(store.getState().runtime.active.model).toBe("non-reasoning-model");
-      expect(store.getState().runtime.active.reasoningEffort).toBe(pendingEffort ?? "high");
+      expect(store.getSnapshot().context.runtime.active.model).toBe("non-reasoning-model");
+      expect(store.getSnapshot().context.runtime.active.reasoningEffort).toBe(pendingEffort ?? "high");
     },
   );
 
   it.each(["fast", "priority"])("confirms rapid Fast toggles with catalog tier %s above configured Fast", async (tier) => {
-    const store = createChatStateStore(
-      chatStateWith(chatStateFixture(), {
+    const store = createChatSessionActor(
+      sessionFixture({
         activeThread: { id: "thread" },
         runtime: { active: { model: "gpt-5.5", serviceTier: "priority", serviceTierKnown: true } },
         ui: { toolbarPanel: "status-panel" },
@@ -403,32 +402,32 @@ describe("createChatRuntimeSettingsCommands", () => {
 
     const disabled = commands.toggleFastMode();
     await vi.waitFor(() => expect(port.updateThreadSettings).toHaveBeenCalledWith("thread", { serviceTier: null }));
-    expect(store.getState().runtime.active.serviceTier).toBe("priority");
-    expect(store.getState().ui.toolbarPanel).toBe("status-panel");
+    expect(store.getSnapshot().context.runtime.active.serviceTier).toBe("priority");
+    expect(store.getSnapshot().context.ui.toolbarPanel).toBe("status-panel");
     const enabled = commands.toggleFastMode();
     expect(port.updateThreadSettings).toHaveBeenCalledOnce();
     applySettingsNotification(store, { serviceTier: "default", serviceTierKnown: true });
     await disabled;
     await vi.waitFor(() => expect(port.updateThreadSettings).toHaveBeenNthCalledWith(2, "thread", { serviceTier: tier }));
-    expect(store.getState().runtime.active.serviceTier).toBe("default");
+    expect(store.getSnapshot().context.runtime.active.serviceTier).toBe("default");
     applySettingsNotification(store, { serviceTier: "priority", serviceTierKnown: true });
     await enabled;
 
-    expect(store.getState().runtime.active.serviceTier).toBe("priority");
-    expect(store.getState().runtime.pending.fastMode).toEqual({ kind: "unchanged" });
-    expect(store.getState().ui.toolbarPanel).toBeNull();
+    expect(store.getSnapshot().context.runtime.active.serviceTier).toBe("priority");
+    expect(store.getSnapshot().context.runtime.pending.fastMode).toEqual({ kind: "unchanged" });
+    expect(store.getSnapshot().context.ui.toolbarPanel).toBeNull();
     const disabledAgain = commands.toggleFastMode();
     await vi.waitFor(() => expect(port.updateThreadSettings).toHaveBeenNthCalledWith(3, "thread", { serviceTier: null }));
     applySettingsNotification(store, { serviceTier: "default", serviceTierKnown: true });
     await disabledAgain;
-    expect(store.getState().runtime.active.serviceTier).toBe("default");
+    expect(store.getSnapshot().context.runtime.active.serviceTier).toBe("default");
     await expect(commands.applyPendingThreadSettings()).resolves.toBe(true);
     expect(port.updateThreadSettings).toHaveBeenCalledTimes(3);
     expect(messages).toEqual(["Fast mode on for subsequent turns.", "Fast mode off for subsequent turns."]);
   });
 
   it("warns without reporting collaboration mode as applied when no effective model is available", async () => {
-    const store = createChatStateStore(chatStateFixture({ activeThread: { id: "thread" } }));
+    const store = createChatSessionActor(sessionFixture({ activeThread: { id: "thread" } }));
     const port = settingsPortFixture();
     const messages: string[] = [];
     const commands = runtimeCommandsFixture(store, port, messages, {
@@ -439,17 +438,16 @@ describe("createChatRuntimeSettingsCommands", () => {
     await expect(commands.setCollaborationMode("plan")).resolves.toBe(true);
 
     expect(port.updateThreadSettings).not.toHaveBeenCalled();
-    expect(store.getState().runtime.pending.collaborationMode).toEqual(setCollaborationModeIntent("plan"));
-    expect(store.getState().runtime.active.collaborationMode).toBeNull();
+    expect(store.getSnapshot().context.runtime.pending.collaborationMode).toEqual(setCollaborationModeIntent("plan"));
+    expect(store.getSnapshot().context.runtime.active.collaborationMode).toBeNull();
     expect(messages).toEqual(["Plan mode is selected, but No effective model is available. Sending without a mode override."]);
   });
 
   it("requests default collaboration mode for the next turn without applying thread settings", () => {
-    let state = chatStateFixture();
-    state = chatStateWith(state, { activeThread: { id: "thread" } });
-    state = chatStateWith(state, { runtime: { active: { collaborationMode: "plan" } } });
-    state = chatStateWith(state, { runtime: { pending: { collaborationMode: setCollaborationModeIntent("plan") } } });
-    const store = createChatStateStore(state);
+    let state = sessionFixture({ activeThread: { id: "thread" } });
+    state = withSessionPatch(state, { runtime: { active: { collaborationMode: "plan" } } });
+    state = withSessionPatch(state, { runtime: { pending: { collaborationMode: setCollaborationModeIntent("plan") } } });
+    const store = createChatSessionActor(state);
     const port = settingsPortFixture();
     const messages: string[] = [];
     const commands = runtimeCommandsFixture(store, port, messages);
@@ -457,17 +455,15 @@ describe("createChatRuntimeSettingsCommands", () => {
     commands.requestDefaultCollaborationModeForNextTurn();
 
     expect(port.updateThreadSettings).not.toHaveBeenCalled();
-    expect(store.getState().runtime.pending.collaborationMode).toEqual(setCollaborationModeIntent("default"));
-    expect(store.getState().runtime.active.collaborationMode).toBe("plan");
+    expect(store.getSnapshot().context.runtime.pending.collaborationMode).toEqual(setCollaborationModeIntent("default"));
+    expect(store.getSnapshot().context.runtime.active.collaborationMode).toBe("plan");
     expect(messages).toEqual([]);
   });
 
   it.each(["rejected", "unknown", "not-started"] as const)(
     "preserves toolbar state and retries only unconfirmed settings before send (%s)",
     async (kind) => {
-      const store = createChatStateStore(
-        chatStateWith(chatStateFixture(), { activeThread: { id: "thread" }, ui: { toolbarPanel: "status-panel" } }),
-      );
+      const store = createChatSessionActor(sessionFixture({ activeThread: { id: "thread" }, ui: { toolbarPanel: "status-panel" } }));
       const updateThreadSettings = vi
         .fn()
         .mockResolvedValueOnce(kind === "rejected" ? { kind, message: "Not allowed." } : { kind })
@@ -479,11 +475,11 @@ describe("createChatRuntimeSettingsCommands", () => {
       await commands.toggleFastMode();
 
       expect(updateThreadSettings).toHaveBeenCalledExactlyOnceWith("thread", { serviceTier: "fast" });
-      expect(store.getState().runtime.pending.fastMode).toEqual(
+      expect(store.getSnapshot().context.runtime.pending.fastMode).toEqual(
         kind === "rejected" ? { kind: "unchanged" } : { kind: "set", value: "enabled" },
       );
-      expect(store.getState().runtime.active.serviceTierKnown).toBe(false);
-      expect(store.getState().ui.toolbarPanel).toBe("status-panel");
+      expect(store.getSnapshot().context.runtime.active.serviceTierKnown).toBe(false);
+      expect(store.getSnapshot().context.ui.toolbarPanel).toBe("status-panel");
 
       const sending = commands.applyPendingThreadSettings();
       await vi.waitFor(() => expect(updateThreadSettings).toHaveBeenCalledTimes(kind === "rejected" ? 1 : 2));
@@ -491,17 +487,18 @@ describe("createChatRuntimeSettingsCommands", () => {
       await expect(sending).resolves.toBe(true);
       expect(updateThreadSettings).toHaveBeenCalledTimes(kind === "rejected" ? 1 : 2);
       expect(updateThreadSettings).toHaveBeenLastCalledWith("thread", { serviceTier: "fast" });
-      expect(store.getState().runtime.pending.fastMode.kind).toBe("unchanged");
+      expect(store.getSnapshot().context.runtime.pending.fastMode.kind).toBe("unchanged");
     },
   );
 
-  it("does not commit stale runtime updates after returning to the same thread", async () => {
-    const store = createChatStateStore(chatStateFixture({ activeThread: { id: "thread" } }));
+  it.each(["accepted", "failed"])("ignores a stale %s runtime update after returning to the same thread", async (outcome) => {
+    const store = createChatSessionActor(sessionFixture({ activeThread: { id: "thread" } }));
     const port = settingsPortFixture({
       updateThreadSettings: vi.fn().mockImplementation(async () => {
-        store.dispatch({ type: "active-thread/cleared" });
+        store.send({ type: "active-thread.cleared" });
         reopenThread(store);
-        store.dispatch({ type: "runtime/pending-intent-patched", patch: { model: { kind: "set", value: "gpt-5.5" } } });
+        if (outcome === "failed") throw new Error("nope");
+        store.send({ type: "runtime.pending-intent-patched", patch: { model: { kind: "set", value: "gpt-5.5" } } });
         return { kind: "accepted" };
       }),
     });
@@ -511,35 +508,17 @@ describe("createChatRuntimeSettingsCommands", () => {
     await expect(commands.requestModel("gpt-5.5")).resolves.toBe(false);
 
     expect(port.updateThreadSettings).toHaveBeenCalledWith("thread", { model: "gpt-5.5" });
-    expect(activeThreadId(store.getState())).toBe("thread");
-    expect(store.getState().runtime.active.model).toBeNull();
-    expect(store.getState().runtime.pending.model).toEqual({ kind: "set", value: "gpt-5.5" });
-    expect(messages).toEqual([]);
-  });
-
-  it("does not report stale runtime update failures after returning to the same thread", async () => {
-    const store = createChatStateStore(chatStateFixture({ activeThread: { id: "thread" } }));
-    const port = settingsPortFixture({
-      updateThreadSettings: vi.fn().mockImplementation(async () => {
-        store.dispatch({ type: "active-thread/cleared" });
-        reopenThread(store);
-        throw new Error("nope");
-      }),
-    });
-    const messages: string[] = [];
-    const commands = runtimeCommandsFixture(store, port, messages);
-
-    await expect(commands.requestModel("gpt-5.5")).resolves.toBe(false);
-
-    expect(activeThreadId(store.getState())).toBe("thread");
-    expect(store.getState().runtime.active.model).toBeNull();
-    expect(store.getState().runtime.pending.model).toEqual({ kind: "unchanged" });
+    expect(activeThreadId(store.getSnapshot())).toBe("thread");
+    expect(store.getSnapshot().context.runtime.active.model).toBeNull();
+    expect(store.getSnapshot().context.runtime.pending.model).toEqual(
+      outcome === "accepted" ? { kind: "set", value: "gpt-5.5" } : { kind: "unchanged" },
+    );
     expect(messages).toEqual([]);
   });
 
   it.each([true, false])("carries normalized effort through consecutive models (first accepted=%s)", async (accepted) => {
-    const store = createChatStateStore(
-      chatStateFixture({
+    const store = createChatSessionActor(
+      sessionFixture({
         activeThread: { id: "thread" },
         runtime: { active: { model: "gpt-5.5", reasoningEffort: "high" } },
       }),
@@ -582,21 +561,21 @@ describe("createChatRuntimeSettingsCommands", () => {
         ...(accepted ? {} : { effort: "medium" }),
       }),
     );
-    expect(store.getState().runtime.active.model).toBe(accepted ? "gpt-mini" : "gpt-5.5");
-    expect(store.getState().runtime.active.reasoningEffort).toBe(accepted ? "medium" : "high");
-    expect(store.getState().runtime.pending.model).toEqual({ kind: "set", value: "gpt-next" });
+    expect(store.getSnapshot().context.runtime.active.model).toBe(accepted ? "gpt-mini" : "gpt-5.5");
+    expect(store.getSnapshot().context.runtime.active.reasoningEffort).toBe(accepted ? "medium" : "high");
+    expect(store.getSnapshot().context.runtime.pending.model).toEqual({ kind: "set", value: "gpt-next" });
     secondUpdate.resolve({ kind: "accepted" });
 
     await expect(secondRequest).resolves.toBe(true);
-    expect(store.getState().runtime.active.model).toBe("gpt-next");
-    expect(store.getState().runtime.active.reasoningEffort).toBe("medium");
-    expect(store.getState().runtime.pending.model).toEqual({ kind: "unchanged" });
-    expect(store.getState().runtime.pending.reasoningEffort).toEqual({ kind: "unchanged" });
+    expect(store.getSnapshot().context.runtime.active.model).toBe("gpt-next");
+    expect(store.getSnapshot().context.runtime.active.reasoningEffort).toBe("medium");
+    expect(store.getSnapshot().context.runtime.pending.model).toEqual({ kind: "unchanged" });
+    expect(store.getSnapshot().context.runtime.pending.reasoningEffort).toEqual({ kind: "unchanged" });
   });
 
   it("commits the model anchor when effort changes during a normalized model update", async () => {
-    const store = createChatStateStore(
-      chatStateFixture({
+    const store = createChatSessionActor(
+      sessionFixture({
         activeThread: { id: "thread" },
         runtime: { active: { model: "gpt-5.5", reasoningEffort: "high" } },
       }),
@@ -630,14 +609,14 @@ describe("createChatRuntimeSettingsCommands", () => {
     effortUpdate.resolve({ kind: "accepted" });
 
     await expect(effortRequest).resolves.toBe(true);
-    expect(store.getState().runtime.active.model).toBe("gpt-mini");
-    expect(store.getState().runtime.active.reasoningEffort).toBe("low");
-    expect(store.getState().runtime.pending.model).toEqual({ kind: "unchanged" });
-    expect(store.getState().runtime.pending.reasoningEffort).toEqual({ kind: "unchanged" });
+    expect(store.getSnapshot().context.runtime.active.model).toBe("gpt-mini");
+    expect(store.getSnapshot().context.runtime.active.reasoningEffort).toBe("low");
+    expect(store.getSnapshot().context.runtime.pending.model).toEqual({ kind: "unchanged" });
+    expect(store.getSnapshot().context.runtime.pending.reasoningEffort).toEqual({ kind: "unchanged" });
   });
 
   it("settles newly requested settings inside its queued turn-submission command", async () => {
-    const store = createChatStateStore(chatStateFixture({ activeThread: { id: "thread" } }));
+    const store = createChatSessionActor(sessionFixture({ activeThread: { id: "thread" } }));
     const firstUpdate = deferred<RuntimeSettingsUpdateResult>();
     const port = settingsPortFixture({
       updateThreadSettings: vi
@@ -647,22 +626,22 @@ describe("createChatRuntimeSettingsCommands", () => {
     });
     const commands = runtimeCommandsFixture(store, port, [], {}, [{ model: "gpt-old" }, { model: "gpt-new" }]);
 
-    store.dispatch({ type: "runtime/pending-intent-patched", patch: { model: { kind: "set", value: "gpt-old" } } });
+    store.send({ type: "runtime.pending-intent-patched", patch: { model: { kind: "set", value: "gpt-old" } } });
     const settingsSettled = commands.applyPendingThreadSettings();
     await vi.waitFor(() => expect(port.updateThreadSettings).toHaveBeenNthCalledWith(1, "thread", { model: "gpt-old" }));
 
-    store.dispatch({ type: "runtime/pending-intent-patched", patch: { model: { kind: "set", value: "gpt-new" } } });
+    store.send({ type: "runtime.pending-intent-patched", patch: { model: { kind: "set", value: "gpt-new" } } });
     firstUpdate.resolve({ kind: "accepted" });
 
     await vi.waitFor(() => expect(port.updateThreadSettings).toHaveBeenNthCalledWith(2, "thread", { model: "gpt-new" }));
     await expect(settingsSettled).resolves.toBe(true);
-    expect(store.getState().runtime.active.model).toBe("gpt-new");
-    expect(store.getState().runtime.pending.model).toEqual({ kind: "unchanged" });
+    expect(store.getSnapshot().context.runtime.active.model).toBe("gpt-new");
+    expect(store.getSnapshot().context.runtime.pending.model).toEqual({ kind: "unchanged" });
   });
 
   it.each(["effort", "plan"] as const)("waits for model notification before its dependent %s UI update", async (following) => {
-    const store = createChatStateStore(
-      chatStateWith(chatStateFixture(), {
+    const store = createChatSessionActor(
+      sessionFixture({
         activeThread: { id: "thread" },
         runtime: { active: { model: "gpt-old" } },
       }),
@@ -678,8 +657,8 @@ describe("createChatRuntimeSettingsCommands", () => {
     });
     await vi.waitFor(() => expect(port.updateThreadSettings).toHaveBeenCalledWith("thread", { model: "gpt-new" }));
     expect(completed).toBe(false);
-    expect(store.getState().runtime.active.model).toBe("gpt-old");
-    expect(store.getState().runtime.pending.model).toEqual({ kind: "set", value: "gpt-new" });
+    expect(store.getSnapshot().context.runtime.active.model).toBe("gpt-old");
+    expect(store.getSnapshot().context.runtime.pending.model).toEqual({ kind: "set", value: "gpt-new" });
     const dependent = following === "effort" ? commands.requestReasoningEffortFromUi("high") : commands.toggleCollaborationMode();
     expect(port.updateThreadSettings).toHaveBeenCalledOnce();
     applySettingsNotification(store, { model: "gpt-new" });
@@ -691,17 +670,17 @@ describe("createChatRuntimeSettingsCommands", () => {
             collaborationMode: { mode: "plan", settings: { model: "gpt-new", reasoningEffort: null, developerInstructions: null } },
           };
     await vi.waitFor(() => expect(port.updateThreadSettings).toHaveBeenNthCalledWith(2, "thread", update));
-    expect(store.getState().runtime.pending.model).toEqual({ kind: "unchanged" });
-    expect(store.getState().runtime.active.model).toBe("gpt-new");
+    expect(store.getSnapshot().context.runtime.pending.model).toEqual({ kind: "unchanged" });
+    expect(store.getSnapshot().context.runtime.active.model).toBe("gpt-new");
     applySettingsNotification(store, following === "effort" ? { reasoningEffort: "high" } : { collaborationMode: "plan" });
     await dependent;
-    expect(store.getState().runtime.pending.reasoningEffort).toEqual({ kind: "unchanged" });
-    expect(store.getState().runtime.pending.collaborationMode).toEqual({ kind: "unchanged" });
+    expect(store.getSnapshot().context.runtime.pending.reasoningEffort).toEqual({ kind: "unchanged" });
+    expect(store.getSnapshot().context.runtime.pending.collaborationMode).toEqual({ kind: "unchanged" });
   });
 
   it("reconciles a failed model request together with its dependent Plan request", async () => {
-    const store = createChatStateStore(
-      chatStateWith(chatStateFixture(), {
+    const store = createChatSessionActor(
+      sessionFixture({
         activeThread: { id: "thread" },
         runtime: { active: { model: "gpt-old" } },
       }),
@@ -711,7 +690,7 @@ describe("createChatRuntimeSettingsCommands", () => {
     });
     const commands = runtimeCommandsFixture(store, port, [], {}, [{ model: "gpt-new" }, { model: "gpt-new", collaborationMode: "plan" }]);
     await expect(commands.requestModel("gpt-new")).resolves.toBe(false);
-    expect(store.getState().runtime.active.model).toBe("gpt-old");
+    expect(store.getSnapshot().context.runtime.active.model).toBe("gpt-old");
 
     await expect(commands.setCollaborationMode("plan")).resolves.toBe(true);
 
@@ -719,8 +698,8 @@ describe("createChatRuntimeSettingsCommands", () => {
       model: "gpt-new",
       collaborationMode: { mode: "plan", settings: { model: "gpt-new", reasoningEffort: null, developerInstructions: null } },
     });
-    expect(store.getState().runtime.pending.model).toEqual({ kind: "unchanged" });
-    expect(store.getState().runtime.pending.collaborationMode).toEqual({ kind: "unchanged" });
+    expect(store.getSnapshot().context.runtime.pending.model).toEqual({ kind: "unchanged" });
+    expect(store.getSnapshot().context.runtime.pending.collaborationMode).toEqual({ kind: "unchanged" });
   });
 
   it.each([
@@ -729,21 +708,21 @@ describe("createChatRuntimeSettingsCommands", () => {
     ["permission profile", "resetPermissionProfileToConfig", "permissionProfile"],
   ] as const)("handles unknown configured %s reset for active threads, fork drafts, and empty panels", async (label, command, field) => {
     for (const target of ["active", "fork-draft", "empty"] as const) {
-      const store = createChatStateStore(
-        target === "active" ? chatStateWith(chatStateFixture(), { activeThread: { id: "thread" } }) : chatStateFixture(),
-      );
-      if (target === "fork-draft") store.dispatch({ type: "panel/fork-draft-applied", preparation: sideChatDraft("parent", "Parent") });
-      store.dispatch({ type: "runtime/pending-intent-patched", patch: { [field]: resetRuntimeIntentToConfig() } });
+      const store = createChatSessionActor(target === "active" ? sessionFixture({ activeThread: { id: "thread" } }) : sessionFixture());
+      if (target === "fork-draft") store.send({ type: "panel.fork-draft-applied", preparation: sideChatDraft("parent", "Parent") });
+      store.send({ type: "runtime.pending-intent-patched", patch: { [field]: resetRuntimeIntentToConfig() } });
       const port = settingsPortFixture();
       const messages: string[] = [];
       const commands = runtimeCommandsFixture(store, port, messages, { runtimeConfig: runtimeConfigFixture() });
-      const before = store.getState();
+      const before = store.getSnapshot();
       await expect(commands[command](), target).resolves.toBe(target === "empty");
       const expectedState =
         target === "empty"
-          ? { ...before, runtime: { ...before.runtime, pending: { ...before.runtime.pending, [field]: { kind: "unchanged" } } } }
+          ? withSessionFixture(before, {
+              runtime: { ...before.context.runtime, pending: { ...before.context.runtime.pending, [field]: { kind: "unchanged" } } },
+            })
           : before;
-      expect(store.getState(), target).toEqual(expectedState);
+      expect(store.getSnapshot(), target).toEqual(expectedState);
       expect(port.updateThreadSettings, target).not.toHaveBeenCalled();
       expect(messages, target).toEqual(
         target === "empty"
@@ -755,25 +734,25 @@ describe("createChatRuntimeSettingsCommands", () => {
 });
 
 function runtimeCommandsFixture(
-  store: ReturnType<typeof createChatStateStore>,
+  store: ReturnType<typeof createChatSessionActor>,
   port: RuntimeSettingsPort,
   messages: string[],
   shared: RuntimeSnapshotFixtureShared = {},
-  notifications: readonly Partial<ChatState["runtime"]["active"]>[] = [],
+  notifications: readonly Partial<ChatSessionSnapshot["context"]["runtime"]["active"]>[] = [],
 ): ChatRuntimeSettingsCommands {
   let notificationIndex = 0;
   return createChatRuntimeSettingsCommands({
-    stateStore: store,
+    sessionActor: store,
     runtimeSettingsPort: {
       updateThreadSettings: async (threadId, update) => {
-        const revision = store.getState().panelTargetRevision;
+        const revision = store.getSnapshot().context.panelTargetRevision;
         const notification = notifications[notificationIndex++];
         const accepted = await port.updateThreadSettings(threadId, update);
         if (
           accepted.kind === "accepted" &&
           notification &&
-          activeThreadId(store.getState()) === threadId &&
-          store.getState().panelTargetRevision === revision
+          activeThreadId(store.getSnapshot()) === threadId &&
+          store.getSnapshot().context.panelTargetRevision === revision
         ) {
           applySettingsNotification(store, notification);
         }
@@ -798,8 +777,8 @@ interface RuntimeSnapshotFixtureShared {
   availableModels?: readonly ModelMetadata[];
 }
 
-function runtimeSnapshotFixture(state: ChatState, shared: RuntimeSnapshotFixtureShared = {}) {
-  return runtimeSnapshotForChatState(state, {
+function runtimeSnapshotFixture(state: ChatSessionSnapshot, shared: RuntimeSnapshotFixtureShared = {}) {
+  return runtimeSnapshotForSession(state, {
     runtimeConfigSnapshot: () => shared.runtimeConfig ?? runtimeConfigFixture({ model: "gpt-5.5" }),
     rateLimitsSnapshot: () => undefined,
     modelsSnapshot: () => shared.availableModels ?? [modelFixture("gpt-5.5", "fast")],
@@ -814,19 +793,21 @@ function modelFixture(model: string, fastTierId: string, efforts: readonly strin
   });
 }
 
-function reopenThread(store: ReturnType<typeof createChatStateStore>): void {
-  store.dispatch({
-    ...threadActivationFixture(
+function reopenThread(store: ReturnType<typeof createChatSessionActor>): void {
+  store.send(
+    resumedThreadFixture(
       panelThreadFixture({
         id: "thread",
         preview: "Thread",
       }),
     ),
-    type: "active-thread/resumed",
-  });
+  );
 }
 
-function applySettingsNotification(store: ReturnType<typeof createChatStateStore>, patch: Partial<ChatState["runtime"]["active"]>): void {
-  const active = { ...store.getState().runtime.active, ...patch };
-  store.dispatch({ type: "active-thread/settings-applied", ...active, collaborationMode: active.collaborationMode ?? "default" });
+function applySettingsNotification(
+  store: ReturnType<typeof createChatSessionActor>,
+  patch: Partial<ChatSessionSnapshot["context"]["runtime"]["active"]>,
+): void {
+  const active = { ...store.getSnapshot().context.runtime.active, ...patch };
+  store.send({ type: "active-thread.settings-applied", ...active, collaborationMode: active.collaborationMode ?? "default" });
 }

@@ -2,30 +2,29 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { createMetadataResourceDiagnostics } from "../../../../../src/domain/runtime/diagnostics";
 import type { ToolInventorySnapshot } from "../../../../../src/domain/runtime/tool-inventory";
 import type { Thread } from "../../../../../src/domain/threads/model";
-import { createChatStateStore } from "../../../../../src/features/chat/application/state/store";
+import { createChatSessionActor } from "../../../../../src/features/chat/application/state/actor";
 import type { ThreadStreamItem } from "../../../../../src/features/chat/domain/thread-stream/items";
 import { createChatPanelRuntimeNotices } from "../../../../../src/features/chat/host/runtime/notices";
 import { createSessionTurn } from "../../../../../src/features/chat/host/session/turn";
 import { deferred } from "../../../../support/async";
 import { panelThreadFixture } from "../../../../support/panel-thread";
-import { threadActivationFixture } from "../../../../support/thread-activation";
+import { resumedThreadFixture } from "../../support/activation-event";
 import { contextProvider, installComposerInputFixtures } from "../../support/composer-input-fixture";
+import { planDialogueFixture } from "../../support/dialogue";
 
 const createInput = installComposerInputFixtures();
 afterEach(() => vi.restoreAllMocks());
 
 describe("createSessionTurn", () => {
   it("sends only plan text and prevents a direct send from overtaking it while connecting", async () => {
-    const stateStore = createChatStateStore();
-    resumeThread(stateStore, [
-      { id: "plan", kind: "dialogue", role: "assistant", text: "Plan", dialogueKind: "proposedPlan", dialogueState: "completed" },
-    ]);
+    const sessionActor = createChatSessionActor();
+    resumeThread(sessionActor, [planDialogueFixture("plan", "Plan")]);
     const connection = deferred<boolean>();
     const ensureConnected = vi
       .fn()
       .mockResolvedValueOnce(true)
       .mockImplementation(() => connection.promise);
-    const fixture = sessionTurnFixture({ stateStore, ensureConnected });
+    const fixture = sessionTurnFixture({ sessionActor, ensureConnected });
     const plan = fixture.turn.submissionCommands.planImplementation.implement("plan");
     await vi.waitFor(() => expect(ensureConnected).toHaveBeenCalledTimes(2));
     fixture.composer.setDraft("Another send");
@@ -41,12 +40,10 @@ describe("createSessionTurn", () => {
   });
 
   it.each(["connection", "turn"])("preserves the editable draft when implementing a plan fails at %s", async (failure) => {
-    const stateStore = createChatStateStore();
-    resumeThread(stateStore, [
-      { id: "plan", kind: "dialogue", role: "assistant", text: "Plan", dialogueKind: "proposedPlan", dialogueState: "completed" },
-    ]);
+    const sessionActor = createChatSessionActor();
+    resumeThread(sessionActor, [planDialogueFixture("plan", "Plan")]);
     const fixture = sessionTurnFixture({
-      stateStore,
+      sessionActor,
       draft: "existing draft",
       ...(failure === "connection" ? { ensureConnected: vi.fn().mockResolvedValue(false) } : {}),
     });
@@ -93,11 +90,11 @@ describe("createSessionTurn", () => {
   });
 
   it("routes reference preparation failures through the session turn", async () => {
-    const stateStore = createChatStateStore();
+    const sessionActor = createChatSessionActor();
     const thread = panelThreadFixture({ id: "thread-1", preview: "Other", name: "Other" });
     const referThread = vi.fn().mockRejectedValue(new Error("history unavailable"));
     const fixture = sessionTurnFixture({
-      stateStore,
+      sessionActor,
       draft: "/refer Other summarize",
       referThread,
       threads: [thread],
@@ -112,7 +109,7 @@ describe("createSessionTurn", () => {
 
 function sessionTurnFixture(
   options: {
-    stateStore?: ReturnType<typeof createChatStateStore>;
+    sessionActor?: ReturnType<typeof createChatSessionActor>;
     draft?: string;
     ensureConnected?: ReturnType<typeof vi.fn>;
     referThread?: ReturnType<typeof vi.fn>;
@@ -121,7 +118,7 @@ function sessionTurnFixture(
     ensureToolInventory?: () => Promise<ToolInventorySnapshot>;
   } = {},
 ) {
-  const stateStore = options.stateStore ?? createChatStateStore();
+  const sessionActor = options.sessionActor ?? createChatSessionActor();
   const draft = options.draft ?? "/tools";
   const referThread = options.referThread ?? vi.fn();
   const status = {
@@ -148,7 +145,7 @@ function sessionTurnFixture(
     },
   };
   const runtimeProjection = createChatPanelRuntimeNotices({
-    state: () => stateStore.getState(),
+    state: () => sessionActor.getSnapshot(),
     connected: () => true,
     configuredCommand: () => "codex",
     vaultPath: () => "/vault",
@@ -156,7 +153,7 @@ function sessionTurnFixture(
   });
   vi.spyOn(runtimeProjection, "toolInventoryDetails");
   const { input: composer } = createInput({
-    stateStore,
+    sessionActor,
     sharedResources,
     contextReferenceProvider: contextProvider(() => ({
       activeNote: { name: "Alpha", path: "notes/Alpha.md", linktext: "Alpha" },
@@ -179,7 +176,7 @@ function sessionTurnFixture(
           },
         },
       },
-      stateStore,
+      sessionActor,
       threadStreamScrollBinding: {
         showLatest: vi.fn(),
       },
@@ -209,8 +206,8 @@ function sessionTurnFixture(
         applyPendingThreadSettings: vi.fn().mockResolvedValue(true),
         toggleCollaborationMode: vi.fn().mockResolvedValue(undefined),
         requestDefaultCollaborationModeForNextTurn: () =>
-          stateStore.dispatch({
-            type: "runtime/pending-intent-patched",
+          sessionActor.send({
+            type: "runtime.pending-intent-patched",
             patch: { collaborationMode: { kind: "set", value: "default" } },
           }),
       },
@@ -250,14 +247,10 @@ function thread(id: string): Thread {
   });
 }
 
-function resumeThread(stateStore: ReturnType<typeof createChatStateStore>, items: readonly ThreadStreamItem[]): void {
-  stateStore.dispatch({
-    ...threadActivationFixture(thread("thread")),
-    type: "active-thread/resumed",
-    items,
-  });
-  stateStore.dispatch({
-    type: "runtime/pending-intent-patched",
+function resumeThread(sessionActor: ReturnType<typeof createChatSessionActor>, items: readonly ThreadStreamItem[]): void {
+  sessionActor.send(resumedThreadFixture(thread("thread"), { items }));
+  sessionActor.send({
+    type: "runtime.pending-intent-patched",
     patch: { collaborationMode: { kind: "set", value: "plan" } },
   });
 }

@@ -4,8 +4,8 @@ import { goalChangeItem } from "../../domain/thread-stream/factories/goal-items"
 import type { EffectOutcome } from "../effect-outcome";
 import type { LocalIdSource } from "../local-id-source";
 import { activePanelOperationDecision } from "../panel-operation-policy";
+import type { ChatSessionActor } from "../state/actor";
 import { activeThreadId, capturePanelTargetLease, panelTargetLeaseIsCurrent } from "../state/model";
-import type { ChatStateStore } from "../state/store";
 import type { ComposerSubmissionAdoption } from "../submission/input-claim";
 import type { ThreadStartCommand } from "./thread-start-command";
 
@@ -15,7 +15,7 @@ export interface ThreadGoalEffects {
 }
 
 export interface GoalCommandsHost {
-  stateStore: ChatStateStore;
+  sessionActor: ChatSessionActor;
   addSystemMessage: (text: string) => void;
   effects: ThreadGoalEffects;
   goalQueries: {
@@ -43,24 +43,24 @@ export function createGoalCommands(host: GoalCommandsHost): GoalCommands {
   return {
     activeGoal: () => currentGoal(host),
     saveObjective: async (objective, tokenBudget) => {
-      const editor = host.stateStore.getState().ui.goalEditor;
+      const editor = host.sessionActor.getSnapshot().context.ui.goalEditor;
       const saved = await saveObjective(host, objective, tokenBudget);
-      if (saved && editor.kind === "editing" && host.stateStore.getState().ui.goalEditor === editor) {
-        host.stateStore.dispatch({ type: "ui/goal-editor-closed" });
+      if (saved && editor.kind === "editing" && host.sessionActor.getSnapshot().context.ui.goalEditor === editor) {
+        host.sessionActor.send({ type: "ui.goal-editor-closed" });
       }
       return saved;
     },
     startEditing: (threadId, objective, tokenBudget) => {
-      host.stateStore.dispatch({ type: "ui/goal-editor-started", threadId, objective, tokenBudget });
+      host.sessionActor.send({ type: "ui.goal-editor-started", threadId, objective, tokenBudget });
     },
     updateObjectiveDraft: (objective) => {
-      host.stateStore.dispatch({ type: "ui/goal-editor-draft-updated", objective });
+      host.sessionActor.send({ type: "ui.goal-editor-draft-updated", objective });
     },
     closeEditor: () => {
-      host.stateStore.dispatch({ type: "ui/goal-editor-closed" });
+      host.sessionActor.send({ type: "ui.goal-editor-closed" });
     },
     setObjectiveExpanded: (threadId, expanded) => {
-      host.stateStore.dispatch({ type: "ui/disclosure-set", bucket: "goalObjectiveExpanded", id: threadId, open: expanded });
+      host.sessionActor.send({ type: "ui.disclosure-set", bucket: "goalObjectiveExpanded", id: threadId, open: expanded });
     },
     setObjective: (objective, tokenBudget, submission) => saveObjective(host, objective, tokenBudget, submission),
     setStatus: (threadId, status) => setGoal(host, threadId, { status }),
@@ -91,15 +91,15 @@ async function saveObjective(
   tokenBudget: number | null,
   submission?: ComposerSubmissionAdoption,
 ): Promise<boolean> {
-  const panelTarget = capturePanelTargetLease(host.stateStore.getState());
-  if (!(await prepareGoalMutation(host)) || !panelTargetLeaseIsCurrent(host.stateStore.getState(), panelTarget)) return false;
+  const panelTarget = capturePanelTargetLease(host.sessionActor.getSnapshot());
+  if (!(await prepareGoalMutation(host)) || !panelTargetLeaseIsCurrent(host.sessionActor.getSnapshot(), panelTarget)) return false;
   if (submission && !submission.isCurrent()) return false;
   const normalized = objective.trim();
   if (!normalized) {
     host.addSystemMessage("Goal objective cannot be empty.");
     return false;
   }
-  const threadId = activeThreadId(host.stateStore.getState());
+  const threadId = activeThreadId(host.sessionActor.getSnapshot());
   if (!threadId) return startThreadAndSaveObjective(host, normalized, tokenBudget, submission);
   return setNormalizedObjective(host, threadId, normalized, tokenBudget);
 }
@@ -109,27 +109,27 @@ function setGoal(host: GoalCommandsHost, threadId: string, params: ThreadGoalUpd
 }
 
 async function executeGoalEffect(host: GoalCommandsHost, threadId: string, effect: () => Promise<EffectOutcome<void>>): Promise<boolean> {
-  const target = capturePanelTargetLease(host.stateStore.getState());
+  const target = capturePanelTargetLease(host.sessionActor.getSnapshot());
   if (!goalMutationAdmissionIsCurrent(host, threadId)) return false;
   try {
-    if (!(await host.ensureConnected()) || !panelTargetLeaseIsCurrent(host.stateStore.getState(), target)) return false;
+    if (!(await host.ensureConnected()) || !panelTargetLeaseIsCurrent(host.sessionActor.getSnapshot(), target)) return false;
     if (!goalMutationAdmissionIsCurrent(host, threadId)) return false;
     const outcome = await effect();
     if (outcome.kind === "not-started") return false;
-    return panelTargetLeaseIsCurrent(host.stateStore.getState(), target);
+    return panelTargetLeaseIsCurrent(host.sessionActor.getSnapshot(), target);
   } catch (error) {
-    if (panelTargetLeaseIsCurrent(host.stateStore.getState(), target)) host.addSystemMessage(errorMessage(error));
+    if (panelTargetLeaseIsCurrent(host.sessionActor.getSnapshot(), target)) host.addSystemMessage(errorMessage(error));
     return false;
   }
 }
 
 async function startEditingCurrent(host: GoalCommandsHost): Promise<void> {
-  const target = capturePanelTargetLease(host.stateStore.getState());
-  if (!(await prepareGoalMutation(host)) || !panelTargetLeaseIsCurrent(host.stateStore.getState(), target)) return;
-  host.stateStore.dispatch({ type: "ui/panel-set", panel: null });
+  const target = capturePanelTargetLease(host.sessionActor.getSnapshot());
+  if (!(await prepareGoalMutation(host)) || !panelTargetLeaseIsCurrent(host.sessionActor.getSnapshot(), target)) return;
+  host.sessionActor.send({ type: "ui.panel-set", panel: null });
   const goal = currentGoal(host);
-  host.stateStore.dispatch({
-    type: "ui/goal-editor-started",
+  host.sessionActor.send({
+    type: "ui.goal-editor-started",
     threadId: goal?.threadId ?? null,
     objective: goal?.objective ?? "",
     tokenBudget: goal?.tokenBudget ?? null,
@@ -137,22 +137,22 @@ async function startEditingCurrent(host: GoalCommandsHost): Promise<void> {
 }
 
 async function prepareGoalMutation(host: GoalCommandsHost): Promise<boolean> {
-  const decision = activePanelOperationDecision(host.stateStore.getState(), "goal-mutation");
+  const decision = activePanelOperationDecision(host.sessionActor.getSnapshot(), "goal-mutation");
   if (decision.kind === "allowed") return true;
   if (decision.kind === "blocked") {
     host.addSystemMessage(decision.message);
     return false;
   }
-  const target = capturePanelTargetLease(host.stateStore.getState());
-  if (!(await host.ensureRestoredThreadLoaded()) || !panelTargetLeaseIsCurrent(host.stateStore.getState(), target)) return false;
-  const resumedDecision = activePanelOperationDecision(host.stateStore.getState(), "goal-mutation");
+  const target = capturePanelTargetLease(host.sessionActor.getSnapshot());
+  if (!(await host.ensureRestoredThreadLoaded()) || !panelTargetLeaseIsCurrent(host.sessionActor.getSnapshot(), target)) return false;
+  const resumedDecision = activePanelOperationDecision(host.sessionActor.getSnapshot(), "goal-mutation");
   if (resumedDecision.kind === "allowed") return true;
   if (resumedDecision.kind === "blocked") host.addSystemMessage(resumedDecision.message);
   return false;
 }
 
 function goalMutationAllowedNow(host: GoalCommandsHost): boolean {
-  const decision = activePanelOperationDecision(host.stateStore.getState(), "goal-mutation");
+  const decision = activePanelOperationDecision(host.sessionActor.getSnapshot(), "goal-mutation");
   if (decision.kind === "allowed") return true;
   if (decision.kind === "blocked") host.addSystemMessage(decision.message);
   return false;
@@ -164,48 +164,48 @@ async function startThreadAndSaveObjective(
   tokenBudget: number | null,
   submission?: ComposerSubmissionAdoption,
 ): Promise<boolean> {
-  const panelTarget = capturePanelTargetLease(host.stateStore.getState());
+  const panelTarget = capturePanelTargetLease(host.sessionActor.getSnapshot());
   try {
     if (!(await host.ensureConnected())) return false;
-    if (!panelTargetLeaseIsCurrent(host.stateStore.getState(), panelTarget) || !emptyPanelCanStartGoalThread(host)) return false;
+    if (!panelTargetLeaseIsCurrent(host.sessionActor.getSnapshot(), panelTarget) || !emptyPanelCanStartGoalThread(host)) return false;
     if (submission && !submission.isCurrent()) return false;
     const outcome = await host.startThread(objective);
-    if (outcome.kind !== "created-activated" || !panelTargetLeaseIsCurrent(host.stateStore.getState(), outcome.target)) return false;
+    if (outcome.kind !== "created-activated" || !panelTargetLeaseIsCurrent(host.sessionActor.getSnapshot(), outcome.target)) return false;
     return await setNormalizedObjective(host, outcome.target.threadId, objective, tokenBudget);
   } catch (error) {
-    if (panelTargetLeaseIsCurrent(host.stateStore.getState(), panelTarget)) host.addSystemMessage(errorMessage(error));
+    if (panelTargetLeaseIsCurrent(host.sessionActor.getSnapshot(), panelTarget)) host.addSystemMessage(errorMessage(error));
     return false;
   }
 }
 
 function emptyPanelCanStartGoalThread(host: GoalCommandsHost): boolean {
-  const state = host.stateStore.getState();
-  return state.panelThread.kind === "empty" && activePanelOperationDecision(state, "goal-mutation").kind === "allowed";
+  const state = host.sessionActor.getSnapshot();
+  return state.matches("empty") && activePanelOperationDecision(state, "goal-mutation").kind === "allowed";
 }
 
 function goalMutationAdmissionIsCurrent(host: GoalCommandsHost, threadId: string): boolean {
-  return activeThreadId(host.stateStore.getState()) === threadId && goalMutationAllowedNow(host);
+  return activeThreadId(host.sessionActor.getSnapshot()) === threadId && goalMutationAllowedNow(host);
 }
 
 function currentGoal(host: GoalCommandsHost): ThreadGoal | null {
-  const threadId = activeThreadId(host.stateStore.getState());
+  const threadId = activeThreadId(host.sessionActor.getSnapshot());
   return threadId ? (host.goalQueries.snapshot(threadId) ?? null) : null;
 }
 
 export function applyGoalChange(
-  stateStore: ChatStateStore,
+  sessionActor: ChatSessionActor,
   localItemIds: LocalIdSource,
   threadId: string,
   previous: ThreadGoal | null,
   next: ThreadGoal | null,
 ): void {
-  const state = stateStore.getState();
+  const state = sessionActor.getSnapshot();
   if (activeThreadId(state) !== threadId) return;
-  if (goalPresentationChanged(previous, next) && state.ui.disclosures.goalObjectiveExpanded.has(threadId)) {
-    stateStore.dispatch({ type: "ui/disclosure-set", bucket: "goalObjectiveExpanded", id: threadId, open: false });
+  if (goalPresentationChanged(previous, next) && state.context.ui.disclosures.goalObjectiveExpanded.has(threadId)) {
+    sessionActor.send({ type: "ui.disclosure-set", bucket: "goalObjectiveExpanded", id: threadId, open: false });
   }
   const item = goalChangeItem(localItemIds.next("goal"), previous, next);
-  if (item) stateStore.dispatch({ type: "thread-stream/item-upserted", item });
+  if (item) sessionActor.send({ type: "thread-stream.item-upserted", item });
 }
 
 function goalPresentationChanged(previous: ThreadGoal | null, next: ThreadGoal | null): boolean {

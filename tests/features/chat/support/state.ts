@@ -1,79 +1,98 @@
+import { initialTransition, transition } from "xstate";
+import type { ChatSessionEvent } from "../../../../src/features/chat/application/state/events";
 import {
   activeThreadState,
   type ChatActiveThreadState,
-  type ChatState,
-  createChatState,
+  type ChatSessionSnapshot,
+  type SessionContext,
 } from "../../../../src/features/chat/application/state/model";
+import { sessionMachine } from "../../../../src/features/chat/application/state/session-machine";
 import type { ChatActiveTurnState } from "../../../../src/features/chat/application/state/turn-scope";
 
 interface RuntimePatch {
-  active?: Partial<ChatState["runtime"]["active"]>;
-  pending?: Partial<ChatState["runtime"]["pending"]>;
+  active?: Partial<ChatSessionSnapshot["context"]["runtime"]["active"]>;
+  pending?: Partial<ChatSessionSnapshot["context"]["runtime"]["pending"]>;
 }
 
-interface ChatStateFixturePatch {
-  connection?: Partial<ChatState["connection"]>;
+interface SessionFixturePatch {
+  connection?: Partial<ChatSessionSnapshot["context"]["connection"]>;
   activeThread?: Partial<Omit<ChatActiveThreadState, "id">> & { id?: string | null };
   runtime?: RuntimePatch;
   activeTurn?: Partial<ChatActiveTurnState>;
-  threadStream?: Partial<ChatState["threadStream"]>;
-  requests?: Partial<ChatState["requests"]>;
-  composer?: Partial<ChatState["composer"]>;
-  ui?: Partial<Omit<ChatState["ui"], "disclosures">> & {
-    disclosures?: Partial<ChatState["ui"]["disclosures"]>;
+  threadStream?: Partial<ChatSessionSnapshot["context"]["threadStream"]>;
+  requests?: Partial<ChatSessionSnapshot["context"]["requests"]>;
+  composer?: Partial<ChatSessionSnapshot["context"]["composer"]>;
+  ui?: Partial<Omit<ChatSessionSnapshot["context"]["ui"], "disclosures">> & {
+    disclosures?: Partial<ChatSessionSnapshot["context"]["ui"]["disclosures"]>;
   };
 }
 
-export function chatStateFixture(patch: ChatStateFixturePatch = {}): ChatState {
-  return chatStateWith(createChatState(), patch);
+export function withSessionFixture(
+  snapshot: ChatSessionSnapshot,
+  fields: Partial<SessionContext>,
+  value = snapshot.value,
+  panel = snapshot.context.panel,
+): ChatSessionSnapshot {
+  return sessionMachine.resolveState({ value, context: { ...snapshot.context, ...fields, panel } });
+}
+export function sessionFixture(patch?: SessionFixturePatch): ChatSessionSnapshot {
+  const initial = initialTransition(sessionMachine)[0];
+  return patch ? withSessionPatch(initial, patch) : initial;
 }
 
-export function chatStateWith(state: ChatState, patch: ChatStateFixturePatch): ChatState {
+export function withSessionPatch(state: ChatSessionSnapshot, patch: SessionFixturePatch): ChatSessionSnapshot {
   const uiPatch = patch.ui;
   const { disclosures: disclosurePatch, ...uiFieldsPatch } = uiPatch ?? {};
-  return {
-    ...state,
-    ...(patch.connection ? { connection: { ...state.connection, ...patch.connection } } : {}),
-    ...(patch.activeThread ? { panelThread: panelThreadWithPatch(state, patch.activeThread) } : {}),
-    ...(patch.runtime ? { runtime: runtimeWithPatch(state.runtime, patch.runtime) } : {}),
-    ...(patch.activeTurn ? { activeTurn: { ...state.activeTurn, ...patch.activeTurn } } : {}),
-    ...(patch.threadStream ? { threadStream: { ...state.threadStream, ...patch.threadStream } } : {}),
-    ...(patch.requests ? { requests: { ...state.requests, ...patch.requests } } : {}),
-    ...(patch.composer ? { composer: { ...state.composer, ...patch.composer } } : {}),
-    ...(uiPatch
-      ? {
-          ui: {
-            ...state.ui,
-            ...uiFieldsPatch,
-            ...(disclosurePatch ? { disclosures: { ...state.ui.disclosures, ...disclosurePatch } } : {}),
-          },
-        }
-      : {}),
-  };
+  const thread = patch.activeThread ? activeThreadWithPatch(state, patch.activeThread) : undefined;
+  return withSessionFixture(
+    state,
+    {
+      ...(patch.connection ? { connection: { ...state.context.connection, ...patch.connection } } : {}),
+      ...(patch.runtime ? { runtime: runtimeWithPatch(state.context.runtime, patch.runtime) } : {}),
+      ...(patch.activeTurn ? { activeTurn: { ...state.context.activeTurn, ...patch.activeTurn } } : {}),
+      ...(patch.threadStream ? { threadStream: { ...state.context.threadStream, ...patch.threadStream } } : {}),
+      ...(patch.requests ? { requests: { ...state.context.requests, ...patch.requests } } : {}),
+      ...(patch.composer ? { composer: { ...state.context.composer, ...patch.composer } } : {}),
+      ...(uiPatch
+        ? {
+            ui: {
+              ...state.context.ui,
+              ...uiFieldsPatch,
+              ...(disclosurePatch ? { disclosures: { ...state.context.ui.disclosures, ...disclosurePatch } } : {}),
+            },
+          }
+        : {}),
+    },
+    thread === undefined ? state.value : thread ? "active" : { empty: "ready" },
+    thread === undefined ? state.context.panel : thread ? { thread } : {},
+  );
 }
 
-function panelThreadWithPatch(state: ChatState, patch: NonNullable<ChatStateFixturePatch["activeThread"]>): ChatState["panelThread"] {
+function activeThreadWithPatch(
+  state: ChatSessionSnapshot,
+  patch: NonNullable<SessionFixturePatch["activeThread"]>,
+): ChatActiveThreadState | null {
   if (patch.id === null) {
-    return { kind: "empty" };
+    return null;
   }
   const current = activeThreadState(state);
   const id = patch.id ?? current?.id;
   if (!id) throw new Error("An active thread fixture patch requires a thread id.");
   return {
-    kind: "active",
-    thread: {
-      id,
-      name: patch.name === undefined ? (current?.name ?? null) : patch.name,
-      preview: patch.preview === undefined ? (current?.preview ?? "") : patch.preview,
-      tokenUsage: patch.tokenUsage === undefined ? (current?.tokenUsage ?? null) : patch.tokenUsage,
-      lifetime: patch.lifetime === undefined ? (current?.lifetime ?? null) : patch.lifetime,
-      canAcceptDirectInput: patch.canAcceptDirectInput === undefined ? (current?.canAcceptDirectInput ?? null) : patch.canAcceptDirectInput,
-      provenance: patch.provenance === undefined ? (current?.provenance ?? null) : patch.provenance,
-    },
+    id,
+    name: patch.name === undefined ? (current?.name ?? null) : patch.name,
+    preview: patch.preview === undefined ? (current?.preview ?? "") : patch.preview,
+    tokenUsage: patch.tokenUsage === undefined ? (current?.tokenUsage ?? null) : patch.tokenUsage,
+    lifetime: patch.lifetime === undefined ? (current?.lifetime ?? null) : patch.lifetime,
+    canAcceptDirectInput: patch.canAcceptDirectInput === undefined ? (current?.canAcceptDirectInput ?? null) : patch.canAcceptDirectInput,
+    provenance: patch.provenance === undefined ? (current?.provenance ?? null) : patch.provenance,
   };
 }
 
-function runtimeWithPatch(runtime: ChatState["runtime"], patch: RuntimePatch): ChatState["runtime"] {
+function runtimeWithPatch(
+  runtime: ChatSessionSnapshot["context"]["runtime"],
+  patch: RuntimePatch,
+): ChatSessionSnapshot["context"]["runtime"] {
   return {
     active: {
       ...runtime.active,
@@ -88,4 +107,8 @@ function runtimeWithPatch(runtime: ChatState["runtime"], patch: RuntimePatch): C
       ...patch.pending,
     },
   };
+}
+
+export function transitionSession(state: ChatSessionSnapshot, event: ChatSessionEvent): ChatSessionSnapshot {
+  return transition(sessionMachine, state, event)[0];
 }

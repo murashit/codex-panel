@@ -15,6 +15,7 @@ import {
   upsertThreadStreamItemById,
   userDialogueWithLocalContext,
 } from "../../domain/thread-stream/updates";
+import type { StreamUpdate } from "../turns/runtime-facts";
 import { patchObject } from "./patch";
 
 interface ChatThreadStreamActiveSegment {
@@ -25,19 +26,14 @@ interface ChatThreadStreamActiveSegment {
 }
 
 export interface ChatThreadStreamState {
+  readonly activeSegment: ChatThreadStreamActiveSegment | null;
+  readonly pendingSteers: readonly UserThreadStreamDialogueItem[];
   readonly stableItems: readonly ThreadStreamItem[];
   readonly turnDiffs: ReadonlyMap<string, string>;
   readonly historyCursor: string | null;
   readonly loadingHistory: boolean;
   readonly reportedLogs: ReadonlySet<string>;
 }
-
-export interface ChatThreadStreamActiveState {
-  readonly activeSegment: ChatThreadStreamActiveSegment | null;
-  readonly pendingSteers: readonly UserThreadStreamDialogueItem[];
-}
-
-export type ChatThreadStreamViewState = ChatThreadStreamState & ChatThreadStreamActiveState;
 
 export interface ThreadStreamRollbackCandidate {
   turnId: string;
@@ -46,54 +42,31 @@ export interface ThreadStreamRollbackCandidate {
 }
 
 export type ThreadStreamAction =
-  | { type: "thread-stream/item-added"; item: ThreadStreamItem }
-  | { type: "thread-stream/system-item-added"; item: ThreadStreamItem }
-  | { type: "thread-stream/deduped-log-added"; text: string; item: ThreadStreamItem }
-  | { type: "thread-stream/history-loading-set"; loading: boolean }
+  | { type: "thread-stream.item-added"; item: ThreadStreamItem }
+  | { type: "thread-stream.system-item-added"; item: ThreadStreamItem }
+  | { type: "thread-stream.deduped-log-added"; text: string; item: ThreadStreamItem }
+  | { type: "thread-stream.history-loading-set"; loading: boolean }
   | {
-      type: "thread-stream/history-loaded";
+      type: "thread-stream.history-loaded";
       page: ThreadHistoryPage;
       stableItemsAtStart: readonly ThreadStreamItem[];
       displayItems: readonly ThreadStreamItem[];
       older: boolean;
     }
-  | { type: "thread-stream/item-upserted"; item: ThreadStreamItem }
-  | { type: "thread-stream/pending-steer-added"; item: UserThreadStreamDialogueItem }
-  | { type: "thread-stream/pending-steer-removed"; clientId: string }
-  | { type: "thread-stream/user-message-observed"; item: UserThreadStreamDialogueItem }
-  | { type: "thread-stream/reasoning-completed"; turnId: string }
-  | { type: "thread-stream/assistant-delta-appended"; itemId: string; turnId: string; delta: string }
-  | { type: "thread-stream/plan-delta-appended"; itemId: string; turnId: string; delta: string }
-  | {
-      type: "thread-stream/item-text-appended";
-      itemId: string;
-      turnId: string;
-      label: string;
-      delta: string;
-      kind: "tool" | "hook" | "reasoning";
-    }
-  | {
-      type: "thread-stream/tool-output-appended";
-      itemId: string;
-      turnId: string;
-      delta: string;
-      fallbackLabel: string;
-    }
-  | {
-      type: "thread-stream/item-output-appended";
-      itemId: string;
-      turnId: string;
-      delta: string;
-      kind: "command" | "fileChange";
-      fallbackText: string;
-    }
-  | { type: "thread-stream/turn-diff-updated"; turnId: string; diff: string };
+  | { type: "thread-stream.item-upserted"; item: ThreadStreamItem }
+  | { type: "thread-stream.pending-steer-added"; item: UserThreadStreamDialogueItem }
+  | { type: "thread-stream.pending-steer-removed"; clientId: string }
+  | { type: "thread-stream.user-message-observed"; item: UserThreadStreamDialogueItem }
+  | { type: "thread-stream.reasoning-completed"; turnId: string }
+  | StreamUpdate;
 
 export function initialChatThreadStreamState(
   items: readonly ThreadStreamItem[] = [],
   page?: ThreadHistoryPage | null,
 ): ChatThreadStreamState {
   return {
+    activeSegment: null,
+    pendingSteers: [],
     stableItems: page ? reconcileHistoryItems(items, page.turns) : items,
     turnDiffs: new Map(),
     historyCursor: page?.nextCursor ?? null,
@@ -102,16 +75,16 @@ export function initialChatThreadStreamState(
   };
 }
 
-export function threadStreamItems(state: ChatThreadStreamViewState): readonly ThreadStreamItem[] {
+export function threadStreamItems(state: ChatThreadStreamState): readonly ThreadStreamItem[] {
   if (!state.activeSegment || state.activeSegment.items.length === 0) return state.stableItems;
   return [...state.stableItems, ...state.activeSegment.items];
 }
 
-export function threadStreamIsEmpty(state: ChatThreadStreamViewState): boolean {
+export function threadStreamIsEmpty(state: ChatThreadStreamState): boolean {
   return state.stableItems.length === 0 && (!state.activeSegment || state.activeSegment.items.length === 0);
 }
 
-export function threadStreamRollbackCandidate(state: ChatThreadStreamViewState): ThreadStreamRollbackCandidate | null {
+export function threadStreamRollbackCandidate(state: ChatThreadStreamState): ThreadStreamRollbackCandidate | null {
   return threadStreamRollbackCandidateFromItems(threadStreamItems(state));
 }
 
@@ -129,15 +102,15 @@ export function threadStreamRollbackCandidateFromItems(items: readonly ThreadStr
   };
 }
 
-export function threadStreamWithItems(state: ChatThreadStreamState, items: readonly ThreadStreamItem[]): ChatThreadStreamState {
-  return patchObject(state, { stableItems: items });
+export function settleThreadStream(state: ChatThreadStreamState, items: readonly ThreadStreamItem[]): ChatThreadStreamState {
+  return patchObject(state, { stableItems: items, activeSegment: null, pendingSteers: [] });
 }
 
 export function threadStreamActiveState(
   turnId: string | null,
   items: readonly ThreadStreamItem[],
   pendingSteers: readonly UserThreadStreamDialogueItem[] = [],
-): ChatThreadStreamActiveState {
+) {
   return {
     activeSegment: activeSegmentFromItems(turnId, items),
     pendingSteers: turnId ? pendingSteers.filter((item) => item.turnId === turnId) : pendingSteers,
@@ -150,18 +123,18 @@ export function acknowledgeThreadStreamPrompt(segment: ChatThreadStreamActiveSeg
   return replaceActiveSegmentItem(segment, index, (item) => (item.turnId ? item : { ...item, turnId }));
 }
 
-export function reduceThreadStreamSlice(state: ChatThreadStreamViewState, action: ThreadStreamAction): ChatThreadStreamViewState {
+export function reduceThreadStreamSlice(state: ChatThreadStreamState, action: ThreadStreamAction): ChatThreadStreamState {
   switch (action.type) {
-    case "thread-stream/item-added":
-    case "thread-stream/system-item-added":
+    case "thread-stream.item-added":
+    case "thread-stream.system-item-added":
       return patchObject(state, appendThreadStreamItemPatch(state, action.item));
-    case "thread-stream/deduped-log-added":
+    case "thread-stream.deduped-log-added":
       if (state.reportedLogs.has(action.text)) return state;
       return patchObject(state, {
         reportedLogs: new Set([...state.reportedLogs, action.text]),
         ...appendThreadStreamItemPatch(state, action.item),
       });
-    case "thread-stream/history-loaded": {
+    case "thread-stream.history-loaded": {
       const { stableItemsAtStart, displayItems } = action;
       // Active rows remain live even if the turn moved into stable history while the read was pending.
       const baseline = new Set(stableItemsAtStart);
@@ -175,40 +148,40 @@ export function reduceThreadStreamSlice(state: ChatThreadStreamViewState, action
         historyCursor: action.page.nextCursor,
       });
     }
-    case "thread-stream/history-loading-set":
+    case "thread-stream.history-loading-set":
       return patchObject(state, { loadingHistory: action.loading });
-    case "thread-stream/item-upserted":
+    case "thread-stream.item-upserted":
       return upsertThreadStreamItem(state, action.item);
-    case "thread-stream/pending-steer-added":
+    case "thread-stream.pending-steer-added":
       if (!action.item.clientId) return state;
       return state.pendingSteers.some((item) => item.clientId === action.item.clientId)
         ? state
         : patchObject(state, { pendingSteers: [...state.pendingSteers, action.item] });
-    case "thread-stream/pending-steer-removed":
+    case "thread-stream.pending-steer-removed":
       return removePendingSteer(state, action.clientId);
-    case "thread-stream/user-message-observed":
+    case "thread-stream.user-message-observed":
       return observeUserMessage(state, action.item);
-    case "thread-stream/reasoning-completed":
+    case "thread-stream.reasoning-completed":
       return completeReasoningInThreadStream(state, action.turnId);
-    case "thread-stream/assistant-delta-appended": {
+    case "thread-stream.assistant-delta-appended": {
       const current = completeReasoningInThreadStream(state, action.turnId);
       return updateStreamItemBySourceId(current, action.turnId, action.itemId, (item) =>
         appendAssistantStreamingDelta(item, action.itemId, action.turnId, action.delta),
       );
     }
-    case "thread-stream/plan-delta-appended":
+    case "thread-stream.plan-delta-appended":
       return updateStreamItemBySourceId(state, action.turnId, action.itemId, (item) =>
         appendPlanStreamingDelta(item, action.itemId, action.turnId, action.delta),
       );
-    case "thread-stream/item-text-appended":
+    case "thread-stream.item-text-appended":
       return updateStreamItemBySourceId(state, action.turnId, action.itemId, (item) =>
         appendTextStreamingDelta(item, action.itemId, action.turnId, action.label, action.delta, action.kind),
       );
-    case "thread-stream/tool-output-appended":
+    case "thread-stream.tool-output-appended":
       return updateStreamItemBySourceId(state, action.turnId, action.itemId, (item) =>
         appendToolOutputStreamingDelta(item, action.itemId, action.turnId, action.delta, action.fallbackLabel, { allowReasoning: true }),
       );
-    case "thread-stream/item-output-appended":
+    case "thread-stream.item-output-appended":
       return updateStreamItemBySourceId(state, action.turnId, action.itemId, (item) => {
         if (item) {
           return item.kind === "command" || item.kind === "fileChange" ? { ...item, output: `${item.output ?? ""}${action.delta}` } : item;
@@ -221,17 +194,14 @@ export function reduceThreadStreamSlice(state: ChatThreadStreamViewState, action
           fallbackText: action.fallbackText,
         });
       });
-    case "thread-stream/turn-diff-updated":
+    case "thread-stream.turn-diff-updated":
       return patchObject(state, {
         turnDiffs: updatedTurnDiffs(state.turnDiffs, action.turnId, action.diff),
       });
   }
 }
 
-function replaceThreadStreamContent(
-  state: ChatThreadStreamViewState,
-  items: readonly ThreadStreamItem[],
-): Partial<ChatThreadStreamViewState> {
+function replaceThreadStreamContent(state: ChatThreadStreamState, items: readonly ThreadStreamItem[]): Partial<ChatThreadStreamState> {
   const segment = state.activeSegment;
   if (!segment) return { stableItems: items };
   // A history page can identify the optimistic prompt's turn before turn/start is acknowledged.
@@ -246,12 +216,12 @@ function replaceThreadStreamContent(
   return { stableItems, activeSegment: activeSegmentFromItems(turnId, activeItems) };
 }
 
-function removePendingSteer(state: ChatThreadStreamViewState, clientId: string): ChatThreadStreamViewState {
+function removePendingSteer(state: ChatThreadStreamState, clientId: string): ChatThreadStreamState {
   const pendingSteers = state.pendingSteers.filter((item) => item.clientId !== clientId);
   return pendingSteers.length === state.pendingSteers.length ? state : patchObject(state, { pendingSteers });
 }
 
-function observeUserMessage(state: ChatThreadStreamViewState, item: UserThreadStreamDialogueItem): ChatThreadStreamViewState {
+function observeUserMessage(state: ChatThreadStreamState, item: UserThreadStreamDialogueItem): ChatThreadStreamState {
   const sameTurn = (candidate: ThreadStreamItem) => !candidate.turnId || !item.turnId || candidate.turnId === item.turnId;
   const pending = item.clientId
     ? state.pendingSteers.find((candidate) => candidate.clientId === item.clientId && sameTurn(candidate))
@@ -274,7 +244,7 @@ function observeUserMessage(state: ChatThreadStreamViewState, item: UserThreadSt
   return patchObject(next, appendThreadStreamItemPatch(next, canonical));
 }
 
-function appendThreadStreamItemPatch(state: ChatThreadStreamViewState, item: ThreadStreamItem): Partial<ChatThreadStreamViewState> {
+function appendThreadStreamItemPatch(state: ChatThreadStreamState, item: ThreadStreamItem): Partial<ChatThreadStreamState> {
   // Late records stay with their existing turn rather than becoming the newest displayed work.
   if (item.turnId && item.turnId !== state.activeSegment?.turnId) {
     for (let index = state.stableItems.length - 1; index >= 0; index--) {
@@ -289,7 +259,7 @@ function appendThreadStreamItemPatch(state: ChatThreadStreamViewState, item: Thr
   return { stableItems: [...state.stableItems, item] };
 }
 
-function upsertThreadStreamItem(state: ChatThreadStreamViewState, item: ThreadStreamItem): ChatThreadStreamViewState {
+function upsertThreadStreamItem(state: ChatThreadStreamState, item: ThreadStreamItem): ChatThreadStreamState {
   if (shouldUseActiveSegment(state.activeSegment, item)) {
     return patchObject(state, { activeSegment: upsertActiveSegmentItem(state.activeSegment, item) });
   }
@@ -297,11 +267,11 @@ function upsertThreadStreamItem(state: ChatThreadStreamViewState, item: ThreadSt
 }
 
 function updateStreamItemBySourceId(
-  state: ChatThreadStreamViewState,
+  state: ChatThreadStreamState,
   turnId: string,
   sourceItemId: string,
   update: (item: ThreadStreamItem | null) => ThreadStreamItem,
-): ChatThreadStreamViewState {
+): ChatThreadStreamState {
   return updateActiveSegment(state, turnId, (segment) => {
     const index = segment.indexBySourceItemId.get(sourceItemId);
     if (index !== undefined) {
@@ -311,7 +281,7 @@ function updateStreamItemBySourceId(
   });
 }
 
-function completeReasoningInThreadStream(state: ChatThreadStreamViewState, turnId: string): ChatThreadStreamViewState {
+function completeReasoningInThreadStream(state: ChatThreadStreamState, turnId: string): ChatThreadStreamState {
   const segment = state.activeSegment;
   if (segment?.turnId !== turnId) return state;
   const items = completeReasoningItems(segment.items, turnId);
@@ -319,10 +289,10 @@ function completeReasoningInThreadStream(state: ChatThreadStreamViewState, turnI
 }
 
 function updateActiveSegment(
-  state: ChatThreadStreamViewState,
+  state: ChatThreadStreamState,
   turnId: string,
   update: (segment: ChatThreadStreamActiveSegment) => ChatThreadStreamActiveSegment,
-): ChatThreadStreamViewState {
+): ChatThreadStreamState {
   const activeSegment = state.activeSegment;
   if (activeSegment?.turnId && activeSegment.turnId !== turnId) return state;
   const segment =

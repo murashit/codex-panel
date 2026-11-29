@@ -14,10 +14,6 @@ type ChatGoalEditorUiState =
       readonly tokenBudgetDraft: number | null;
     };
 
-interface ChatThreadStreamActionMenuUiState {
-  readonly forkMenuItemId: string | null;
-}
-
 type ChatDisclosureBucket = keyof ReturnType<typeof initialDisclosureUiState>;
 
 type ChatDisclosureUiState = Readonly<Record<ChatDisclosureBucket, ReadonlySet<string>>>;
@@ -27,24 +23,24 @@ export interface ChatUiState {
   readonly archiveConfirmThreadId: string | null;
   readonly rename: ChatRenameUiState;
   readonly goalEditor: ChatGoalEditorUiState;
-  readonly threadStreamActionMenu: ChatThreadStreamActionMenuUiState;
+  readonly forkMenuItemId: string | null;
   readonly disclosures: ChatDisclosureUiState;
 }
 
 export type UiAction =
   | {
-      type: "ui/panel-set";
+      type: "ui.panel-set";
       panel: "history" | "chat-actions" | "status-panel" | null;
       toggle?: boolean;
     }
-  | { type: "ui/archive-confirm-set"; threadId: string | null }
-  | { type: "ui/rename-set"; threadId: string | null; state: ThreadRenameActiveState | undefined }
-  | { type: "ui/goal-editor-started"; threadId: string | null; objective: string; tokenBudget: number | null }
-  | { type: "ui/goal-editor-draft-updated"; objective: string }
-  | { type: "ui/goal-editor-closed" }
-  | { type: "ui/thread-stream-fork-menu-set"; itemId: string | null }
+  | { type: "ui.archive-confirm-set"; threadId: string | null }
+  | { type: "ui.rename-set"; threadId: string | null; state: ThreadRenameActiveState | undefined }
+  | { type: "ui.goal-editor-started"; threadId: string | null; objective: string; tokenBudget: number | null }
+  | { type: "ui.goal-editor-draft-updated"; objective: string }
+  | { type: "ui.goal-editor-closed" }
+  | { type: "ui.thread-stream-fork-menu-set"; itemId: string | null }
   | {
-      type: "ui/disclosure-set";
+      type: "ui.disclosure-set";
       bucket: ChatDisclosureBucket;
       id: string;
       open: boolean;
@@ -56,20 +52,20 @@ export function initialUiState(): ChatUiState {
     archiveConfirmThreadId: null,
     rename: initialRenameUiState(),
     goalEditor: initialGoalEditorUiState(),
-    threadStreamActionMenu: initialThreadStreamActionMenuUiState(),
+    forkMenuItemId: null,
     disclosures: initialDisclosureUiState(),
   };
 }
 
 export function reduceUiSlice(state: ChatUiState, action: UiAction): ChatUiState {
   switch (action.type) {
-    case "ui/panel-set":
+    case "ui.panel-set":
       return setPanelSlice(state, action.panel, action.toggle ?? false);
-    case "ui/archive-confirm-set":
+    case "ui.archive-confirm-set":
       return patchObject(state, { archiveConfirmThreadId: action.threadId });
-    case "ui/rename-set":
+    case "ui.rename-set":
       return patchObject(state, { rename: chatRenameUiState(action.threadId, action.state) });
-    case "ui/goal-editor-started":
+    case "ui.goal-editor-started":
       return patchObject(state, {
         goalEditor: {
           kind: "editing",
@@ -78,13 +74,13 @@ export function reduceUiSlice(state: ChatUiState, action: UiAction): ChatUiState
           tokenBudgetDraft: action.tokenBudget,
         },
       });
-    case "ui/goal-editor-draft-updated":
+    case "ui.goal-editor-draft-updated":
       return patchObject(state, { goalEditor: goalEditorDraftUpdated(state.goalEditor, action.objective) });
-    case "ui/goal-editor-closed":
+    case "ui.goal-editor-closed":
       return patchObject(state, { goalEditor: initialGoalEditorUiState() });
-    case "ui/thread-stream-fork-menu-set":
-      return patchObject(state, { threadStreamActionMenu: { forkMenuItemId: action.itemId } });
-    case "ui/disclosure-set":
+    case "ui.thread-stream-fork-menu-set":
+      return patchObject(state, { forkMenuItemId: action.itemId });
+    case "ui.disclosure-set":
       return setDisclosureSlice(state, action.bucket, action.id, action.open);
   }
 }
@@ -131,10 +127,6 @@ function initialRenameUiState(): ChatRenameUiState {
 
 function initialGoalEditorUiState(): ChatGoalEditorUiState {
   return { kind: "closed" };
-}
-
-function initialThreadStreamActionMenuUiState(): ChatThreadStreamActionMenuUiState {
-  return { forkMenuItemId: null };
 }
 
 function initialDisclosureUiState() {

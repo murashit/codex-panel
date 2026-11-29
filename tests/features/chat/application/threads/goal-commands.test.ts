@@ -2,10 +2,10 @@ import { describe, expect, it, vi } from "vitest";
 import type { ThreadGoal } from "../../../../../src/domain/threads/goal";
 import type { ThreadActivationSnapshot } from "../../../../../src/domain/threads/model";
 import type { EffectOutcome } from "../../../../../src/features/chat/application/effect-outcome";
-import { runtimeSnapshotForChatState } from "../../../../../src/features/chat/application/runtime/snapshot";
+import { runtimeSnapshotForSession } from "../../../../../src/features/chat/application/runtime/snapshot";
+import { createChatSessionActor } from "../../../../../src/features/chat/application/state/actor";
+import { resumedThreadAction } from "../../../../../src/features/chat/application/state/events";
 import { activeThreadId } from "../../../../../src/features/chat/application/state/model";
-import { createChatStateStore } from "../../../../../src/features/chat/application/state/store";
-import { resumedThreadAction } from "../../../../../src/features/chat/application/state/transition-actions";
 import {
   createGoalCommands as createGoalCommandsImpl,
   type ThreadGoalEffects,
@@ -15,7 +15,8 @@ import { deferred } from "../../../../support/async";
 import { panelThreadFixture } from "../../../../support/panel-thread";
 import { threadActivationFixture } from "../../../../support/thread-activation";
 import { threadGoalFixture } from "../../../../support/thread-goal";
-import { chatStateFixture, chatStateWith } from "../../support/state";
+import { resumedThreadFixture } from "../../support/activation-event";
+import { sessionFixture } from "../../support/state";
 
 type GoalCommandsHost = Parameters<typeof createGoalCommandsImpl>[0];
 
@@ -24,7 +25,7 @@ function createGoalCommands(
     Partial<Pick<GoalCommandsHost, "ensureConnected" | "ensureRestoredThreadLoaded" | "goalQueries" | "startThread" | "addSystemMessage">>,
 ) {
   const goals = new Map<string, ThreadGoal | null>();
-  const threadId = activeThreadId(host.stateStore.getState());
+  const threadId = activeThreadId(host.sessionActor.getSnapshot());
   if (threadId) goals.set(threadId, threadGoalFixture());
   const context = {
     startThread: vi.fn().mockResolvedValue({ kind: "created-activated", target: { threadId: "thread", revision: 0 } }),
@@ -43,7 +44,7 @@ function createGoalCommands(
 
 describe("createGoalCommands", () => {
   it.each(["active", "paused"] as const)("preserves %s goal status when editing its objective", async (status) => {
-    const stateStore = createChatStateStore(chatStateFixture({ activeThread: { id: "thread" } }));
+    const sessionActor = createChatSessionActor(sessionFixture({ activeThread: { id: "thread" } }));
     const effects = effectsFixture({
       setThreadGoal: vi.fn().mockResolvedValue(completed(undefined)),
       clearThreadGoal: vi.fn().mockResolvedValue(completed(undefined)),
@@ -51,7 +52,7 @@ describe("createGoalCommands", () => {
     const { setThreadGoal, clearThreadGoal } = effects;
     const addSystemMessage = vi.fn();
     const commands = createGoalCommands({
-      stateStore,
+      sessionActor,
       effects,
       addSystemMessage,
       goalQueries: { snapshot: () => threadGoalFixture({ status }) },
@@ -68,13 +69,13 @@ describe("createGoalCommands", () => {
   });
 
   it("does not mark unavailable or failed goal mutations as committed", async () => {
-    const stateStore = createChatStateStore(chatStateFixture({ activeThread: { id: "thread" } }));
+    const sessionActor = createChatSessionActor(sessionFixture({ activeThread: { id: "thread" } }));
     const effects = effectsFixture({
       setThreadGoal: vi.fn().mockResolvedValue({ kind: "not-started" }),
       clearThreadGoal: vi.fn().mockRejectedValue(new Error("offline")),
     });
     const commands = createGoalCommands({
-      stateStore,
+      sessionActor,
       effects,
     });
 
@@ -83,18 +84,17 @@ describe("createGoalCommands", () => {
   });
 
   it("blocks goal mutations in side chats before calling app-server", async () => {
-    let state = chatStateFixture();
-    state = chatStateWith(state, {
+    const state = sessionFixture({
       activeThread: {
         id: "side",
         lifetime: { kind: "ephemeral", mode: "side-chat", sourceThreadId: "source", sourceThreadTitle: "Source" },
       },
     });
-    const stateStore = createChatStateStore(state);
+    const sessionActor = createChatSessionActor(state);
     const effects = effectsFixture();
     const addSystemMessage = vi.fn();
     const commands = createGoalCommands({
-      stateStore,
+      sessionActor,
       effects,
       startThread: vi.fn().mockResolvedValue({ kind: "created-activated", target: { threadId: "side", revision: 0 } }),
       addSystemMessage,
@@ -111,20 +111,20 @@ describe("createGoalCommands", () => {
   it.each(["before-save", "during-connection", "already-created"] as const)(
     "never creates or mutates a saved goal from a temporary conversation (%s)",
     async (phase) => {
-      const stateStore = createChatStateStore();
+      const sessionActor = createChatSessionActor();
       if (phase === "already-created") {
-        stateStore.dispatch(
+        sessionActor.send(
           resumedThreadAction({ response: threadActivationFixture(panelThreadFixture({ id: "temporary", ephemeral: true })) }),
         );
-      } else if (phase === "before-save") stateStore.dispatch({ type: "panel/ephemeral-choice-set", ephemeral: true });
+      } else if (phase === "before-save") sessionActor.send({ type: "panel.ephemeral-choice-set", ephemeral: true });
       const connection = deferred<boolean>();
       const ensureConnected = vi.fn(() => connection.promise);
       const startThread = vi.fn();
       const effects = effectsFixture();
-      const commands = createGoalCommands({ stateStore, effects, startThread, ensureConnected, addSystemMessage: vi.fn() });
+      const commands = createGoalCommands({ sessionActor, effects, startThread, ensureConnected, addSystemMessage: vi.fn() });
       const pending = commands.saveObjective("Keep this goal", null);
       await vi.waitFor(() => expect(ensureConnected).toHaveBeenCalledTimes(phase === "during-connection" ? 1 : 0));
-      if (phase === "during-connection") stateStore.dispatch({ type: "panel/ephemeral-choice-set", ephemeral: true });
+      if (phase === "during-connection") sessionActor.send({ type: "panel.ephemeral-choice-set", ephemeral: true });
       connection.resolve(true);
       await expect(pending).resolves.toBe(false);
       expect(startThread).not.toHaveBeenCalled();
@@ -138,16 +138,16 @@ describe("createGoalCommands", () => {
     ["clear", "success"],
     ["clear", "failure"],
   ] as const)("ignores old %s %s after returning to the same thread", async (operation, outcome) => {
-    const stateStore = createChatStateStore(chatStateWith(chatStateFixture(), { activeThread: { id: "thread" } }));
+    const sessionActor = createChatSessionActor(sessionFixture({ activeThread: { id: "thread" } }));
     const update = deferred<EffectOutcome<void>>();
     const effect = vi.fn(() => update.promise);
     const effects = effectsFixture(operation === "status" ? { setThreadGoal: effect } : { clearThreadGoal: effect });
     const addSystemMessage = vi.fn();
-    const commands = createGoalCommands({ stateStore, effects, startThread: vi.fn(), addSystemMessage });
+    const commands = createGoalCommands({ sessionActor, effects, startThread: vi.fn(), addSystemMessage });
     const pending = operation === "status" ? commands.setStatus("thread", "paused") : commands.clear("thread");
     await vi.waitFor(() => expect(effect).toHaveBeenCalledOnce());
-    stateStore.dispatch({ type: "active-thread/cleared" });
-    reopenThread(stateStore);
+    sessionActor.send({ type: "active-thread.cleared" });
+    reopenThread(sessionActor);
     if (outcome === "success") update.resolve(completed(undefined));
     else update.reject(new Error("offline"));
 
@@ -156,29 +156,29 @@ describe("createGoalCommands", () => {
   });
 
   it("does not clear a stale goal when the panel returns to the same thread during connection", async () => {
-    const stateStore = createChatStateStore(chatStateFixture({ activeThread: { id: "thread" } }));
+    const sessionActor = createChatSessionActor(sessionFixture({ activeThread: { id: "thread" } }));
     const effects = effectsFixture();
     const commands = createGoalCommands({
-      stateStore,
+      sessionActor,
       effects,
     });
 
     const pending = commands.clear("thread");
-    stateStore.dispatch({ type: "active-thread/cleared" });
-    reopenThread(stateStore);
+    sessionActor.send({ type: "active-thread.cleared" });
+    reopenThread(sessionActor);
 
     await expect(pending).resolves.toBe(false);
     expect(effects.clearThreadGoal).not.toHaveBeenCalled();
   });
 
   it("does not set a goal on an old panel target after returning to the same thread during connection", async () => {
-    const stateStore = createChatStateStore(chatStateFixture({ activeThread: { id: "thread" } }));
+    const sessionActor = createChatSessionActor(sessionFixture({ activeThread: { id: "thread" } }));
     const connection = deferred<boolean>();
     const effects = effectsFixture();
     const ensureConnected = vi.fn(() => connection.promise);
     const addSystemMessage = vi.fn();
     const commands = createGoalCommands({
-      stateStore,
+      sessionActor,
       effects,
       ensureConnected,
       addSystemMessage,
@@ -186,8 +186,8 @@ describe("createGoalCommands", () => {
 
     const pending = commands.setObjective("Finish", null);
     await vi.waitFor(() => expect(ensureConnected).toHaveBeenCalledOnce());
-    stateStore.dispatch({ type: "active-thread/cleared" });
-    reopenThread(stateStore);
+    sessionActor.send({ type: "active-thread.cleared" });
+    reopenThread(sessionActor);
     connection.resolve(true);
 
     await expect(pending).resolves.toBe(false);
@@ -196,10 +196,10 @@ describe("createGoalCommands", () => {
   });
 
   it.each(["unchanged", "edited", "reopened", "failed"] as const)("finishes a save with an %s editor", async (scenario) => {
-    const stateStore = createChatStateStore(chatStateWith(chatStateFixture(), { activeThread: { id: "thread" } }));
+    const sessionActor = createChatSessionActor(sessionFixture({ activeThread: { id: "thread" } }));
     const saving = deferred<EffectOutcome<void>>();
     const effects = effectsFixture({ setThreadGoal: vi.fn(() => saving.promise) });
-    const commands = createGoalCommands({ stateStore, effects, startThread: vi.fn(), addSystemMessage: vi.fn() });
+    const commands = createGoalCommands({ sessionActor, effects, startThread: vi.fn(), addSystemMessage: vi.fn() });
     commands.startEditing("thread", "Draft A", null);
     const pending = commands.saveObjective("Draft A", null);
     await vi.waitFor(() => expect(effects.setThreadGoal).toHaveBeenCalledOnce());
@@ -210,23 +210,23 @@ describe("createGoalCommands", () => {
     }
     saving.resolve(scenario === "failed" ? { kind: "not-started" } : completed(undefined));
     await pending;
-    expect(stateStore.getState().ui.goalEditor).toMatchObject(
+    expect(sessionActor.getSnapshot().context.ui.goalEditor).toMatchObject(
       scenario === "unchanged" ? { kind: "closed" } : { kind: "editing", objectiveDraft: scenario === "edited" ? "Draft B" : "Draft A" },
     );
   });
 
   it("keeps edits through thread creation and a failed save, then closes after retry", async () => {
-    const stateStore = createChatStateStore(chatStateFixture());
+    const sessionActor = createChatSessionActor();
     const creation = deferred<EffectOutcome<ThreadActivationSnapshot>>();
     const startEffect = vi.fn(() => creation.promise);
     const starter = createThreadStartCommand({
       withThreadActivation: async (operation) => operation(),
       onThreadActivated: vi.fn(),
       hydrateCreatedFork: vi.fn().mockResolvedValue(undefined),
-      stateStore,
+      sessionActor,
       effects: { forkSideChat: vi.fn(), forkThread: vi.fn(), startThread: startEffect },
       runtimeSnapshotForState: (state) =>
-        runtimeSnapshotForChatState(state, {
+        runtimeSnapshotForSession(state, {
           runtimeConfigSnapshot: () => null,
           rateLimitsSnapshot: () => null,
           modelsSnapshot: () => [],
@@ -236,27 +236,27 @@ describe("createGoalCommands", () => {
     const effects = effectsFixture({
       setThreadGoal: vi.fn().mockResolvedValueOnce({ kind: "not-started" }).mockResolvedValue(completed(undefined)),
     });
-    const commands = createGoalCommands({ stateStore, effects, startThread: starter.startThread, addSystemMessage: vi.fn() });
+    const commands = createGoalCommands({ sessionActor, effects, startThread: starter.startThread, addSystemMessage: vi.fn() });
     commands.startEditing(null, "Draft A", null);
     const pending = commands.saveObjective("Draft A", null);
     await vi.waitFor(() => expect(startEffect).toHaveBeenCalledOnce());
     commands.updateObjectiveDraft("Draft B");
     creation.resolve(completed(threadActivationFixture(panelThreadFixture({ id: "thread-new" }))));
     await expect(pending).resolves.toBe(false);
-    expect(activeThreadId(stateStore.getState())).toBe("thread-new");
-    expect(stateStore.getState().ui.goalEditor).toMatchObject({ kind: "editing", objectiveDraft: "Draft B" });
+    expect(activeThreadId(sessionActor.getSnapshot())).toBe("thread-new");
+    expect(sessionActor.getSnapshot().context.ui.goalEditor).toMatchObject({ kind: "editing", objectiveDraft: "Draft B" });
     expect(effects.setThreadGoal).toHaveBeenCalledWith("thread-new", { objective: "Draft A", status: "active", tokenBudget: null });
     await expect(commands.saveObjective("Draft B", null)).resolves.toBe(true);
-    expect(stateStore.getState().ui.goalEditor.kind).toBe("closed");
+    expect(sessionActor.getSnapshot().context.ui.goalEditor.kind).toBe("closed");
     expect(startEffect).toHaveBeenCalledOnce();
   });
 
   it("does not save a goal through a thread that was created but not activated", async () => {
-    const stateStore = createChatStateStore(chatStateFixture());
+    const sessionActor = createChatSessionActor();
     const effects = effectsFixture();
     const addSystemMessage = vi.fn();
     const commands = createGoalCommands({
-      stateStore,
+      sessionActor,
       effects,
       startThread: vi.fn().mockResolvedValue({ kind: "created-not-activated" }),
       addSystemMessage,
@@ -269,13 +269,13 @@ describe("createGoalCommands", () => {
   });
 
   it("does not start a goal thread when the empty panel changes during connection", async () => {
-    const stateStore = createChatStateStore(chatStateFixture());
+    const sessionActor = createChatSessionActor();
     const connection = deferred<boolean>();
     const effects = effectsFixture();
     const ensureConnected = vi.fn(() => connection.promise);
     const startThread = vi.fn().mockResolvedValue({ kind: "created-activated", target: { threadId: "thread-new", revision: 0 } });
     const commands = createGoalCommands({
-      stateStore,
+      sessionActor,
       effects,
       ensureConnected,
       startThread,
@@ -283,7 +283,7 @@ describe("createGoalCommands", () => {
 
     const pending = commands.saveObjective("Plan release", null);
     await vi.waitFor(() => expect(ensureConnected).toHaveBeenCalledOnce());
-    stateStore.dispatch({ type: "panel/restored-thread-applied", threadId: "restored", fallbackTitle: "Restored" });
+    sessionActor.send({ type: "panel.restored-thread-applied", threadId: "restored", fallbackTitle: "Restored" });
     connection.resolve(true);
 
     await expect(pending).resolves.toBe(false);
@@ -292,21 +292,18 @@ describe("createGoalCommands", () => {
   });
 
   it("loads an awaiting restored thread before saving its goal", async () => {
-    const stateStore = createChatStateStore(chatStateFixture());
-    stateStore.dispatch({ type: "panel/restored-thread-applied", threadId: "restored", fallbackTitle: "Restored" });
+    const sessionActor = createChatSessionActor();
+    sessionActor.send({ type: "panel.restored-thread-applied", threadId: "restored", fallbackTitle: "Restored" });
     const effects = effectsFixture({
       setThreadGoal: vi.fn().mockResolvedValue(completed(undefined)),
     });
     const startThread = vi.fn().mockResolvedValue({ kind: "created-activated", target: { threadId: "new-thread", revision: 0 } });
     const ensureRestoredThreadLoaded = vi.fn(async () => {
-      stateStore.dispatch({
-        ...threadActivationFixture(panelThreadFixture({ id: "restored", preview: "Restored" })),
-        type: "active-thread/resumed",
-      });
+      sessionActor.send(resumedThreadFixture(panelThreadFixture({ id: "restored", preview: "Restored" })));
       return true;
     });
     const commands = createGoalCommands({
-      stateStore,
+      sessionActor,
       effects,
       startThread,
       ensureRestoredThreadLoaded,
@@ -324,13 +321,13 @@ describe("createGoalCommands", () => {
   });
 
   it("rejects empty goal objective saves before connecting or starting a thread", async () => {
-    const stateStore = createChatStateStore(chatStateFixture());
+    const sessionActor = createChatSessionActor();
     const effects = effectsFixture();
     const ensureConnected = vi.fn().mockResolvedValue(true);
     const startThread = vi.fn().mockResolvedValue({ kind: "created-activated", target: { threadId: "thread", revision: 0 } });
     const addSystemMessage = vi.fn();
     const commands = createGoalCommands({
-      stateStore,
+      sessionActor,
       effects,
       ensureConnected,
       startThread,
@@ -357,14 +354,13 @@ function completed<T>(value: T): EffectOutcome<T> {
   return { kind: "completed", value };
 }
 
-function reopenThread(store: ReturnType<typeof createChatStateStore>): void {
-  store.dispatch({
-    ...threadActivationFixture(
+function reopenThread(store: ReturnType<typeof createChatSessionActor>): void {
+  store.send(
+    resumedThreadFixture(
       panelThreadFixture({
         id: "thread",
         preview: "Thread",
       }),
     ),
-    type: "active-thread/resumed",
-  });
+  );
 }

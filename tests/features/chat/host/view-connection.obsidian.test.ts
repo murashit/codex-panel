@@ -285,6 +285,19 @@ describe("CodexChatView connection lifecycle", () => {
     expectRequestTimes(client, "config/read", 1);
   });
 
+  it("reserves an empty panel while opening a thread and releases it on failure", async () => {
+    const pending = deferred<never>();
+    const resume = vi.fn(() => pending.promise);
+    const view = await openedChatView(connectedClient({ "thread/resume": resume }));
+    const opening = view.surface.activateThread("target");
+    await waitForAsyncWork(() => expect(resume).toHaveBeenCalledOnce());
+    expect(view.surface.openPanelSnapshot().availableForReuse).toBe(false);
+    pending.reject(new Error("unavailable"));
+    await expect(opening).resolves.toBe(false);
+    expect(view.surface.openPanelSnapshot().availableForReuse).toBe(true);
+    await view.onClose();
+  });
+
   it("keeps the newest target when another activation starts during adoption", async () => {
     const client = connectedClient({
       "thread/resume": vi.fn((params) => Promise.resolve(resumedThread((params as { threadId: string }).threadId))),

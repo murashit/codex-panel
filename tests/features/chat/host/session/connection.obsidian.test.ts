@@ -8,12 +8,13 @@ import {
   type AppServerContextConnectionLeaseHandlers,
 } from "../../../../../src/app-server/connection/context-connection";
 import type { ServerRequest } from "../../../../../src/app-server/connection/rpc-messages";
-import { createChatStateStore } from "../../../../../src/features/chat/application/state/store";
+import { createChatSessionActor } from "../../../../../src/features/chat/application/state/actor";
+import { restoredTurn } from "../../../../../src/features/chat/application/turns/turn-state";
 import { createSessionConnection } from "../../../../../src/features/chat/host/session/connection";
 import { deferred, waitForAsyncWork } from "../../../../support/async";
 import { userInputRequestFixture } from "../../../../support/server-requests";
 import { markdownFileFixture } from "../../../../support/vault-file";
-import { chatStateFixture } from "../../support/state";
+import { sessionFixture } from "../../support/state";
 
 type SessionConnectionHost = Parameters<typeof createSessionConnection>[0];
 type SessionConnectionInput = Parameters<typeof createSessionConnection>[1];
@@ -84,7 +85,7 @@ describe("session connection", () => {
     const approval = { respond: vi.fn(), reject: vi.fn() };
     fixture.deliver(userInputRequest(1), input);
     fixture.deliver(commandApprovalRequest(2, "thread-active", "turn-active"), approval);
-    fixture.stateStore.dispatch({ type: "panel/view-state-cleared" });
+    fixture.sessionActor.send({ type: "panel.view-state-cleared" });
     const close = boundary === "exit" ? fixture.exit : boundary === "close" ? fixture.deactivate : fixture.invalidate;
     close();
     close();
@@ -129,8 +130,8 @@ describe("session connection", () => {
     const first = sessionConnectionFixture(lease);
     await first.connect();
     handlers?.onServerRequest(approval, original);
-    expect(first.stateStore.getState().requests.approvals).toHaveLength(1);
-    first.stateStore.dispatch({ type: "panel/disposed" });
+    expect(first.sessionActor.getSnapshot().context.requests.approvals).toHaveLength(1);
+    first.sessionActor.send({ type: "panel.disposed" });
     first.deactivate();
     lease.disconnect();
     await waitForAsyncWork(() =>
@@ -146,13 +147,13 @@ describe("session connection", () => {
 
     const second = sessionConnectionFixture(shared.createLease());
     await second.connect();
-    await waitForAsyncWork(() => expect(second.stateStore.getState().requests.approvals).toHaveLength(1));
+    await waitForAsyncWork(() => expect(second.sessionActor.getSnapshot().context.requests.approvals).toHaveLength(1));
     expect(request).toHaveBeenCalledWith("thread/resume", { threadId: "thread-active", excludeTurns: true });
     expect(replayed.respond).not.toHaveBeenCalled();
     expect(replayed.reject).not.toHaveBeenCalled();
-    const action = second.stateStore
-      .getState()
-      .requests.approvals[0]?.actionOptions?.find((option) => option.action.intent === "cancel")?.action;
+    const action = second.sessionActor
+      .getSnapshot()
+      .context.requests.approvals[0]?.actionOptions?.find((option) => option.action.intent === "cancel")?.action;
     if (!action) throw new Error("Expected an offered cancellation action");
     second.resolveApproval(7, action);
     expect(replayed.respond).toHaveBeenCalledExactlyOnceWith({ decision: "cancel" });
@@ -165,22 +166,22 @@ describe("session connection", () => {
     await fixture.connect();
     const parentResponder = { respond: vi.fn(), reject: vi.fn() };
     fixture.deliver(commandApprovalRequest(1, "thread-active", "turn-active"), parentResponder);
-    const action = fixture.stateStore.getState().requests.approvals[0]?.actionOptions?.[0]?.action;
+    const action = fixture.sessionActor.getSnapshot().context.requests.approvals[0]?.actionOptions?.[0]?.action;
     if (!action) throw new Error("Expected an offered approval action");
     fixture.resolveApproval(1, action);
 
     fixture.invalidate();
-    fixture.stateStore.dispatch({ type: "subagent-activity/tracked", threadId: "child", parentTurnId: "turn-active" });
-    fixture.stateStore.dispatch({
-      type: "subagent-activity/runtime-fact",
+    fixture.sessionActor.send({ type: "subagent-activity.tracked", threadId: "child", parentTurnId: "turn-active" });
+    fixture.sessionActor.send({
+      type: "subagent-activity.runtime-fact",
       threadId: "child",
-      fact: { type: "turnStarted", threadId: "child", turnId: "child-turn" },
+      fact: { type: "turn.started", threadId: "child", turnId: "child-turn" },
     });
     const childResponder = { respond: vi.fn(), reject: vi.fn() };
     fixture.deliver(commandApprovalRequest(2, "child", "child-turn"), childResponder);
 
     expect(childResponder.respond).not.toHaveBeenCalled();
-    expect(fixture.stateStore.getState().requests.approvals).toHaveLength(1);
+    expect(fixture.sessionActor.getSnapshot().context.requests.approvals).toHaveLength(1);
   });
 });
 
@@ -202,10 +203,10 @@ function sessionConnectionFixture(lease?: AppServerContextConnectionLease, app =
   let connected = false;
   let handlers: AppServerContextConnectionLeaseHandlers | null = null;
   const addSystemMessage = vi.fn();
-  const stateStore = createChatStateStore(
-    chatStateFixture({
+  const sessionActor = createChatSessionActor(
+    sessionFixture({
       activeThread: { id: "thread-active" },
-      activeTurn: { lifecycle: { kind: "running", turnId: "turn-active" } },
+      activeTurn: { lifecycle: restoredTurn("turn-active") },
     }),
   );
   const host: SessionConnectionHost = {
@@ -232,7 +233,7 @@ function sessionConnectionFixture(lease?: AppServerContextConnectionLease, app =
         appServerContext: { codexPath: "codex", vaultPath: "/vault" },
       },
     },
-    stateStore,
+    sessionActor,
     canConnect: () => true,
     invalidateThreadWork: vi.fn(),
     refreshTabHeader: vi.fn(),
@@ -273,7 +274,7 @@ function sessionConnectionFixture(lease?: AppServerContextConnectionLease, app =
     ensureModels: input.ensureModels,
     refreshStatus: () => connection.coordinator.refreshStatusPanel(),
     addSystemMessage,
-    stateStore,
+    sessionActor,
     connect: () => connection.coordinator.ensureConnected(),
     deliver: (request: ServerRequest, responder: Parameters<AppServerContextConnectionLeaseHandlers["onServerRequest"]>[1]) => {
       if (!handlers) throw new Error("Expected connection handlers.");
