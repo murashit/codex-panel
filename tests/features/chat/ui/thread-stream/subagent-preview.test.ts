@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { ThreadStreamItem } from "../../../../../src/features/chat/domain/thread-stream/items";
 import { subagentActivityPreview } from "../../../../../src/features/chat/ui/thread-stream/subagent-preview";
+import { assistantDialogueFixture, userDialogueFixture } from "../../support/dialogue";
 
 describe("subagent activity preview", () => {
   it("shortens long streamed reasoning after removing its transport label", () => {
@@ -54,21 +55,8 @@ describe("subagent activity preview", () => {
   });
 
   it("uses the first non-empty assistant line and omits user items", () => {
-    const assistant: ThreadStreamItem = {
-      id: "answer",
-      kind: "dialogue",
-      dialogueKind: "assistantResponse",
-      dialogueState: "completed",
-      role: "assistant",
-      text: "\n  Tests are passing.  \nMore detail",
-    };
-    const user: ThreadStreamItem = {
-      id: "prompt",
-      kind: "dialogue",
-      dialogueKind: "user",
-      role: "user",
-      text: "Do the work",
-    };
+    const assistant: ThreadStreamItem = assistantDialogueFixture("answer", "\n  Tests are passing.  \nMore detail");
+    const user: ThreadStreamItem = userDialogueFixture("prompt", "Do the work");
 
     expect(subagentActivityPreview(assistant, "/vault")).toBe("Tests are passing.");
     expect(subagentActivityPreview(user, "/vault")).toBeNull();

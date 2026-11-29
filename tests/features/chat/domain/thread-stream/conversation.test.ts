@@ -6,6 +6,7 @@ import {
   threadStreamUserRoles,
 } from "../../../../../src/features/chat/domain/thread-stream/conversation";
 import type { ThreadStreamItem } from "../../../../../src/features/chat/domain/thread-stream/items";
+import { userDialogueFixture } from "../../support/dialogue";
 
 describe("shared conversation rules", () => {
   it("preserves supplied order and local steer provenance without consuming the first prompt slot", () => {
@@ -65,7 +66,7 @@ describe("shared conversation rules", () => {
 });
 
 function userMessage(id: string, text: string, turnId: string, clientId?: string | null): ThreadStreamItem {
-  return { id, kind: "dialogue", dialogueKind: "user", role: "user", text, turnId, ...(clientId ? { clientId } : {}) };
+  return userDialogueFixture(id, text, { turnId, ...(clientId ? { clientId } : {}) });
 }
 
 function assistantDialogue(

@@ -11,6 +11,7 @@ import {
 } from "../../../../../../src/features/chat/host/thread-stream/markdown-renderer.obsidian";
 import { deferred } from "../../../../../support/async";
 import { textContents, topLevelDetailsSummaries } from "../../../../../support/dom";
+import { assistantDialogueFixture, planDialogueFixture, userDialogueFixture } from "../../../support/dialogue";
 import { commandItemFixture } from "./fixtures";
 import { setupThreadStreamRendering } from "./setup";
 
@@ -34,15 +35,7 @@ describe("panel thread stream rendering and action menu", () => {
       parent,
       projectedThreadStream({
         items: [
-          {
-            id: "local-user",
-            clientId: "prompt-client",
-            kind: "dialogue",
-            dialogueKind: "user",
-            role: "user",
-            text: "do it",
-            turnId: "t1",
-          },
+          userDialogueFixture("local-user", "do it", { clientId: "prompt-client", turnId: "t1" }),
           {
             id: "a1",
             kind: "dialogue",
@@ -60,15 +53,7 @@ describe("panel thread stream rendering and action menu", () => {
       parent,
       projectedThreadStream({
         items: [
-          {
-            id: "server-user",
-            clientId: "prompt-client",
-            kind: "dialogue",
-            dialogueKind: "user",
-            role: "user",
-            text: "do it",
-            turnId: "t1",
-          },
+          userDialogueFixture("server-user", "do it", { clientId: "prompt-client", turnId: "t1" }),
           {
             id: "hook-1",
             kind: "hook",
@@ -212,7 +197,7 @@ describe("panel thread stream rendering and action menu", () => {
   it("renders rollback only for the eligible user dialogue", () => {
     const onRollback = vi.fn();
     const items = [
-      { id: "u1", kind: "dialogue", dialogueKind: "user", role: "user", text: "older", turnId: "turn-1" },
+      userDialogueFixture("u1", "older", { turnId: "turn-1" }),
       {
         id: "a1",
         kind: "dialogue",
@@ -244,7 +229,7 @@ describe("panel thread stream rendering and action menu", () => {
     const copyText = vi.fn();
     const { blocks, context } = projectedThreadStream({
       items: [
-        { id: "u1", kind: "dialogue", dialogueKind: "user", role: "user", text: "rendered user", copyText: "**user**", turnId: "turn-1" },
+        userDialogueFixture("u1", "rendered user", { copyText: "**user**", turnId: "turn-1" }),
         {
           id: "a1",
           kind: "dialogue",
@@ -274,16 +259,7 @@ describe("panel thread stream rendering and action menu", () => {
   it("expands assistant fork actions in the copy region and dispatches both fork choices", () => {
     const onForkMenuToggle = vi.fn();
     const onFork = vi.fn();
-    const item: ThreadStreamItem = {
-      id: "a1",
-      kind: "dialogue",
-      role: "assistant",
-      dialogueKind: "assistantResponse",
-      dialogueState: "completed",
-      text: "answer",
-      copyText: "answer",
-      turnId: "turn-1",
-    };
+    const item: ThreadStreamItem = assistantDialogueFixture("a1", "answer", { copyText: "answer", turnId: "turn-1" });
 
     const { blocks: closedBlocks, context: closedContext } = projectedThreadStream({
       items: [item],
@@ -337,15 +313,10 @@ describe("panel thread stream rendering and action menu", () => {
       projectedThreadStream({
         ...baseContext,
         items: [
-          {
-            id: "a1",
-            kind: "dialogue",
-            role: "assistant",
-            text: "<proposed_plan>\n**answer** [[Note]]\n</proposed_plan>",
+          planDialogueFixture("a1", "<proposed_plan>\n**answer** [[Note]]\n</proposed_plan>", {
             turnId: "turn-1",
-            dialogueKind: "proposedPlan",
             dialogueState: "streaming",
-          },
+          }),
         ],
       }),
     );
@@ -356,17 +327,7 @@ describe("panel thread stream rendering and action menu", () => {
       parent,
       projectedThreadStream({
         ...baseContext,
-        items: [
-          {
-            id: "a1",
-            kind: "dialogue",
-            role: "assistant",
-            text: "**answer**",
-            turnId: "turn-1",
-            dialogueKind: "assistantResponse",
-            dialogueState: "completed",
-          },
-        ],
+        items: [assistantDialogueFixture("a1", "**answer**", { turnId: "turn-1" })],
       }),
     );
     expect(parent.querySelector(".codex-panel__stream-item-content")?.textContent).toBe("markdown:**answer**");
@@ -398,17 +359,7 @@ describe("panel thread stream rendering and action menu", () => {
       parent,
       projectedThreadStream({
         ...baseContext,
-        items: [
-          {
-            id: "a1",
-            kind: "dialogue",
-            role: "assistant",
-            text: "old",
-            turnId: "turn-1",
-            dialogueKind: "assistantResponse",
-            dialogueState: "completed",
-          },
-        ],
+        items: [assistantDialogueFixture("a1", "old", { turnId: "turn-1" })],
       }),
     );
     await Promise.resolve();
@@ -419,17 +370,7 @@ describe("panel thread stream rendering and action menu", () => {
       parent,
       projectedThreadStream({
         ...baseContext,
-        items: [
-          {
-            id: "a1",
-            kind: "dialogue",
-            role: "assistant",
-            text: "new",
-            turnId: "turn-1",
-            dialogueKind: "assistantResponse",
-            dialogueState: "completed",
-          },
-        ],
+        items: [assistantDialogueFixture("a1", "new", { turnId: "turn-1" })],
       }),
     );
     const contentAfterUpdate = expectPresent(parent.querySelector<HTMLElement>(".codex-panel__stream-item-content"));
@@ -450,15 +391,10 @@ describe("panel thread stream rendering and action menu", () => {
       renderObsidianMarkdown: vi.fn(),
       renderStreamMarkdown: (element: HTMLElement, text: string) => renderStreamMarkdown(element, text),
     };
-    const response = {
-      id: "a1",
-      kind: "dialogue",
-      role: "assistant",
-      text: "**Streaming answer** [Note](/vault/Note.md) ![Image](https://example.com/image.png)",
+    const response = assistantDialogueFixture("a1", "**Streaming answer** [Note](/vault/Note.md) ![Image](https://example.com/image.png)", {
       turnId: "turn-1",
-      dialogueKind: "assistantResponse",
       dialogueState: "streaming",
-    } satisfies ThreadStreamItem;
+    }) satisfies ThreadStreamItem;
     renderThreadStreamBlocksInAct(parent, projectedThreadStream({ ...baseContext, items: [response] }));
     expect(parent.querySelector(".codex-panel__stream-item-content strong")?.textContent).toBe("Streaming answer");
     expect(baseContext.renderObsidianMarkdown).not.toHaveBeenCalled();
@@ -499,17 +435,7 @@ describe("panel thread stream rendering and action menu", () => {
   });
 
   it("hides copy action for the active assistant dialogue while a turn is running", () => {
-    const item = {
-      id: "a-running",
-      sourceItemId: "a-running",
-      kind: "dialogue",
-      role: "assistant",
-      dialogueKind: "assistantResponse",
-      dialogueState: "completed",
-      text: "partial",
-      copyText: "partial",
-      turnId: "turn-1",
-    } as const;
+    const item = assistantDialogueFixture("a-running", "partial", { sourceItemId: "a-running", copyText: "partial", turnId: "turn-1" });
     const context = {
       activeTurnId: "turn-1",
       items: [item],
@@ -556,17 +482,7 @@ describe("panel thread stream rendering and action menu", () => {
       const onDisclosureToggle = vi.fn();
       const render = (expanded = false) => {
         const blocksProjection = projectedThreadStream({
-          items: [
-            {
-              id: "u1",
-              kind: "dialogue",
-              dialogueKind: "user",
-              role: "user",
-              text: "visible text",
-              copyText: "full copied text",
-              turnId: "turn-1",
-            },
-          ],
+          items: [userDialogueFixture("u1", "visible text", { copyText: "full copied text", turnId: "turn-1" })],
           disclosures: testDisclosures({ userDialogueExpanded: expanded ? ["u1"] : [] }),
           onDisclosureToggle,
           copyText,
@@ -612,7 +528,7 @@ describe("panel thread stream rendering and action menu", () => {
   it("does not show the collapse control for short user dialogues or assistant dialogues", () => {
     withStreamItemContentScrollHeight(120, () => {
       const { blocks: shortUserBlocks, context: shortUserContext } = projectedThreadStream({
-        items: [{ id: "u1", kind: "dialogue", dialogueKind: "user", role: "user", text: "short", turnId: "turn-1" }],
+        items: [userDialogueFixture("u1", "short", { turnId: "turn-1" })],
       });
       const shortUser = renderThreadStreamBlockElement(expectPresent(shortUserBlocks[0]), shortUserContext);
 
@@ -621,17 +537,7 @@ describe("panel thread stream rendering and action menu", () => {
 
     withStreamItemContentScrollHeight(500, () => {
       const { blocks: assistantBlocks, context: assistantContext } = projectedThreadStream({
-        items: [
-          {
-            id: "a1",
-            kind: "dialogue",
-            role: "assistant",
-            text: "long",
-            turnId: "turn-1",
-            dialogueKind: "assistantResponse",
-            dialogueState: "completed",
-          },
-        ],
+        items: [assistantDialogueFixture("a1", "long", { turnId: "turn-1" })],
       });
       const assistant = renderThreadStreamBlockElement(expectPresent(assistantBlocks[0]), assistantContext);
 
@@ -742,15 +648,7 @@ describe("panel thread stream rendering and action menu", () => {
           statusLabel: "Completed",
           changes: [{ kind: "update", path: "/vault/project/src/main.ts", diff: "@@\n-old\n+new" }],
         },
-        {
-          id: "a1",
-          kind: "dialogue",
-          role: "assistant",
-          text: "Done",
-          turnId: "turn",
-          dialogueKind: "assistantResponse",
-          dialogueState: "completed",
-        },
+        assistantDialogueFixture("a1", "Done", { turnId: "turn" }),
       ] satisfies ThreadStreamItem[],
       turnDiffs: new Map([["turn", "diff --git a/src/main.ts b/src/main.ts\n@@\n-old\n+new"]]),
       openTurnDiff,
@@ -786,16 +684,11 @@ describe("panel thread stream rendering and action menu", () => {
   it("combines file references and web attachments in collapsed user dialogue context", () => {
     const { blocks, context } = projectedThreadStream({
       items: [
-        {
-          id: "u1",
-          kind: "dialogue",
-          dialogueKind: "user",
-          role: "user",
-          text: "https://example.com/ summarize this",
+        userDialogueFixture("u1", "https://example.com/ summarize this", {
           copyText: "https://example.com/ summarize this",
           referencedFiles: [{ name: "Alpha", path: "thoughts/Alpha.md" }],
           contextAttachments: [{ label: "Web page", detail: "https://example.com/" }],
-        },
+        }),
       ],
     });
 
