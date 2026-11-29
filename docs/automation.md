@@ -6,11 +6,9 @@ Use this guide to diagnose CI and operate scheduled workflows. For ordinary chan
 
 Local `check` uses Vitest's default worker count for the available CPUs. GitHub Actions uses one worker and shuffles files and tests. To reproduce a CI test failure locally, use `npm run test:order -- --sequence.seed <reported-seed>`. On POSIX shells, `CI=1 npm run check` runs that test mode alongside the other local checks when diagnosis requires them. Use shuffled single-worker tests when investigating order dependence or relevant changes to shared test setup or runner configuration; a successful ordinary check does not routinely require a second run in CI mode.
 
-## Weekly Mutation Runs
+## Mutation Runs
 
-The [Mutation workflow](../.github/workflows/mutation.yml) runs the full configured scope every Monday at 04:00 JST (Sunday 19:00 UTC).
-
-Run it manually with `gh workflow run mutation.yml`. Add `-f force=true` to rerun every mutant without restoring a checkpoint.
+Run the [Mutation workflow](../.github/workflows/mutation.yml) manually with `gh workflow run mutation.yml`. Add `-f force=true` to rerun every mutant without restoring a checkpoint.
 
 Download a run's artifact:
 
