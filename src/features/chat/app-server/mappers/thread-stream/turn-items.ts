@@ -1,12 +1,6 @@
-import {
-  completedTurnTranscriptSummaryFromTurnRecord,
-  type TurnItem,
-  type TurnRecord,
-  turnUserItemText,
-} from "../../../../../app-server/protocol/turn";
+import { type TurnItem, type TurnRecord, turnUserItemText } from "../../../../../app-server/protocol/turn";
 import { isObjectValue } from "../../../../../domain/objects/object-value";
 import { definedProp } from "../../../../../domain/objects/optional-properties";
-import type { TurnTranscriptSummary } from "../../../../../domain/threads/transcript";
 import { jsonPreview } from "../../../../../shared/ui/json-preview";
 import { createStructuredSystemItem } from "../../../domain/thread-stream/factories/system-items";
 import { normalizeProposedPlanMarkdown } from "../../../domain/thread-stream/format/proposed-plan";
@@ -54,8 +48,6 @@ interface TurnItemSourceFields {
   sourceItemId: string;
 }
 
-export type AppServerTurnItem = TurnItem;
-
 type TurnError = NonNullable<TurnRecord["error"]>;
 
 function turnErrorThreadStreamItem(turn: Pick<TurnRecord, "id" | "status" | "error">): ThreadStreamItem | null {
@@ -79,10 +71,6 @@ export function turnErrorNoticeSections(error: TurnError): ThreadStreamNoticeSec
     sections.push({ title: "Suggested continuation input", body: error.misalignment.steer.message });
   }
   return sections;
-}
-
-export function completedTurnTranscriptSummaryFromAppServerTurn(turn: TurnRecord): TurnTranscriptSummary | null {
-  return completedTurnTranscriptSummaryFromTurnRecord(turn);
 }
 
 export function chatThreadHistoryPageFromNewestFirstTurnsPage(page: {

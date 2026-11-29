@@ -1,4 +1,5 @@
 import type { ServerNotification } from "../../../../app-server/connection/rpc-messages";
+import { completedTurnTranscriptSummaryFromTurnRecord, type TurnItem } from "../../../../app-server/protocol/turn";
 import { authRecoveryProgress } from "../../application/turns/auth-recovery";
 import type { TurnRuntimeFact } from "../../application/turns/runtime-facts";
 import type { TurnOutcome } from "../../domain/runtime/turn-outcome";
@@ -9,13 +10,7 @@ import { type AppServerFileChange, normalizeFileChanges, streamingFileChangeThre
 import { hookRunThreadStreamItem } from "../mappers/thread-stream/hook-run-items";
 import { createAutoReviewResultItem, createReviewResultItem } from "../mappers/thread-stream/review-result-items";
 import { taskProgressThreadStreamItem } from "../mappers/thread-stream/task-progress";
-import {
-  type AppServerTurnItem,
-  completedTurnTranscriptSummaryFromAppServerTurn,
-  threadStreamItemFromTurnItem,
-  threadStreamItemsFromTurn,
-  turnErrorNoticeSections,
-} from "../mappers/thread-stream/turn-items";
+import { threadStreamItemFromTurnItem, threadStreamItemsFromTurn, turnErrorNoticeSections } from "../mappers/thread-stream/turn-items";
 import type { StreamUpdateNotification, TurnLifecycleNotification, UserVisibleNoticeNotification } from "./notification-routing";
 
 export type RuntimeFactSource =
@@ -131,7 +126,7 @@ export function turnRuntimeFactFromNotification(
         turnId: turn.id,
         outcome: completedTurnOutcome(turn.status),
         turnItems: threadStreamItemsFromTurn(turn),
-        completedTurnTranscriptSummary: completedTurnTranscriptSummaryFromAppServerTurn(turn),
+        completedTurnTranscriptSummary: completedTurnTranscriptSummaryFromTurnRecord(turn),
       };
     }
     case "serverRequest/resolved":
@@ -154,7 +149,7 @@ export function turnRuntimeFactFromNotification(
   }
 }
 
-function startedItemFact(item: AppServerTurnItem, turnId: string): TurnRuntimeFact | null {
+function startedItemFact(item: TurnItem, turnId: string): TurnRuntimeFact | null {
   if (item.type === "userMessage") return observedUserMessageFact(item, turnId);
   if (item.type === "agentMessage") return null;
   const streamItem = threadStreamItemFromTurnItem(item, turnId);
@@ -164,13 +159,13 @@ function startedItemFact(item: AppServerTurnItem, turnId: string): TurnRuntimeFa
   return streamItem ? { type: "itemStarted", item: streamItem } : null;
 }
 
-function completedItemFact(item: AppServerTurnItem, turnId: string): TurnRuntimeFact | null {
+function completedItemFact(item: TurnItem, turnId: string): TurnRuntimeFact | null {
   if (item.type === "userMessage") return observedUserMessageFact(item, turnId);
   const streamItem = threadStreamItemFromTurnItem(item, turnId);
   return streamItem ? { type: "itemCompleted", turnId, item: streamItem } : null;
 }
 
-function observedUserMessageFact(item: AppServerTurnItem, turnId: string): TurnRuntimeFact | null {
+function observedUserMessageFact(item: TurnItem, turnId: string): TurnRuntimeFact | null {
   const streamItem = threadStreamItemFromTurnItem(item, turnId);
   return streamItem?.kind === "dialogue" && streamItem.dialogueKind === "user"
     ? { type: "thread-stream.user-message-observed", item: streamItem }

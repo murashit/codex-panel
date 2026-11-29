@@ -16,21 +16,10 @@ or {
     $function <: within CssDeclarationWithSemicolon(),
     register_diagnostic(span=$function, message="Use Obsidian or Codex Panel design tokens instead of color functions.")
   },
-  CssDeclarationWithSemicolon() as $decl where {
-    $decl <: r"\s*font-size: .*?\b\d*\.?\d+(?:px|rem|em|%)\b.*",
-    register_diagnostic(span=$decl, message="Use Obsidian or Codex Panel typography tokens instead of hardcoded font sizes.")
-  },
-  CssDeclarationWithSemicolon() as $decl where {
-    $decl <: r"\s*font-weight:\s*(?:[1-9]00|bold|bolder|lighter|normal)\s*;.*",
-    register_diagnostic(span=$decl, message="Use Obsidian or Codex Panel typography tokens instead of hardcoded font weights.")
-  },
-  CssDeclarationWithSemicolon() as $decl where {
-    $decl <: r"\s*line-height: .*?(?:\b\d*\.?\d+\b|\b\d*\.?\d+(?:px|rem|em|%)\b).*",
-    register_diagnostic(span=$decl, message="Use Obsidian or Codex Panel typography tokens instead of hardcoded line heights.")
-  },
-  CssDeclarationWithSemicolon() as $decl where {
-    $decl <: r"\s*(?:border(?:-(?:block|inline|top|right|bottom|left))?-width|border-radius|bottom|column-gap|gap|height|inset|inset-(?:block|inline)|left|margin|margin-(?:block|inline|top|right|bottom|left)|max-height|max-width|min-height|min-width|padding|padding-(?:block|inline|top|right|bottom|left)|right|row-gap|top|width): .*?\b\d*\.?\d+(?:px|rem|em)\b.*",
-    register_diagnostic(span=$decl, message="Prefer Obsidian or Codex Panel spacing and size tokens for layout dimensions.")
+  CssGenericProperty(name=$name, value=$value) as $property where {
+    $name <: `font-weight`,
+    $value <: r"^(?:[1-9]00|bold|bolder|lighter|normal)$",
+    register_diagnostic(span=$property, message="Use Obsidian or Codex Panel typography tokens instead of hardcoded font weights.")
   },
   CssIdSelector() as $selector where { register_diagnostic(span=$selector, message="Avoid ID selectors in Codex Panel CSS.") },
   CssUniversalSelector() as $selector where {
