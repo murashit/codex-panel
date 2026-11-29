@@ -1,7 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { createChatSessionActor } from "../../../../../src/features/chat/application/state/actor";
 import { threadStreamItems } from "../../../../../src/features/chat/application/state/thread-stream";
-import { activeTurnId, chatTurnBusy, restoredTurn } from "../../../../../src/features/chat/application/turns/turn-state";
 import type { UserThreadStreamDialogueItem } from "../../../../../src/features/chat/domain/thread-stream/items";
 import { userDialogueFixture } from "../../support/dialogue";
 import { sessionFixture, transitionSession } from "../../support/state";
@@ -33,9 +32,10 @@ describe("active turn aggregate", () => {
       target: { threadId: "thread", revision: 0 },
       item: optimisticItem,
     });
-    expect(optimistic.context.activeTurn.lifecycle).toMatchObject({ value: "starting", context: { id: "local-user" } });
-    expect(chatTurnBusy(optimistic.context.activeTurn)).toBe(true);
-    expect(activeTurnId(optimistic.context.activeTurn)).toBeNull();
+    expect(optimistic.matches({ active: "starting" })).toBe(true);
+    expect(optimistic.context.activeTurn.anchorItemId).toBe("local-user");
+    expect(optimistic.hasTag("turn-busy")).toBe(true);
+    expect(optimistic.context.activeTurn.turnId).toBeNull();
 
     expect(optimistic.context.threadStream.activeSegment?.items).toEqual([optimisticItem]);
 
@@ -60,9 +60,9 @@ describe("active turn aggregate", () => {
       target: { threadId: "thread", revision: preAckDelta.context.panelTargetRevision },
       anchorItemId: "local-user",
     });
-    expect(running.context.activeTurn.lifecycle).toMatchObject({ value: "running", context: { id: "turn-1" } });
-    expect(chatTurnBusy(running.context.activeTurn)).toBe(true);
-    expect(activeTurnId(running.context.activeTurn)).toBe("turn-1");
+    expect(running.matches({ active: "running" })).toBe(true);
+    expect(running.hasTag("turn-busy")).toBe(true);
+    expect(running.context.activeTurn.turnId).toBe("turn-1");
 
     const withChild = transitionSession(running, {
       type: "subagent-activity.tracked",
@@ -114,9 +114,8 @@ describe("active turn aggregate", () => {
       outcome: "completed",
       turnItems: [],
     });
-    expect(completed.context.activeTurn.lifecycle.matches("idle")).toBe(true);
-    expect(chatTurnBusy(completed.context.activeTurn)).toBe(false);
-    expect(activeTurnId(completed.context.activeTurn)).toBeNull();
+    expect(completed.hasTag("turn-busy")).toBe(false);
+    expect(completed.context.activeTurn.turnId).toBeNull();
 
     expect(completed.context.threadStream.activeSegment).toBeNull();
     expect(completed.context.threadStream.pendingSteers).toEqual([]);
@@ -144,7 +143,7 @@ describe("active turn aggregate", () => {
   });
 
   it("rejects stale parent tracking and pending steers after an active turn changes", () => {
-    let state = sessionFixture({ activeThread: { id: "thread" }, activeTurn: { lifecycle: restoredTurn("turn-a") } });
+    let state = sessionFixture({ activeThread: { id: "thread" }, activeTurn: { turnId: "turn-a" } });
     state = transitionSession(state, {
       type: "thread-stream.pending-steer-added",
       item: userDialogueFixture("local-steer", "follow up", { clientId: "local-steer", turnId: "turn-a" }),

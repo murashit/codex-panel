@@ -8,7 +8,6 @@ import {
   threadStreamRollbackCandidateFromItems,
 } from "../../application/state/thread-stream";
 import { implementPlanTarget } from "../../application/submission/plan-implementation";
-import { activeTurnId, chatTurnBusy } from "../../application/turns/turn-state";
 import { type CollaborationModeSelection, collaborationModeIntentValue } from "../../domain/runtime/intent";
 import { type ForkCandidate, forkCandidatesFromItems, type PlanImplementationTarget } from "../../domain/thread-stream/conversation";
 import type { ThreadStreamItem } from "../../domain/thread-stream/items";
@@ -115,13 +114,13 @@ function projectThreadStreamBlocks(
       messagePreview: preview,
     });
   }
-  const turnBusy = chatTurnBusy(model.activeTurn);
+  const { turnBusy } = model;
   const rollbackCandidate = !turnBusy && model.rollbackAllowed ? threadStreamRollbackCandidateFromItems(canonicalItems) : null;
   const forkCandidates = !turnBusy && model.forkAllowed ? forkCandidatesFromItems(canonicalItems) : [];
   const planTarget = implementPlanTarget({
     hasConversation: model.activeThreadId !== null || model.forkSourceThreadId !== null,
     modeAllowed: model.planImplementationAllowed,
-    activeTurn: model.activeTurn,
+    turnBusy,
     collaborationMode: model.runtimeCollaborationMode,
     threadStream: stream,
   });
@@ -133,7 +132,7 @@ function projectThreadStreamBlocks(
 
   return threadStreamViewBlocks({
     activeThreadId: model.activeThreadId,
-    activeTurnId: activeTurnId(model.activeTurn),
+    activeTurnId: model.activeTurn.turnId,
     historyCursor: model.threadStream.historyCursor,
     loadingHistory: model.threadStream.loadingHistory,
     items,
@@ -188,6 +187,7 @@ export interface ChatPanelThreadStreamModel {
   readonly forkAllowed: boolean;
   readonly rollbackAllowed: boolean;
   readonly planImplementationAllowed: boolean;
+  readonly turnBusy: boolean;
   readonly activeTurn: ChatSessionSnapshot["context"]["activeTurn"];
   readonly runtimeCollaborationMode: CollaborationModeSelection;
   readonly threadStream: ChatSessionSnapshot["context"]["threadStream"];
@@ -214,6 +214,7 @@ export function selectChatPanelThreadStream(state: ChatSessionSnapshot): ChatPan
     forkAllowed: activePanelOperationDecision(state, "fork").kind === "allowed",
     rollbackAllowed: activePanelOperationDecision(state, "rollback").kind === "allowed",
     planImplementationAllowed: activePanelOperationDecision(state, "implement-plan").kind === "allowed",
+    turnBusy: state.hasTag("turn-busy"),
     activeTurn: state.context.activeTurn,
     runtimeCollaborationMode: collaborationModeIntentValue(
       state.context.runtime.pending.collaborationMode,

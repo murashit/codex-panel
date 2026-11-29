@@ -3,7 +3,6 @@ import type { ServerNotification, ServerRequest } from "../../../../../src/app-s
 import { planChatInboundNotification } from "../../../../../src/features/chat/app-server/inbound/notification-plan";
 import { routeServerNotification } from "../../../../../src/features/chat/app-server/inbound/notification-routing";
 import { routeServerRequest } from "../../../../../src/features/chat/app-server/inbound/server-request-routing";
-import { restoredTurn } from "../../../../../src/features/chat/application/turns/turn-state";
 import { appServerAgentMessageFixture, appServerTurnFixture, appServerUserMessageFixture } from "../../../../support/app-server-records";
 import { sessionFixture, transitionSession, withSessionPatch } from "../../support/state";
 
@@ -45,7 +44,7 @@ describe("chat inbound routing", () => {
     { kind: "ephemeral", mode: "side-chat", sourceThreadId: "parent", sourceThreadTitle: null },
   ] as const)("does not schedule automatic naming for $mode conversations", (lifetime) => {
     let state = sessionFixture({ activeThread: { id: "thread-active", lifetime } });
-    state = withSessionPatch(state, { activeTurn: { lifecycle: restoredTurn("turn-active") } });
+    state = withSessionPatch(state, { activeTurn: { turnId: "turn-active" } });
 
     const plan = planChatInboundNotification(state, turnCompletedNotification(), (prefix) => `${prefix}-1`);
 
@@ -201,7 +200,7 @@ describe("chat inbound routing", () => {
     } as unknown as ServerNotification,
   ])("leaves chat state and follow-up effects unchanged for unused $method notifications", (notification) => {
     let state = sessionFixture({ activeThread: { id: "thread-active" } });
-    state = withSessionPatch(state, { activeTurn: { lifecycle: restoredTurn("turn-active") } });
+    state = withSessionPatch(state, { activeTurn: { turnId: "turn-active" } });
     state = transitionSession(state, { type: "subagent-activity.tracked", threadId: "thread-child", parentTurnId: "turn-active" });
 
     expect(planChatInboundNotification(state, notification, (prefix) => `${prefix}-1`)).toEqual({ actions: [], effects: [] });

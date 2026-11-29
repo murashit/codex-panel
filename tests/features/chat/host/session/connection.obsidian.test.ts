@@ -9,7 +9,6 @@ import {
 } from "../../../../../src/app-server/connection/context-connection";
 import type { ServerRequest } from "../../../../../src/app-server/connection/rpc-messages";
 import { createChatSessionActor } from "../../../../../src/features/chat/application/state/actor";
-import { restoredTurn } from "../../../../../src/features/chat/application/turns/turn-state";
 import { createSessionConnection } from "../../../../../src/features/chat/host/session/connection";
 import { deferred, waitForAsyncWork } from "../../../../support/async";
 import { userInputRequestFixture } from "../../../../support/server-requests";
@@ -206,7 +205,7 @@ function sessionConnectionFixture(lease?: AppServerContextConnectionLease, app =
   const sessionActor = createChatSessionActor(
     sessionFixture({
       activeThread: { id: "thread-active" },
-      activeTurn: { lifecycle: restoredTurn("turn-active") },
+      activeTurn: { turnId: "turn-active" },
     }),
   );
   const host: SessionConnectionHost = {

@@ -17,7 +17,6 @@ import { threadStreamRollbackCandidate } from "../../../../../src/features/chat/
 import { localUserDialogueItemFromInput } from "../../../../../src/features/chat/application/submission/local-user-dialogue";
 import { captureForkDisplaySnapshot } from "../../../../../src/features/chat/application/threads/fork-display-snapshot";
 import { panelThreadSubscriptions } from "../../../../../src/features/chat/application/threads/thread-subscriptions";
-import { idleTurn, restoredTurn, transitionTurn } from "../../../../../src/features/chat/application/turns/turn-state";
 import { projectThreadStream, selectChatPanelThreadStream } from "../../../../../src/features/chat/host/thread-stream/view-projection";
 import {
   appServerAgentMessageFixture,
@@ -112,7 +111,7 @@ function startedPlanHandler(): TestChatInboundHandler {
 function activeRequestState(): ChatSessionSnapshot {
   return sessionFixture({
     activeThread: { id: "thread" },
-    activeTurn: { lifecycle: restoredTurn("turn") },
+    activeTurn: { turnId: "turn" },
   });
 }
 
@@ -281,7 +280,8 @@ describe("ChatInboundHandler", () => {
       expect(sessionStreamItems(handler.currentState())).toEqual(
         expect.arrayContaining([expect.objectContaining({ id: "a1", dialogueKind: "assistantResponse", text: "Progress update" })]),
       );
-      expect(handler.currentState().context.activeTurn.lifecycle).toMatchObject({ value: "running", context: { id: "turn-active" } });
+      expect(handler.currentState().matches({ active: "running" })).toBe(true);
+      expect(handler.currentState().context.activeTurn.turnId).toBe("turn-active");
     });
 
     it("marks active reasoning completed when assistant text starts", () => {
@@ -502,7 +502,8 @@ describe("ChatInboundHandler", () => {
       expect(sessionStreamItems(handler.currentState()).find((item) => item.id === "hook-hook-1-1")).toMatchObject({
         turnId: "turn-active",
       });
-      expect(handler.currentState().context.activeTurn.lifecycle).toMatchObject({ value: "running", context: { id: "turn-active" } });
+      expect(handler.currentState().matches({ active: "running" })).toBe(true);
+      expect(handler.currentState().context.activeTurn.turnId).toBe("turn-active");
 
       handler.handleNotification(
         turnNotification("turn/completed", "thread-active", {
@@ -531,7 +532,7 @@ describe("ChatInboundHandler", () => {
       let state = sessionFixture({ activeThread: { id: "thread-active" } });
       state = withSessionPatch(state, {
         activeTurn: {
-          lifecycle: transitionTurn(idleTurn, { type: "turn.optimistic-started", anchorItemId: "local-user-1" }),
+          anchorItemId: "local-user-1",
         },
       });
       state = withStableItems(state, [userDialogueFixture("local-user-1", "hello")]);
@@ -550,7 +551,8 @@ describe("ChatInboundHandler", () => {
         }),
       );
 
-      expect(handler.currentState().context.activeTurn.lifecycle).toMatchObject({ value: "starting", context: { id: "local-user-1" } });
+      expect(handler.currentState().matches({ active: "starting" })).toBe(true);
+      expect(handler.currentState().context.activeTurn.anchorItemId).toBe("local-user-1");
       expect(sessionStreamItems(handler.currentState()).map((item) => item.id)).toEqual(["local-user-1"]);
       expect(maybeNameThread).not.toHaveBeenCalled();
     });
@@ -575,7 +577,7 @@ describe("ChatInboundHandler", () => {
             parentThreadId: "parent",
           },
         },
-        activeTurn: { lifecycle: restoredTurn("turn-active") },
+        activeTurn: { turnId: "turn-active" },
       });
       const respondToServerRequest = vi.fn();
       const handler = handlerForState(state, { respondToServerRequest });
@@ -956,7 +958,8 @@ describe("ChatInboundHandler", () => {
 
       handler.pendingRequests.resolveApproval(51, action);
       expect(respondToServerRequest).not.toHaveBeenCalled();
-      expect(handler.currentState().context.activeTurn.lifecycle).toMatchObject({ value: "running", context: { id: "next-turn" } });
+      expect(handler.currentState().matches({ active: "running" })).toBe(true);
+      expect(handler.currentState().context.activeTurn.turnId).toBe("next-turn");
       expect(handler.currentState().context.activeTurn.subagents.byThreadId).toEqual(new Map());
     });
 
@@ -984,7 +987,7 @@ describe("ChatInboundHandler", () => {
 
     it("leaves delayed turn-scoped server requests unclaimed after the active thread returns to idle", () => {
       let state = sessionFixture({ activeThread: { id: "thread-active" } });
-      state = withSessionPatch(state, { activeTurn: { lifecycle: idleTurn } });
+      state = withSessionPatch(state, { activeTurn: { turnId: null } });
       const rejectServerRequest = vi.fn();
       const handler = handlerForState(state, { rejectServerRequest });
 
@@ -1370,7 +1373,7 @@ describe("ChatInboundHandler", () => {
         { id: "external-2", text: "Canonical parent instruction" },
         { id: "answer", text: "Done" },
       ]);
-      expect(handler.currentState().context.activeTurn.lifecycle.value).toBe("idle");
+      expect(handler.currentState().hasTag("turn-busy")).toBe(false);
     });
 
     it("places an observed steer in canonical order and preserves it through the normal completion summary", () => {

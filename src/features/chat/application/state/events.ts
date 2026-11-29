@@ -88,7 +88,6 @@ export type ChatTransitionAction =
   | { type: "panel.disposed" }
   | { type: "turn.started"; threadId: string; turnId: string }
   | { type: "turn.completed"; turnId: string; outcome: TurnOutcome; turnItems: readonly ThreadStreamItem[] }
-  | { type: "turn.scoped-cleared" }
   | { type: "turn.optimistic-started"; target: ActiveThreadTarget; item: UserThreadStreamDialogueItem; pendingSubmissionId?: string }
   | { type: "turn.start-acknowledged"; target: ActiveThreadTarget; anchorItemId: string; turnId: string }
   | { type: "turn.start-failed"; target: ActiveThreadTarget; anchorItemId: string }

@@ -1,7 +1,6 @@
 import type { ChatSessionEvent } from "../state/events";
 import type { ChatSessionSnapshot } from "../state/model";
 import type { TurnRuntimeFact } from "./runtime-facts";
-import { activeTurnId } from "./turn-state";
 
 type Completion = Extract<TurnRuntimeFact, { type: "turn.completed" }>;
 interface TurnRuntimeProjection {
@@ -42,7 +41,7 @@ function activityEvents(
       return events;
     }
     case "reviewWarning": {
-      const turnId = activeTurnId(state.context.activeTurn);
+      const turnId = state.context.activeTurn.turnId;
       return [{ type: "thread-stream.item-upserted", item: turnId ? { ...fact.item, turnId } : fact.item }];
     }
     default:

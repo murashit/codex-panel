@@ -16,7 +16,6 @@ import { pendingSubmissionMatches } from "../state/pending-submission";
 import { archiveForkSource, type ForkReplacementEffects } from "../threads/fork-replacement";
 import type { ThreadStartCommand } from "../threads/thread-start-command";
 import type { ChatTurnPort } from "../turns/turn-port";
-import { activeTurnId, chatTurnBusy } from "../turns/turn-state";
 import type { ComposerSubmissionClaim } from "./input-claim";
 import { localUserDialogueItemFromInput } from "./local-user-dialogue";
 
@@ -109,8 +108,8 @@ async function sendTurnText(host: TurnSubmissionCommandHost, request: TurnSubmis
     const submitted = host.sessionActor.getSnapshot();
     if (
       !activeThreadTargetIsCurrent(submitted, target) ||
-      !submitted.context.activeTurn.lifecycle.matches("starting") ||
-      submitted.context.activeTurn.lifecycle.context.id !== optimisticItemId
+      !submitted.matches({ active: "starting" }) ||
+      submitted.context.activeTurn.anchorItemId !== optimisticItemId
     )
       return false;
     const outcome = await host.turnPort.startTurn({
@@ -288,7 +287,7 @@ async function sendTurnText(host: TurnSubmissionCommandHost, request: TurnSubmis
     const state = host.sessionActor.getSnapshot();
     if (
       (target ? activeThreadTargetIsCurrent(state, target) : request.submissionClaim.isCurrent()) &&
-      (!optimisticItemId || state.context.activeTurn.lifecycle.matches("idle"))
+      (!optimisticItemId || !state.hasTag("turn-busy"))
     )
       host.addSystemMessage(errorMessage(error));
     return false;
@@ -300,8 +299,8 @@ async function sendTurnText(host: TurnSubmissionCommandHost, request: TurnSubmis
 function planTurnSubmission(state: ChatSessionSnapshot): TurnSubmissionPlan {
   const threadId = activeThreadState(state)?.id;
   const target = threadId ? { revision: state.context.panelTargetRevision, threadId } : null;
-  const turnId = activeTurnId(state.context.activeTurn);
-  if (chatTurnBusy(state.context.activeTurn)) {
+  const turnId = state.context.activeTurn.turnId;
+  if (state.hasTag("turn-busy")) {
     return target && turnId ? { kind: "steer", target, turnId } : { kind: "blocked", message: "Current turn is not steerable yet." };
   }
   return target ? { kind: "start-turn", target } : { kind: "start-thread-then-turn" };
@@ -360,7 +359,7 @@ async function steerCurrentTurn(
 
 function steerTargetIsCurrent(host: TurnSubmissionCommandHost, plan: Extract<TurnSubmissionPlan, { kind: "steer" }>): boolean {
   const state = host.sessionActor.getSnapshot();
-  return activeThreadTargetIsCurrent(state, plan.target) && activeTurnId(state.context.activeTurn) === plan.turnId;
+  return activeThreadTargetIsCurrent(state, plan.target) && state.context.activeTurn.turnId === plan.turnId;
 }
 
 function submissionIsCurrent(host: TurnSubmissionCommandHost, request: TurnSubmissionRequest): boolean {

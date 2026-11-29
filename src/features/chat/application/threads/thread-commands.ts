@@ -12,7 +12,6 @@ import {
 } from "../state/model";
 import { threadStreamItems, threadStreamRollbackCandidate } from "../state/thread-stream";
 import type { ComposerSubmissionAdoption } from "../submission/input-claim";
-import { chatTurnBusy } from "../turns/turn-state";
 import { captureForkDisplaySnapshot } from "./fork-display-snapshot";
 import { type ForkDraftPreparation, forkDraftRuntime } from "./fork-draft";
 
@@ -133,7 +132,7 @@ async function prepareFork(
     return;
   }
   if (activePanelOperationBlocked(host, threadId, "fork")) return;
-  if (chatTurnBusy(state.context.activeTurn)) {
+  if (state.hasTag("turn-busy")) {
     host.addSystemMessage("Finish or interrupt the current turn before forking threads.");
     return;
   }

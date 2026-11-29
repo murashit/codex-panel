@@ -9,7 +9,6 @@ import { createChatSessionActor } from "../../../../../src/features/chat/applica
 import type { ChatSessionSnapshot } from "../../../../../src/features/chat/application/state/model";
 import { localUserDialogueItemFromInput } from "../../../../../src/features/chat/application/submission/local-user-dialogue";
 import { createGoalCommands } from "../../../../../src/features/chat/application/threads/goal-commands";
-import { restoredTurn } from "../../../../../src/features/chat/application/turns/turn-state";
 import { setCollaborationModeIntent } from "../../../../../src/features/chat/domain/runtime/intent";
 import type { ChatPanelComposerRuntimeActions } from "../../../../../src/features/chat/host/composer/view-projection";
 import {
@@ -109,7 +108,7 @@ describe("chat panel projection integration", () => {
 
   it("selects the visible replacement row and disables archive only for the actual busy targets", () => {
     const state = withSessionPatch(sessionFixture({ activeThread: { id: "replacement" } }), {
-      activeTurn: { lifecycle: restoredTurn("turn") },
+      activeTurn: { turnId: "turn" },
       ui: { toolbarPanel: "history" },
     });
     const shared = chatToolbarSharedValuesFixture({
@@ -178,7 +177,7 @@ describe("chat panel projection integration", () => {
           parentThreadId: "parent",
         },
       },
-      activeTurn: { lifecycle: restoredTurn("child-turn") },
+      activeTurn: { turnId: "child-turn" },
       ui: { toolbarPanel: "chat-actions" },
     });
     const actions = toolbarActionsFixture();

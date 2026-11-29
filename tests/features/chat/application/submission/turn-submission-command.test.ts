@@ -126,7 +126,7 @@ describe("TurnSubmissionCommand", () => {
     const { host, sessionActor, startTurn } = createHost();
     resumeThread(sessionActor);
     const subscription = sessionActor.subscribe(() => {
-      if (sessionActor.getSnapshot().context.activeTurn.lifecycle.value !== "starting") return;
+      if (!sessionActor.getSnapshot().matches({ active: "starting" })) return;
       subscription.unsubscribe();
       sessionActor.send({ type: "active-thread.cleared" });
       resumeThread(sessionActor);
@@ -248,7 +248,8 @@ describe("TurnSubmissionCommand", () => {
       text,
       referencedFiles: [{ name: "Alpha", path: "notes/Alpha.md" }],
     });
-    expect(sessionActor.getSnapshot().context.activeTurn.lifecycle).toMatchObject({ value: "running", context: { id: "turn" } });
+    expect(sessionActor.getSnapshot().matches({ active: "running" })).toBe(true);
+    expect(sessionActor.getSnapshot().context.activeTurn.turnId).toBe("turn");
     expect(sessionActor.getSnapshot().context.connection.statusText).toBe("Turn running...");
   });
 
@@ -305,7 +306,7 @@ describe("TurnSubmissionCommand", () => {
     });
     accepted.resolve(completed({ turnId: "turn" }));
     await expect(submitting).resolves.toBe(true);
-    expect(sessionActor.getSnapshot().context.activeTurn.lifecycle.value).toBe("idle");
+    expect(sessionActor.getSnapshot().hasTag("turn-busy")).toBe(false);
     expect(sessionStreamItems(sessionActor.getSnapshot())).toEqual([
       expect.objectContaining({
         id: "server-prompt",
@@ -459,7 +460,7 @@ describe("TurnSubmissionCommand", () => {
     settings.resolve(true);
     await expect(sending).resolves.toBe(false);
     expect(startTurn).not.toHaveBeenCalled();
-    expect(sessionActor.getSnapshot().context.activeTurn.lifecycle.context.id).toBe("other-turn");
+    expect(sessionActor.getSnapshot().context.activeTurn.turnId).toBe("other-turn");
   });
 
   it("suppresses a failed start when its rollback notifies a subscriber that navigates", async () => {
@@ -470,7 +471,7 @@ describe("TurnSubmissionCommand", () => {
     const sending = claimedCommand(host).sendTurnText({ preparedInput: preparedText("first") });
     await vi.waitFor(() => expect(startTurn).toHaveBeenCalledOnce());
     const subscription = sessionActor.subscribe((snapshot) => {
-      if (!snapshot.context.activeTurn.lifecycle.matches("idle")) return;
+      if (snapshot.hasTag("turn-busy")) return;
       subscription.unsubscribe();
       sessionActor.send({ type: "active-thread.cleared" });
       resumeThread(sessionActor);

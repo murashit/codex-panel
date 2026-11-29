@@ -12,7 +12,6 @@ import {
   panelThreadProvenance,
 } from "../../application/state/model";
 import { threadStreamItems } from "../../application/state/thread-stream";
-import { activeTurnId, chatTurnBusy } from "../../application/turns/turn-state";
 import type { RuntimeSnapshot } from "../../domain/runtime/state";
 import type { ComposerShellProps } from "../../ui/composer/composer";
 import { composerPresentation } from "../../ui/composer/presentation";
@@ -70,7 +69,7 @@ export interface ChatPanelComposerModel extends RuntimeSnapshot {
   readonly webSubmissionPending: boolean;
   readonly webSubmissionCancellable: boolean;
   readonly turnBusy: boolean;
-  readonly activeTurnId: string | null;
+  readonly canInterrupt: boolean;
 }
 
 export function selectChatPanelComposer(state: ChatSessionSnapshot, shared: ChatPanelComposerSharedValues): ChatPanelComposerModel {
@@ -101,8 +100,8 @@ export function selectChatPanelComposer(state: ChatSessionSnapshot, shared: Chat
     runtimeSettingsDisabled: activePanelOperationDecision(state, "thread-settings").kind !== "allowed",
     webSubmissionPending: state.context.pendingSubmission !== null,
     webSubmissionCancellable: !!state.context.pendingSubmission?.matches("cancellable"),
-    turnBusy: chatTurnBusy(state.context.activeTurn),
-    activeTurnId: activeTurnId(state.context.activeTurn),
+    turnBusy: state.hasTag("turn-busy"),
+    canInterrupt: state.matches({ active: "running" }),
   };
 }
 

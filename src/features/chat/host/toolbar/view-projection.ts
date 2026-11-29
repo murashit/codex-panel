@@ -8,7 +8,6 @@ import { threadRowCoreProjection } from "../../../threads/list/row-projection";
 import { activePanelOperationDecision } from "../../application/panel-operation-policy";
 import { runtimeSnapshotForChatSlices } from "../../application/runtime/snapshot";
 import { activeThreadState, type ChatSessionSnapshot, panelThreadProvenance } from "../../application/state/model";
-import { chatTurnBusy } from "../../application/turns/turn-state";
 import type { RuntimeSnapshot } from "../../domain/runtime/state";
 import { appServerDiagnosticSections } from "../../ui/runtime/diagnostics";
 import { runtimePermissionSections } from "../../ui/runtime/permissions";
@@ -155,7 +154,7 @@ export function selectChatPanelToolbar(state: ChatSessionSnapshot, shared: ChatP
     sideChatStartDisabled: !activeThread || activePanelOperationDecision(state, "start-side-chat").kind !== "allowed",
     compactDisabled: !activeThread || activePanelOperationDecision(state, "compact").kind !== "allowed",
     goalMutationDisabled: activePanelOperationDecision(state, "goal-mutation").kind === "blocked",
-    turnBusy: chatTurnBusy(state.context.activeTurn),
+    turnBusy: state.hasTag("turn-busy"),
     availableSkills: shared.skills,
     initializeResponse: state.context.connection.initializeResponse,
     metadataDiagnostics: shared.metadataDiagnostics,
