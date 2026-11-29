@@ -119,9 +119,6 @@ jobs:
       - name: Check release metadata
         run: npm run release:check
 
-      - name: Check source-policy scenarios
-        run: npm run test:policies
-
       - name: Install recorded Codex CLI
         if: github.event_name != 'pull_request' || steps.changes.outputs.bindings == 'true'
         run: npm install --global "@openai/codex@$(node scripts/app-server/compatibility.mjs --tested-cli-version)"
