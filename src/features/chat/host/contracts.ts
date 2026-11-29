@@ -1,6 +1,4 @@
 import type { App, Component, EventRef } from "obsidian";
-import type { AppServerContextConnection } from "../../../app-server/connection/context-connection";
-import type { AppServerExecutionContext } from "../../../app-server/connection/execution-context";
 import type { SendShortcut } from "../../../domain/input/send-shortcut";
 import type { ModelMetadata } from "../../../domain/runtime/catalog";
 import type { MetadataResourceDiagnostics } from "../../../domain/runtime/diagnostics";
@@ -22,10 +20,10 @@ import type { TurnDiffViewState } from "../../turn-diff/model";
 import type { ForkDisplaySnapshot } from "../application/threads/fork-display-snapshot";
 import type { ForkDraftPreparation } from "../application/threads/fork-draft";
 
-export interface CodexChatHost {
+import type { ChatSessionConnectionAccess } from "./session/connection";
+
+export interface CodexChatHost extends ChatSessionConnectionAccess {
   readonly observeThreadListActivity: ObserveThreadListActivity;
-  readonly appServerConnection: Pick<AppServerContextConnection, "createLease" | "withClient">;
-  readonly appServerContext: Readonly<AppServerExecutionContext>;
   readonly settings: ChatPanelSettingsAccess;
   readonly workspace: WorkspacePanels;
   readonly appServerQueries: ChatAppServerQueries;

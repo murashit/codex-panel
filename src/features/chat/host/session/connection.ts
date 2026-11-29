@@ -1,6 +1,7 @@
 import { Notice } from "obsidian";
 import { StaleConnectionError } from "../../../../app-server/connection/connection-manager";
-import type { AppServerContextConnectionLease } from "../../../../app-server/connection/context-connection";
+import type { AppServerContextConnection, AppServerContextConnectionLease } from "../../../../app-server/connection/context-connection";
+import type { AppServerExecutionContext } from "../../../../app-server/connection/execution-context";
 import { type ChatInboundHandler, createChatInboundHandler } from "../../app-server/inbound/handler";
 import { type ChatConnectionCoordinator, createChatConnectionCoordinator } from "../../application/connection/connection-coordinator";
 import { executePanelDynamicTool } from "../../application/dynamic-tools";
@@ -13,6 +14,11 @@ import type { ChatPanelEnvironment } from "../contracts";
 import { listLinkedNotes } from "../obsidian/note-links.obsidian";
 import { resolveObsidianWikilinks } from "../obsidian/wikilink-resolution.obsidian";
 import type { SessionThreadReadState } from "./thread-read-state";
+
+export interface ChatSessionConnectionAccess {
+  readonly appServerConnection: Pick<AppServerContextConnection, "createLease" | "withClient">;
+  readonly appServerContext: Readonly<AppServerExecutionContext>;
+}
 
 interface SessionConnectionStatus {
   set: (statusText: string, phase?: ChatConnectionPhase) => void;
@@ -32,7 +38,7 @@ interface SessionConnectionHost {
   environment: {
     obsidian: Pick<ChatPanelEnvironment["obsidian"], "app">;
     plugin: {
-      appServerContext: ChatPanelEnvironment["plugin"]["appServerContext"];
+      appServerContext: ChatSessionConnectionAccess["appServerContext"];
       appServerQueries: Pick<ChatPanelEnvironment["plugin"]["appServerQueries"], "ensureAppServerMetadata" | "refreshAppServerMetadata">;
       toolInventoryQueries: Pick<ChatPanelEnvironment["plugin"]["toolInventoryQueries"], "refresh">;
       threadCatalog: Pick<ChatPanelEnvironment["plugin"]["threadCatalog"], "fetchActiveThreads" | "refreshActiveThreads">;

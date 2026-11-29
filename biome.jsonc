@@ -39,11 +39,7 @@
     },
     {
       "path": "./scripts/grit/import-boundaries/no-app-server-protocol-boundary-imports.grit",
-      "includes": ["**/src/**/*.{ts,tsx}", "!**/src/app-server/**", "!**/src/features/chat/app-server/mappers/thread-stream/turn-items.ts"]
-    },
-    {
-      "path": "./scripts/grit/import-boundaries/no-chat-turn-item-non-turn-protocol-imports.grit",
-      "includes": ["**/src/features/chat/app-server/mappers/thread-stream/turn-items.ts"]
+      "includes": ["**/src/**/*.{ts,tsx}", "!**/src/app-server/**"]
     },
     {
       "path": "./scripts/grit/import-boundaries/no-generated-app-server-boundary-imports.grit",
@@ -89,7 +85,7 @@
     },
     {
       "path": "./scripts/grit/import-boundaries/no-chat-host-presentation-app-server-imports.grit",
-      "includes": ["**/src/features/chat/host/{composer,goal,runtime,shell,thread-stream,toolbar}/**/*.{ts,tsx}"]
+      "includes": ["**/src/features/chat/host/**/*.{ts,tsx}", "!**/src/features/chat/host/session/**"]
     },
     {
       "path": "./scripts/grit/import-boundaries/no-chat-ui-outer-layer-imports.grit",

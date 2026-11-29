@@ -1,15 +1,15 @@
 language js
 
-private pattern js_module_reference() {
-  or {
-    JsImport(),
-    JsImportCallExpression()
-  }
-}
-
-private pattern app_server_protocol_source() { r"^[\"'](?:(?:\.\./)+app-server/protocol|src/app-server/protocol)/[^/\"']+(?:/.*)?[\"']$" }
-
-js_module_reference() as $stmt where {
-  $stmt <: contains `$source` where { $source <: app_server_protocol_source() },
-  register_diagnostic(span=$stmt, message="Source modules outside root src/app-server must use domain models and app-server services instead of app-server protocol modules. Chat turn-item conversion may consume turn protocol at its app-server boundary; feature state and UI must use Panel-owned models.", severity="error")
+or {
+  JsImport(),
+  JsImportCallExpression()
+} as $stmt where {
+  $stmt <: contains `$source` where {
+    $source <: r"^[\"'](?:\./|(?:\.\./)+|src/)app-server/protocol(?:/.*)?[\"']$",
+    not {
+      $filename <: r"(?:.*/)?src/features/chat/app-server/.*",
+      $source <: r"^[\"'](?:\./|(?:\.\./)+|src/)app-server/protocol/turn(?:\.[cm]?[jt]s)?[\"']$"
+    }
+  },
+  register_diagnostic(span=$stmt, message="Consume Panel models and services outside app-server. Chat app-server adapters may translate the turn protocol.", severity="error")
 }
