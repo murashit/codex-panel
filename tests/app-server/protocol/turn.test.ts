@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   completedTurnTranscriptSummaryFromTurnRecord,
-  lastAgentMessageTextFromTurnRecord,
+  lastAgentMessageText,
   referencedThreadTurnsFromNewestFirstTurnRecords,
   type TurnItem,
   transcriptEntriesFromTurnRecords,
@@ -175,19 +175,17 @@ describe("app-server turn records", () => {
 
   it("extracts the final non-empty agent message text from a turn", () => {
     expect(
-      lastAgentMessageTextFromTurnRecord(
-        turn([
-          agentMessage("a1", '{"replacementText":"first"}'),
-          agentMessage("a2", "  "),
-          agentMessage("a3", '{"replacementText":"final"}'),
-          agentMessage("a4", "  "),
-        ]),
-      ),
+      lastAgentMessageText([
+        agentMessage("a1", '{"replacementText":"first"}'),
+        agentMessage("a2", "  "),
+        agentMessage("a3", '{"replacementText":"final"}'),
+        agentMessage("a4", "  "),
+      ]),
     ).toBe('{"replacementText":"final"}');
   });
 
   it("returns null when a turn has no agent message text", () => {
-    expect(lastAgentMessageTextFromTurnRecord(turn([agentMessage("a1", "  ")]))).toBeNull();
+    expect(lastAgentMessageText([agentMessage("a1", "  ")])).toBeNull();
   });
 });
 

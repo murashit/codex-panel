@@ -5,16 +5,10 @@ import { describe, expect, it, vi } from "vitest";
 import type { EphemeralStructuredTurnRunner } from "../../../../src/app-server/services/ephemeral-structured-turn";
 
 import { generateThreadTitleWithCodex } from "../../../../src/features/threads/app-server/thread-title-generation";
-import { appServerAgentMessageFixture as agentMessage, appServerCompletedTurnFixture as turn } from "../../../support/app-server-records";
 
 describe("thread title", () => {
   it("runs a structured title request and preserves its Japanese agent response", async () => {
-    const runner = vi.fn<EphemeralStructuredTurnRunner>(async () =>
-      turn([
-        agentMessage("answer", '{"title":"Codex Panelの自動命名"}', { phase: null }),
-        { type: "plan", id: "plan", text: "A plan is not the structured response." },
-      ]),
-    );
+    const runner = vi.fn<EphemeralStructuredTurnRunner>(async () => '{"title":"Codex Panelの自動命名"}');
 
     const signal = new AbortController().signal;
     await expect(generateThreadTitleWithCodex("/bin/codex", "/vault", titleContext(), runtimeSettings(), { runner, signal })).resolves.toBe(
@@ -45,14 +39,14 @@ describe("thread title", () => {
     ["rejects fenced JSON", '```json\n{"title":"Naming"}\n```', null],
     ["rejects embedded JSON", 'Title: {"title":"Naming"}', null],
   ])("%s", async (_label, text, expected) => {
-    const runner: EphemeralStructuredTurnRunner = async () => turn([agentMessage("answer", text)]);
+    const runner: EphemeralStructuredTurnRunner = async () => text;
     await expect(generateThreadTitleWithCodex("/bin/codex", "/vault", titleContext(), runtimeSettings(), { runner })).resolves.toBe(
       expected,
     );
   });
 
   it("uses the selected runtime and returns no title without an agent response", async () => {
-    const runner = vi.fn<EphemeralStructuredTurnRunner>(async () => turn([{ type: "plan", id: "plan", text: '{"title":"Plan"}' }]));
+    const runner = vi.fn<EphemeralStructuredTurnRunner>(async () => null);
     await expect(
       generateThreadTitleWithCodex(
         "/bin/codex",

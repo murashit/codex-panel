@@ -1,6 +1,5 @@
 import {
   type EphemeralStructuredTurnRunner,
-  runEphemeralStructuredTurnForLastAgentText,
   type StructuredTurnOutputSchema,
   structuredTurnStringField,
 } from "../../../app-server/services/ephemeral-structured-turn";
@@ -50,24 +49,21 @@ export async function generateThreadTitleWithCodex(
   runtimeSettings: ThreadTitleRuntimeSettings,
   options: GenerateThreadTitleWithCodexOptions,
 ): Promise<string | null> {
-  const response = await runEphemeralStructuredTurnForLastAgentText(
-    {
-      codexPath,
-      cwd,
-      serviceName: THREAD_TITLE_SERVICE_NAME,
-      developerInstructions: TITLE_DEVELOPER_INSTRUCTIONS,
-      prompt: threadTitlePrompt(context),
-      outputSchema: TITLE_OUTPUT_SCHEMA,
-      timeoutMs: THREAD_TITLE_TIMEOUT_MS,
-      serverRequestRejectionMessage: "Thread title generation does not handle server requests.",
-      exitedMessage: "Codex title generation app-server exited.",
-      timedOutMessage: "Timed out while generating a Codex thread title.",
-      abortMessage: "Thread title generation cancelled.",
-      runtimeSettings: { model: runtimeSettings.threadNamingModel, effort: runtimeSettings.threadNamingEffort },
-      signal: options.signal,
-    },
-    options.runner,
-  );
+  const response = await options.runner({
+    codexPath,
+    cwd,
+    serviceName: THREAD_TITLE_SERVICE_NAME,
+    developerInstructions: TITLE_DEVELOPER_INSTRUCTIONS,
+    prompt: threadTitlePrompt(context),
+    outputSchema: TITLE_OUTPUT_SCHEMA,
+    timeoutMs: THREAD_TITLE_TIMEOUT_MS,
+    serverRequestRejectionMessage: "Thread title generation does not handle server requests.",
+    exitedMessage: "Codex title generation app-server exited.",
+    timedOutMessage: "Timed out while generating a Codex thread title.",
+    abortMessage: "Thread title generation cancelled.",
+    runtimeSettings: { model: runtimeSettings.threadNamingModel, effort: runtimeSettings.threadNamingEffort },
+    signal: options.signal,
+  });
   const title = structuredTurnStringField(response, "title");
   return normalizeExplicitThreadName(title)?.slice(0, THREAD_TITLE_MAX_CHARS).trimEnd() ?? null;
 }

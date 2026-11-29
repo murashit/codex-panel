@@ -1,26 +1,21 @@
 // @vitest-environment jsdom
 
 import { afterEach, describe, expect, it, vi } from "vitest";
-import type { AppServerClientHandlers, ClientResponseByMethod, TypedClientRequestMethod } from "../../../src/app-server/connection/client";
-import type { ClientRequestParams } from "../../../src/app-server/connection/rpc-messages";
+import type {
+  AppServerClientHandlers,
+  AppServerServerRequestResponder,
+  ClientResponseByMethod,
+} from "../../../src/app-server/connection/client";
 import type { TurnItem, TurnRecord } from "../../../src/app-server/protocol/turn";
 import { type EphemeralStructuredTurnClient, runEphemeralStructuredTurn } from "../../../src/app-server/services/ephemeral-structured-turn";
-import type { InitializeResponse } from "../../../src/generated/app-server/InitializeResponse";
 import type { RequestId } from "../../../src/generated/app-server/RequestId";
 import type { ServerNotification } from "../../../src/generated/app-server/ServerNotification";
 import type { ServerRequest } from "../../../src/generated/app-server/ServerRequest";
-import type { Thread as AppServerThread } from "../../../src/generated/app-server/v2/Thread";
-import type { ThreadStartResponse } from "../../../src/generated/app-server/v2/ThreadStartResponse";
-import {
-  appServerAgentMessageFixture as agentMessage,
-  appServerThreadFixture,
-  appServerCompletedTurnFixture as turn,
-} from "../../support/app-server-records";
+import { appServerAgentMessageFixture as agentMessage, appServerCompletedTurnFixture as turn } from "../../support/app-server-records";
 import { deferred, eventOrders } from "../../support/async";
+import { modelMetadataFixture } from "../../support/model-metadata";
 
-interface TurnStartResponse {
-  turn: TurnRecord;
-}
+type TurnStartResponse = ClientResponseByMethod["turn/start"];
 
 describe("runEphemeralStructuredTurn", () => {
   afterEach(() => {
@@ -32,12 +27,10 @@ describe("runEphemeralStructuredTurn", () => {
     const reply = deferred<TurnStartResponse>();
     const progress = vi.fn();
     const answer = agentMessage("answer", '{"ok":true}');
-    const { clientFactory, client } = fakeStructuredTurnClientFactory((fake) => {
-      fake.startStructuredTurnImpl = () => reply.promise;
-    });
-    const running = runEphemeralStructuredTurn({ ...runOptions(), signal: controller.signal, onProgress: progress }, clientFactory);
+    const fake = structuredTurnServer();
+    fake.rpc["turn/start"].mockImplementation(() => reply.promise);
+    const running = fake.run({ signal: controller.signal, onProgress: progress });
     const outcome = Promise.allSettled([running]);
-    const fake = expectPresent(client.current);
     await fake.structuredTurnStarted;
     for (const event of order) {
       switch (event) {
@@ -57,45 +50,96 @@ describe("runEphemeralStructuredTurn", () => {
     }
     expect(await outcome).toMatchObject([
       order.at(-1) === "abort"
-        ? { status: "fulfilled", value: { id: "turn", items: [answer], itemsView: "full" } }
+        ? { status: "fulfilled", value: answer.text }
         : { status: "rejected", reason: new Error("Ephemeral structured turn cancelled.") },
     ]);
     expect(progress).not.toHaveBeenCalled();
     expect(fake.disconnect).toHaveBeenCalledOnce();
   });
 
+  it.each(["completed reply", "rejected reply"] as const)(
+    "keeps the start RPC authoritative after an early completion (%s)",
+    async (reply) => {
+      vi.useFakeTimers();
+      const progress = vi.fn();
+      const error = new Error("start RPC failed");
+      const fake = structuredTurnServer();
+      fake.rpc["turn/start"].mockImplementation(async () => {
+        fake.emit(turnCompletedNotification("thread", turn([agentMessage("early", "early result")])));
+        fake.emit(agentDeltaNotification("thread", "turn", "late progress"));
+        fake.emitExit();
+        if (reply === "rejected reply") throw error;
+        return { turn: turn([agentMessage("reply", "reply result")]) };
+      });
+      const running = fake.run({ onProgress: progress });
+      await expect(Promise.allSettled([running])).resolves.toMatchObject([
+        reply === "rejected reply" ? { status: "rejected", reason: error } : { status: "fulfilled", value: "reply result" },
+      ]);
+      expect(progress).not.toHaveBeenCalled();
+      expect(fake.disconnect).toHaveBeenCalledOnce();
+      expect(vi.getTimerCount()).toBe(0);
+    },
+  );
+
+  it("does not create a thread when a config read returns after cancellation", async () => {
+    const entered = deferred<void>();
+    const config = deferred<{ config: Record<string, unknown> }>();
+    const abort = new AbortController();
+    const fake = structuredTurnServer();
+    fake.rpc["config/read"].mockImplementation(() => {
+      entered.resolve();
+      return config.promise;
+    });
+    const running = fake.run({ signal: abort.signal });
+    await entered.promise;
+    abort.abort();
+    await expect(running).rejects.toThrow("Ephemeral structured turn cancelled.");
+    config.resolve({ config: {} });
+    await new Promise<void>((resolve) => setImmediate(resolve));
+    expect(fake.rpc["thread/start"]).not.toHaveBeenCalled();
+    expect(fake.disconnect).toHaveBeenCalledOnce();
+  });
+
   it("enforces the deadline when completion precedes a stalled start reply", async () => {
     vi.useFakeTimers();
-    const { clientFactory, client } = fakeStructuredTurnClientFactory((fake) => {
-      fake.startStructuredTurnImpl = () => {
-        fake.emit(turnCompletedNotification("thread", turn([], { id: "turn", status: "completed" })));
-        return deferred<TurnStartResponse>().promise;
-      };
+    const fake = structuredTurnServer();
+    fake.rpc["turn/start"].mockImplementation(() => {
+      fake.emit(turnCompletedNotification("thread", turn([], { id: "turn", status: "completed" })));
+      return deferred<TurnStartResponse>().promise;
     });
-    const running = runEphemeralStructuredTurn({ ...runOptions(), timeoutMs: 125 }, clientFactory);
-    await expectPresent(client.current).structuredTurnStarted;
+    const running = fake.run({ timeoutMs: 125 });
+    await fake.structuredTurnStarted;
     vi.advanceTimersByTime(125);
     await expect(running).rejects.toThrow("Structured test timed out.");
-    expect(expectPresent(client.current).disconnect).toHaveBeenCalledOnce();
+    expect(fake.disconnect).toHaveBeenCalledOnce();
+  });
+
+  it("keeps the turn alive when a progress callback throws at the notification boundary", async () => {
+    const onProgress = vi.fn(() => {
+      throw new Error("preview failed");
+    });
+    const fake = structuredTurnServer();
+    const running = fake.run({ onProgress });
+    await fake.structuredTurnStarted;
+    fake.emit(reasoningNotification("thread", "turn"));
+    expect(onProgress).toHaveBeenCalledOnce();
+    const completed = turn([agentMessage("answer", "result"), { type: "plan", id: "plan", text: "ignored" }]);
+    fake.emit(turnCompletedNotification("thread", completed));
+    await expect(running).resolves.toBe("result");
   });
 
   it("collects only matching progress and completion after turn/start resolves", async () => {
     const progress: unknown[] = [];
-    const { clientFactory, client } = fakeStructuredTurnClientFactory();
-    const running = runEphemeralStructuredTurn(
-      {
-        ...runOptions(),
-        onProgress: (event) => {
-          progress.push(event);
-        },
+    const fake = structuredTurnServer();
+    const running = fake.run({
+      onProgress: (event) => {
+        progress.push(event);
       },
-      clientFactory,
-    );
+    });
 
-    await expectPresent(client.current).structuredTurnStarted;
+    await fake.structuredTurnStarted;
     // Deliver notifications in the next event-loop turn, after the start response's promise chain settles.
     await new Promise<void>((resolve) => setTimeout(resolve, 0));
-    const fake = expectPresent(client.current);
     fake.emit(agentDeltaNotification("other-thread", "turn", "ignored"));
     fake.emit(agentDeltaNotification("thread", "other-turn", "ignored"));
     fake.emit(reasoningNotification("thread", "other-turn"));
@@ -106,23 +150,42 @@ describe("runEphemeralStructuredTurn", () => {
     fake.emit(completedItemNotification("thread", "turn", agentMessage("answer", '{"ok":true}')));
     fake.emit(turnCompletedNotification("thread", turn([], { id: "turn", status: "completed" })));
 
-    const result = await running;
-    expect(result.id).toBe("turn");
-    expect(result.items).toEqual([agentMessage("answer", '{"ok":true}')]);
+    await expect(running).resolves.toBe('{"ok":true}');
     expect(progress).toEqual([{ type: "reasoning-activity" }, { type: "agent-message-delta", delta: "draft" }]);
+  });
+
+  it("preserves a pending start RPC's transport diagnostic on exit", async () => {
+    const fake = structuredTurnServer();
+    const reply = deferred<TurnStartResponse>();
+    fake.rpc["turn/start"].mockReturnValue(reply.promise);
+    const running = fake.run();
+    await fake.structuredTurnStarted;
+    const diagnostic = new Error("Codex app-server exited: 137");
+    reply.reject(diagnostic);
+    fake.emitExit();
+    await expect(running).rejects.toBe(diagnostic);
+  });
+
+  it("uses a non-empty completion snapshot even when it contains no answer", async () => {
+    const fake = structuredTurnServer();
+    const running = fake.run();
+    await fake.structuredTurnStarted;
+    fake.emit(completedItemNotification("thread", "turn", agentMessage("streamed", "earlier answer")));
+    fake.emit(turnCompletedNotification("thread", turn([{ type: "plan", id: "plan", text: "plan" }])));
+    await expect(running).resolves.toBeNull();
   });
 
   it("rejects a process exit while waiting for completion and releases the client and timer", async () => {
     vi.useFakeTimers();
-    const { clientFactory, client } = fakeStructuredTurnClientFactory();
-    const running = runEphemeralStructuredTurn(runOptions(), clientFactory);
-    await expectPresent(client.current).structuredTurnStarted;
+    const fake = structuredTurnServer();
+    const running = fake.run();
+    await fake.structuredTurnStarted;
     await vi.advanceTimersByTimeAsync(0);
 
-    expectPresent(client.current).emitExit();
+    fake.emitExit();
 
     await expect(running).rejects.toThrow(new Error("Structured test app-server exited."));
-    expect(expectPresent(client.current).disconnect).toHaveBeenCalledOnce();
+    expect(fake.disconnect).toHaveBeenCalledOnce();
     expect(vi.getTimerCount()).toBe(0);
   });
 
@@ -130,11 +193,10 @@ describe("runEphemeralStructuredTurn", () => {
     const controller = new AbortController();
     const add = vi.spyOn(controller.signal, "addEventListener");
     const remove = vi.spyOn(controller.signal, "removeEventListener");
-    const { clientFactory } = fakeStructuredTurnClientFactory((fake) => {
-      fake.startStructuredTurnImpl = async () => ({ turn: turn([agentMessage("answer", '{"ok":true}')]) });
-    });
+    const fake = structuredTurnServer();
+    fake.rpc["turn/start"].mockResolvedValue({ turn: turn([agentMessage("answer", '{"ok":true}')]) });
 
-    await runEphemeralStructuredTurn({ ...runOptions(), signal: controller.signal }, clientFactory);
+    await fake.run({ signal: controller.signal });
 
     expect(add).toHaveBeenCalled();
     for (const [event, listener] of add.mock.calls) {
@@ -142,64 +204,38 @@ describe("runEphemeralStructuredTurn", () => {
     }
   });
 
-  it("returns the completed turn and disconnects without requesting deletion of an unpersisted thread", async () => {
-    const { clientFactory, client } = fakeStructuredTurnClientFactory((fake) => {
-      vi.spyOn(fake, "request");
-      fake.startStructuredTurnImpl = async () => ({ turn: turn([agentMessage("answer", '{"ok":true}')]) });
-    });
+  it("returns the completed answer and disconnects without requesting deletion of an unpersisted thread", async () => {
+    const fake = structuredTurnServer();
+    fake.rpc["turn/start"].mockResolvedValue({ turn: turn([agentMessage("answer", '{"ok":true}')]) });
 
-    await expect(runEphemeralStructuredTurn(runOptions(), clientFactory)).resolves.toMatchObject({
-      items: [agentMessage("answer", '{"ok":true}')],
-    });
+    await expect(fake.run()).resolves.toBe('{"ok":true}');
 
-    const fake = expectPresent(client.current);
-    expect(vi.mocked(fake.request).mock.calls.map(([method]) => method)).not.toContain("thread/delete");
+    expect(fake.request.mock.calls.map(([method]) => method)).not.toContain("thread/delete");
     expect(fake.disconnect).toHaveBeenCalledOnce();
   });
 
   it("rejects server requests with the configured message", async () => {
-    const { clientFactory, client } = fakeStructuredTurnClientFactory((fake) => {
-      fake.connectImpl = async () => {
-        fake.emitServerRequest(serverRequest(123));
-        return { codexHome: "/tmp/codex" } as InitializeResponse;
-      };
-      fake.startStructuredTurnImpl = async () => ({ turn: turn([agentMessage("answer", '{"ok":true}')]) });
-    });
+    const fake = structuredTurnServer();
+    const reject = vi.fn();
+    fake.connect.mockImplementation(async () => fake.serverRequest(serverRequest(123), reject));
+    fake.rpc["turn/start"].mockResolvedValue({ turn: turn([agentMessage("answer", '{"ok":true}')]) });
 
-    await runEphemeralStructuredTurn(runOptions(), clientFactory);
+    await fake.run();
 
-    expect(expectPresent(client.current).rejectServerRequest).toHaveBeenCalledWith(
-      123,
-      -32601,
-      "Structured test does not handle server requests.",
-    );
+    expect(reject).toHaveBeenCalledWith(-32601, "Structured test does not handle server requests.");
   });
 
   it("resolves runtime on the same client before starting the ephemeral thread", async () => {
-    const callOrder: string[] = [];
-    const { clientFactory, client } = fakeStructuredTurnClientFactory((fake) => {
-      fake.modelListImpl = async () => {
-        callOrder.push("model-list");
-        return { data: [appServerModel("gpt-5.1", ["low"])], nextCursor: null };
-      };
-      fake.startEphemeralThreadImpl = async () => {
-        callOrder.push("start-thread");
-        return threadStartResponse("thread");
-      };
-      fake.startStructuredTurnImpl = async () => ({ turn: turn([agentMessage("answer", '{"ok":true}')]) });
+    const fake = structuredTurnServer();
+    fake.rpc["turn/start"].mockResolvedValue({ turn: turn([agentMessage("answer", '{"ok":true}')]) });
+
+    await fake.run({
+      runtimeSettings: { model: "gpt-5.1", effort: "low" },
     });
 
-    await runEphemeralStructuredTurn(
-      {
-        ...runOptions(),
-        runtimeSettings: { model: "gpt-5.1", effort: "low" },
-      },
-      clientFactory,
-    );
-
-    expect(callOrder).toEqual(["model-list", "start-thread"]);
-    expect(expectPresent(client.current).modelListRequests).toEqual([{ includeHidden: false, cursor: null, limit: 100 }]);
-    expect(expectPresent(client.current).startStructuredTurnParams).toEqual({
+    expect(fake.request.mock.calls.map(([method]) => method)).toEqual(["model/list", "config/read", "thread/start", "turn/start"]);
+    expect(fake.request).toHaveBeenCalledWith("model/list", { includeHidden: false, cursor: null, limit: 100 });
+    expect(fake.request).toHaveBeenCalledWith("turn/start", {
       threadId: "thread",
       cwd: "/vault",
       input: [{ type: "text", text: "Run.", text_elements: [] }],
@@ -210,21 +246,22 @@ describe("runEphemeralStructuredTurn", () => {
   });
 
   it("requests an ephemeral thread with configured tools and capabilities disabled", async () => {
-    const { clientFactory, client } = fakeStructuredTurnClientFactory((fake) => {
-      fake.effectiveConfig = {
+    const fake = structuredTurnServer();
+    fake.rpc["config/read"].mockResolvedValue({
+      config: {
         mcp_servers: {
           docs: { url: "https://example.com/mcp" },
           required: { command: "required-mcp", required: true },
         },
-      };
-      fake.startStructuredTurnImpl = async () => ({ turn: turn([agentMessage("answer", '{"ok":true}')]) });
+      },
     });
+    fake.rpc["turn/start"].mockResolvedValue({ turn: turn([agentMessage("answer", '{"ok":true}')]) });
 
-    await runEphemeralStructuredTurn(runOptions(), clientFactory);
+    await fake.run();
 
-    const fake = expectPresent(client.current);
-    expect(fake.configReadRequests).toEqual([{ cwd: "/vault", includeLayers: false }]);
-    expect(fake.startEphemeralThreadParams).toEqual(
+    expect(fake.request).toHaveBeenCalledWith("config/read", { cwd: "/vault", includeLayers: false });
+    expect(fake.request).toHaveBeenCalledWith(
+      "thread/start",
       expect.objectContaining({
         cwd: "/vault",
         serviceName: "structured-test",
@@ -255,118 +292,82 @@ describe("runEphemeralStructuredTurn", () => {
   });
 
   it("does not start an ephemeral thread when its effective configuration cannot be isolated", async () => {
-    const { clientFactory, client } = fakeStructuredTurnClientFactory((fake) => {
-      fake.configReadImpl = async () => {
-        throw new Error("config unavailable");
-      };
+    const fake = structuredTurnServer();
+    fake.rpc["config/read"].mockImplementation(async () => {
+      throw new Error("config unavailable");
     });
 
-    await expect(runEphemeralStructuredTurn(runOptions(), clientFactory)).rejects.toThrow("config unavailable");
+    await expect(fake.run()).rejects.toThrow("config unavailable");
 
-    const fake = expectPresent(client.current);
-    expect(fake.startEphemeralThreadParams).toBeNull();
+    expect(fake.rpc["thread/start"]).not.toHaveBeenCalled();
     expect(fake.disconnect).toHaveBeenCalledOnce();
   });
 
   it("rejects a known unsupported reasoning effort before creating the ephemeral thread", async () => {
-    const { clientFactory, client } = fakeStructuredTurnClientFactory((fake) => {
-      fake.modelListImpl = async () => ({ data: [appServerModel("gpt-5.4-mini", ["low", "medium"])], nextCursor: null });
-    });
+    const fake = structuredTurnServer();
+    fake.rpc["model/list"].mockImplementation(async () => ({
+      data: [
+        modelMetadataFixture("gpt-5.4-mini", {
+          supportedReasoningEfforts: ["low", "medium"].map((reasoningEffort) => ({ reasoningEffort, description: "" })),
+        }),
+      ],
+      nextCursor: null,
+    }));
 
-    await expect(
-      runEphemeralStructuredTurn({ ...runOptions(), runtimeSettings: { model: "gpt-5.4-mini", effort: "ultra" } }, clientFactory),
-    ).rejects.toThrow("Reasoning effort ultra is unavailable for gpt-5.4-mini. Supported: low, medium.");
+    await expect(fake.run({ runtimeSettings: { model: "gpt-5.4-mini", effort: "ultra" } })).rejects.toThrow(
+      "Reasoning effort ultra is unavailable for gpt-5.4-mini. Supported: low, medium.",
+    );
 
-    expect(expectPresent(client.current).startEphemeralThreadParams).toBeNull();
+    expect(fake.rpc["thread/start"]).not.toHaveBeenCalled();
   });
 
   it("defers explicit runtime intent to app-server when model metadata is unavailable", async () => {
-    const { clientFactory, client } = fakeStructuredTurnClientFactory((fake) => {
-      fake.modelListImpl = async () => {
-        throw new Error("model catalog unavailable");
-      };
-      fake.startStructuredTurnImpl = async () => ({ turn: turn([agentMessage("answer", '{"ok":true}')]) });
+    const fake = structuredTurnServer();
+    fake.rpc["model/list"].mockImplementation(async () => {
+      throw new Error("model catalog unavailable");
     });
+    fake.rpc["turn/start"].mockResolvedValue({ turn: turn([agentMessage("answer", '{"ok":true}')]) });
 
-    await runEphemeralStructuredTurn(
-      { ...runOptions(), runtimeSettings: { model: "custom-model", effort: "custom-effort" } },
-      clientFactory,
+    await fake.run({ runtimeSettings: { model: "custom-model", effort: "custom-effort" } });
+
+    expect(fake.request).toHaveBeenCalledWith(
+      "turn/start",
+      expect.objectContaining({
+        model: "custom-model",
+        effort: "custom-effort",
+      }),
     );
-
-    expect(expectPresent(client.current).startStructuredTurnParams).toMatchObject({
-      model: "custom-model",
-      effort: "custom-effort",
-    });
   });
 
-  it.each([
-    {
-      stage: "connect",
-      configure: (fake: FakeStructuredTurnClient, reached: () => void): void => {
-        fake.connectImpl = () => {
-          reached();
-          return new Promise<InitializeResponse>(() => undefined);
-        };
-      },
-    },
-    {
-      stage: "runtime resolution",
-      configure: (fake: FakeStructuredTurnClient, reached: () => void): void => {
-        fake.modelListImpl = () => {
-          reached();
-          return new Promise<ClientResponseByMethod["model/list"]>(() => undefined);
-        };
-      },
-      runtimeSettings: { model: "gpt-5.1", effort: "low" } as const,
-    },
-    {
-      stage: "ephemeral thread start",
-      configure: (fake: FakeStructuredTurnClient, reached: () => void): void => {
-        fake.startEphemeralThreadImpl = () => {
-          reached();
-          return new Promise<ThreadStartResponse>(() => undefined);
-        };
-      },
-    },
-    {
-      stage: "structured turn start",
-      configure: (fake: FakeStructuredTurnClient, reached: () => void): void => {
-        fake.startStructuredTurnImpl = () => {
-          reached();
-          return new Promise<TurnStartResponse>(() => undefined);
-        };
-      },
-    },
-    {
-      stage: "completion wait",
-      configure: (fake: FakeStructuredTurnClient, reached: () => void): void => {
-        fake.startStructuredTurnImpl = async () => {
-          reached();
+  it.each(["connect", "model/list", "config/read", "thread/start", "turn/start", "completion"] as const)(
+    "times out during %s and disconnects the client",
+    async (stage) => {
+      vi.useFakeTimers();
+      const reached = deferred<void>();
+      const fake = structuredTurnServer();
+      if (stage === "completion") {
+        fake.rpc["turn/start"].mockImplementation(async () => {
+          reached.resolve();
           return { turn: turn([], { status: "inProgress" }) };
-        };
-      },
+        });
+      } else {
+        const operation = stage === "connect" ? fake.connect : fake.rpc[stage];
+        operation.mockImplementation(() => {
+          reached.resolve();
+          return new Promise<never>(() => {});
+        });
+      }
+      const running = fake.run({ runtimeSettings: { model: "gpt-5.1", effort: "low" } });
+      const completion = Promise.allSettled([running]);
+      await reached.promise;
+
+      await vi.advanceTimersByTimeAsync(9_999);
+      expect(fake.disconnect).not.toHaveBeenCalled();
+      await vi.advanceTimersByTimeAsync(1);
+      expect(fake.disconnect).toHaveBeenCalledOnce();
+      expect(await completion).toEqual([{ status: "rejected", reason: new Error("Structured test timed out.") }]);
     },
-  ])("times out during $stage and disconnects the client", async ({ configure, runtimeSettings }) => {
-    vi.useFakeTimers();
-    const reached = deferred<void>();
-    const { clientFactory, client } = fakeStructuredTurnClientFactory((fake) => configure(fake, reached.resolve));
-
-    const running = runEphemeralStructuredTurn(
-      {
-        ...runOptions(),
-        ...(runtimeSettings ? { runtimeSettings } : {}),
-      },
-      clientFactory,
-    );
-    const completion = Promise.allSettled([running]);
-    await reached.promise;
-
-    await vi.advanceTimersByTimeAsync(9_999);
-    expect(expectPresent(client.current).disconnect).not.toHaveBeenCalled();
-    await vi.advanceTimersByTimeAsync(1);
-    expect(expectPresent(client.current).disconnect).toHaveBeenCalledOnce();
-    expect(await completion).toEqual([{ status: "rejected", reason: new Error("Structured test timed out.") }]);
-  });
+  );
 });
 
 function runOptions(): Parameters<typeof runEphemeralStructuredTurn>[0] {
@@ -385,167 +386,58 @@ function runOptions(): Parameters<typeof runEphemeralStructuredTurn>[0] {
   };
 }
 
-function appServerModel(model: string, efforts: readonly string[]): ClientResponseByMethod["model/list"]["data"][number] {
-  return {
-    id: model,
-    model,
-    upgrade: null,
-    upgradeInfo: null,
-    availabilityNux: null,
-    displayName: model,
-    description: "",
-    modelSpecialty: null,
-    hidden: false,
-    supportedReasoningEfforts: efforts.map((reasoningEffort) => ({
-      reasoningEffort: reasoningEffort as never,
-      label: reasoningEffort,
-      description: "",
-    })),
-    defaultReasoningEffort: (efforts[0] ?? "medium") as never,
-    inputModalities: ["text"],
-    supportsPersonality: false,
-    multiAgentVersion: null,
-    additionalSpeedTiers: [],
-    serviceTiers: [],
-    defaultServiceTier: null,
-    availableAccessPrograms: null,
-    isDefault: false,
+function structuredTurnServer() {
+  const started = deferred<void>();
+  const connect = vi.fn(async () => {});
+  const disconnect = vi.fn();
+  const rpc = {
+    "config/read": vi.fn(async (): Promise<{ config: Record<string, unknown> }> => ({ config: {} })),
+    "model/list": vi.fn(
+      async (): Promise<{ data: ReturnType<typeof modelMetadataFixture>[]; nextCursor: null }> => ({ data: [], nextCursor: null }),
+    ),
+    "thread/start": vi.fn(async () => ({ thread: { id: "thread" } })),
+    "turn/start": vi.fn(async () => ({ turn: turn([], { status: "inProgress" }) })),
   };
-}
-
-type EphemeralStructuredTurnClientFactory = NonNullable<Parameters<typeof runEphemeralStructuredTurn>[1]>;
-
-function fakeStructuredTurnClientFactory(configure?: (client: FakeStructuredTurnClient) => void): {
-  clientFactory: EphemeralStructuredTurnClientFactory;
-  client: { current: FakeStructuredTurnClient | null };
-} {
-  const client: { current: FakeStructuredTurnClient | null } = { current: null };
+  let handlers: AppServerClientHandlers;
+  const request = vi.fn((method: keyof typeof rpc, _params: unknown) => {
+    if (method === "turn/start") started.resolve();
+    return rpc[method]();
+  });
   return {
-    client,
-    clientFactory: (_codexPath, _cwd, handlers) => {
-      client.current = new FakeStructuredTurnClient(handlers);
-      configure?.(client.current);
-      return client.current;
+    rpc,
+    connect,
+    disconnect,
+    request,
+    structuredTurnStarted: started.promise,
+    run(options: Partial<Parameters<typeof runEphemeralStructuredTurn>[0]> = {}) {
+      return runEphemeralStructuredTurn({ ...runOptions(), ...options }, (_path, _cwd, callbacks) => {
+        handlers = callbacks;
+        return { connect, disconnect, request: (method, params) => (request as EphemeralStructuredTurnClient["request"])(method, params) };
+      });
+    },
+    emit(notification: ServerNotification) {
+      handlers.onNotification(notification);
+    },
+    emitExit() {
+      handlers.onExit(1, null);
+    },
+    serverRequest(request: ServerRequest, reject: AppServerServerRequestResponder["reject"]) {
+      handlers.onServerRequest(request, { respond: vi.fn(), reject });
     },
   };
 }
 
-class FakeStructuredTurnClient implements EphemeralStructuredTurnClient {
-  connectImpl: (() => Promise<InitializeResponse>) | null = null;
-  configReadImpl: (() => Promise<ClientResponseByMethod["config/read"]>) | null = null;
-  modelListImpl: (() => Promise<ClientResponseByMethod["model/list"]>) | null = null;
-  startEphemeralThreadImpl: (() => Promise<ThreadStartResponse>) | null = null;
-  startStructuredTurnImpl: (() => Promise<TurnStartResponse>) | null = null;
-  effectiveConfig: Record<string, unknown> = {};
-  startEphemeralThreadParams: ClientRequestParams<"thread/start"> | null = null;
-  startStructuredTurnParams: ClientRequestParams<"turn/start"> | null = null;
-  readonly configReadRequests: ClientRequestParams<"config/read">[] = [];
-  readonly modelListRequests: ClientRequestParams<"model/list">[] = [];
-  readonly rejectServerRequest = vi.fn();
-  readonly disconnect = vi.fn();
-  private readonly structuredTurnStart = deferred<void>();
-  readonly structuredTurnStarted = this.structuredTurnStart.promise;
-
-  constructor(private readonly handlers: AppServerClientHandlers) {}
-
-  async connect(): Promise<InitializeResponse> {
-    return this.connectImpl ? this.connectImpl() : ({ codexHome: "/tmp/codex" } as InitializeResponse);
-  }
-
-  async request<M extends TypedClientRequestMethod>(method: M, params: ClientRequestParams<M>): Promise<ClientResponseByMethod[M]> {
-    switch (method) {
-      case "config/read":
-        this.configReadRequests.push(params as ClientRequestParams<"config/read">);
-        return (
-          this.configReadImpl ? await this.configReadImpl() : { config: this.effectiveConfig, origins: {}, layers: null }
-        ) as ClientResponseByMethod[M];
-      case "model/list":
-        this.modelListRequests.push(params as ClientRequestParams<"model/list">);
-        return (this.modelListImpl ? await this.modelListImpl() : { data: [], nextCursor: null }) as ClientResponseByMethod[M];
-      case "thread/start":
-        this.startEphemeralThreadParams = params as ClientRequestParams<"thread/start">;
-        return (this.startEphemeralThreadImpl
-          ? await this.startEphemeralThreadImpl()
-          : threadStartResponse("thread")) as unknown as ClientResponseByMethod[M];
-      case "turn/start":
-        this.startStructuredTurnParams = params as ClientRequestParams<"turn/start">;
-        this.structuredTurnStart.resolve();
-        return (this.startStructuredTurnImpl
-          ? await this.startStructuredTurnImpl()
-          : { turn: turn([], { id: "turn", status: "inProgress" }) }) as unknown as ClientResponseByMethod[M];
-      default:
-        throw new Error(`Unexpected app-server request: ${method}`);
-    }
-  }
-
-  emit(notification: ServerNotification): void {
-    this.handlers.onNotification(notification);
-  }
-
-  emitExit(): void {
-    this.handlers.onExit(1, null);
-  }
-
-  emitServerRequest(request: ServerRequest): void {
-    this.handlers.onServerRequest(request, {
-      respond: () => undefined,
-      reject: (code, message) => {
-        this.rejectServerRequest(request.id, code, message);
-      },
-    });
-  }
-}
-
-function threadStartResponse(threadId: string): ThreadStartResponse {
-  return {
-    thread: thread(threadId),
-    model: "gpt-5.1",
-    modelProvider: "openai",
-    serviceTier: null,
-    disabledPluginIds: [],
-    approvalPolicy: "never",
-    cwd: "/vault",
-    runtimeWorkspaceRoots: [],
-    instructionSources: [],
-    approvalsReviewer: "auto_review",
-    activePermissionProfile: null,
-    sandbox: { type: "readOnly", networkAccess: false },
-    reasoningEffort: null,
-    multiAgentMode: "explicitRequestOnly",
-  };
-}
-
-function thread(id: string): AppServerThread {
-  return appServerThreadFixture({
-    id,
-    sessionId: "session",
-    preview: "",
-    ephemeral: true,
-    historyMode: "paginated",
-    modelProvider: "openai",
-    createdAt: 1,
-    updatedAt: 1,
-    status: { type: "idle" },
-    cwd: "/vault",
-    cliVersion: "0.0.0",
-    source: "unknown",
-    turns: [],
-  });
-}
-
 function completedItemNotification(threadId: string, turnId: string, item: TurnItem): ServerNotification {
-  type ItemCompletedNotification = Extract<ServerNotification, { method: "item/completed" }>;
   return {
     method: "item/completed",
-    params: { threadId, turnId, item, completedAtMs: 1 } as unknown as ItemCompletedNotification["params"],
+    params: { threadId, turnId, item, completedAtMs: 1 },
   };
 }
 
 function turnCompletedNotification(threadId: string, completedTurn: TurnRecord): ServerNotification {
-  type TurnCompletedNotification = Extract<ServerNotification, { method: "turn/completed" }>;
   return {
     method: "turn/completed",
-    params: { threadId, turn: completedTurn } as unknown as TurnCompletedNotification["params"],
+    params: { threadId, turn: completedTurn },
   };
 }
 
@@ -569,9 +461,4 @@ function serverRequest(id: RequestId): ServerRequest {
     method: "item/tool/requestUserInput",
     params: {},
   } as ServerRequest;
-}
-
-function expectPresent<T>(value: T | null | undefined): T {
-  if (value == null) throw new Error("Expected value to be present.");
-  return value;
 }
