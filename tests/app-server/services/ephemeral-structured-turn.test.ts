@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 
+import * as fc from "fast-check";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type {
   AppServerClientHandlers,
@@ -152,6 +153,40 @@ describe("runEphemeralStructuredTurn", () => {
 
     await expect(running).resolves.toBe('{"ok":true}');
     expect(progress).toEqual([{ type: "reasoning-activity" }, { type: "agent-message-delta", delta: "draft" }]);
+  });
+
+  it("returns the same final answer for streamed items and the equivalent completion snapshot", async () => {
+    const item = fc.oneof(
+      fc.string().map((text) => agentMessage("message", text)),
+      fc.constant(agentMessage("blank", "  ")),
+      fc.constant({ type: "plan", id: "plan", text: "plan" } as const),
+    );
+    await fc.assert(
+      fc.asyncProperty(fc.array(item, { maxLength: 12 }), fc.boolean(), async (entries, completionFirst) => {
+        const items = entries.map((entry, index) => ({ ...entry, id: String(index) }));
+        const expected =
+          items.flatMap((entry) => (entry.type === "agentMessage" && entry.text.trim() ? [entry.text.trim()] : [])).at(-1) ?? null;
+        for (const streamed of [true, false]) {
+          const fake = structuredTurnServer();
+          const reply = deferred<TurnStartResponse>();
+          fake.rpc["turn/start"].mockReturnValue(reply.promise);
+          const running = fake.run();
+          await fake.structuredTurnStarted;
+          const acknowledge = () => reply.resolve({ turn: turn([], { status: "inProgress" }) });
+          if (!completionFirst) {
+            acknowledge();
+            await new Promise<void>((resolve) => setImmediate(resolve));
+          }
+          if (streamed) {
+            for (const entry of items) fake.emit(completedItemNotification("thread", "turn", entry));
+          }
+          fake.emit(completedItemNotification("unrelated", "turn", agentMessage("foreign", "foreign answer")));
+          fake.emit(turnCompletedNotification("thread", turn(streamed ? [] : items)));
+          if (completionFirst) acknowledge();
+          await expect(running).resolves.toBe(expected);
+        }
+      }),
+    );
   });
 
   it("preserves a pending start RPC's transport diagnostic on exit", async () => {

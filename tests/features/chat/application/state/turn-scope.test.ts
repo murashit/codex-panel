@@ -1,7 +1,10 @@
+import * as fc from "fast-check";
 import { describe, expect, it, vi } from "vitest";
 import { createChatSessionActor } from "../../../../../src/features/chat/application/state/actor";
+import { activeThreadId } from "../../../../../src/features/chat/application/state/model";
 import { threadStreamItems } from "../../../../../src/features/chat/application/state/thread-stream";
 import type { UserThreadStreamDialogueItem } from "../../../../../src/features/chat/domain/thread-stream/items";
+import { resumedThreadFixture } from "../../support/activation-event";
 import { userDialogueFixture } from "../../support/dialogue";
 import { sessionFixture, transitionSession } from "../../support/state";
 
@@ -23,6 +26,52 @@ describe("active turn aggregate", () => {
     active.send({ type: "turn.started", threadId: "thread", turnId: "running" });
     expect(active.getSnapshot().can(complete)).toBe(false);
     expect(active.getSnapshot().can({ ...complete, turnId: "running" })).toBe(true);
+  });
+
+  it("keeps each restored conversation isolated from late events across thread switches", () => {
+    const visit = fc.record({
+      thread: fc.constantFrom("a", "b"),
+      deliveries: fc.array(
+        fc.record({
+          age: fc.nat(3),
+          kind: fc.constantFrom("delta", "complete"),
+        }),
+        { maxLength: 10, size: "max" },
+      ),
+    });
+    fc.assert(
+      fc.property(fc.array(visit, { minLength: 2, maxLength: 8 }), (visits) => {
+        const actor = createChatSessionActor();
+        try {
+          for (const [index, { thread, deliveries }] of visits.entries()) {
+            const turnId = `turn-${index}`;
+            actor.send(resumedThreadFixture(thread, { activeTurnId: turnId }));
+            expect(activeThreadId(actor.getSnapshot())).toBe(thread);
+            expect(actor.getSnapshot().context.activeTurn.turnId).toBe(turnId);
+            let running = true;
+            let answer = "";
+            for (const [position, { age, kind }] of deliveries.entries()) {
+              const deliveredTurn = `turn-${Math.max(0, index - age)}`;
+              if (kind === "complete") {
+                actor.send({ type: "turn.completed", turnId: deliveredTurn, outcome: "completed", turnItems: [] });
+                if (deliveredTurn === turnId) running = false;
+              } else {
+                const delta = String(position);
+                actor.send({ type: "thread-stream.assistant-delta-appended", turnId: deliveredTurn, itemId: "answer", delta });
+                if (running && deliveredTurn === turnId) answer += delta;
+              }
+              const snapshot = actor.getSnapshot();
+              expect(snapshot.hasTag("turn-busy")).toBe(running);
+              expect(snapshot.context.activeTurn.turnId).toBe(running ? turnId : null);
+              const rows = threadStreamItems(snapshot.context.threadStream);
+              expect(rows).toMatchObject(answer ? [{ text: answer, turnId }] : []);
+            }
+          }
+        } finally {
+          actor.stop();
+        }
+      }),
+    );
   });
 
   it("owns the optimistic, running, child activity, and completed scopes", () => {

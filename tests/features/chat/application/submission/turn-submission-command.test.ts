@@ -1,3 +1,4 @@
+import * as fc from "fast-check";
 import { describe, expect, it, vi } from "vitest";
 import { codexTextInput as textInput } from "../../../../../src/domain/input/input";
 import type { Thread } from "../../../../../src/domain/threads/model";
@@ -888,22 +889,38 @@ describe("deferred fork submission", () => {
     expect(test.publication.finish).toHaveBeenLastCalledWith(false);
   });
 
-  it("retries the same created fork after a rejected turn instead of forking again", async () => {
-    const test = setup();
-    const begin = vi.spyOn(test.host.forkReplacement, "beginPublication");
-    test.startTurn.mockRejectedValueOnce(new Error("turn rejected"));
-    await expect(test.command.sendTurnText({ preparedInput: preparedText("edited prompt") })).resolves.toBe(false);
-    expect(activeThreadId(test.sessionActor.getSnapshot())).toBe("forked");
-    expect(test.archiveSource).not.toHaveBeenCalled();
-    expect(test.publication.finish).toHaveBeenLastCalledWith(false);
-    await expect(test.command.sendTurnText({ preparedInput: preparedText("edited prompt") })).resolves.toBe(true);
-    expect(test.forkThread).toHaveBeenCalledOnce();
-    expect(test.startTurn).toHaveBeenNthCalledWith(2, expect.objectContaining({ threadId: "forked" }));
-    expect(begin.mock.calls).toEqual([
-      ["source", "create"],
-      ["source", "retry"],
-    ]);
-    expect(test.archiveSource).toHaveBeenCalledOnce();
+  it("reuses the created fork across failed first-turn attempts and archives only on acceptance", async () => {
+    const failure = fc.record({ rejected: fc.boolean(), web: fc.boolean() });
+    await fc.assert(
+      fc.asyncProperty(fc.array(failure, { minLength: 1, maxLength: 5 }), async (failures) => {
+        const test = setup();
+        const begin = vi.spyOn(test.host.forkReplacement, "beginPublication");
+        try {
+          for (const { rejected, web } of failures) {
+            if (rejected) test.startTurn.mockRejectedValueOnce(new Error("turn rejected"));
+            else test.startTurn.mockResolvedValueOnce(notStarted());
+            const request = web
+              ? webSubmissionRequest(queuePendingWebSubmission(test.sessionActor, activeThreadId(test.sessionActor.getSnapshot())))
+              : { preparedInput: preparedText("edited prompt") };
+            await expect(test.command.sendTurnText(request)).resolves.toBe(false);
+            expect(activeThreadId(test.sessionActor.getSnapshot())).toBe("forked");
+            expect(test.sessionActor.getSnapshot().context.pendingSubmission).toBeNull();
+            expect(test.archiveSource).not.toHaveBeenCalled();
+            expect(test.publication.finish).toHaveBeenLastCalledWith(false);
+          }
+          await expect(test.command.sendTurnText({ preparedInput: preparedText("edited prompt") })).resolves.toBe(true);
+          expect(test.forkThread).toHaveBeenCalledOnce();
+          expect(test.startTurn).toHaveBeenCalledTimes(failures.length + 1);
+          for (let attempt = 1; attempt <= failures.length + 1; attempt++) {
+            expect(test.startTurn).toHaveBeenNthCalledWith(attempt, expect.objectContaining({ threadId: "forked" }));
+          }
+          expect(begin.mock.calls).toEqual([["source", "create"], ...failures.map(() => ["source", "retry"])]);
+          expect(test.archiveSource).toHaveBeenCalledExactlyOnceWith("source", false);
+        } finally {
+          test.sessionActor.stop();
+        }
+      }),
+    );
   });
 
   it("retains the draft when fork creation is rejected", async () => {
