@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { appServerTurnInputFromCodexInput, toAppServerUserInput } from "../../../src/app-server/protocol/request-input";
+import { appServerTurnInputFromCodexInput } from "../../../src/app-server/protocol/request-input";
 import { type CodexInput, codexTextInputWithAttachments, codexTextInputWithReferences } from "../../../src/domain/input/input";
 
 const ADDITIONAL_CONTEXT_MAX_PARTS = 8;
@@ -51,7 +51,7 @@ describe("app-server request input", () => {
       { type: "additionalContext", key: "context", kind: "untrusted", value: "reference" },
     ];
 
-    expect(toAppServerUserInput(input)).toEqual([
+    expect(appServerTurnInputFromCodexInput(input, PANEL_SUBMISSION_ID).input).toEqual([
       { type: "image", url: "https://example.com/image.png", detail: "high" },
       { type: "localImage", path: "/vault/image.png" },
       { type: "skill", name: "Review", path: ".codex/skills/review/SKILL.md" },
@@ -106,13 +106,14 @@ describe("app-server request input", () => {
   });
 
   it.each([
-    { size: "small", selection: "selected text" },
-    { size: "large", selection: "s".repeat(30_000) },
-  ])("reserves a part for a $size second context without exceeding the shared budget", ({ selection }) => {
+    { sources: "long web, short selection", web: "w".repeat(30_000), selection: "selected text", webParts: 7 },
+    { sources: "two long sources", web: "w".repeat(30_000), selection: "s".repeat(30_000), webParts: 7 },
+    { sources: "short web, long selection", web: "page", selection: "s".repeat(30_000), webParts: 1 },
+  ])("allocates $webParts web parts and the rest to the selection for $sources", ({ web, selection, webParts }) => {
     const prepared = appServerTurnInputFromCodexInput(
       [
         { type: "text", text: "compare them" },
-        { type: "additionalContext", key: "web", kind: "untrusted", value: "w".repeat(30_000) },
+        { type: "additionalContext", key: "web", kind: "untrusted", value: web },
         { type: "additionalContext", key: "selection", kind: "untrusted", value: selection },
       ],
       PANEL_SUBMISSION_ID,
@@ -121,7 +122,7 @@ describe("app-server request input", () => {
 
     expect(entries).toHaveLength(ADDITIONAL_CONTEXT_MAX_PARTS);
     expect(entries.some(([key, entry]) => key.includes(".selection.") && entry.value.includes(selection.slice(0, 100)))).toBe(true);
-    expect(entries.filter(([key]) => key.includes(".web."))).toHaveLength(7);
+    expect(entries.filter(([key]) => key.includes(".web."))).toHaveLength(webParts);
   });
 
   it("accepts eight explicit context sources and ignores empty sources without spending the budget", () => {
