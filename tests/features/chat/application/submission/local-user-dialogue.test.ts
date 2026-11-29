@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { toAppServerUserInput } from "../../../../../src/app-server/protocol/request-input";
+import { appServerTurnInputFromCodexInput } from "../../../../../src/app-server/protocol/request-input";
 import { threadStreamItemFromTurnItem } from "../../../../../src/features/chat/app-server/mappers/thread-stream/turn-items";
 import { captureSelectionContext } from "../../../../../src/features/chat/application/composer/selection-context";
 import { preparedUserInputWithWikiLinkReferencesSkillsAndContext } from "../../../../../src/features/chat/application/composer/wikilink-context";
@@ -31,7 +31,7 @@ describe("optimistic user messages", () => {
       type: "userMessage",
       id: "server",
       clientId: "local",
-      content: toAppServerUserInput(prepared.input),
+      content: appServerTurnInputFromCodexInput(prepared.input, "local").input,
     });
     const displayed = 'Review [[Note]] `` "Use $real and `tick` then continue" `` and `$real` and $missing.';
     expect(optimistic).toMatchObject({ text: displayed, copyText: prepared.text });

@@ -12,10 +12,6 @@ const ADDITIONAL_CONTEXT_PART_BODY_MAX_BYTES = 2_800;
 const ADDITIONAL_CONTEXT_MAX_PARTS = 8;
 const ADDITIONAL_CONTEXT_TRUNCATION_NOTICE = "\n\n[Context truncated by Codex Panel: remaining content omitted.]";
 
-export function toAppServerUserInput(input: readonly CodexInputItem[]): AppServerUserInput[] {
-  return input.flatMap((item) => appServerUserInputItemFromCodexInputItem(item));
-}
-
 export function appServerTurnInputFromCodexInput(input: readonly CodexInputItem[], submissionId: string): AppServerTurnInput {
   const additionalContext: Record<string, AppServerAdditionalContextEntry> = {};
   const contexts = input.filter(
@@ -25,55 +21,40 @@ export function appServerTurnInputFromCodexInput(input: readonly CodexInputItem[
   if (contexts.length > ADDITIONAL_CONTEXT_MAX_PARTS) {
     throw new Error(`Too many additional context sources (${String(contexts.length)}).`);
   }
-  const partAllocations = allocatedPartCounts(contexts);
+  let extraParts = ADDITIONAL_CONTEXT_MAX_PARTS - contexts.length;
   for (const [contextIndex, item] of contexts.entries()) {
     const id = `${contextIdPart(submissionId)}.${String(contextIndex).padStart(2, "0")}`;
-    const parts = boundedContextParts(item.value, partAllocations[contextIndex] ?? 1);
+    const source = contextIdPart(item.key);
+    const parts = boundedContextParts(item.value, 1 + extraParts);
     const partCount = parts.length;
+    extraParts -= partCount - 1;
     parts.forEach((part, partIndex) => {
       const key = [
         "codex_panel",
         id,
-        contextIdPart(item.key),
+        source,
         `part_${String(partIndex + 1).padStart(2, "0")}_of_${String(partCount).padStart(2, "0")}`,
       ].join(".");
       additionalContext[key] = {
         kind: item.kind,
-        value: [
-          `Codex Panel context part ${String(partIndex + 1)}/${String(partCount)}.`,
-          `Source: ${contextIdPart(item.key)}`,
-          "",
-          part,
-        ].join("\n"),
+        value: [`Codex Panel context part ${String(partIndex + 1)}/${String(partCount)}.`, `Source: ${source}`, "", part].join("\n"),
       };
     });
   }
   return {
-    input: toAppServerUserInput(input),
-    ...(Object.keys(additionalContext).length > 0 ? { additionalContext } : {}),
+    input: input.flatMap(appServerUserInputItemFromCodexInputItem),
+    ...(contexts.length > 0 ? { additionalContext } : {}),
   };
 }
 
 function boundedContextParts(value: string, maxParts: number): string[] {
-  const split = splitUtf8Context(value, ADDITIONAL_CONTEXT_PART_BODY_MAX_BYTES, maxParts);
-  if (split.includedBytes >= utf8ByteLength(value) || split.parts.length === 0) return split.parts;
-
-  const parts = [...split.parts];
-  const lastIndex = parts.length - 1;
-  const lastPart = parts[lastIndex] ?? "";
-  const contentBudget = ADDITIONAL_CONTEXT_PART_BODY_MAX_BYTES - utf8ByteLength(ADDITIONAL_CONTEXT_TRUNCATION_NOTICE);
-  parts[lastIndex] = `${truncateUtf8(lastPart, contentBudget)}${ADDITIONAL_CONTEXT_TRUNCATION_NOTICE}`;
+  const { parts, includedBytes } = splitUtf8Context(value, ADDITIONAL_CONTEXT_PART_BODY_MAX_BYTES, maxParts);
+  const last = parts.at(-1);
+  if (last !== undefined && includedBytes < utf8ByteLength(value)) {
+    const contentBudget = ADDITIONAL_CONTEXT_PART_BODY_MAX_BYTES - utf8ByteLength(ADDITIONAL_CONTEXT_TRUNCATION_NOTICE);
+    parts[parts.length - 1] = truncateUtf8(last, contentBudget) + ADDITIONAL_CONTEXT_TRUNCATION_NOTICE;
+  }
   return parts;
-}
-
-function allocatedPartCounts(contexts: readonly Extract<CodexInputItem, { type: "additionalContext" }>[]): number[] {
-  let remaining = ADDITIONAL_CONTEXT_MAX_PARTS - contexts.length;
-  return contexts.map((context) => {
-    const desired = splitUtf8Context(context.value, ADDITIONAL_CONTEXT_PART_BODY_MAX_BYTES, ADDITIONAL_CONTEXT_MAX_PARTS).parts.length;
-    const extra = Math.min(Math.max(desired - 1, 0), remaining);
-    remaining -= extra;
-    return 1 + extra;
-  });
 }
 
 function appServerUserInputItemFromCodexInputItem(item: CodexInputItem): AppServerUserInput[] {

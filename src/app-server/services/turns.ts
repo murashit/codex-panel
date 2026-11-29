@@ -1,6 +1,5 @@
 import type { CodexInput } from "../../domain/input/input";
 import type { ClientResponseByMethod } from "../connection/client";
-import type { ClientRequestParams } from "../connection/rpc-messages";
 import { appServerTurnInputFromCodexInput } from "../protocol/request-input";
 import type { AppServerRequestClient } from "./request-client";
 
@@ -20,15 +19,12 @@ export function startTurn(
   options: AppServerStartTurnOptions,
 ): Promise<ClientResponseByMethod["turn/start"]> {
   const { threadId, cwd, input, clientUserMessageId } = options;
-  const prepared = appServerTurnInputFromCodexInput(input, clientUserMessageId);
-  const params: ClientRequestParams<"turn/start"> = {
+  return client.request("turn/start", {
     threadId,
     cwd,
     clientUserMessageId,
-    ...(prepared.additionalContext !== undefined ? { additionalContext: prepared.additionalContext } : {}),
-    input: prepared.input,
-  };
-  return client.request("turn/start", params);
+    ...appServerTurnInputFromCodexInput(input, clientUserMessageId),
+  });
 }
 
 export function steerTurn(
@@ -39,15 +35,13 @@ export function steerTurn(
   clientUserMessageId: string,
 ): AppServerSteerDispatch {
   try {
-    const prepared = appServerTurnInputFromCodexInput(input, clientUserMessageId);
     return {
       kind: "dispatched",
       completion: client.request("turn/steer", {
         threadId,
         expectedTurnId,
-        input: prepared.input,
+        ...appServerTurnInputFromCodexInput(input, clientUserMessageId),
         clientUserMessageId,
-        ...(prepared.additionalContext !== undefined ? { additionalContext: prepared.additionalContext } : {}),
       }),
     };
   } catch (error) {
