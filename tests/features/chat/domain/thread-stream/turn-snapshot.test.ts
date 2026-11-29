@@ -2,6 +2,7 @@ import * as fc from "fast-check";
 import { describe, expect, it } from "vitest";
 import type { ThreadStreamItem } from "../../../../../src/features/chat/domain/thread-stream/items";
 import { reconcileTurnSnapshot } from "../../../../../src/features/chat/domain/thread-stream/turn-snapshot";
+import { assistantDialogueFixture, userDialogueFixture } from "../../support/dialogue";
 
 describe("reconcileTurnSnapshot", () => {
   it("reconciles client identities across repeated text, partial snapshots, and pending display ids", () => {
@@ -19,15 +20,7 @@ describe("reconcileTurnSnapshot", () => {
         const serverItems = specs.flatMap(({ text, observed }, index) =>
           observed ? [Object.freeze(userDialogue(`server-${index}`, text, "turn", `local-user-${index}`))] : [],
         );
-        const assistant = Object.freeze({
-          id: "assistant",
-          kind: "dialogue",
-          dialogueKind: "assistantResponse",
-          role: "assistant",
-          text: "done",
-          dialogueState: "completed",
-          turnId: "turn",
-        } satisfies ThreadStreamItem);
+        const assistant = Object.freeze(assistantDialogueFixture("assistant", "done", { turnId: "turn" }) satisfies ThreadStreamItem);
         const turnItems = Object.freeze([...serverItems, assistant]);
         const next = reconcileTurnSnapshot(turnItems, Object.freeze(locals));
         expect(next).toEqual([
@@ -94,14 +87,5 @@ describe("reconcileTurnSnapshot", () => {
 });
 
 function userDialogue(id: string, text: string, turnId: string, clientId?: string): Extract<ThreadStreamItem, { dialogueKind: "user" }> {
-  return {
-    id,
-    kind: "dialogue",
-    dialogueKind: "user",
-    role: "user",
-    text,
-    copyText: text,
-    turnId,
-    ...(clientId ? { clientId } : {}),
-  };
+  return userDialogueFixture(id, text, { copyText: text, turnId, ...(clientId ? { clientId } : {}) });
 }

@@ -7,20 +7,16 @@ import {
   appendTextStreamingDelta,
   appendToolOutputStreamingDelta,
 } from "../../../../../src/features/chat/domain/thread-stream/streaming-items";
+import { assistantDialogueFixture } from "../../support/dialogue";
 
 describe("streaming item deltas", () => {
   it("appends assistant text to an item matched by source identity", () => {
-    const current = {
-      id: "rendered-assistant",
+    const current = assistantDialogueFixture("rendered-assistant", "hello", {
       sourceItemId: "assistant",
-      kind: "dialogue",
-      dialogueKind: "assistantResponse",
       dialogueState: "streaming",
-      role: "assistant",
-      text: "hello",
       copyText: "hello",
       turnId: "turn",
-    } satisfies ThreadStreamItem;
+    }) satisfies ThreadStreamItem;
 
     expect(appendAssistantStreamingDelta(current, "assistant", "turn", " world")).toMatchObject({
       id: "rendered-assistant",

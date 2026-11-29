@@ -4,6 +4,7 @@ import { reconcileHistoryItems } from "../../../../../src/features/chat/domain/t
 import type { ThreadStreamItem } from "../../../../../src/features/chat/domain/thread-stream/items";
 import { completeReasoningItems } from "../../../../../src/features/chat/domain/thread-stream/updates";
 import { threadStreamLayoutBlocks } from "../../../../../src/features/chat/ui/thread-stream/layout";
+import { assistantDialogueFixture, userDialogueFixture } from "../../support/dialogue";
 import { taskProgressFixture as taskProgress } from "../../support/thread-stream";
 
 describe("thread history reconciliation", () => {
@@ -46,25 +47,13 @@ describe("thread history reconciliation", () => {
   });
 
   it("keeps the complete display payload for an already-hydrated user item", () => {
-    const displayUser = {
-      id: "server-user",
-      kind: "dialogue",
-      dialogueKind: "user",
-      role: "user",
-      text: "Displayed prompt",
+    const displayUser = userDialogueFixture("server-user", "Displayed prompt", {
       copyText: "Copyable prompt",
       turnId: "turn",
       contextAttachments: [{ label: "Obsidian context", detail: "Note" }],
       referencedFiles: [{ name: "Note", path: "Note.md" }],
-    } satisfies ThreadStreamItem;
-    const historyUser = {
-      id: "server-user",
-      kind: "dialogue",
-      dialogueKind: "user",
-      role: "user",
-      text: "Canonical prompt",
-      turnId: "turn",
-    } satisfies ThreadStreamItem;
+    }) satisfies ThreadStreamItem;
+    const historyUser = userDialogueFixture("server-user", "Canonical prompt", { turnId: "turn" }) satisfies ThreadStreamItem;
 
     expect(reconcileHistoryItems([displayUser], [{ id: "turn", items: [historyUser] }])).toEqual([
       {
@@ -76,15 +65,7 @@ describe("thread history reconciliation", () => {
 });
 
 function message(id: string, turnId: string, text = id): ThreadStreamItem {
-  return {
-    id,
-    kind: "dialogue",
-    dialogueKind: "assistantResponse",
-    role: "assistant",
-    text,
-    dialogueState: "completed",
-    turnId,
-  };
+  return assistantDialogueFixture(id, text, { turnId });
 }
 
 function systemErrorNotice(id: string, detail: string): ThreadStreamItem {

@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { ThreadStreamItem } from "../../../../../src/features/chat/domain/thread-stream/items";
 import { threadStreamLayoutBlocks as projectThreadStreamLayoutBlocks } from "../../../../../src/features/chat/ui/thread-stream/layout";
+import { assistantDialogueFixture, userDialogueFixture } from "../../support/dialogue";
 import { taskProgressFixture } from "../../support/thread-stream";
 
 const DEFAULT_WORKSPACE_ROOT = "/vault";
@@ -56,7 +57,7 @@ function autoReviewResultItem(id: string, turnId: string, text = "Auto-review ap
 describe("display block grouping keeps thread stream details subordinate to conversation messages", () => {
   it("keeps a terminal turn error visible outside collapsed work details", () => {
     const items: ThreadStreamItem[] = [
-      { id: "u1", kind: "dialogue", dialogueKind: "user", role: "user", text: "do it", turnId: "t1" },
+      userDialogueFixture("u1", "do it", { turnId: "t1" }),
       commandItem("c1", "npm test", "t1"),
       assistantDialogue("a1", "The check stopped.", "t1"),
       {
@@ -76,7 +77,7 @@ describe("display block grouping keeps thread stream details subordinate to conv
 
   it("groups completed hook and review logs before the final assistant message", () => {
     const items: ThreadStreamItem[] = [
-      { id: "u1", kind: "dialogue", dialogueKind: "user", role: "user", text: "do it", turnId: "t1" },
+      userDialogueFixture("u1", "do it", { turnId: "t1" }),
       {
         id: "hook-1",
         kind: "hook",
@@ -132,7 +133,7 @@ describe("display block grouping keeps thread stream details subordinate to conv
 
   it("hides empty completed reasoning items", () => {
     const items: ThreadStreamItem[] = [
-      { id: "u1", kind: "dialogue", dialogueKind: "user", role: "user", text: "do it", turnId: "t1" },
+      userDialogueFixture("u1", "do it", { turnId: "t1" }),
       { id: "r1", kind: "reasoning", role: "tool", text: "", turnId: "t1", statusLabel: "Completed", executionState: "completed" },
       assistantDialogue("a1", "done", "t1"),
     ];
@@ -143,7 +144,7 @@ describe("display block grouping keeps thread stream details subordinate to conv
 
   it("collapses earlier assistant responses with their turn details", () => {
     const items: ThreadStreamItem[] = [
-      { id: "u1", kind: "dialogue", dialogueKind: "user", role: "user", text: "do it", turnId: "t1" },
+      userDialogueFixture("u1", "do it", { turnId: "t1" }),
       assistantDialogue("a1", "I'll inspect it.", "t1"),
       commandItem("c1", "rg issue", "t1"),
       assistantDialogue("a2", "I found the cause.", "t1"),
@@ -175,7 +176,7 @@ describe("display block grouping keeps thread stream details subordinate to conv
 
   it("adds steering markers to completed turn work details without hiding the steering message", () => {
     const items: ThreadStreamItem[] = [
-      { id: "u1", kind: "dialogue", dialogueKind: "user", role: "user", text: "do it", turnId: "t1" },
+      userDialogueFixture("u1", "do it", { turnId: "t1" }),
       commandItem("c1", "rg issue", "t1"),
       { id: "u2", kind: "dialogue", dialogueKind: "user", role: "user", text: "also check tests", turnId: "t1", clientId: "local-steer-1" },
       commandItem("c2", "npm test", "t1"),
@@ -202,7 +203,7 @@ describe("display block grouping keeps thread stream details subordinate to conv
 
   it("keeps multiple steering markers in completed turn work details", () => {
     const items: ThreadStreamItem[] = [
-      { id: "u1", kind: "dialogue", dialogueKind: "user", role: "user", text: "do it", turnId: "t1" },
+      userDialogueFixture("u1", "do it", { turnId: "t1" }),
       { id: "u2", kind: "dialogue", dialogueKind: "user", role: "user", text: "also check tests", turnId: "t1" },
       { id: "u3", kind: "dialogue", dialogueKind: "user", role: "user", text: "and update docs", turnId: "t1" },
       assistantDialogue("a1", "done", "t1"),
@@ -231,7 +232,7 @@ describe("display block grouping keeps thread stream details subordinate to conv
 
   it("keeps active task progress chronological in the display model", () => {
     const items: ThreadStreamItem[] = [
-      { id: "u1", kind: "dialogue", dialogueKind: "user", role: "user", text: "do it", turnId: "t1" },
+      userDialogueFixture("u1", "do it", { turnId: "t1" }),
       taskProgressItem(),
       assistantDialogue("a1", "working", "t1"),
     ];
@@ -243,7 +244,7 @@ describe("display block grouping keeps thread stream details subordinate to conv
 
   it("groups task progress and agent activity inside completed turn work details", () => {
     const items: ThreadStreamItem[] = [
-      { id: "u1", kind: "dialogue", dialogueKind: "user", role: "user", text: "do it", turnId: "t1" },
+      userDialogueFixture("u1", "do it", { turnId: "t1" }),
       taskProgressItem(),
       {
         id: "agent-1",
@@ -331,7 +332,7 @@ describe("workspace-relative presentation paths", () => {
 });
 
 function assistantDialogue(id: string, text: string, turnId: string): ThreadStreamItem {
-  return { id, kind: "dialogue", role: "assistant", text, turnId, dialogueKind: "assistantResponse", dialogueState: "completed" };
+  return assistantDialogueFixture(id, text, { turnId });
 }
 
 function taskProgressItem(): ThreadStreamItem {

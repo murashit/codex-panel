@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { ThreadStreamItem } from "../../../../../src/features/chat/domain/thread-stream/items";
 import { threadStreamViewBlocks } from "../../../../../src/features/chat/ui/thread-stream/blocks";
 import type { PendingRequestBlockSnapshot } from "../../../../../src/features/chat/ui/thread-stream/model";
+import { assistantDialogueFixture, userDialogueFixture } from "../../support/dialogue";
 
 describe("thread stream presentation blocks", () => {
   it("keeps the empty state after the history affordance", () => {
@@ -162,11 +163,11 @@ function blockInput(
 }
 
 function userDialogue(id: string, turnId: string): ThreadStreamItem {
-  return { id, kind: "dialogue", dialogueKind: "user", role: "user", text: "run", turnId };
+  return userDialogueFixture(id, "run", { turnId });
 }
 
 function assistantDialogue(id: string, turnId: string): ThreadStreamItem {
-  return { id, kind: "dialogue", dialogueKind: "assistantResponse", dialogueState: "completed", role: "assistant", text: "done", turnId };
+  return assistantDialogueFixture(id, "done", { turnId });
 }
 
 function taskProgressItem(id: string, turnId: string): Extract<ThreadStreamItem, { kind: "taskProgress" }> {
