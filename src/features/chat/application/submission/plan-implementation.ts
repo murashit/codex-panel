@@ -4,7 +4,6 @@ import { activePanelOperationDecision } from "../panel-operation-policy";
 import type { ChatSessionActor } from "../state/actor";
 import { activeThreadId, type ChatSessionSnapshot } from "../state/model";
 import { type ChatThreadStreamState, threadStreamItems } from "../state/thread-stream";
-import { type ChatTurnLifecycleState, chatTurnBusy } from "../turns/turn-state";
 import type { ComposerSubmissionClaim } from "./input-claim";
 
 const IMPLEMENT_PLAN_PROMPT = "Please implement this plan.";
@@ -20,7 +19,7 @@ export interface PlanImplementationHost {
 interface PlanImplementationState {
   hasConversation: boolean;
   modeAllowed: boolean;
-  activeTurn: { lifecycle: ChatTurnLifecycleState };
+  turnBusy: boolean;
   collaborationMode: CollaborationModeSelection;
   threadStream: ChatThreadStreamState;
 }
@@ -29,7 +28,7 @@ function implementPlanTargetFromState(state: ChatSessionSnapshot): PlanImplement
   return implementPlanTarget({
     hasConversation: activeThreadId(state) !== null || state.matches("fork-draft"),
     modeAllowed: activePanelOperationDecision(state, "implement-plan").kind === "allowed",
-    activeTurn: state.context.activeTurn,
+    turnBusy: state.hasTag("turn-busy"),
     collaborationMode: collaborationModeIntentValue(
       state.context.runtime.pending.collaborationMode,
       state.context.runtime.active.collaborationMode,
@@ -39,7 +38,7 @@ function implementPlanTargetFromState(state: ChatSessionSnapshot): PlanImplement
 }
 
 export function implementPlanTarget(state: PlanImplementationState): PlanImplementationTarget | null {
-  if (!state.hasConversation || !state.modeAllowed || chatTurnBusy(state.activeTurn) || state.collaborationMode !== "plan") {
+  if (!state.hasConversation || !state.modeAllowed || state.turnBusy || state.collaborationMode !== "plan") {
     return null;
   }
   return latestImplementablePlanTargetFromItems(threadStreamItems(state.threadStream));

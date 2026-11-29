@@ -12,7 +12,6 @@ import type { ChatSessionActor } from "../state/actor";
 import { activeThreadState, capturePanelTargetLease, type PanelTargetLease, panelTargetLeaseIsCurrent } from "../state/model";
 import { pendingSubmissionMatches } from "../state/pending-submission";
 import type { ChatTurnPort } from "../turns/turn-port";
-import { activeTurnId, chatTurnBusy } from "../turns/turn-state";
 import type { ComposerSubmissionAdoption, ComposerSubmissionClaim } from "./input-claim";
 import type { TurnSubmissionRequest } from "./turn-submission-command";
 import { pendingWebSubmissionItem } from "./web-submission";
@@ -80,8 +79,7 @@ export async function submitComposer(host: ComposerSubmitCommandHost): Promise<v
     if (snapshot.context.pendingSubmission) return;
     const operationDecision = activePanelOperationDecision(snapshot, "submit");
     const action = ordinaryComposerAction({
-      canInterrupt:
-        chatTurnBusy(snapshot.context.activeTurn) && Boolean(activeThreadState(snapshot)?.id && activeTurnId(snapshot.context.activeTurn)),
+      canInterrupt: snapshot.matches({ active: "running" }),
       hasDraft: draft.length > 0,
       directInputBlocked: operationDecision.kind === "blocked",
     });
@@ -225,7 +223,7 @@ function rollbackPendingWebSubmission(host: ComposerSubmitCommandHost, id: strin
 async function interruptTurn(host: ComposerSubmitCommandHost, panelTarget: PanelTargetLease): Promise<void> {
   const state = host.sessionActor.getSnapshot();
   const threadId = activeThreadState(state)?.id;
-  const turnId = activeTurnId(state.context.activeTurn);
+  const turnId = state.context.activeTurn.turnId;
   if (!threadId || !turnId) return;
   try {
     if (!(await host.turnPort.interruptTurn(threadId, turnId))) return;

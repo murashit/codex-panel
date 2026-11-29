@@ -1,5 +1,4 @@
 import type { AuthRecoveryProgress } from "../turns/auth-recovery";
-import { activeTurnId, type ChatTurnLifecycleState, idleTurn } from "../turns/turn-state";
 import type { SessionContext } from "./model";
 import { patchObject } from "./patch";
 import {
@@ -11,7 +10,8 @@ import {
 import { type ChatThreadStreamState, reduceThreadStreamSlice, type ThreadStreamAction, threadStreamActiveState } from "./thread-stream";
 
 export interface ChatActiveTurnState {
-  readonly lifecycle: ChatTurnLifecycleState;
+  readonly anchorItemId: string | null;
+  readonly turnId: string | null;
   readonly subagents: ChatSubagentActivityState;
   readonly authRecovery: AuthRecoveryProgress | null;
 }
@@ -27,42 +27,38 @@ export interface TurnScopeResult {
   readonly threadStream: ChatThreadStreamState;
 }
 
-export function initialChatActiveTurnState(lifecycle = idleTurn): ChatActiveTurnState {
+export function initialChatActiveTurnState(turnId: string | null = null): ChatActiveTurnState {
   return {
-    lifecycle,
+    anchorItemId: null,
+    turnId,
     subagents: initialSubagentActivityState(),
     authRecovery: null,
   };
 }
 
-export function activeTurnStarted(
-  state: ChatActiveTurnState,
-  threadStream: ChatThreadStreamState,
-  turnId: string,
-  lifecycle: ChatTurnLifecycleState,
-): TurnScopeResult {
+export function activeTurnStarted(state: ChatActiveTurnState, threadStream: ChatThreadStreamState, turnId: string): TurnScopeResult {
   // Rows for the newly identified turn may already exist in loaded history or in the provisional segment.
   const stableItems = threadStream.stableItems.filter((item) => item.turnId !== turnId);
   const activeItems = threadStream.stableItems.filter((item) => item.turnId === turnId);
   for (const item of threadStream.activeSegment?.items ?? []) {
-    if (item.turnId === turnId || (!item.turnId && state.lifecycle.matches("starting"))) activeItems.push(item);
+    if (item.turnId === turnId || (!item.turnId && state.anchorItemId !== null)) activeItems.push(item);
     else stableItems.push(item);
   }
   return {
     threadStream: { ...threadStream, stableItems, ...threadStreamActiveState(turnId, activeItems, threadStream.pendingSteers) },
-    activeTurn: initialChatActiveTurnState(lifecycle),
+    activeTurn: initialChatActiveTurnState(turnId),
   };
 }
 
 export function updateAuthRecovery(state: SessionContext, event: AuthRecoveryAction) {
-  if (event.type === "auth-recovery.updated" && activeTurnId(state.activeTurn) !== event.turnId) return state;
+  if (event.type === "auth-recovery.updated" && state.activeTurn.turnId !== event.turnId) return state;
   return patchObject(state, {
     activeTurn: patchObject(state.activeTurn, { authRecovery: event.type === "auth-recovery.updated" ? event.progress : null }),
   });
 }
 
 export function updateSubagents(state: SessionContext, event: SubagentActivityAction) {
-  const parent = activeTurnId(state.activeTurn);
+  const parent = state.activeTurn.turnId;
   if (!parent || ("parentTurnId" in event && event.parentTurnId !== parent)) return state;
   return patchObject(state, {
     activeTurn: patchObject(state.activeTurn, { subagents: reduceSubagentActivitySlice(state.activeTurn.subagents, event) }),
@@ -80,7 +76,7 @@ function staleThreadStreamAction(
   threadStream: ChatThreadStreamState,
   action: ThreadStreamAction,
 ): boolean {
-  const running = activeTurnId(activeTurn);
+  const running = activeTurn.turnId;
   switch (action.type) {
     case "thread-stream.assistant-delta-appended":
     case "thread-stream.plan-delta-appended":

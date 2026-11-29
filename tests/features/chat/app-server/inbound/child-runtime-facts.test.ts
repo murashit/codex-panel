@@ -4,7 +4,6 @@ import type { TurnItem } from "../../../../../src/app-server/protocol/turn";
 import { planChatInboundNotification } from "../../../../../src/features/chat/app-server/inbound/notification-plan";
 import type { RuntimeFactSource } from "../../../../../src/features/chat/app-server/inbound/runtime-fact-adapter";
 import type { ChatSessionSnapshot } from "../../../../../src/features/chat/application/state/model";
-import { idleTurn, restoredTurn } from "../../../../../src/features/chat/application/turns/turn-state";
 import { subagentActivityPreview } from "../../../../../src/features/chat/ui/thread-stream/subagent-preview";
 import { appServerAgentMessageFixture, appServerTurnFixture, appServerUserMessageFixture } from "../../../../support/app-server-records";
 import { sessionFixture, transitionSession, withSessionPatch } from "../../support/state";
@@ -195,7 +194,7 @@ describe("normalized child runtime facts", () => {
     const plan = planChatInboundNotification(state, notification, localId);
     expect(preview(receive(state, notification))).toMatchObject({ id: "child-answer", text: "Current work" });
 
-    const idle = withSessionPatch(state, { activeTurn: { lifecycle: idleTurn } });
+    const idle = withSessionPatch(state, { activeTurn: { turnId: null } });
     expect(plan.actions.reduce(transitionSession, idle).context.activeTurn.subagents).toBe(idle.context.activeTurn.subagents);
     state = transitionSession(state, { type: "turn.started", threadId: "parent", turnId: "next-parent-turn" });
     expect(state.context.activeTurn.subagents.byThreadId.size).toBe(0);
@@ -225,7 +224,7 @@ const childTurn: Extract<ServerNotification, { method: "turn/started" }>["params
 });
 
 function runningParent(): ChatSessionSnapshot {
-  return sessionFixture({ activeThread: { id: "parent" }, activeTurn: { lifecycle: restoredTurn("parent-turn") } });
+  return sessionFixture({ activeThread: { id: "parent" }, activeTurn: { turnId: "parent-turn" } });
 }
 
 function trackedParent(): ChatSessionSnapshot {

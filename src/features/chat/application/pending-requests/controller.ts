@@ -18,7 +18,6 @@ import {
 } from "../../domain/pending-requests/result-items";
 import type { LocalIdSource } from "../local-id-source";
 import type { ChatSessionActor } from "../state/actor";
-import { activeTurnId } from "../turns/turn-state";
 
 export interface PendingRequestResponsePort {
   respondApproval(requestId: PendingRequestId, action: ApprovalAction): boolean;
@@ -61,7 +60,7 @@ export class PendingRequests {
 
   reconcile(): void {
     const state = this.host.sessionActor.getSnapshot();
-    const turnId = activeTurnId(state.context.activeTurn);
+    const turnId = state.context.activeTurn.turnId;
     for (const approval of state.context.requests.approvals) {
       if (approval.kind !== "humanCommand" && approval.turnId !== turnId) this.resolve(approval.requestId);
     }

@@ -19,7 +19,6 @@ import {
 import type { ForkDisplaySnapshot } from "../../application/threads/fork-display-snapshot";
 import type { ForkDraftPreparation } from "../../application/threads/fork-draft";
 import { canSwitchToThread } from "../../application/threads/thread-switching";
-import { chatTurnBusy } from "../../application/turns/turn-state";
 import { hasPendingRequests, pendingRequestCountsFromQueues } from "../../domain/pending-requests/aggregate";
 import { confirmForkDiscard } from "../composer/confirm-fork-discard.obsidian";
 import type { ChatPanelEnvironment, ChatPanelHandle, ChatWorkspacePanelSnapshot } from "../contracts";
@@ -368,7 +367,7 @@ interface PanelActivity {
 function panelActivity(state: ChatSessionSnapshot): PanelActivity {
   return {
     threadId: panelThreadId(state),
-    turnBusy: chatTurnBusy(state.context.activeTurn),
+    turnBusy: state.hasTag("turn-busy"),
     unread: state.context.threadReadReceipt?.unread ?? false,
     pending: hasPendingRequests(pendingRequestCountsFromQueues(state.context.requests)),
   };

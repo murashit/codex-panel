@@ -1,9 +1,10 @@
 import { assign, enqueueActions, setup } from "xstate";
 import { threadMeaningfulTitle } from "../../../../domain/threads/title";
+import { threadInputDecision } from "../panel-operation-policy";
 import { canSwitchThread } from "../threads/thread-switching";
-import { activeTurnTransitions, dataTransitions } from "./data-transitions";
+import { dataTransitions, onEvent } from "./data-transitions";
 import type { ChatSessionEvent, EventOf } from "./events";
-import { dataThreadId, initialSessionContext, type SessionContext } from "./model";
+import { contextHasActiveTarget, dataThreadId, initialSessionContext, type SessionContext } from "./model";
 import {
   activateThread,
   applyThreadSettings,
@@ -11,10 +12,18 @@ import {
   clearThreadScopedState,
   clearView,
   prepareFork,
+  reduceTurnCompletedTransition,
+  reduceTurnOptimisticStartedTransition,
+  reduceTurnStartedTransition,
+  reduceTurnStartFailedTransition,
   restoreThread,
 } from "./transitions";
 
 type Args<E> = { context: SessionContext; event: E };
+function matchesStartAnchor({ context, event }: Args<EventOf<"turn.start-failed" | "turn.start-acknowledged">>) {
+  return contextHasActiveTarget(context, event.target) && context.activeTurn.anchorItemId === event.anchorItemId;
+}
+
 function currentRevision({ context, event }: Args<{ expectedPanelTargetRevision?: number }>) {
   return event.expectedPanelTargetRevision === undefined || event.expectedPanelTargetRevision === context.panelTargetRevision;
 }
@@ -175,8 +184,54 @@ export const sessionMachine = setup<SessionContext, ChatSessionEvent>({}).create
       },
     },
     active: {
+      initial: "idle",
+      states: {
+        idle: {
+          // Activation can restore an already running server turn.
+          always: { target: "running", guard: ({ context }) => context.activeTurn.turnId !== null },
+          on: {
+            "turn.optimistic-started": {
+              target: "starting",
+              guard: ({ context, event }) =>
+                contextHasActiveTarget(context, event.target) &&
+                "thread" in context.panel &&
+                threadInputDecision(context.panel.thread).kind === "allowed" &&
+                (context.pendingSubmission
+                  ? !!event.pendingSubmissionId &&
+                    context.pendingSubmission.can({ type: "prompt/accepted", submissionId: event.pendingSubmissionId })
+                  : event.pendingSubmissionId === undefined),
+              ...onEvent(reduceTurnOptimisticStartedTransition),
+            },
+          },
+        },
+        starting: {
+          tags: "turn-busy",
+          on: {
+            "turn.start-acknowledged": { target: "running", guard: matchesStartAnchor, ...onEvent(reduceTurnStartedTransition) },
+            "turn.start-failed": { target: "idle", guard: matchesStartAnchor, ...onEvent(reduceTurnStartFailedTransition) },
+          },
+        },
+        running: {
+          tags: "turn-busy",
+          on: {
+            "turn.start-acknowledged": {
+              guard: ({ context, event }) => contextHasActiveTarget(context, event.target) && context.activeTurn.turnId === event.turnId,
+              ...onEvent(reduceTurnStartedTransition),
+            },
+            "turn.completed": {
+              target: "idle",
+              guard: ({ context, event }) => context.activeTurn.turnId === event.turnId,
+              ...onEvent(reduceTurnCompletedTransition),
+            },
+          },
+        },
+      },
       on: {
-        ...activeTurnTransitions,
+        "turn.started": {
+          target: ".running",
+          guard: sameThread,
+          ...onEvent(reduceTurnStartedTransition),
+        },
         "active-thread.settings-applied": {
           actions: assign(({ context, event }) => applyThreadSettings(context, event)),
         },

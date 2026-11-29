@@ -10,7 +10,6 @@ import {
 import { localUserDialogueItemFromInput } from "../../../../../src/features/chat/application/submission/local-user-dialogue";
 import { pendingWebSubmissionItem } from "../../../../../src/features/chat/application/submission/web-submission";
 import { sideChatDraft } from "../../../../../src/features/chat/application/threads/fork-draft";
-import { activeTurnId, chatTurnBusy, restoredTurn } from "../../../../../src/features/chat/application/turns/turn-state";
 import { approvalDetailsDisclosureId } from "../../../../../src/features/chat/domain/pending-requests/disclosure-ids";
 import { setCollaborationModeIntent } from "../../../../../src/features/chat/domain/runtime/intent";
 import type { ThreadStreamItem } from "../../../../../src/features/chat/domain/thread-stream/items";
@@ -83,6 +82,18 @@ describe("transitionSession", () => {
     const resumed = transitionSession(state, resumedThreadFixture("thread-1"));
 
     expect(resumed.context.composer.draft).toBe("Continue here");
+  });
+
+  it("accepts completion only for the turn restored on the current thread", () => {
+    const actor = createChatSessionActor();
+    actor.send(resumedThreadFixture("first", { activeTurnId: "previous" }));
+    actor.send(resumedThreadFixture("second", { activeTurnId: "restored" }));
+    const complete = { type: "turn.completed", turnId: "previous", outcome: "completed", turnItems: [] } as const;
+    actor.send(complete);
+    expect(actor.getSnapshot().matches({ active: "running" })).toBe(true);
+    expect(actor.getSnapshot().context.activeTurn.turnId).toBe("restored");
+    actor.send({ ...complete, turnId: "restored" });
+    expect(actor.getSnapshot().matches({ active: "idle" })).toBe(true);
   });
 
   it("keeps pending web input on creation and discards it on navigation", () => {
@@ -336,7 +347,7 @@ describe("transitionSession", () => {
 
     expect(state.matches("awaiting-resume")).toBe(true);
     expect(state.context.panel).toEqual(awaitingResume);
-    expect(state.context.activeTurn.lifecycle.matches("idle")).toBe(true);
+    expect(state.hasTag("turn-busy")).toBe(false);
   });
 
   it("clears active turn and thread-scoped state", () => {
@@ -479,7 +490,8 @@ describe("transitionSession", () => {
       turnId: "turn",
     });
 
-    expect(next.context.activeTurn.lifecycle).toMatchObject({ value: "running", context: { id: "turn" } });
+    expect(next.matches({ active: "running" })).toBe(true);
+    expect(next.context.activeTurn.turnId).toBe("turn");
     expect(sessionStreamItems(next)).toEqual([dialogueItem("previous"), { ...userItem("local-user"), turnId: "turn" }]);
     expect(sessionStreamItems(state)).toEqual([dialogueItem("previous"), userItem("local-user")]);
 
@@ -488,7 +500,7 @@ describe("transitionSession", () => {
       target: { threadId: "thread", revision: state.context.panelTargetRevision },
       anchorItemId: "local-user",
     });
-    expect(failed.context.activeTurn.lifecycle.matches("idle")).toBe(true);
+    expect(failed.hasTag("turn-busy")).toBe(false);
     expect(sessionStreamItems(failed)).toEqual([dialogueItem("previous")]);
   });
 
@@ -546,7 +558,7 @@ describe("transitionSession", () => {
 
   it("ignores stale turn start failures after the turn is already running", () => {
     let state = sessionFixture({ activeThread: { id: "thread" } });
-    state = withSessionPatch(state, { activeTurn: { lifecycle: restoredTurn("turn") } });
+    state = withSessionPatch(state, { activeTurn: { turnId: "turn" } });
     state = withStableItems(state, [dialogueItem("existing")]);
 
     const next = transitionSession(state, {
@@ -555,13 +567,13 @@ describe("transitionSession", () => {
       anchorItemId: "local-user",
     });
 
-    expect(chatTurnBusy(next.context.activeTurn)).toBe(true);
-    expect(activeTurnId(next.context.activeTurn)).toBe("turn");
+    expect(next.hasTag("turn-busy")).toBe(true);
+    expect(next.context.activeTurn.turnId).toBe("turn");
     expect(sessionStreamItems(next)).toEqual([dialogueItem("existing")]);
   });
 
-  it("clears turn-scoped requests when clearing the local turn scope", () => {
-    let state = sessionFixture({ activeTurn: { lifecycle: restoredTurn("turn") } });
+  it("clears turn-scoped requests and preserves transcript rows on disconnect", () => {
+    let state = sessionFixture({ activeThread: { id: "thread" }, activeTurn: { turnId: "turn" } });
     state = withSessionPatch(state, { requests: { approvals: [approval(1)] } });
     state = withSessionPatch(state, { requests: { pendingUserInputs: [userInput(2)] } });
     state = withStableItems(state, [dialogueItem("kept")]);
@@ -573,10 +585,10 @@ describe("transitionSession", () => {
       parentTurnId: "turn",
     });
 
-    const next = transitionSession(state, { type: "turn.scoped-cleared" });
+    const next = transitionSession(state, { type: "connection.scoped-cleared" });
 
-    expect(chatTurnBusy(next.context.activeTurn)).toBe(false);
-    expect(activeTurnId(next.context.activeTurn)).toBeNull();
+    expect(next.hasTag("turn-busy")).toBe(false);
+    expect(next.context.activeTurn.turnId).toBeNull();
     expect(next.context.requests.approvals).toEqual([]);
     expect(next.context.requests.pendingUserInputs).toEqual([]);
     expect(sessionStreamItems(next)).toEqual([dialogueItem("kept")]);
@@ -718,7 +730,7 @@ function threadScopedResidue(options: { threadId?: string; turnId?: string; draf
   const turnId = options.turnId ?? "turn";
   let state = sessionFixture({
     activeThread: { id: threadId },
-    activeTurn: { lifecycle: restoredTurn(turnId) },
+    activeTurn: { turnId: turnId },
     runtime: {
       active: { collaborationMode: "plan" },
       pending: { collaborationMode: setCollaborationModeIntent("plan") },
@@ -752,7 +764,7 @@ function threadScopedResidue(options: { threadId?: string; turnId?: string; draf
 }
 
 function expectThreadScopeReset(state: ChatSessionSnapshot, options: { items: readonly ThreadStreamItem[] }): void {
-  expect(activeTurnId(state.context.activeTurn)).toBeNull();
+  expect(state.context.activeTurn.turnId).toBeNull();
   expect(sessionStreamItems(state)).toEqual(options.items);
   expect(state.context.threadStream.turnDiffs.size).toBe(0);
   expect(state.context.threadStream.historyCursor).toBeNull();

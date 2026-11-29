@@ -18,6 +18,7 @@ import { changeInputValue, popoutWindow, textContents } from "../../../../../sup
 import { commandApprovalRequestFixture, mcpFormRequestFixture } from "../../../../../support/server-requests";
 import { assistantDialogueFixture, userDialogueFixture } from "../../../support/dialogue";
 import { pendingRequestFixture } from "../../../support/pending-requests";
+import { sessionFixture } from "../../../support/state";
 import { sessionStreamItems } from "../../../support/thread-stream";
 import { setupThreadStreamRendering } from "./setup";
 
@@ -41,8 +42,9 @@ import {
 describe("panel pending request rendering", () => {
   it("keeps a human answer with its work when the turn completes before its start acknowledgement", () => {
     const parent = document.createElement("div");
-    const { handler, sessionActor, receive, pendingRequests } = pendingRequestFixture();
-    sessionActor.send({ type: "turn.scoped-cleared" });
+    const { handler, sessionActor, receive, pendingRequests } = pendingRequestFixture({
+      sessionActor: createChatSessionActor(sessionFixture({ activeThread: { id: "thread-active" } })),
+    });
     sessionActor.send({
       type: "turn.optimistic-started",
       target: { threadId: "thread-active", revision: sessionActor.getSnapshot().context.panelTargetRevision },

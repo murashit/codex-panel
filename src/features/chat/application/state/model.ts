@@ -6,7 +6,6 @@ import { type ChatRuntimeState, initialChatRuntimeState } from "../../domain/run
 import { type ChatRequestState, initialChatRequestState } from "../pending-requests/state";
 import type { SubmissionInput } from "../submission/input-claim";
 import type { ForkDraft, ForkReplacement } from "../threads/fork-draft";
-import type { ChatTurnLifecycleState } from "../turns/turn-state";
 import { type ChatComposerState, initialComposerState } from "./composer";
 import type { SubmissionSnapshot } from "./pending-submission";
 import type { sessionMachine } from "./session-machine";
@@ -141,7 +140,7 @@ export function pendingForkReplacement({ context: { panel: details } }: ChatSess
 export function panelThreadProvenance(state: ChatSessionSnapshot) {
   return activeThreadState(state)?.provenance ?? awaitingResumeThreadState(state)?.provenance ?? null;
 }
-type DeepReadonly<T> = T extends ChatTurnLifecycleState | SubmissionSnapshot | SubmissionInput | ResumeAttempt
+type DeepReadonly<T> = T extends SubmissionSnapshot | SubmissionInput | ResumeAttempt
   ? T
   : T extends (...args: never[]) => unknown
     ? T

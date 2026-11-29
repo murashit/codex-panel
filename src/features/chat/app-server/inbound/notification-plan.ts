@@ -8,7 +8,6 @@ import { activeThreadId, activeThreadState, type ChatSessionSnapshot } from "../
 import type { SubagentActivityAction } from "../../application/state/subagent-activity";
 import { projectTurnRuntimeFact } from "../../application/turns/runtime-fact-projection";
 import type { TurnRuntimeFact } from "../../application/turns/runtime-facts";
-import { activeTurnId } from "../../application/turns/turn-state";
 import { isStreamOrTurnLifecycleNotification, routeServerNotification, type ThreadLifecycleNotification } from "./notification-routing";
 import { type RuntimeFactSource, turnRuntimeFactFromNotification } from "./runtime-fact-adapter";
 
@@ -37,7 +36,7 @@ export function planChatInboundNotification(
 ): ChatInboundPlan {
   const route = routeServerNotification(notification, {
     activeThreadId: activeThreadId(state),
-    activeTurnId: activeTurnId(state.context.activeTurn),
+    activeTurnId: state.context.activeTurn.turnId,
   });
   switch (route.kind) {
     case "inactive":
@@ -96,7 +95,7 @@ function planTrackedSubagentNotification(
 }
 
 function subagentTrackingActionsFromParentFact(state: ChatSessionSnapshot, fact: TurnRuntimeFact): SubagentActivityAction[] {
-  const parentTurnId = activeTurnId(state.context.activeTurn);
+  const parentTurnId = state.context.activeTurn.turnId;
   if (!parentTurnId) return [];
   if (
     fact.type !== "itemStarted" &&
@@ -136,7 +135,7 @@ function threadStartedPlan(
   notification: Extract<ThreadLifecycleNotification, { method: "thread/started" }>,
 ): ChatInboundPlan {
   const thread = threadFromAppServerRecord(notification.params.thread);
-  const activeParentTurnId = activeTurnId(state.context.activeTurn);
+  const activeParentTurnId = state.context.activeTurn.turnId;
   const trackAction: SubagentActivityAction[] =
     thread.provenance.kind === "subagent" && thread.provenance.parentThreadId === activeThreadId(state) && activeParentTurnId
       ? [{ type: "subagent-activity.tracked", threadId: thread.id, parentTurnId: activeParentTurnId }]

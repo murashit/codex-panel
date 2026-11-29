@@ -3,7 +3,6 @@ import { turnOutcomeLabel } from "../../domain/runtime/turn-outcome";
 import { reconcileTurnSnapshot } from "../../domain/thread-stream/turn-snapshot";
 import { completeReasoningItems } from "../../domain/thread-stream/updates";
 import { initialChatRequestState, resolveChatRequest } from "../pending-requests/state";
-import { activeTurnId, restoredTurn as restoredTurnSnapshot, STATUS_TURN_RUNNING, transitionTurn } from "../turns/turn-state";
 import { initialComposerState } from "./composer";
 import type { ActiveThreadCreatedAction, ActiveThreadResumedAction, ActiveThreadSettingsAppliedAction, EventOf } from "./events";
 import type { SessionContext } from "./model";
@@ -20,6 +19,8 @@ import {
 } from "./thread-stream";
 import { activeTurnStarted, initialChatActiveTurnState } from "./turn-scope";
 import { clearAllRequestDisclosures, clearResolvedRequestDisclosures, initialUiState } from "./ui";
+
+const STATUS_TURN_RUNNING = "Turn running...";
 
 export function acceptPendingSteer(state: SessionContext, action: EventOf<"web-submission.steer-pending">): SessionContext {
   if (!state.pendingSubmission?.can(action)) return state;
@@ -52,7 +53,7 @@ export function activateThread(state: SessionContext, action: ActiveThreadResume
     action.initialHistoryPage,
   );
   const restoredTurn = action.activeTurnId
-    ? activeTurnStarted(initialChatActiveTurnState(), threadStream, action.activeTurnId, restoredTurnSnapshot(action.activeTurnId))
+    ? activeTurnStarted(initialChatActiveTurnState(), threadStream, action.activeTurnId)
     : { activeTurn: initialChatActiveTurnState(), threadStream };
   return {
     ...turnScopedState,
@@ -117,12 +118,11 @@ export function reduceTurnStartedTransition(
   state: SessionContext,
   action: EventOf<"turn.started" | "turn.start-acknowledged">,
 ): SessionContext {
-  const running = activeTurnId(state.activeTurn) === action.turnId;
-  const current = state.activeTurn.lifecycle;
+  const running = state.activeTurn.turnId === action.turnId;
   const next = running
     ? state
     : patchObject(state, {
-        ...activeTurnStarted(state.activeTurn, state.threadStream, action.turnId, transitionTurn(current, action)),
+        ...activeTurnStarted(state.activeTurn, state.threadStream, action.turnId),
         connection: { ...state.connection, statusText: STATUS_TURN_RUNNING },
       });
   if (action.type === "turn.started") return next;
@@ -139,7 +139,7 @@ export function reduceTurnCompletedTransition(state: SessionContext, action: Eve
       : item;
   });
   return patchObject(state, {
-    activeTurn: initialChatActiveTurnState(transitionTurn(state.activeTurn.lifecycle, action)),
+    activeTurn: initialChatActiveTurnState(),
     threadStream: settleThreadStream(state.threadStream, [
       ...state.threadStream.stableItems,
       ...completeReasoningItems(items, action.turnId),
@@ -150,18 +150,15 @@ export function reduceTurnCompletedTransition(state: SessionContext, action: Eve
 
 export function reduceTurnOptimisticStartedTransition(state: SessionContext, action: EventOf<"turn.optimistic-started">): SessionContext {
   return patchObject(state, {
-    activeTurn: initialChatActiveTurnState(
-      transitionTurn(state.activeTurn.lifecycle, { type: "turn.optimistic-started", anchorItemId: action.item.id }),
-    ),
+    activeTurn: { ...initialChatActiveTurnState(), anchorItemId: action.item.id },
     threadStream: { ...state.threadStream, ...threadStreamActiveState(null, [action.item], state.threadStream.pendingSteers) },
     pendingSubmission: action.pendingSubmissionId ? null : state.pendingSubmission,
   });
 }
 
 export function reduceTurnStartFailedTransition(state: SessionContext, action: EventOf<"turn.start-failed">): SessionContext {
-  const current = state.activeTurn.lifecycle;
   return patchObject(state, {
-    activeTurn: initialChatActiveTurnState(transitionTurn(current, action)),
+    activeTurn: initialChatActiveTurnState(),
     threadStream: settleThreadStream(state.threadStream, [
       ...state.threadStream.stableItems,
       ...(state.threadStream.activeSegment?.items ?? []).filter((item) => item.id !== action.anchorItemId),
@@ -182,7 +179,7 @@ export function reduceRequestResolvedTransition(state: SessionContext, action: E
   });
 }
 
-export function clearTurnScopedState(state: SessionContext): SessionContext {
+function clearTurnScopedState(state: SessionContext): SessionContext {
   const items = threadStreamItems(state.threadStream);
   return patchObject(state, {
     activeTurn: initialChatActiveTurnState(),

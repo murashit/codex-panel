@@ -6,7 +6,6 @@ import { describe, expect, it, onTestFinished, vi } from "vitest";
 import { type ChatSessionActor, createChatSessionActor } from "../../../../../src/features/chat/application/state/actor";
 import type { ChatSessionSnapshot } from "../../../../../src/features/chat/application/state/model";
 import { pendingWebSubmissionItem } from "../../../../../src/features/chat/application/submission/web-submission";
-import { restoredTurn } from "../../../../../src/features/chat/application/turns/turn-state";
 import { createChatThreadStreamDependencies } from "../../../../../src/features/chat/host/thread-stream/context.obsidian";
 import { ThreadStreamMarkdownRenderer } from "../../../../../src/features/chat/host/thread-stream/markdown-renderer.obsidian";
 import {
@@ -112,7 +111,7 @@ describe("thread stream surface", () => {
   it("keeps pending steers at the active transcript tail", () => {
     let state = sessionFixture({
       activeThread: { id: "thread" },
-      activeTurn: { lifecycle: restoredTurn("turn") },
+      activeTurn: { turnId: "turn" },
     });
     state = withStableItems(state, [
       userDialogueFixture("prompt", "start", { turnId: "turn" }),

@@ -22,10 +22,6 @@ interface ChatComposerControllerOptions extends Omit<ComposerInputOptions, "view
   canFocus: () => boolean;
 }
 
-function composerCanInterrupt(model: ChatPanelComposerModel): boolean {
-  return model.turnBusy && Boolean(model.activeThreadId && model.activeTurnId);
-}
-
 export class ChatComposerController {
   readonly input: ComposerInput;
   private composer: HTMLTextAreaElement | null = null;
@@ -71,7 +67,7 @@ export class ChatComposerController {
       draft: model.draft,
       busy: model.turnBusy,
       action: ordinaryComposerAction({
-        canInterrupt: composerCanInterrupt(model),
+        canInterrupt: model.canInterrupt,
         hasDraft: model.draft.trim().length > 0,
         directInputBlocked: model.submissionBlockedByPanelPolicy,
       }),
@@ -160,8 +156,8 @@ export class ChatComposerController {
         actions.submit();
         return;
       }
-      if (this.state.context.pendingSubmission || this.input.attachmentSaveBlocksSubmit(composerCanInterrupt(model))) return;
-      if (this.input.editable || composerCanInterrupt(model)) actions.submit();
+      if (this.state.context.pendingSubmission || this.input.attachmentSaveBlocksSubmit(model.canInterrupt)) return;
+      if (this.input.editable || model.canInterrupt) actions.submit();
     };
     const transferAttachments = (event: Event, transfer: DataTransfer | null) => {
       if (!this.input.editable) return;

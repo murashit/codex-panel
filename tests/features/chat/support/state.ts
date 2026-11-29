@@ -44,12 +44,15 @@ export function withSessionPatch(state: ChatSessionSnapshot, patch: SessionFixtu
   const uiPatch = patch.ui;
   const { disclosures: disclosurePatch, ...uiFieldsPatch } = uiPatch ?? {};
   const thread = patch.activeThread ? activeThreadWithPatch(state, patch.activeThread) : undefined;
+  const panel = thread === undefined ? state.context.panel : thread ? { thread } : {};
+  const activeTurn = { ...state.context.activeTurn, ...patch.activeTurn };
+  const turnState = activeTurn.turnId !== null ? "running" : activeTurn.anchorItemId !== null ? "starting" : "idle";
   return withSessionFixture(
     state,
     {
       ...(patch.connection ? { connection: { ...state.context.connection, ...patch.connection } } : {}),
       ...(patch.runtime ? { runtime: runtimeWithPatch(state.context.runtime, patch.runtime) } : {}),
-      ...(patch.activeTurn ? { activeTurn: { ...state.context.activeTurn, ...patch.activeTurn } } : {}),
+      ...(patch.activeTurn ? { activeTurn } : {}),
       ...(patch.threadStream ? { threadStream: { ...state.context.threadStream, ...patch.threadStream } } : {}),
       ...(patch.requests ? { requests: { ...state.context.requests, ...patch.requests } } : {}),
       ...(patch.composer ? { composer: { ...state.context.composer, ...patch.composer } } : {}),
@@ -63,8 +66,8 @@ export function withSessionPatch(state: ChatSessionSnapshot, patch: SessionFixtu
           }
         : {}),
     },
-    thread === undefined ? state.value : thread ? "active" : { empty: "ready" },
-    thread === undefined ? state.context.panel : thread ? { thread } : {},
+    "thread" in panel ? { active: turnState } : thread === undefined ? state.value : { empty: "ready" },
+    panel,
   );
 }
 

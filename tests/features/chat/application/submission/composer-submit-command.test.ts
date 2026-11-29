@@ -17,7 +17,6 @@ import { createTurnSubmissionCommand } from "../../../../../src/features/chat/ap
 import { createGoalCommands } from "../../../../../src/features/chat/application/threads/goal-commands";
 import { createThreadStartCommand } from "../../../../../src/features/chat/application/threads/thread-start-command";
 import { canSwitchToThread } from "../../../../../src/features/chat/application/threads/thread-switching";
-import { chatTurnBusy } from "../../../../../src/features/chat/application/turns/turn-state";
 import { appServerTurnFixture } from "../../../../support/app-server-records";
 import { deferred } from "../../../../support/async";
 import { panelThreadFixture } from "../../../../support/panel-thread";
@@ -576,7 +575,7 @@ describe("submitComposer", () => {
       expect(showLatest).not.toHaveBeenCalled();
       expect(interruptTurn).toHaveBeenCalledWith("thread", "turn");
       expect(host.status.setStatus).toHaveBeenCalledWith("Interrupt requested.");
-      expect(chatTurnBusy(sessionActor.getSnapshot().context.activeTurn)).toBe(true);
+      expect(sessionActor.getSnapshot().hasTag("turn-busy")).toBe(true);
       expect(canSwitchToThread(sessionActor.getSnapshot(), "next-thread")).toBe(false);
 
       const inbound = createChatInboundHandler(
@@ -605,11 +604,11 @@ describe("submitComposer", () => {
         });
 
       completion("previous-turn");
-      expect(chatTurnBusy(sessionActor.getSnapshot().context.activeTurn)).toBe(true);
+      expect(sessionActor.getSnapshot().hasTag("turn-busy")).toBe(true);
       expect(canSwitchToThread(sessionActor.getSnapshot(), "next-thread")).toBe(false);
 
       completion("turn");
-      expect(chatTurnBusy(sessionActor.getSnapshot().context.activeTurn)).toBe(false);
+      expect(sessionActor.getSnapshot().hasTag("turn-busy")).toBe(false);
       expect(canSwitchToThread(sessionActor.getSnapshot(), "next-thread")).toBe(true);
       expect(sessionActor.getSnapshot().context.connection.statusText).toBe("Turn interrupted.");
     },

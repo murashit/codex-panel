@@ -32,7 +32,7 @@ Share domain vocabulary only when multiple boundaries genuinely use the same con
 
 Keep declarative UI composition under one owner and imperative Obsidian integration at the boundary.
 
-Each chat panel owns an XState session actor. Its snapshot determines which turn transitions the panel can accept, whether a fork draft can be cancelled, and whether an open panel has work that prevents reuse. Commands and UI selectors read the same snapshot. Views subscribe to the values they display.
+Each chat panel owns an XState session actor. An active thread owns the turn states for idle, optimistic start, and running. Leaving that thread exits its turn state. The session snapshot determines which turn transitions the panel can accept, whether a fork draft can be cancelled, and whether an open panel has work that prevents reuse. Commands and UI selectors read the same snapshot. Views subscribe to the values they display.
 
 Thread-state restrictions must remain consistent wherever an action is offered and be defined in one place.
 

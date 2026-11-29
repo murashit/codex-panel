@@ -5,7 +5,6 @@ import type { ServerNotification } from "../../../../../../src/app-server/connec
 import { createChatInboundHandler } from "../../../../../../src/features/chat/app-server/inbound/handler";
 import { createLocalIdSource } from "../../../../../../src/features/chat/application/local-id-source";
 import { createChatSessionActor } from "../../../../../../src/features/chat/application/state/actor";
-import { activeTurnId } from "../../../../../../src/features/chat/application/turns/turn-state";
 import { appServerAgentMessageFixture, appServerTurnFixture, appServerUserMessageFixture } from "../../../../../support/app-server-records";
 import { textContents } from "../../../../../support/dom";
 import { sessionFixture } from "../../../support/state";
@@ -68,7 +67,7 @@ function reviewDisplay() {
         parent,
         projectedThreadStream({
           items: items(),
-          activeTurnId: activeTurnId(store.getSnapshot().context.activeTurn),
+          activeTurnId: store.getSnapshot().context.activeTurn.turnId,
           disclosures: testDisclosures(
             expanded
               ? {

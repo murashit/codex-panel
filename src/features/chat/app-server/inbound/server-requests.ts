@@ -7,7 +7,6 @@ import type { LocalIdSource } from "../../application/local-id-source";
 import { type PendingRequestResponsePort, PendingRequests } from "../../application/pending-requests/controller";
 import type { ChatSessionActor } from "../../application/state/actor";
 import { activeThreadId, type ChatSessionSnapshot } from "../../application/state/model";
-import { activeTurnId } from "../../application/turns/turn-state";
 import {
   appServerApprovalResponse,
   appServerMcpElicitationResponse,
@@ -63,7 +62,7 @@ export class ChatServerRequests {
   handle(request: ServerRequest, responder: AppServerServerRequestResponder): boolean {
     this.pending.reconcile();
     const current = this.host.sessionActor.getSnapshot();
-    const activeScope = { activeThreadId: activeThreadId(current), activeTurnId: activeTurnId(current.context.activeTurn) };
+    const activeScope = { activeThreadId: activeThreadId(current), activeTurnId: current.context.activeTurn.turnId };
     let route = routeServerRequest(request, activeScope);
     let trackedSubagent = false;
     if (route.kind === "inactive") {
@@ -77,7 +76,7 @@ export class ChatServerRequests {
     this.entries.set(request.id, { request, responder });
     switch (route.kind) {
       case "approval": {
-        const parentTurnId = activeTurnId(current.context.activeTurn) ?? route.approval.turnId;
+        const parentTurnId = current.context.activeTurn.turnId ?? route.approval.turnId;
         if (!parentTurnId) {
           this.rejectUnsupported(request, `Rejected approval without a turn: ${request.method}`);
           break;
@@ -176,7 +175,7 @@ function trackedSubagentApprovalScope(
   request: ServerRequest,
 ): { activeThreadId: string; activeTurnId: string } | null {
   if (!isApprovalServerRequest(request)) return null;
-  const parentTurnId = activeTurnId(current.context.activeTurn);
+  const parentTurnId = current.context.activeTurn.turnId;
   const tracked = current.context.activeTurn.subagents.byThreadId.get(request.params.threadId);
   if (!parentTurnId || !tracked?.childTurnId || tracked.childTurnId !== request.params.turnId || tracked.liveness !== "running") {
     return null;
