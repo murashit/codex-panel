@@ -96,25 +96,10 @@ function pendingMcpElicitationViewModel(
     title,
     body: elicitation.params.message,
     mode: "form",
-    fields: elicitation.params.fields.map((field) => {
-      const base = {
-        id: field.id,
-        title: field.title,
-        description: field.description,
-        required: field.required,
-        validationMessage: mcpElicitationValidationMessage(result.valid ? undefined : result.issues.get(field.id)),
-      };
-      switch (field.type) {
-        case "single-select":
-          return { ...base, type: field.type, value: field.value, options: field.options };
-        case "multi-select":
-          return { ...base, type: field.type, value: field.value, options: field.options };
-        case "boolean":
-          return { ...base, type: field.type, value: field.value };
-        default:
-          return { ...base, type: field.type, value: field.value };
-      }
-    }),
+    fields: elicitation.params.fields.map((field) => ({
+      ...field,
+      validationMessage: mcpElicitationValidationMessage(result.valid ? undefined : result.issues.get(field.id)),
+    })),
     url: null,
   };
 }
