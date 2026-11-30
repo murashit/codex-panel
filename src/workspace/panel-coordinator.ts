@@ -1,4 +1,4 @@
-import type { App, WorkspaceLeaf } from "obsidian";
+import { type App, View, type WorkspaceLeaf } from "obsidian";
 import { VIEW_TYPE_CODEX_PANEL } from "../constants";
 import type {
   ChatPanelHandle,
@@ -45,7 +45,7 @@ export class WorkspacePanelCoordinator {
   private scheduledReconcile: "repair" | "restore" = "repair";
   private repairingDuplicates = false;
   private pendingRestoredRepairs = new WeakSet<WorkspaceLeaf>();
-  private lastFocusedPanelViewId: string | null = null;
+  private lastFocusedPanel: WorkspaceLeaf | null = null;
   private readonly deferredLeafLoads = new WeakMap<WorkspaceLeaf, Promise<void>>();
   private readonly threadPanelOperations = createKeyedOperationCoordinator<string>();
   private readonly materializingPanels = new WeakMap<WorkspaceLeaf, { isCurrent: OperationCurrent }>();
@@ -85,7 +85,7 @@ export class WorkspacePanelCoordinator {
   reset(): void {
     this.cancelWorkspacePanelReconcile();
     this.pendingRestoredRepairs = new WeakSet();
-    this.lastFocusedPanelViewId = null;
+    this.lastFocusedPanel = null;
     this.duplicatePanelLeaves = new WeakSet();
   }
 
@@ -209,12 +209,11 @@ export class WorkspacePanelCoordinator {
   getOpenPanelSnapshots(): WorkspacePanelSnapshot[] {
     const panels = this.capturePanels(this.panelLeaves());
     const duplicates = duplicatePanels(panels);
-    const focusedViewId =
-      this.lastFocusedPanelViewId ??
-      this.initialFocusedPanelViewId(panels.filter((panel) => !duplicates.has(panel)).map((panel) => panel.leaf));
+    const focusedLeaf =
+      this.lastFocusedPanel ?? this.foregroundPanelLeaf(panels.filter((panel) => !duplicates.has(panel)).map((panel) => panel.leaf));
     return panels.flatMap((panel) => {
       if (duplicates.has(panel) || !panel.snapshot) return [];
-      return [{ ...panel.snapshot, lastFocused: panel.attached && panel.snapshot.viewId === focusedViewId }];
+      return [{ ...panel.snapshot, lastFocused: panel.attached && panel.leaf === focusedLeaf }];
     });
   }
 
@@ -244,9 +243,13 @@ export class WorkspacePanelCoordinator {
     const leaves = this.panelLeaves();
     const duplicatePanelLeaves = this.repairDuplicatePanels(leaves);
     const activeLeaves = leaves.filter((leaf) => !duplicatePanelLeaves.has(leaf));
-    this.lastFocusedPanelViewId ??= this.initialFocusedPanelViewId(activeLeaves);
+    if (this.lastFocusedPanel && !activeLeaves.includes(this.lastFocusedPanel)) this.lastFocusedPanel = null;
     const foregroundLeaf = mode === "repair" ? null : this.foregroundPanelLeaf(activeLeaves, hintLeaf);
     if (foregroundLeaf) {
+      if (this.lastFocusedPanel !== foregroundLeaf) {
+        this.lastFocusedPanel = foregroundLeaf;
+        this.options.notifyPanelActivityChanged();
+      }
       void this.hydratePanelLeaf(foregroundLeaf).catch(ignoreWorkspacePanelLoadError);
     }
 
@@ -272,14 +275,6 @@ export class WorkspacePanelCoordinator {
   cancelWorkspacePanelReconcile(): void {
     this.scheduledReconcile = "repair";
     this.workspacePanelReconcile.clear();
-  }
-
-  private recordLastFocusedPanel(leaf: WorkspaceLeaf | null): void {
-    const viewId = focusedPanelViewId(leaf);
-    if (!viewId) return;
-    if (this.lastFocusedPanelViewId === viewId) return;
-    this.lastFocusedPanelViewId = viewId;
-    this.options.notifyPanelActivityChanged();
   }
 
   private panelLeaves(): WorkspaceLeaf[] {
@@ -323,58 +318,19 @@ export class WorkspacePanelCoordinator {
   }
 
   private findCurrentThreadPanelLeaf(): WorkspaceLeaf | null {
-    this.repairDuplicatePanels(this.panelLeaves());
+    const duplicates = this.repairDuplicatePanels(this.panelLeaves());
+    const leaves = this.panelLeaves().filter((leaf) => !duplicates.has(leaf));
+    return this.foregroundPanelLeaf(leaves) ?? leaves[0] ?? null;
+  }
+
+  private foregroundPanelLeaf(leaves: readonly WorkspaceLeaf[], hintLeaf: WorkspaceLeaf | null = null): WorkspaceLeaf | null {
     const { workspace } = this.options.app;
-    const active = this.findActiveThreadPanelLeaf();
+    if (hintLeaf && leaves.includes(hintLeaf)) return hintLeaf;
+    const activeView = workspace.getActiveViewOfType(View);
+    const active = activeView && leaves.find((leaf) => leaf.view === activeView);
     if (active) return active;
-
-    const mostRecent = workspace.getMostRecentLeaf(workspace.rightSplit);
-    const target = mostRecent ? this.panelLeafFromCandidate(mostRecent) : null;
-    if (target) return target;
-
-    for (const leaf of this.panelLeaves()) {
-      const fallback = this.panelLeafFromCandidate(leaf);
-      if (fallback) return fallback;
-    }
-    return null;
-  }
-
-  private findActiveThreadPanelLeaf(): WorkspaceLeaf | null {
-    const activeView = this.options.app.workspace.getActiveViewOfType(CodexChatView);
-    if (!activeView) return null;
-
-    for (const leaf of this.panelLeaves()) {
-      if (leaf.view === activeView) return this.panelLeafFromCandidate(leaf);
-    }
-    return null;
-  }
-
-  private foregroundPanelLeaf(leaves: readonly WorkspaceLeaf[], hintLeaf: WorkspaceLeaf | null): WorkspaceLeaf | null {
-    return (
-      this.panelLeafFromLeaf(leaves, hintLeaf) ??
-      this.activePanelLeaf(leaves) ??
-      this.panelLeafFromLeaf(leaves, this.options.app.workspace.getMostRecentLeaf(this.options.app.workspace.rightSplit))
-    );
-  }
-
-  private activePanelLeaf(leaves: readonly WorkspaceLeaf[]): WorkspaceLeaf | null {
-    const activeView = this.options.app.workspace.getActiveViewOfType(CodexChatView);
-    if (!activeView) return null;
-    return leaves.find((leaf) => leaf.view === activeView) ?? null;
-  }
-
-  private panelLeafFromLeaf(leaves: readonly WorkspaceLeaf[], leaf: WorkspaceLeaf | null): WorkspaceLeaf | null {
-    if (!leaf || !leaves.includes(leaf)) return null;
-    if (isAttachedChatView(leaf.view)) return leaf;
-    return leaf.getViewState().type === VIEW_TYPE_CODEX_PANEL ? leaf : null;
-  }
-
-  private panelLeafFromCandidate(leaf: WorkspaceLeaf): WorkspaceLeaf | null {
-    if (!this.panelLeaves().includes(leaf)) return null;
-    if (isAttachedChatView(leaf.view)) return leaf;
-    if (this.duplicatePanelLeaves.has(leaf)) return null;
-    if (leaf.getViewState().type === VIEW_TYPE_CODEX_PANEL) return leaf;
-    return null;
+    const recent = workspace.getMostRecentLeaf(workspace.rightSplit);
+    return recent && leaves.includes(recent) ? recent : null;
   }
 
   private runThreadPanelOperation(isCurrent: OperationCurrent, threadId: string, operation: () => Promise<boolean>): Promise<boolean> {
@@ -386,12 +342,12 @@ export class WorkspacePanelCoordinator {
   }
 
   private capturePanels(leaves: readonly WorkspaceLeaf[]) {
-    const activeView = this.options.app.workspace.getActiveViewOfType(CodexChatView);
+    const activeView = this.options.app.workspace.getActiveViewOfType(View);
     return leaves.map((leaf, index) => {
       const view = leaf.view;
       const attached = isAttachedChatView(view);
       const snapshot = attached ? view.surface.openPanelSnapshot() : restoredPanelSnapshot(leaf, index);
-      return { leaf, view, attached, active: attached && view === activeView, threadId: snapshot?.threadId ?? null, snapshot };
+      return { leaf, view, attached, active: activeView !== null && view === activeView, threadId: snapshot?.threadId ?? null, snapshot };
     });
   }
 
@@ -520,13 +476,6 @@ export class WorkspacePanelCoordinator {
     return completed !== false && ownsPanel && this.focusOwnedPanel(target);
   }
 
-  private initialFocusedPanelViewId(leaves: readonly WorkspaceLeaf[]): string | null {
-    const activeView = this.options.app.workspace.getActiveViewOfType(CodexChatView);
-    const activeLeaf = activeView ? (leaves.find((leaf) => leaf.view === activeView) ?? null) : null;
-    const recentLeaf = this.options.app.workspace.getMostRecentLeaf(this.options.app.workspace.rightSplit);
-    return focusedPanelViewId(activeLeaf) ?? focusedPanelViewId(recentLeaf && leaves.includes(recentLeaf) ? recentLeaf : null);
-  }
-
   private async loadRestoredPanelLeaf(leaf: WorkspaceLeaf): Promise<void> {
     try {
       await this.loadDeferredPanelLeaf(leaf);
@@ -540,9 +489,12 @@ export class WorkspacePanelCoordinator {
     if (!isAttachedChatView(leaf.view)) {
       if (leaf.getViewState().type !== VIEW_TYPE_CODEX_PANEL) return;
       await this.loadDeferredPanelLeaf(leaf);
+      if (!isCurrent() || this.lastFocusedPanel !== leaf) return;
+      const leaves = this.panelLeaves().filter((panel) => !this.duplicatePanelLeaves.has(panel));
+      if (this.foregroundPanelLeaf(leaves) !== leaf) return;
+      this.options.notifyPanelActivityChanged();
     }
-    if (isCurrent() && isAttachedChatView(leaf.view)) {
-      this.recordLastFocusedPanel(leaf);
+    if (isCurrent() && this.lastFocusedPanel === leaf && isAttachedChatView(leaf.view)) {
       await leaf.view.surface.activateThread(undefined, { focus: false });
     }
   }
@@ -558,10 +510,6 @@ export class WorkspacePanelCoordinator {
     void loading.then(forget, forget);
     return loading;
   }
-}
-
-function focusedPanelViewId(leaf: WorkspaceLeaf | null): string | null {
-  return isAttachedChatView(leaf?.view) ? leaf.view.surface.openPanelSnapshot().viewId : null;
 }
 
 function isAttachedChatView(view: unknown): view is CodexChatView {

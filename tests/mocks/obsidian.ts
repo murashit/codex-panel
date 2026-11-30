@@ -235,7 +235,9 @@ export class Component {
   }
 }
 
-export class ItemView extends Component {
+export class View extends Component {}
+
+export class ItemView extends View {
   readonly app: App;
   readonly contentEl: HTMLElement;
   readonly containerEl: HTMLElement;

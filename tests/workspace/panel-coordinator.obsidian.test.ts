@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 
+import { ItemView } from "obsidian";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { VIEW_TYPE_CODEX_PANEL } from "../../src/constants";
 import type { ForkDraftPreparation } from "../../src/features/chat/application/threads/fork-draft";
@@ -310,6 +311,68 @@ describe("WorkspacePanelCoordinator", () => {
     expect(activate).toHaveBeenCalledWith(undefined, { focus: false });
     plugin.runtime.reset();
   });
+
+  it("restores the active deferred panel before the recent sidebar panel and keeps its claim on the thread", async () => {
+    const duplicate = leaf({ state: { threadId: "saved" } });
+    const active = leaf({ state: { threadId: "saved" } });
+    active.view = Object.create(ItemView.prototype);
+    const recent = materializedPanel(panelSnapshot({ threadId: "other", viewId: "sidebar" }));
+    const plugin = await pluginWithLeaves([duplicate, active, recent.panelLeaf]);
+    const coordinator = panels(plugin);
+    const view = chatView(CodexChatView, active);
+    vi.spyOn(view.surface, "openPanelSnapshot").mockReturnValue(panelSnapshot({ threadId: "saved", viewId: "restored" }));
+    const activate = vi.spyOn(view.surface, "activateThread").mockResolvedValue(true);
+    active.loadIfDeferred.mockImplementation(async () => {
+      active.view = view;
+    });
+    vi.mocked(plugin.app.workspace.getActiveViewOfType).mockImplementation((type) => (active.view instanceof type ? active.view : null));
+    vi.mocked(plugin.app.workspace.getMostRecentLeaf).mockReturnValue(recent.panelLeaf as never);
+
+    coordinator.reconcileWorkspacePanels(null, "restore");
+    await vi.waitFor(() => expect(activate).toHaveBeenCalledOnce());
+    expect(duplicate.setViewState).toHaveBeenCalledOnce();
+    expect(active.setViewState).not.toHaveBeenCalled();
+    expect(recent.activateThread).not.toHaveBeenCalled();
+    expect(coordinator.getOpenPanelSnapshots().find((panel) => panel.lastFocused)?.threadId).toBe("saved");
+    plugin.runtime.reset();
+  });
+
+  it.each(["still selected", "new selection", "reset"] as const)(
+    "uses the current foreground when a restored panel finishes loading (%s)",
+    async (outcome) => {
+      const restored = leaf({ state: { threadId: "restored" } });
+      const restoredView = chatView(CodexChatView, restored);
+      vi.spyOn(restoredView.surface, "openPanelSnapshot").mockReturnValue(panelSnapshot({ threadId: "restored", viewId: "restored" }));
+      const activate = vi.spyOn(restoredView.surface, "activateThread").mockResolvedValue(true);
+      const other = materializedPanel(panelSnapshot({ threadId: "other", viewId: "other" }));
+      const plugin = await pluginWithLeaves([restored, other.panelLeaf]);
+      const lifetime = new AbortController();
+      const coordinator = panels(plugin, lifetime);
+      const loading = deferred<void>();
+      restored.loadIfDeferred.mockImplementation(async () => {
+        await loading.promise;
+        restored.view = restoredView;
+      });
+      vi.mocked(plugin.app.workspace.getMostRecentLeaf).mockReturnValue(restored as never);
+      coordinator.reconcileWorkspacePanels(null, "restore");
+
+      if (outcome === "new selection") {
+        vi.mocked(plugin.app.workspace.getActiveViewOfType).mockReturnValue(other.panelLeaf.view as CodexChatView);
+        coordinator.activeLeafChanged(other.panelLeaf as never);
+      } else if (outcome === "reset") {
+        lifetime.abort();
+        coordinator.reset();
+        vi.mocked(plugin.app.workspace.getMostRecentLeaf).mockReturnValue(null);
+      }
+      loading.resolve();
+      await restored.loadIfDeferred.mock.results[0]?.value;
+      expect(activate).toHaveBeenCalledTimes(outcome === "still selected" ? 1 : 0);
+      const focused = coordinator.getOpenPanelSnapshots().find((panel) => panel.lastFocused);
+      const expectedFocus = { "still selected": "restored", "new selection": "other", reset: undefined };
+      expect(focused?.threadId).toBe(expectedFocus[outcome]);
+      plugin.runtime.reset();
+    },
+  );
 
   it("deduplicates concurrent restored-panel loads for each leaf", async () => {
     const firstLeaf = leaf({ state: { threadId: "first" } });
@@ -731,8 +794,7 @@ describe("WorkspacePanelCoordinator", () => {
   });
 });
 
-function panels(plugin: CodexPanelPlugin) {
-  const lifetime = new AbortController();
+function panels(plugin: CodexPanelPlugin, lifetime = new AbortController()) {
   const coordinator = new WorkspacePanelCoordinator({
     app: plugin.app,
     notifyPanelActivityChanged: vi.fn(),
