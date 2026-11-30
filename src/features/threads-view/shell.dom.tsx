@@ -1,9 +1,8 @@
-import type { ComponentChild as UiNode } from "preact";
+import { Fragment, type ComponentChild as UiNode } from "preact";
 import { ToolbarIconAction, type ToolbarIconActionProps } from "../../shared/ui/icon.dom";
 import { NavRow } from "../../shared/ui/nav-row.dom";
 import { unmountUiRoot } from "../../shared/ui/preact-root.dom";
 import { renderObsidianUiRoot } from "../../shared/ui/preact-root.obsidian";
-import { pinnedThreadGroups } from "../threads/list/pinned-groups";
 import { ThreadActionControls, threadRenameControls } from "../threads/ui/thread-controls.dom";
 import type { ThreadsRowModel } from "./state";
 
@@ -49,7 +48,6 @@ export function isThreadsArchiveConfirmPointer(event: PointerEvent, root: HTMLEl
 }
 
 function ThreadsViewShell({ model, actions }: { model: ThreadsViewShellModel; actions: ThreadsViewShellActions }): UiNode {
-  const groups = pinnedThreadGroups(model.rows);
   return (
     <>
       <div className="nav-header codex-panel-threads__toolbar">
@@ -63,19 +61,12 @@ function ThreadsViewShell({ model, actions }: { model: ThreadsViewShellModel; ac
           <ThreadsViewState status={model.status} />
         ) : (
           <>
-            {groups.separated ? (
-              <>
-                {groups.pinned.map((row) => (
-                  <ThreadRow key={row.threadId} row={row} actions={actions} />
-                ))}
-                <hr className="codex-panel-threads__group-divider" />
-                {groups.unpinned.map((row) => (
-                  <ThreadRow key={row.threadId} row={row} actions={actions} />
-                ))}
-              </>
-            ) : (
-              model.rows.map((row) => <ThreadRow key={row.threadId} row={row} actions={actions} />)
-            )}
+            {model.rows.map((row, index) => (
+              <Fragment key={row.threadId}>
+                {!row.isPinned && model.rows[index - 1]?.isPinned ? <hr className="codex-panel-threads__group-divider" /> : null}
+                <ThreadRow row={row} actions={actions} />
+              </Fragment>
+            ))}
             {model.hasMore ? (
               <button
                 type="button"

@@ -1,5 +1,5 @@
 import type { PanelThreadActivity, ThreadListActivity } from "../../domain/threads/activity";
-import { compareThreadsPinnedFirst, type Thread } from "../../domain/threads/model";
+import type { Thread } from "../../domain/threads/model";
 import type { ThreadRenameActiveState } from "../../domain/threads/title";
 import { type ThreadRowCoreProjection, threadRowCoreProjection } from "../threads/list/row-projection";
 
@@ -18,7 +18,7 @@ export function threadRows(
   visibleThreadId: (id: string | null) => string | null = (id) => id,
 ): ThreadsRowModel[] {
   const panelActivitiesByThread = new Map(activity.panels.map((panel) => [visibleThreadId(panel.threadId), panel]));
-  return [...threads].sort(compareThreadsPinnedFirst).map((thread) => {
+  return threads.map((thread) => {
     const threadPanelActivity = panelActivitiesByThread.get(thread.id);
     return {
       ...threadRowCoreProjection({

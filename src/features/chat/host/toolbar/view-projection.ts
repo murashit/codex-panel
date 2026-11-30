@@ -3,7 +3,7 @@ import type { MetadataResourceDiagnostics } from "../../../../domain/runtime/dia
 import type { RuntimeConfigSnapshot } from "../../../../domain/runtime/settings";
 import type { ToolInventorySnapshot } from "../../../../domain/runtime/tool-inventory";
 import type { RateLimitSnapshot } from "../../../../domain/runtime/usage";
-import { compareThreadsPinnedFirst, type Thread } from "../../../../domain/threads/model";
+import type { Thread } from "../../../../domain/threads/model";
 import { threadRowCoreProjection } from "../../../threads/list/row-projection";
 import { activePanelOperationDecision } from "../../application/panel-operation-policy";
 import { activeThreadState, type ChatSessionSnapshot, panelThreadProvenance } from "../../application/state/model";
@@ -51,11 +51,9 @@ export function projectChatPanelToolbar(
     goalMutationDisabled: model.goalMutationDisabled,
     rateLimit: limit,
     openPanel,
-    threads: [...model.threads]
-      .sort(compareThreadsPinnedFirst)
-      .map((thread) =>
-        toolbarThreadRow(thread, model, { selected: thread.id === selectedRowId, archiveBlockedThreadIds, archiveExportEnabled }),
-      ),
+    threads: model.threads.map((thread) =>
+      toolbarThreadRow(thread, model, { selected: thread.id === selectedRowId, archiveBlockedThreadIds, archiveExportEnabled }),
+    ),
     hasMoreThreads: model.hasMoreThreads,
     threadListLoading: model.threadListLoading,
     threadListFetching: model.threadListFetching,

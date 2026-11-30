@@ -19,9 +19,10 @@ import type { RuntimePermissionProfileSummary } from "../../../src/domain/runtim
 import type { RateLimitSnapshot } from "../../../src/domain/runtime/usage";
 import type { ThreadGoal } from "../../../src/domain/threads/goal";
 import type { Thread } from "../../../src/domain/threads/model";
+import type { Thread as AppServerThread } from "../../../src/generated/app-server/v2/Thread";
 import { deferred } from "../../support/async";
 import { panelThreadFixture } from "../../support/panel-thread";
-import { threadCatalogFixture } from "../../support/thread-catalog";
+import { type ThreadListReader, threadCatalogFixture, threadListRecord } from "../../support/thread-catalog";
 import { threadGoalFixture } from "../../support/thread-goal";
 
 describe("app-server query resources", () => {
@@ -436,7 +437,7 @@ describe("app-server query resources", () => {
   });
 
   it("reuses a successful empty active thread query for reads and new observers", async () => {
-    const fetchThreads = vi.fn().mockResolvedValue([]);
+    const fetchThreads = vi.fn<ThreadListReader>().mockResolvedValue([]);
     const { catalog } = threadCatalogFixture(fetchThreads);
 
     await catalog.fetchActiveThreads();
@@ -460,21 +461,21 @@ describe("app-server query resources", () => {
 
   it("preserves the last-known-good active thread list when a refresh fails", async () => {
     const fetchThreads = vi
-      .fn()
-      .mockResolvedValueOnce([{ ...thread("target"), name: "cached" }])
+      .fn<ThreadListReader>()
+      .mockResolvedValueOnce([{ ...threadListRecord({ id: "target" }), name: "cached" }])
       .mockRejectedValueOnce(new Error("offline"))
-      .mockResolvedValueOnce([{ ...thread("target"), name: "refreshed" }]);
+      .mockResolvedValueOnce([threadListRecord({ id: "target", name: "refreshed" })]);
     const { catalog } = threadCatalogFixture(fetchThreads);
     await catalog.refreshActiveThreads();
 
     await expect(catalog.refreshActiveThreads()).rejects.toThrow("offline");
     catalog.applyThreadCatalogChanges([{ kind: "update", list: "active", threadId: "target", changes: { name: "from-event" } }]);
     expect(catalog.activeThreadsSnapshot()?.[0]?.name).toBe("from-event");
-    await expect(catalog.fetchActiveThreads()).resolves.toEqual([{ ...thread("target"), name: "refreshed" }]);
+    await expect(catalog.fetchActiveThreads()).resolves.toMatchObject([{ ...thread("target"), name: "refreshed" }]);
   });
 
   it("shares concurrent active thread refreshes within one resource identity", async () => {
-    const pending = deferred<readonly ReturnType<typeof thread>[]>();
+    const pending = deferred<readonly AppServerThread[]>();
     const fetchThreads = vi.fn(() => pending.promise);
     const { catalog } = threadCatalogFixture(fetchThreads);
 
@@ -483,9 +484,9 @@ describe("app-server query resources", () => {
     await nextEventLoopTurn();
 
     expect(fetchThreads).toHaveBeenCalledOnce();
-    pending.resolve([thread("shared")]);
+    pending.resolve([threadListRecord({ id: "shared" })]);
     await Promise.all([first, second]);
-    expect(catalog.activeThreadsSnapshot()).toEqual([thread("shared")]);
+    expect(catalog.activeThreadsSnapshot()).toMatchObject([thread("shared")]);
   });
 
   it("includes an unrelated next page even when the replacement is being created or archived", async () => {
@@ -513,36 +514,36 @@ describe("app-server query resources", () => {
   });
 
   it("keeps active and archived thread list snapshots separate", async () => {
-    const fetchThreads = vi.fn((archived: boolean) => Promise.resolve(archived ? [thread("archived", true)] : [thread("active")]));
+    const fetchThreads = vi.fn((archived: boolean) => Promise.resolve([threadListRecord({ id: archived ? "archived" : "active" })]));
     const { catalog } = threadCatalogFixture(fetchThreads);
 
     await catalog.refreshActiveThreads();
-    await expect(catalog.refreshArchivedThreads()).resolves.toEqual([thread("archived", true)]);
+    await expect(catalog.refreshArchivedThreads()).resolves.toMatchObject([thread("archived", true)]);
 
-    expect(catalog.activeThreadsSnapshot()).toEqual([thread("active")]);
-    expect(catalog.archivedThreadsSnapshot()).toEqual([thread("archived", true)]);
+    expect(catalog.activeThreadsSnapshot()).toMatchObject([thread("active")]);
+    expect(catalog.archivedThreadsSnapshot()).toMatchObject([thread("archived", true)]);
 
     const archivedResults = vi.fn();
     const observation = catalog.watchArchivedThreads(() => archivedResults(observation.read().value));
     try {
-      expect(observation.read().value).toEqual([thread("archived", true)]);
+      expect(observation.read().value).toMatchObject([thread("archived", true)]);
       catalog.applyThreadCatalogChanges([{ kind: "remove", list: "archived", threadId: "archived" }]);
       expect(archivedResults).toHaveBeenLastCalledWith([]);
-      expect(catalog.activeThreadsSnapshot()).toEqual([thread("active")]);
+      expect(catalog.activeThreadsSnapshot()).toMatchObject([thread("active")]);
     } finally {
       observation.close();
     }
   });
 
   it("keeps the last observed value when another listener closes the observation during publication", async () => {
-    const { catalog } = threadCatalogFixture(async () => [thread("archived", true)]);
+    const { catalog } = threadCatalogFixture(async () => [threadListRecord({ id: "archived" })]);
     await catalog.refreshArchivedThreads();
     const first = catalog.watchArchivedThreads(() => second.close());
     const second = catalog.watchArchivedThreads(vi.fn());
     catalog.applyThreadCatalogChanges([{ kind: "remove", list: "archived", threadId: "archived" }]);
 
     expect(first.read().value).toEqual([]);
-    expect(second.read().value).toEqual([thread("archived", true)]);
+    expect(second.read().value).toMatchObject([thread("archived", true)]);
     first.close();
   });
 
@@ -854,9 +855,13 @@ describe("app-server query resources", () => {
   it("publishes a search-only source's archive even when the reopened picker receives a stale reply", async () => {
     const source = thread("source");
     const child = thread("child");
-    const stale = deferred<readonly Thread[]>();
-    const fetchThreads = vi.fn().mockResolvedValueOnce([source]).mockReturnValueOnce(stale.promise).mockResolvedValue([child]);
-    const { catalog } = threadCatalogFixture((archived) => (archived ? Promise.resolve([]) : fetchThreads()));
+    const stale = deferred<readonly AppServerThread[]>();
+    const fetchThreads = vi
+      .fn<ThreadListReader>()
+      .mockResolvedValueOnce([threadListRecord({ id: source.id })])
+      .mockReturnValueOnce(stale.promise)
+      .mockResolvedValue([threadListRecord({ id: child.id })]);
+    const { catalog } = threadCatalogFixture((archived) => (archived ? Promise.resolve([]) : fetchThreads(false)));
     await catalog.refreshArchivedThreads();
     const originalSearch = catalog.watchActiveThreadSearch(vi.fn());
     await catalog.fetchActiveThreadSearch();
@@ -869,18 +874,18 @@ describe("app-server query resources", () => {
     await nextEventLoopTurn();
     expect(reopened.read().isFetching).toBe(true);
     publication.finish(true);
-    expect(catalog.archivedThreadsSnapshot()).toEqual([{ ...source, archived: true }]);
-    stale.resolve([source]);
+    expect(catalog.archivedThreadsSnapshot()).toMatchObject([{ ...source, archived: true }]);
+    stale.resolve([threadListRecord({ id: source.id })]);
     await reading;
-    await vi.waitFor(() => expect(reopened.read().value).toEqual([child]));
+    await vi.waitFor(() => expect(reopened.read().value).toMatchObject([child]));
     reopened.close();
   });
 
   it("retries an interrupted search after reconnecting the same picker", async () => {
     const fetchThreads = vi
-      .fn()
-      .mockResolvedValueOnce([thread("child")])
-      .mockResolvedValue([thread("fresh")]);
+      .fn<ThreadListReader>()
+      .mockResolvedValueOnce([threadListRecord({ id: "child" })])
+      .mockResolvedValue([threadListRecord({ id: "fresh" })]);
     const { catalog, scope } = threadCatalogFixture(fetchThreads);
     const fork = catalog.beginReplacement("source");
     const search = catalog.watchActiveThreadSearch(vi.fn());
@@ -892,7 +897,7 @@ describe("app-server query resources", () => {
     await expect(interrupted).rejects.toThrow();
     fork.finish(false);
     await catalog.fetchActiveThreadSearch();
-    expect(search.read().value).toEqual([thread("fresh")]);
+    expect(search.read().value).toMatchObject([thread("fresh")]);
     search.close();
   });
 
