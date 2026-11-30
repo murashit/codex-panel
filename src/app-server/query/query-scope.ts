@@ -1,6 +1,6 @@
 import { QueryClient, QueryObserver } from "@tanstack/query-core";
 import type { AppServerExecutionContext } from "../../domain/runtime/execution-context";
-import type { ResultObservation } from "../../shared/async/observed-result";
+import type { ResultListener } from "../../shared/async/observed-result";
 import type { AppServerClient } from "../connection/client";
 import type { AppServerClientAccess } from "../connection/client-access";
 
@@ -67,28 +67,23 @@ export class AppServerQueryScope {
   watchResult<TQuery, TValue>(
     queryOptions: AppServerQueryOptions<TQuery>,
     project: (value: TQuery) => TValue,
-    changed: () => void,
-  ): ResultObservation<TValue> {
+    changed: ResultListener<TValue>,
+  ): () => void {
     this.assertUsable();
     const observer = new QueryObserver<TQuery, Error, TValue>(this.client, {
       ...queryOptions,
       enabled: false,
       select: project,
     });
-    let closedResult: ReturnType<typeof observer.getCurrentResult> | undefined;
-    observer.subscribe(() => {
-      if (!this.disposed) changed();
-    });
-    return {
-      read: () => {
-        const result = closedResult ?? observer.getCurrentResult();
-        return { value: result.data ?? null, error: result.error instanceof Error ? result.error : null, isFetching: result.isFetching };
-      },
-      close: this.trackObserver(() => {
-        closedResult = observer.getCurrentResult();
-        observer.destroy();
-      }),
+    const publish = (result: ReturnType<typeof observer.getCurrentResult>) => {
+      changed({ value: result.data ?? null, error: result.error instanceof Error ? result.error : null, isFetching: result.isFetching });
     };
+    observer.subscribe(publish);
+    const stop = this.trackObserver(() => {
+      observer.destroy();
+    });
+    publish(observer.getCurrentResult());
+    return stop;
   }
 }
 

@@ -41,7 +41,7 @@ describe("thread replacement publication", () => {
     expect(new Set(await catalog.fetchActiveThreadSearch())).toEqual(new Set([replacement, other]));
     expect(frames.at(-1)?.selected).toBe(replacement.id);
     for (const { visible, selected } of frames) expect(visible).toEqual([selected]);
-    search.close();
+    search();
     stop();
   });
 
@@ -114,7 +114,7 @@ describe("thread replacement publication", () => {
     expect(published).not.toHaveBeenCalledWith(expect.arrayContaining([otherRename]));
     const search = catalog.watchActiveThreadSearch(vi.fn());
     expect((await catalog.fetchActiveThreadSearch()).map(({ id }) => id).sort()).toEqual(["other", "replacement"]);
-    search.close();
+    search();
     second.finish(false);
     expect(published).toHaveBeenLastCalledWith([{ type: "thread-upserted", thread: otherChild }, otherRename]);
   });

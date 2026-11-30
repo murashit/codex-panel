@@ -4,6 +4,7 @@ import { errorMessage } from "../../domain/text/error-message";
 import type { Thread } from "../../domain/threads/model";
 import { threadSearchMatches } from "../../domain/threads/search";
 import { threadDisplayTitle } from "../../domain/threads/title";
+import type { ObservedResult } from "../../shared/async/observed-result";
 import type { ThreadCatalogPaginatedActiveReader, ThreadCatalogSearchReader } from "../threads/catalog/thread-catalog";
 
 export interface ThreadPickerHost {
@@ -33,7 +34,8 @@ class CatalogUpdateEvent extends Event {}
 class ThreadPickerModal extends SuggestModal<Thread> {
   private readonly lifecycle = createActor(this.pickerMachine());
   private stopRecent?: () => void;
-  private search?: ReturnType<ThreadCatalogSearchReader["watchActiveThreadSearch"]>;
+  private stopSearch?: () => void;
+  private search?: ObservedResult<readonly Thread[]>;
 
   constructor(
     private readonly host: ThreadPickerHost,
@@ -123,7 +125,7 @@ class ThreadPickerModal extends SuggestModal<Thread> {
 
   override onClose(): void {
     this.stopRecent?.();
-    this.search?.close();
+    this.stopSearch?.();
     this.inputEl.removeEventListener("input", this.handleSearchInput, true);
     this.inputEl.removeEventListener("keydown", this.handleInputKeydown, true);
     super.onClose();
@@ -133,7 +135,7 @@ class ThreadPickerModal extends SuggestModal<Thread> {
   override getSuggestions(query: string): Thread[] {
     this.emptyStateText = "No matching Codex threads";
     if (!query.trim()) return [...(this.host.threadCatalog.recentActiveThreadsSnapshot() ?? [])];
-    const result = this.search?.read();
+    const result = this.search;
     if (result?.error) this.emptyStateText = errorMessage(result.error);
     else if (result?.isFetching) this.emptyStateText = "Searching older Codex threads…";
     return threadSearchMatches(result?.value ?? [], query).map((match) => match.thread);
@@ -141,8 +143,10 @@ class ThreadPickerModal extends SuggestModal<Thread> {
 
   private readonly handleSearchInput = (event: Event): void => {
     if (event instanceof CatalogUpdateEvent || !this.inputEl.value.trim()) return;
-    this.search ??= this.host.threadCatalog.watchActiveThreadSearch(() => {
-      if (this.inputEl.value.trim()) this.inputEl.dispatchEvent(new CatalogUpdateEvent("input"));
+    this.stopSearch ??= this.host.threadCatalog.watchActiveThreadSearch((result) => {
+      this.search = result;
+      // The input event that opens the subscription already renders its initial result.
+      if (this.stopSearch && this.inputEl.value.trim()) this.inputEl.dispatchEvent(new CatalogUpdateEvent("input"));
     });
     void this.host.threadCatalog.fetchActiveThreadSearch().catch(() => {
       // The observed search result supplies the error to the modal.

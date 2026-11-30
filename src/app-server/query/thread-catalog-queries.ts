@@ -7,7 +7,7 @@ import {
 import { applyThreadCatalogChange, type ThreadCatalogChange, threadCatalogChangeList } from "../../domain/threads/catalog";
 import type { ThreadFact, ThreadFactSink } from "../../domain/threads/facts";
 import type { Thread } from "../../domain/threads/model";
-import type { ObservedPaginatedResult, ObservedPaginatedResultListener, ResultObservation } from "../../shared/async/observed-result";
+import type { ObservedPaginatedResult, ObservedPaginatedResultListener, ResultListener } from "../../shared/async/observed-result";
 import { listPinnedThreads, listThreads, readThreadPage, type ThreadPage } from "../services/threads";
 import {
   type ActiveThreadCursor,
@@ -179,7 +179,7 @@ export class ThreadCatalog {
     };
   }
 
-  watchArchivedThreads(changed: () => void): ResultObservation<readonly Thread[]> {
+  watchArchivedThreads(changed: ResultListener<readonly Thread[]>): () => void {
     return this.scope.watchResult(this.listQueryOptions("archived"), (threads) => threads, changed);
   }
 
@@ -201,15 +201,12 @@ export class ThreadCatalog {
     await this.fetchActiveThreads();
   }
 
-  watchActiveThreadSearch(changed: () => void): ResultObservation<readonly Thread[]> {
-    const observation = this.scope.watchResult(this.listQueryOptions("active"), (rows) => rows, changed);
-    const filters = { queryKey: SEARCH_QUERY_KEY, exact: true };
-    return {
-      read: () => observation.read(),
-      close: () => {
-        observation.close();
-        if (!this.scope.client.getQueryCache().find(filters)?.getObserversCount()) this.scope.client.removeQueries(filters);
-      },
+  watchActiveThreadSearch(changed: ResultListener<readonly Thread[]>): () => void {
+    const stop = this.scope.watchResult(this.listQueryOptions("active"), (rows) => rows, changed);
+    return () => {
+      stop();
+      const filters = { queryKey: SEARCH_QUERY_KEY, exact: true };
+      if (!this.scope.client.getQueryCache().find(filters)?.getObserversCount()) this.scope.client.removeQueries(filters);
     };
   }
 

@@ -2,14 +2,14 @@ import { describe, expect, it, vi } from "vitest";
 
 import type { HookCatalog, HookItem, ModelMetadata } from "../../../src/domain/runtime/catalog";
 import type { Thread } from "../../../src/domain/threads/model";
-import type { SettingsResources } from "../../../src/settings/application/resources-controller";
-import { SettingsResourcesController } from "../../../src/settings/application/resources-controller";
+import type { SettingsResources } from "../../../src/settings/application/resources";
+import { SettingsTabResources } from "../../../src/settings/host/tab-resources";
 import type { ObservedResult } from "../../../src/shared/async/observed-result";
 import { deferred } from "../../support/async";
 import { modelMetadataFixture } from "../../support/model-metadata";
 import { panelThreadFixture } from "../../support/panel-thread";
 
-describe("SettingsResourcesController", () => {
+describe("SettingsTabResources", () => {
   it.each([
     { reopened: false, replaced: false },
     { reopened: false, replaced: true },
@@ -24,24 +24,22 @@ describe("SettingsResourcesController", () => {
     controller.dispose();
     if (replaced) controller.replaceResources(resourceFixture().resources);
     if (reopened) controller.activate();
-    expect(controller.snapshot().hooksLifecycle.kind).toBe(replaced ? "idle" : "loading");
+    expect(controller.lifecycle("hooks").kind).toBe(replaced ? "idle" : "loading");
     write.reject(new Error("write failed"));
     await mutation;
     expect(notify).toHaveBeenCalledTimes(reopened && !replaced ? 1 : 0);
-    expect(controller.snapshot().hooksLifecycle.kind).toBe("idle");
+    expect(controller.lifecycle("hooks").kind).toBe("idle");
     controller.dispose();
   });
 
   it("publishes archived thread catalog updates", () => {
-    const { controller, archived, display } = controllerFixture();
+    const { controller, archived } = controllerFixture();
     controller.activate();
-    display.mockClear();
 
     archived.emit([panelThreadFixture({ id: "thread-archived", preview: "Archived elsewhere", archived: true })]);
 
-    expect(controller.snapshot().archivedThreads?.map((thread) => thread.preview)).toEqual(["Archived elsewhere"]);
-    expect(controller.snapshot().archivedThreadsLifecycle.kind).toBe("idle");
-    expect(display).toHaveBeenCalledOnce();
+    expect(controller.archivedThreads().threads?.map((thread) => thread.preview)).toEqual(["Archived elsewhere"]);
+    expect(controller.lifecycle("archivedThreads").kind).toBe("idle");
   });
 
   it("refreshes completed sections while another resource remains loading", async () => {
@@ -54,42 +52,39 @@ describe("SettingsResourcesController", () => {
     models.emit(null, { isFetching: true });
     archived.emit([panelThreadFixture({ id: "thread-old", preview: "Old", archived: true })]);
     expect(controller.canRefresh()).toBe(true);
-    expect(controller.snapshot().archivedThreads?.map((thread) => thread.preview)).toEqual(["Old"]);
+    expect(controller.archivedThreads().threads?.map((thread) => thread.preview)).toEqual(["Old"]);
     const secondRefresh = controller.refresh();
     archived.emit([panelThreadFixture({ id: "thread-new", preview: "New", archived: true })]);
 
     expect(resources.threadCatalog.refreshArchivedThreads).toHaveBeenCalledTimes(2);
     expect(resources.queries.refreshHooks).toHaveBeenCalledTimes(2);
-    expect(controller.snapshot().modelsLifecycle.kind).toBe("loading");
-    expect(controller.snapshot().archivedThreads?.map((thread) => thread.preview)).toEqual(["New"]);
+    expect(controller.lifecycle("models").kind).toBe("loading");
+    expect(controller.archivedThreads().threads?.map((thread) => thread.preview)).toEqual(["New"]);
 
     const loadedModels = [modelMetadataFixture("gpt-old")];
     models.emit(loadedModels);
     firstModels.resolve(loadedModels);
     await Promise.all([firstRefresh, secondRefresh]);
 
-    expect(controller.modelMetadata().map((item) => item.model)).toEqual(["gpt-old"]);
-    expect(controller.snapshot().archivedThreads?.map((thread) => thread.preview)).toEqual(["New"]);
+    expect(controller.models.value.map((item) => item.model)).toEqual(["gpt-old"]);
+    expect(controller.archivedThreads().threads?.map((thread) => thread.preview)).toEqual(["New"]);
   });
 
   it("does not display dynamic refresh results after disposal", async () => {
-    const { controller, resources, models, display } = controllerFixture();
+    const { controller, resources, models } = controllerFixture();
     const loading = deferred<readonly ModelMetadata[]>();
     resources.queries.refreshModels.mockReturnValue(loading.promise);
     models.emit([modelMetadataFixture("gpt-cached")]);
     controller.activate();
-    expect(controller.modelMetadata().map((item) => item.model)).toEqual(["gpt-cached"]);
-    expect(display).toHaveBeenCalled();
+    expect(controller.models.value.map((item) => item.model)).toEqual(["gpt-cached"]);
     const refresh = controller.refresh();
 
     controller.dispose();
-    display.mockClear();
     models.emit([]);
     loading.resolve([]);
     await refresh;
 
-    expect(controller.modelMetadata().map((item) => item.model)).toEqual(["gpt-cached"]);
-    expect(display).not.toHaveBeenCalled();
+    expect(controller.models.value.map((item) => item.model)).toEqual(["gpt-cached"]);
   });
 
   it("reloads hooks after the settings view is hidden and shown again", async () => {
@@ -106,7 +101,7 @@ describe("SettingsResourcesController", () => {
     controller.maybeAutoLoad();
     hooks.emit(hookCatalog(hookFixture({ key: "hook-after-reopen" })));
 
-    expect(controller.snapshot().hookCatalog?.hooks).toEqual([expect.objectContaining({ key: "hook-after-reopen" })]);
+    expect(controller.hooks().catalog?.hooks).toEqual([expect.objectContaining({ key: "hook-after-reopen" })]);
     expect(resources.queries.refreshHooks).toHaveBeenCalledTimes(2);
   });
 
@@ -125,12 +120,12 @@ describe("SettingsResourcesController", () => {
     write.resolve(undefined);
     await mutation;
 
-    expect(controller.snapshot().hookCatalog?.hooks).toEqual([expect.objectContaining({ key: "hook-after-write" })]);
-    expect(controller.snapshot().hooksLifecycle).toEqual({ kind: "idle" });
+    expect(controller.hooks().catalog?.hooks).toEqual([expect.objectContaining({ key: "hook-after-write" })]);
+    expect(controller.lifecycle("hooks")).toEqual({ kind: "idle" });
   });
 
   it.each([true, false])("locks hook controls until the enabled=%s operation settles", async (enabled) => {
-    const { controller, resources, hooks, display } = controllerFixture();
+    const { controller, resources, hooks } = controllerFixture();
     const write = deferred<void>();
     resources.queries.setHookEnabled.mockReturnValue(write.promise);
     controller.activate();
@@ -138,18 +133,16 @@ describe("SettingsResourcesController", () => {
 
     const mutation = controller.setHookEnabled(hook, enabled);
     expect(resources.queries.setHookEnabled).toHaveBeenCalledExactlyOnceWith(hook, enabled);
-    expect(controller.snapshot().hooksLifecycle).toEqual({ kind: "loading" });
+    expect(controller.lifecycle("hooks")).toEqual({ kind: "loading" });
     await controller.setHookEnabled(hook, !enabled);
     expect(resources.queries.setHookEnabled).toHaveBeenCalledOnce();
-    display.mockClear();
 
     hooks.emit(hookCatalog(hookFixture({ enabled })));
     write.resolve(undefined);
     await mutation;
 
-    expect(controller.snapshot().hookCatalog?.hooks).toEqual([expect.objectContaining({ key: "hook-key", enabled })]);
-    expect(controller.snapshot().hooksLifecycle).toEqual({ kind: "idle" });
-    expect(display).toHaveBeenCalled();
+    expect(controller.hooks().catalog?.hooks).toEqual([expect.objectContaining({ key: "hook-key", enabled })]);
+    expect(controller.lifecycle("hooks")).toEqual({ kind: "idle" });
   });
 
   it("keeps hook operation failures out of catalog state", async () => {
@@ -158,7 +151,7 @@ describe("SettingsResourcesController", () => {
     controller.activate();
 
     await controller.trustHook(hookFixture({ trustStatus: "untrusted" }));
-    expect(controller.snapshot().hooksLifecycle.kind).toBe("idle");
+    expect(controller.lifecycle("hooks").kind).toBe("idle");
     expect(notify).toHaveBeenCalledExactlyOnceWith("Could not trust hook: write failed");
 
     controller.dispose();
@@ -166,22 +159,8 @@ describe("SettingsResourcesController", () => {
     await controller.refresh();
     hooks.emit(hookCatalog(hookFixture({ key: "hook-refreshed" })));
 
-    expect(controller.snapshot().hooksLifecycle).toEqual({ kind: "idle" });
-    expect(controller.snapshot().hookCatalog?.hooks).toEqual([expect.objectContaining({ key: "hook-refreshed" })]);
-  });
-
-  it("keeps the replacement subscriptions when the first display switches runtimes", () => {
-    const { controller, display } = controllerFixture();
-    const replacement = resourceFixture();
-    replacement.models.emit([modelMetadataFixture("replacement")]);
-    display.mockImplementationOnce(() => controller.replaceResources(replacement.resources));
-    controller.activate();
-    controller.dispose();
-    replacement.models.emit([]);
-
-    expect(controller.modelMetadata().map((model) => model.model)).toEqual(["replacement"]);
-    controller.activate();
-    expect(controller.modelMetadata()).toEqual([]);
+    expect(controller.lifecycle("hooks")).toEqual({ kind: "idle" });
+    expect(controller.hooks().catalog?.hooks).toEqual([expect.objectContaining({ key: "hook-refreshed" })]);
   });
 
   it("does not publish an old-context hook mutation over replacement resources", async () => {
@@ -194,7 +173,7 @@ describe("SettingsResourcesController", () => {
     controller.replaceResources(replacement.resources);
     await controller.refresh();
     replacement.hooks.emit(hookCatalog(hookFixture({ key: "hook-new-context" })));
-    expect(controller.snapshot().hookCatalog?.hooks).toEqual([expect.objectContaining({ key: "hook-new-context" })]);
+    expect(controller.hooks().catalog?.hooks).toEqual([expect.objectContaining({ key: "hook-new-context" })]);
 
     const newWrite = deferred<void>();
     replacement.resources.queries.trustHook.mockReturnValue(newWrite.promise);
@@ -203,12 +182,12 @@ describe("SettingsResourcesController", () => {
     oldWrite.reject(new Error("Old context failed"));
     await oldMutation;
 
-    expect(controller.snapshot().hookCatalog?.hooks).toEqual([expect.objectContaining({ key: "hook-new-context" })]);
-    expect(controller.snapshot().hooksLifecycle.kind).toBe("loading");
+    expect(controller.hooks().catalog?.hooks).toEqual([expect.objectContaining({ key: "hook-new-context" })]);
+    expect(controller.lifecycle("hooks").kind).toBe("loading");
     expect(notify).not.toHaveBeenCalled();
     newWrite.resolve(undefined);
     await currentMutation;
-    expect(controller.snapshot().hooksLifecycle.kind).toBe("idle");
+    expect(controller.lifecycle("hooks").kind).toBe("idle");
   });
 
   it("refreshes models and hooks while an archived thread operation is loading", async () => {
@@ -228,9 +207,9 @@ describe("SettingsResourcesController", () => {
     expect(resources.threadCatalog.refreshArchivedThreads).toHaveBeenCalledOnce();
     expect(resources.queries.refreshModels).toHaveBeenCalledTimes(2);
     expect(resources.queries.refreshHooks).toHaveBeenCalledTimes(2);
-    expect(controller.modelMetadata().map((item) => item.model)).toEqual(["gpt-new"]);
-    expect(controller.snapshot().hookCatalog?.hooks).toEqual([expect.objectContaining({ key: "hook-new" })]);
-    expect(controller.snapshot().archivedThreads?.map((thread) => thread.preview)).toEqual(["Old archived"]);
+    expect(controller.models.value.map((item) => item.model)).toEqual(["gpt-new"]);
+    expect(controller.hooks().catalog?.hooks).toEqual([expect.objectContaining({ key: "hook-new" })]);
+    expect(controller.archivedThreads().threads?.map((thread) => thread.preview)).toEqual(["Old archived"]);
 
     restoreResult.resolve(panelThreadFixture({ id: "thread-old" }));
     await restore;
@@ -252,7 +231,7 @@ describe("SettingsResourcesController", () => {
     restoreResult.resolve(panelThreadFixture({ id: "thread-old" }));
     await Promise.all([restore, deletion]);
 
-    expect(controller.snapshot().archivedThreadsLifecycle.kind).toBe("idle");
+    expect(controller.lifecycle("archivedThreads").kind).toBe("idle");
     expect(resources.threadMutations.deleteThread).not.toHaveBeenCalled();
   });
 
@@ -262,7 +241,7 @@ describe("SettingsResourcesController", () => {
     controller.activate();
 
     await controller.restoreArchivedThread("thread-old");
-    expect(controller.snapshot().archivedThreadsLifecycle.kind).toBe("idle");
+    expect(controller.lifecycle("archivedThreads").kind).toBe("idle");
     expect(notify).toHaveBeenCalledExactlyOnceWith("Could not restore archived thread: restore failed");
 
     controller.dispose();
@@ -270,22 +249,8 @@ describe("SettingsResourcesController", () => {
     await controller.refresh();
     archived.emit([panelThreadFixture({ id: "thread-refreshed", archived: true })]);
 
-    expect(controller.snapshot().archivedThreadsLifecycle).toEqual({ kind: "idle" });
-    expect(controller.snapshot().archivedThreads?.map((thread) => thread.id)).toEqual(["thread-refreshed"]);
-  });
-
-  it("lets a completed archived mutation settle after the settings view is disposed", async () => {
-    const { controller, resources, display } = controllerFixture();
-    const restoreResult = deferred<Thread>();
-    resources.threadMutations.restoreThread.mockReturnValue(restoreResult.promise);
-    const restore = controller.restoreArchivedThread("thread-old");
-    controller.dispose();
-    display.mockClear();
-
-    restoreResult.resolve(panelThreadFixture({ id: "thread-old" }));
-    await restore;
-
-    expect(display).not.toHaveBeenCalled();
+    expect(controller.lifecycle("archivedThreads")).toEqual({ kind: "idle" });
+    expect(controller.archivedThreads().threads?.map((thread) => thread.id)).toEqual(["thread-refreshed"]);
   });
 
   it("does not publish an old-context archived mutation over replacement resources", async () => {
@@ -298,47 +263,39 @@ describe("SettingsResourcesController", () => {
     controller.replaceResources(replacement.resources);
     await controller.refresh();
     replacement.archived.emit([panelThreadFixture({ id: "thread-new", archived: true })]);
-    expect(controller.snapshot().archivedThreads?.map((thread) => thread.id)).toEqual(["thread-new"]);
+    expect(controller.archivedThreads().threads?.map((thread) => thread.id)).toEqual(["thread-new"]);
 
     oldRestore.reject(new Error("Old context failed"));
     await staleMutation;
 
-    expect(controller.snapshot().archivedThreads?.map((thread) => thread.id)).toEqual(["thread-new"]);
-    expect(controller.snapshot().archivedThreadsLifecycle).toEqual({ kind: "idle" });
+    expect(controller.archivedThreads().threads?.map((thread) => thread.id)).toEqual(["thread-new"]);
+    expect(controller.lifecycle("archivedThreads")).toEqual({ kind: "idle" });
     expect(notify).not.toHaveBeenCalled();
   });
 
   it("displays the updated archived catalog when a restore finishes", async () => {
-    const { controller, resources, archived, display } = controllerFixture();
+    const { controller, resources, archived } = controllerFixture();
     const restoreResult = deferred<Thread>();
     resources.threadMutations.restoreThread.mockReturnValue(restoreResult.promise);
     controller.activate();
     archived.emit([panelThreadFixture({ id: "thread-old", archived: true })]);
     const restore = controller.restoreArchivedThread("thread-old");
     archived.emit([]);
-    expect(controller.snapshot().archivedThreads).toEqual([]);
-    expect(controller.snapshot().archivedThreadsLifecycle.kind).toBe("loading");
-    display.mockClear();
-    const displayed: ReturnType<SettingsResourcesController["snapshot"]>[] = [];
-    display.mockImplementation(() => displayed.push(controller.snapshot()));
-
+    expect(controller.archivedThreads().threads).toEqual([]);
+    expect(controller.lifecycle("archivedThreads").kind).toBe("loading");
     restoreResult.resolve(panelThreadFixture({ id: "thread-old" }));
     await restore;
-
-    expect(display).toHaveBeenCalledOnce();
-    expect(displayed).toMatchObject([{ archivedThreads: [], archivedThreadsLifecycle: { kind: "idle" } }]);
+    expect(controller.archivedThreads()).toMatchObject({ threads: [], kind: "idle" });
   });
 });
 
 function controllerFixture() {
   const fixture = resourceFixture();
-  const display = vi.fn();
   const notify = vi.fn();
   return {
     ...fixture,
-    display,
     notify,
-    controller: new SettingsResourcesController(fixture.resources, { display, notify }),
+    controller: new SettingsTabResources(fixture.resources, notify),
   };
 }
 
@@ -373,21 +330,17 @@ function resourceFixture() {
 
 function observedResults<T>() {
   let result: ObservedResult<T> = { value: null, error: null, isFetching: false };
-  const listeners = new Set<() => void>();
+  const listeners = new Set<(value: ObservedResult<T>) => void>();
   return {
     snapshot: () => result,
-    observe(changed: () => void) {
-      let current = result;
-      const update = () => {
-        current = result;
-        changed();
-      };
-      listeners.add(update);
-      return { read: () => current, close: () => listeners.delete(update) };
+    observe(changed: (value: ObservedResult<T>) => void) {
+      listeners.add(changed);
+      changed(result);
+      return () => listeners.delete(changed);
     },
     emit(value: T | null, state: Partial<Omit<ObservedResult<T>, "value">> = {}) {
       result = { value, error: null, isFetching: false, ...state };
-      for (const listener of listeners) listener();
+      for (const listener of listeners) listener(result);
     },
   };
 }

@@ -1,6 +1,6 @@
 import type { BeginThreadReplacement } from "../../../domain/threads/catalog";
 import type { Thread } from "../../../domain/threads/model";
-import type { ObservedPaginatedResultListener, ResultObservation } from "../../../shared/async/observed-result";
+import type { ObservedPaginatedResultListener, ResultListener } from "../../../shared/async/observed-result";
 
 type ActiveThreadListObserver = ObservedPaginatedResultListener<readonly Thread[]>;
 
@@ -16,14 +16,14 @@ export interface ThreadCatalogPaginatedActiveReader {
 }
 
 export interface ThreadCatalogSearchReader {
-  watchActiveThreadSearch(changed: () => void): ResultObservation<readonly Thread[]>;
+  watchActiveThreadSearch(changed: ResultListener<readonly Thread[]>): () => void;
   fetchActiveThreadSearch(): Promise<readonly Thread[]>;
 }
 
 export interface ThreadCatalogArchivedReader {
   archivedThreadsSnapshot(): readonly Thread[] | null;
   refreshArchivedThreads(): Promise<readonly Thread[]>;
-  watchArchivedThreads(changed: () => void): ResultObservation<readonly Thread[]>;
+  watchArchivedThreads(changed: ResultListener<readonly Thread[]>): () => void;
 }
 
 export interface ThreadCatalogPublication {

@@ -8,9 +8,10 @@ import type { HookItem, ModelMetadata, ReasoningEffort } from "../../src/domain/
 import type { Thread } from "../../src/domain/threads/model";
 import { createThreadMutationAdapter } from "../../src/features/threads/app-server/workflow-adapters";
 import { createThreadMutationCommands } from "../../src/features/threads/workflows/thread-mutation-commands";
-import type { SettingsResources } from "../../src/settings/application/resources-controller";
+import type { SettingsResources } from "../../src/settings/application/resources";
 import type { SettingsTabHost } from "../../src/settings/host/contracts";
 import { type CodexPanelSettings, DEFAULT_SETTINGS } from "../../src/settings/preferences";
+import type { ResultListener } from "../../src/shared/async/observed-result";
 import { panelThreadFixture } from "../support/panel-thread";
 
 type ContextClientOperation = (
@@ -202,7 +203,7 @@ export function settingsTabHost(options: SettingsTabHostOptions = {}): SettingsT
     if (initial !== null) scope.client.setQueryData(options.queryKey, initial);
     return {
       snapshot: () => scope.client.getQueryData<T>(options.queryKey) ?? null,
-      watch: (changed: () => void) => scope.watchResult(options, (value) => value, changed),
+      watch: (changed: ResultListener<T>) => scope.watchResult(options, (value) => value, changed),
       fetch: (queryFn = load) => scope.client.fetchQuery({ ...options, queryFn }),
     };
   }
