@@ -36,6 +36,7 @@ async function generateAppServerTypes(check) {
     const stagedRelativeDir = path.relative(cwd, stagedDir);
     run("codex", [...policy.generationArguments, "--out", stagedRelativeDir], cwd);
     const stagedFiles = await listFiles(stagedDir);
+    if (!stagedFiles.some((file) => file.endsWith(".ts"))) throw new Error("Codex CLI generated no TypeScript bindings.");
     await normalizeGeneratedTypes(stagedDir, stagedFiles);
     if (check) {
       const differences = await compareGeneratedTrees(generatedDir, stagedDir, stagedFiles);
