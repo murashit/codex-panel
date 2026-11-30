@@ -28,6 +28,12 @@ Translate app-server payloads at the boundary into Panel-owned concepts suitable
 
 Share domain vocabulary only when multiple boundaries genuinely use the same contract.
 
+## State transitions
+
+Use XState for Panel-owned workflows whose current phase determines which events can start, cancel, or complete an operation. Give each independent lifetime one owner. The selection rewrite actor owns generation until preview, failure, or dismissal. Thread editors have separate actors because editing and saving different rows can overlap. A connection owns its thread subscriptions across panel lifetimes.
+
+Read availability and progress from the owning snapshot. Keep Codex notifications, TanStack Query results, and Obsidian attachment handles with their existing owners. Derive their display state where it is used.
+
 ## UI Ownership
 
 Keep declarative UI composition under one owner and imperative Obsidian integration at the boundary.
