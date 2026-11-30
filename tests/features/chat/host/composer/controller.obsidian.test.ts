@@ -299,13 +299,11 @@ describe("ChatComposerController", () => {
     const { controller, parent } = composerControllerFixture({ sessionActor });
 
     renderComposerController(parent, controller, sessionActor);
-    const props = controller.renderState(selectChatPanelComposer(sessionActor.getSnapshot(), emptySharedResources), { submit: vi.fn() });
     setTextAreaValue(composer(parent), "/");
     composer(parent).setSelectionRange(1, 1);
     composer(parent).dispatchEvent(new Event("input", { bubbles: true }));
 
-    expect(props.submissionDisabled).toBe(false);
-    expect(props.directInputDisabled).toBe(true);
+    expect(composer(parent).readOnly).toBe(true);
     expect(sessionActor.getSnapshot().context.composer.suggestions).toEqual([]);
   });
 
@@ -509,6 +507,11 @@ describe("ChatComposerController", () => {
     });
     renderShell();
     composer(parent).dispatchEvent(transferEvent("paste", "clipboardData", [new File(["image"], "diagram.png", { type: "image/png" })]));
+    const textarea = composer(parent);
+    setTextAreaValue(textarea, "");
+    textarea.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+    expect(submit).toHaveBeenCalledOnce();
+    submit.mockClear();
     controller.input.setDraft("");
 
     const sendButton = parent.querySelector<HTMLButtonElement>(".codex-panel__send");

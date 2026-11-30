@@ -336,7 +336,7 @@ describe("chat panel projection integration", () => {
       ["Set goal...", true],
     ]);
     const composer = selectChatPanelComposer(state, emptyComposerShared);
-    expect(composer.submissionBlockedByPanelPolicy).toBe(false);
+    expect(composer.inputReadOnly).toBe(false);
     expect(composer.runtimeSettingsDisabled).toBe(false);
     unmountUiRoot(parent);
   });
@@ -637,7 +637,7 @@ describe("chat panel projection integration", () => {
     let activeState = sessionFixture({ activeThread: { id: "thread" } });
     const shared = emptyComposerShared;
     activeState = withSessionPatch(activeState, { activeThread: { canAcceptDirectInput: false } });
-    expect(selectChatPanelComposer(activeState, shared).submissionBlockedByPanelPolicy).toBe(true);
+    expect(selectChatPanelComposer(activeState, shared).inputReadOnly).toBe(true);
     expect(composerProjectionFromState(composerProjectionActionsFixture(), activeState, shared).placeholder).toBe(
       "This thread cannot accept messages.",
     );
@@ -651,7 +651,7 @@ describe("chat panel projection integration", () => {
         },
       },
     });
-    expect(selectChatPanelComposer(writableSubagentState, shared).submissionBlockedByPanelPolicy).toBe(false);
+    expect(selectChatPanelComposer(writableSubagentState, shared).inputReadOnly).toBe(false);
     expect(composerProjectionFromState(composerProjectionActionsFixture(), writableSubagentState, shared).placeholder).toBe("Ask Codex...");
   });
 

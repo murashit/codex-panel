@@ -32,6 +32,7 @@ import type { FuzzyMatcher } from "./fuzzy-search";
 import type { ComposerInputSnapshot } from "./input-snapshot";
 import type { NoteCandidateProvider } from "./note-context";
 import { composerContextReferences } from "./prepared-input";
+import { composerPrimaryAction } from "./primary-action";
 import { type ComposerSelection, collapsedComposerSelection } from "./selection";
 import { captureSelectionContext, selectionContextMatches } from "./selection-context";
 import {
@@ -112,7 +113,7 @@ export class ComposerInput {
   }
 
   get editable(): boolean {
-    return !this.state.context.pendingSubmission && activePanelOperationDecision(this.state, "submit").kind !== "blocked";
+    return !composerPrimaryAction(this.state).inputReadOnly;
   }
 
   get draft(): string {
@@ -526,10 +527,6 @@ export class ComposerInput {
 
   transferAttachments(files: readonly File[]): void {
     if (this.editable) this.attachmentTransfers.transfer(files);
-  }
-
-  attachmentSaveBlocksSubmit(canInterrupt: boolean): boolean {
-    return this.attachmentTransfers.blocksSubmission(canInterrupt);
   }
 }
 

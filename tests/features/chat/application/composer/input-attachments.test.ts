@@ -33,12 +33,12 @@ describe("ComposerInput attachment lifetime", () => {
     sessionActor.send({ type: "connection.scoped-cleared" });
     expect(input.draft).toBe("keep selected text");
     expect(view.setSelection).toHaveBeenLastCalledWith({ value: "keep selected text", start: 13, end: 13, direction: "none" });
-    expect(input.attachmentSaveBlocksSubmit(false)).toBe(false);
+    expect(sessionActor.getSnapshot().context.composer.attachmentSavePending).toBe(false);
     saved.reject(new Error("Old save failed"));
     await saved.promise.catch(() => undefined);
     expect(onAttachmentError).not.toHaveBeenCalled();
     expect(input.draft).toBe("keep selected text");
-    expect(input.attachmentSaveBlocksSubmit(false)).toBe(false);
+    expect(sessionActor.getSnapshot().context.composer.attachmentSavePending).toBe(false);
   });
 
   it.each(["created", "adopted"] as const)("keeps next-draft attachments across a %s conversation", async (transition) => {
@@ -51,7 +51,7 @@ describe("ComposerInput attachment lifetime", () => {
     input.transferAttachments([new File(["image"], "first.png", { type: "image/png" })]);
     if (transition === "adopted") claim?.adoptPanelTarget("created");
     resumeComposerThread(sessionActor, "created", transition === "created");
-    expect(input.attachmentSaveBlocksSubmit(false)).toBe(true);
+    expect(sessionActor.getSnapshot().context.composer.attachmentSavePending).toBe(true);
     saved.resolve(attachmentSaveResult([attachmentFixture("first")]));
     await saved.promise;
     await vi.waitFor(() => expect(sessionActor.getSnapshot().context.composer.attachmentSavePending).toBe(false));
@@ -84,7 +84,7 @@ describe("ComposerInput attachment lifetime", () => {
   });
 
   it.each(["saved", "failed"])("keeps surrounding wikilinks and text after a placeholder is damaged (%s)", async (outcome) => {
-    const { input, edit, saved } = pendingAttachmentFixture();
+    const { input, sessionActor, edit, saved } = pendingAttachmentFixture();
     input.setDraft("[[Keep]] user text");
     input.transferAttachments([new File(["file"], "diagram.png")]);
     const edited = input.draft.replace("[Saving", "Saving");
@@ -93,7 +93,7 @@ describe("ComposerInput attachment lifetime", () => {
     else saved.reject(new Error("Write failed"));
     await saved.promise.catch(() => undefined);
     expect(input.draft).toBe(edited);
-    expect(input.attachmentSaveBlocksSubmit(false)).toBe(false);
+    expect(sessionActor.getSnapshot().context.composer.attachmentSavePending).toBe(false);
   });
 
   it("keeps the first save visible when dropping another file onto its pending link", async () => {
@@ -200,7 +200,7 @@ describe("ComposerInput attachment lifetime", () => {
     } else earlier.reject(new Error("Could not create attachment folder"));
     await earlier.promise.catch(() => undefined);
     expect(onAttachmentError).not.toHaveBeenCalled();
-    expect(input.attachmentSaveBlocksSubmit(false)).toBe(true);
+    expect(sessionActor.getSnapshot().context.composer.attachmentSavePending).toBe(true);
     current.resolve(attachmentSaveResult([attachmentFixture("current")]));
     await vi.waitFor(() => expect(input.captureInputSnapshot().attachments).toEqual([attachmentFixture("current")]));
     expect(input.draft).toBe("Current draft\n![[Codex Attachments/current.png]]");
@@ -277,14 +277,14 @@ describe("ComposerInput attachment lifetime", () => {
     view.setSelection.mockClear();
     edit("Keep this edited draft");
     expect(view.setSelection).not.toHaveBeenCalled();
-    expect(input.attachmentSaveBlocksSubmit(false)).toBe(false);
+    expect(sessionActor.getSnapshot().context.composer.attachmentSavePending).toBe(false);
     if (outcome === "restored") edit(pendingDraft);
     select(5);
     if (target === "adopted") {
       claim?.adoptPanelTarget("second");
       resumeComposerThread(sessionActor, "second");
     }
-    expect(input.attachmentSaveBlocksSubmit(false)).toBe(outcome === "restored");
+    expect(sessionActor.getSnapshot().context.composer.attachmentSavePending).toBe(outcome === "restored");
     expect(view.selection().start).toBe(5);
     if (outcome !== "failed") saved.resolve(attachmentSaveResult([attachmentFixture("diagram")]));
     else saved.reject(new Error("Attachment save failed."));
@@ -292,7 +292,7 @@ describe("ComposerInput attachment lifetime", () => {
 
     expect(input.draft).toBe(outcome === "restored" ? "Keep this draft\n![[Codex Attachments/diagram.png]]" : "Keep this edited draft");
     expect(input.captureInputSnapshot().attachments).toEqual(outcome === "restored" ? [attachmentFixture("diagram")] : []);
-    expect(input.attachmentSaveBlocksSubmit(false)).toBe(false);
+    expect(sessionActor.getSnapshot().context.composer.attachmentSavePending).toBe(false);
     expect(view.selection().start).toBe(5);
     expect(onAttachmentError.mock.calls).toEqual(outcome === "failed" ? [["Attachment save failed."]] : []);
     claim?.settle("accepted");

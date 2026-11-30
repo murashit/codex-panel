@@ -1,10 +1,9 @@
 import { errorMessage } from "../../../../domain/text/error-message";
-import { ordinaryComposerAction } from "../../domain/composer/action";
 import type { ComposerInputSnapshot } from "../composer/input-snapshot";
 import type { NoteCandidateProvider } from "../composer/note-context";
 import { prepareComposerInput } from "../composer/prepared-input";
+import { composerPrimaryAction } from "../composer/primary-action";
 import type { LocalIdSource } from "../local-id-source";
-import { activePanelOperationDecision } from "../panel-operation-policy";
 import { parseSlashCommand, parseWebCommandArgs } from "../slash-commands/arguments";
 import { type SlashCommandName, slashCommandRequiresConnection, slashCommandRequiresRestoredThread } from "../slash-commands/catalog";
 import type { SlashCommandExecutionResult } from "../slash-commands/execution-contracts";
@@ -53,17 +52,16 @@ export interface ComposerSubmitCommandHost {
 }
 
 export async function submitComposer(host: ComposerSubmitCommandHost): Promise<void> {
-  const pendingSubmission = host.sessionActor.getSnapshot().context.pendingSubmission;
-  if (pendingSubmission) {
-    if (pendingSubmission.matches("cancellable")) {
-      rollbackPendingWebSubmission(host, pendingSubmission.context.id);
-    }
+  const state = host.sessionActor.getSnapshot();
+  const draft = host.composer.draft.trim();
+  const initial = composerPrimaryAction(state, draft);
+  if (initial.action === "cancel-web" && state.context.pendingSubmission) {
+    rollbackPendingWebSubmission(host, state.context.pendingSubmission.context.id);
     return;
   }
-  if (host.sessionActor.getSnapshot().context.inputClaim) return;
-  const panelTarget = capturePanelTargetLease(host.sessionActor.getSnapshot());
-  const originalDraft = host.composer.draft;
-  const draft = originalDraft.trim();
+  // Resume can reveal a different direct-input policy for this thread.
+  if (initial.actionDisabled && !initial.blockedMessage) return;
+  const panelTarget = capturePanelTargetLease(state);
   const slashCommand = parseSlashCommand(draft);
   const submissionClaim = draft.length > 0 ? await host.composer.claimSubmission() : null;
   if (draft.length > 0 && !submissionClaim) return;
@@ -77,18 +75,13 @@ export async function submitComposer(host: ComposerSubmitCommandHost): Promise<v
     if (submissionClaim ? !submissionClaim.isCurrent() : !panelTargetLeaseIsCurrent(host.sessionActor.getSnapshot(), panelTarget)) return;
     const snapshot = host.sessionActor.getSnapshot();
     if (snapshot.context.pendingSubmission) return;
-    const operationDecision = activePanelOperationDecision(snapshot, "submit");
-    const action = ordinaryComposerAction({
-      canInterrupt: snapshot.matches({ active: "running" }),
-      hasDraft: draft.length > 0,
-      directInputBlocked: operationDecision.kind === "blocked",
-    });
-    if (action === "interrupt") {
-      await interruptTurn(host, panelTarget);
+    const decision = composerPrimaryAction(snapshot, draft, submissionClaim !== null);
+    if (decision.actionDisabled) {
+      if (decision.blockedMessage) host.status.addSystemMessage(decision.blockedMessage);
       return;
     }
-    if (operationDecision.kind === "blocked") {
-      host.status.addSystemMessage(operationDecision.message);
+    if (decision.action === "interrupt") {
+      await interruptTurn(host, panelTarget);
       return;
     }
     await sendMessage(host, draft, submissionClaim, slashCommand);

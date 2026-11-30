@@ -1,9 +1,9 @@
 import { isComposerSendKey, type SendShortcut } from "../../../../domain/input/send-shortcut";
 import { ComposerInput, type ComposerInputOptions } from "../../application/composer/input";
+import { composerPrimaryAction } from "../../application/composer/primary-action";
 import type { ComposerSelection } from "../../application/composer/selection";
 import { composerSuggestionNavigationDirection } from "../../application/composer/suggestion";
 import type { ChatSessionSnapshot } from "../../application/state/model";
-import { ordinaryComposerAction } from "../../domain/composer/action";
 import type { ComposerCallbacks, ComposerPendingSelection, ComposerShellProps } from "../../ui/composer/composer";
 import { type ComposerBoundaryScrollAction, composerBoundaryScrollActionFromElement } from "../thread-stream/composer-scroll";
 import { composerFilesFromTransfer, composerTransferHasFiles } from "./file-transfers.dom";
@@ -65,23 +65,16 @@ export class ChatComposerController {
           : undefined,
       viewId: this.options.viewId,
       draft: model.draft,
-      busy: model.turnBusy,
-      action: ordinaryComposerAction({
-        canInterrupt: model.canInterrupt,
-        hasDraft: model.draft.trim().length > 0,
-        directInputBlocked: model.submissionBlockedByPanelPolicy,
-      }),
-      submissionDisabled: model.webSubmissionPending,
-      directInputDisabled: model.submissionBlockedByPanelPolicy,
+      action: model.action,
+      actionDisabled: model.actionDisabled,
+      inputReadOnly: model.inputReadOnly,
       runtimeControlsDisabled: model.runtimeSettingsDisabled,
-      sendDisabled: model.attachmentSavePending,
-      webSubmissionCancellable: model.webSubmissionCancellable,
       normalPlaceholder: projection.placeholder,
       suggestions: model.suggestions,
       selectedSuggestionIndex: model.selectedSuggestionIndex,
       pendingSelection: this.pendingSelection,
       onPendingSelectionApplied: this.clearPendingSelection,
-      callbacks: this.composerCallbacks(actions, model),
+      callbacks: this.composerCallbacks(actions),
       meta: projection.meta,
       onComposer: this.setComposerElement,
     };
@@ -150,14 +143,9 @@ export class ChatComposerController {
     this.pendingSelection = null;
   };
 
-  private composerCallbacks(actions: ChatPanelComposerActions, model: ChatPanelComposerModel): ComposerCallbacks {
+  private composerCallbacks(actions: ChatPanelComposerActions): ComposerCallbacks {
     const sendOrInterrupt = () => {
-      if (this.state.context.pendingSubmission?.matches("cancellable")) {
-        actions.submit();
-        return;
-      }
-      if (this.state.context.pendingSubmission || this.input.attachmentSaveBlocksSubmit(model.canInterrupt)) return;
-      if (this.input.editable || model.canInterrupt) actions.submit();
+      if (!composerPrimaryAction(this.state, this.input.draft).actionDisabled) actions.submit();
     };
     const transferAttachments = (event: Event, transfer: DataTransfer | null) => {
       if (!this.input.editable) return;

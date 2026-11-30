@@ -201,7 +201,7 @@ describe("ComposerShell decisions", () => {
       draft: "/mo",
       suggestions: [{ display: "model", detail: "", replacement: "/model", start: 0 }],
       callbacks,
-      directInputDisabled: true,
+      inputReadOnly: true,
     });
     expect(composer.readOnly).toBe(true);
     expect(parent.querySelector('[role="option"]')).toBeNull();
@@ -345,7 +345,7 @@ describe("ComposerShell decisions", () => {
   it("renders the supplied interrupt and steer actions", () => {
     const parent = document.createElement("div");
     const callbacks = composerCallbacks();
-    const { composer } = mountComposerShell(parent, { busy: true, action: "interrupt", callbacks });
+    const { composer } = mountComposerShell(parent, { action: "interrupt", callbacks });
     let sendButton = parent.querySelector<HTMLButtonElement>(".codex-panel__send");
 
     expect(sendButton?.getAttribute("aria-label")).toBe("Interrupt");
@@ -354,7 +354,7 @@ describe("ComposerShell decisions", () => {
     expect(sendButton?.classList.contains("is-steer")).toBe(false);
     expect(sendButton?.dataset["icon"]).toBe("square");
 
-    mountComposerShell(parent, { draft: "adjust course", busy: true, action: "steer", callbacks });
+    mountComposerShell(parent, { draft: "adjust course", action: "steer", callbacks });
     sendButton = parent.querySelector<HTMLButtonElement>(".codex-panel__send");
     expect(sendButton?.getAttribute("aria-label")).toBe("Steer");
     expect(composer.getAttribute("placeholder")).toBe("Steer the current turn...");
@@ -366,7 +366,7 @@ describe("ComposerShell decisions", () => {
   it("disables steering while a send-only attachment barrier is active", () => {
     const parent = document.createElement("div");
     const callbacks = composerCallbacks();
-    mountComposerShell(parent, { draft: "steer later", busy: true, action: "steer", callbacks, sendDisabled: true });
+    mountComposerShell(parent, { draft: "steer later", action: "steer", callbacks, actionDisabled: true });
     const sendButton = parent.querySelector<HTMLButtonElement>(".codex-panel__send");
     expect(sendButton?.getAttribute("aria-label")).toBe("Steer");
     expect(sendButton?.disabled).toBe(true);
