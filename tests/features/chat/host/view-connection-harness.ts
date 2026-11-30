@@ -24,7 +24,6 @@ import { panelThreadFixture } from "../../../support/panel-thread";
 import { threadGoalFixture } from "../../../support/thread-goal";
 import { observeNoThreadActivity, threadMutationCommandsMock } from "../../../support/thread-mutations";
 import { threadTitlePortFixture, toolInventoryQueriesFixture, workspacePanelsFixture } from "../support/host-contracts";
-import { chatPanelSettingsAccess } from "../support/settings";
 
 export interface TestCodexChatHost extends CodexChatHost {
   readonly settingsSource: CodexPanelSettings;
@@ -453,7 +452,7 @@ export function chatHost(overrides: ChatHostFixtureOverrides = {}): TestCodexCha
     threadTitlePort: threadTitlePortFixture(),
     threadAutoTitleWork: { submit: vi.fn() },
     runtimeSettingsCommitQueue: createKeyedOperationCoordinator(),
-    settings: chatPanelSettingsAccess(settings),
+    settings: () => settings,
     workspace: workspacePanelsFixture({
       openThreadInNewView: overrides.openThreadInNewView ?? vi.fn(),
       openThreadInAvailableView: overrides.openThreadInAvailableView ?? vi.fn(),

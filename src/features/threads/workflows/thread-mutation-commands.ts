@@ -7,8 +7,7 @@ import type { ArchiveThreadResult, ThreadMutationPort } from "./ports";
 export interface ThreadMutationCommandsHost {
   port: ThreadMutationPort;
   archiveExport: {
-    settings(): ArchiveExportSettings;
-    enabled(): boolean;
+    settings(): ArchiveExportSettings & { readonly archiveExportEnabled: boolean };
     vaultPath: string;
     vaultConfigDir: string;
   };
@@ -55,7 +54,7 @@ export function createThreadMutationCommands(
       archivingThreadIds.add(threadId);
       queueMicrotask(host.archiveActivityChanged);
       try {
-        const saveMarkdown = options.saveMarkdown ?? host.archiveExport.enabled();
+        const saveMarkdown = options.saveMarkdown ?? host.archiveExport.settings().archiveExportEnabled;
         const result = await host.port.archiveThread(threadId, {
           canArchive,
           prepare: saveMarkdown ? (thread) => saveArchiveMarkdown(host, thread) : undefined,

@@ -10,11 +10,10 @@ import {
   restoreArchivedThread,
   setThreadPinned,
 } from "../../../app-server/services/threads";
-import type { ReasoningEffort } from "../../../domain/runtime/catalog";
 import { errorMessage } from "../../../domain/text/error-message";
 import { type ThreadTitleContext, threadTitleContextFromTurnTranscriptSummary } from "../../../domain/threads/title";
 import type { ThreadMutationPort, ThreadTitlePort } from "../workflows/ports";
-import { generateThreadTitleWithCodex } from "./thread-title-generation";
+import { generateThreadTitleWithCodex, type ThreadTitleRuntimeSettings } from "./thread-title-generation";
 
 export function createThreadMutationAdapter(clientAccess: AppServerClientAccess): ThreadMutationPort {
   return {
@@ -41,23 +40,13 @@ export function createThreadTitleAdapter(options: {
   clientAccess: AppServerClientAccess;
   codexPath: string;
   vaultPath: string;
-  threadNamingModel(): string | null;
-  threadNamingEffort(): ReasoningEffort | null;
+  settings: () => ThreadTitleRuntimeSettings;
   runner: EphemeralStructuredTurnRunner;
 }): ThreadTitlePort {
   return {
     persistedContext: (threadId) => options.clientAccess.withClient((client) => readPersistedTitleContext(client, threadId)),
     generateTitle: (context, signal) =>
-      generateThreadTitleWithCodex(
-        options.codexPath,
-        options.vaultPath,
-        context,
-        {
-          threadNamingModel: options.threadNamingModel(),
-          threadNamingEffort: options.threadNamingEffort(),
-        },
-        { runner: options.runner, signal },
-      ),
+      generateThreadTitleWithCodex(options.codexPath, options.vaultPath, context, options.settings(), { runner: options.runner, signal }),
   };
 }
 

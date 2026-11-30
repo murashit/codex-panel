@@ -1,5 +1,4 @@
 import type { App, Component, EventRef } from "obsidian";
-import type { SendShortcut } from "../../../domain/input/send-shortcut";
 import type { ModelMetadata } from "../../../domain/runtime/catalog";
 import type { MetadataResourceDiagnostics } from "../../../domain/runtime/diagnostics";
 import type {
@@ -11,6 +10,7 @@ import type { McpServerRegistration, ToolInventorySnapshot } from "../../../doma
 import type { ObserveThreadListActivity, PanelThreadActivity } from "../../../domain/threads/activity";
 import type { ThreadFactSink } from "../../../domain/threads/facts";
 import type { ThreadGoal } from "../../../domain/threads/goal";
+import type { CodexPanelSettings } from "../../../settings/preferences";
 import type { KeyedOperationCoordinator } from "../../../shared/async/keyed-operation-coordinator";
 import type { ThreadCatalogPaginatedActiveReader, ThreadCatalogPublication } from "../../threads/catalog/thread-catalog";
 import type { ThreadTitlePort } from "../../threads/workflows/ports";
@@ -24,7 +24,18 @@ import type { ChatSessionConnectionAccess } from "./session/connection";
 
 export interface CodexChatHost extends ChatSessionConnectionAccess {
   readonly observeThreadListActivity: ObserveThreadListActivity;
-  readonly settings: ChatPanelSettingsAccess;
+  readonly settings: () => Readonly<
+    Pick<
+      CodexPanelSettings,
+      | "referenceActiveNoteOnSend"
+      | "attachmentFolder"
+      | "archiveExportEnabled"
+      | "scrollThreadFromComposerEdges"
+      | "sendShortcut"
+      | "showToolbar"
+      | "newConversationsEphemeral"
+    >
+  >;
   readonly workspace: WorkspacePanels;
   readonly appServerQueries: ChatAppServerQueries;
   readonly toolInventoryQueries: ChatToolInventoryQueries;
@@ -35,16 +46,6 @@ export interface CodexChatHost extends ChatSessionConnectionAccess {
   readonly threadTitlePort: ThreadTitlePort;
   readonly threadAutoTitleWork: Pick<ThreadAutoTitleWork, "submit">;
   readonly runtimeSettingsCommitQueue: KeyedOperationCoordinator<string>;
-}
-
-export interface ChatPanelSettingsAccess {
-  referenceActiveNoteOnSend(): boolean;
-  attachmentFolder(): string;
-  archiveExportEnabled(): boolean;
-  scrollThreadFromComposerEdges(): boolean;
-  sendShortcut(): SendShortcut;
-  showToolbar(): boolean;
-  newConversationsEphemeral(): boolean;
 }
 
 export interface RuntimePanelOperations {
