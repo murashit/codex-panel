@@ -23,21 +23,7 @@ export interface PendingApprovalViewModel {
   }[];
 }
 
-interface PendingMcpElicitationFieldViewModelBase {
-  id: string;
-  title: string;
-  description: string | null;
-  required: boolean;
-  validationMessage: string;
-}
-
-export type PendingMcpElicitationFieldViewModel = PendingMcpElicitationFieldViewModelBase &
-  (
-    | Pick<Extract<PendingMcpElicitationField, { type: "single-select" }>, "type" | "value" | "options">
-    | Pick<Extract<PendingMcpElicitationField, { type: "multi-select" }>, "type" | "value" | "options">
-    | { type: "boolean"; value: boolean }
-    | { type: "string" | "number" | "integer"; value: string }
-  );
+export type PendingMcpElicitationFieldViewModel = PendingMcpElicitationField & { validationMessage: string };
 
 interface PendingMcpElicitationViewModelBase {
   requestId: PendingRequestId;
