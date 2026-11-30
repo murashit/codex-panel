@@ -1,3 +1,4 @@
+import { type ActorRefFrom, createActor, fromPromise, toPromise } from "xstate";
 import {
   findModelMetadataByIdOrName,
   type HookCatalog,
@@ -11,7 +12,7 @@ import { errorMessage } from "../../domain/text/error-message";
 import type { Thread } from "../../domain/threads/model";
 import type { ThreadCatalogArchivedReader } from "../../features/threads/catalog/thread-catalog";
 import type { ThreadMutationCommands } from "../../features/threads/workflows/thread-mutation-commands";
-import type { ObservedResult, ResultObservation } from "../../shared/async/observed-result";
+import type { ResultObservation } from "../../shared/async/observed-result";
 import { OwnerLifetime } from "../../shared/async/owner-lifetime";
 
 interface SettingsResourcesControllerCallbacks {
@@ -29,21 +30,19 @@ interface SettingsResourcesSnapshot {
   modelsLifecycle: SettingsResourceLifecycleState;
 }
 
+type MutationScope = "hooks" | "archivedThreads";
+const mutation = fromPromise<unknown, () => Promise<unknown>>(({ input }) => input());
+const resourceLabels = { hooks: "hooks", archivedThreads: "archived threads", models: "models" } as const;
 export class SettingsResourcesController {
   private readonly lifetime = new OwnerLifetime();
   private autoLoadStarted = false;
 
   private observations: ReturnType<typeof watchSettingsResources> | null = null;
-  private archivedThreadsOperation = false;
-  private hooksOperation = false;
-  private resources: SettingsResources;
-
+  private readonly mutations = new Map<MutationScope, ActorRefFrom<typeof mutation>>();
   constructor(
-    resources: SettingsResources,
+    private resources: SettingsResources,
     private readonly callbacks: SettingsResourcesControllerCallbacks,
-  ) {
-    this.resources = resources;
-  }
+  ) {}
 
   activate(): void {
     if (this.observations && this.lifetime.isActive()) return;
@@ -51,7 +50,7 @@ export class SettingsResourcesController {
     const resources = this.resources;
     this.observations = null;
     this.observations = watchSettingsResources(resources, () => {
-      if (this.observations && this.resourcesAreCurrent(resources) && this.lifetime.isActive()) this.callbacks.display();
+      if (this.observations && this.resources === resources && this.lifetime.isActive()) this.callbacks.display();
     });
     this.callbacks.display();
   }
@@ -62,8 +61,8 @@ export class SettingsResourcesController {
     this.resources = next;
     this.autoLoadStarted = false;
     this.observations = null;
-    this.hooksOperation = false;
-    this.archivedThreadsOperation = false;
+    for (const actor of this.mutations.values()) actor.stop();
+    this.mutations.clear();
     if (this.lifetime.isActive()) this.activate();
   }
 
@@ -83,78 +82,54 @@ export class SettingsResourcesController {
     if (!this.lifetime.isCurrent(lifetime)) return;
     this.autoLoadStarted = true;
     let failureNotified = false;
-    const notifyFailure = (): void => {
-      if (failureNotified) return;
-      failureNotified = true;
-      this.callbacks.notify("Could not refresh all Codex details.");
+    const resources = this.resources;
+    const refresh = async (load: () => Promise<unknown>, scope?: MutationScope) => {
+      if (scope && this.mutations.has(scope)) return;
+      try {
+        await load();
+      } catch {
+        if (failureNotified || !this.lifetime.isCurrent(lifetime) || this.resources !== resources) return;
+        failureNotified = true;
+        this.callbacks.notify("Could not refresh all Codex details.");
+      }
     };
     await Promise.all([
-      this.refreshObservedResource(
-        (resources) => (options.forceModels === false ? resources.queries.fetchModels() : resources.queries.refreshModels()),
-        false,
-        notifyFailure,
-      ),
-      this.refreshObservedResource((resources) => resources.queries.refreshHooks(), this.hooksOperation, notifyFailure),
-      this.refreshObservedResource(
-        (resources) => resources.threadCatalog.refreshArchivedThreads(),
-        this.archivedThreadsOperation,
-        notifyFailure,
-      ),
+      refresh(() => (options.forceModels === false ? resources.queries.fetchModels() : resources.queries.refreshModels())),
+      refresh(() => resources.queries.refreshHooks(), "hooks"),
+      refresh(() => resources.threadCatalog.refreshArchivedThreads(), "archivedThreads"),
     ]);
   }
 
   canRefresh(): boolean {
     return (
-      this.modelsLifecycle().kind !== "loading" ||
-      this.hooksLifecycle().kind !== "loading" ||
-      this.archivedThreadsLifecycle().kind !== "loading"
+      this.lifecycle("models").kind !== "loading" ||
+      this.lifecycle("hooks").kind !== "loading" ||
+      this.lifecycle("archivedThreads").kind !== "loading"
     );
   }
 
   snapshot(): SettingsResourcesSnapshot {
     return {
       archivedThreads: this.observations?.archivedThreads.read().value ?? null,
-      archivedThreadsLifecycle: this.archivedThreadsLifecycle(),
+      archivedThreadsLifecycle: this.lifecycle("archivedThreads"),
       hookCatalog: this.observations?.hooks.read().value ?? null,
-      hooksLifecycle: this.hooksLifecycle(),
-      modelsLifecycle: this.modelsLifecycle(),
+      hooksLifecycle: this.lifecycle("hooks"),
+      modelsLifecycle: this.lifecycle("models"),
     };
   }
 
-  async trustHook(hook: HookItem): Promise<void> {
-    if (this.hooksLifecycle().kind === "loading") return;
-    await this.runOperation("hooksOperation", {
-      failureError: (error) => `Could not trust hook: ${errorMessage(error)}`,
-      operation: (resources) => resources.queries.trustHook(hook),
-    });
+  trustHook(hook: HookItem) {
+    return this.runOperation("hooks", "trust hook", (r) => r.queries.trustHook(hook));
   }
-
-  async setHookEnabled(hook: HookItem, enabled: boolean): Promise<void> {
-    if (this.hooksLifecycle().kind === "loading") return;
-    await this.runOperation("hooksOperation", {
-      failureError: (error) => `Could not update hook: ${errorMessage(error)}`,
-      operation: (resources) => resources.queries.setHookEnabled(hook, enabled),
-    });
+  setHookEnabled(hook: HookItem, enabled: boolean) {
+    return this.runOperation("hooks", "update hook", (r) => r.queries.setHookEnabled(hook, enabled));
   }
-
-  async restoreArchivedThread(threadId: string): Promise<void> {
-    if (!this.lifetime.isActive() || this.archivedThreadsLifecycle().kind === "loading") return;
-    await this.runOperation("archivedThreadsOperation", {
-      failureError: (error) => `Could not restore archived thread: ${errorMessage(error)}`,
-      operation: async (resources) => {
-        await resources.threadMutations.restoreThread(threadId);
-      },
-    });
+  restoreArchivedThread(threadId: string) {
+    return this.runOperation("archivedThreads", "restore archived thread", (r) => r.threadMutations.restoreThread(threadId));
   }
-
-  async deleteArchivedThread(threadId: string): Promise<void> {
-    if (!this.lifetime.isActive() || this.archivedThreadsLifecycle().kind === "loading") return;
-    await this.runOperation("archivedThreadsOperation", {
-      failureError: (error) => `Could not delete archived thread: ${errorMessage(error)}`,
-      operation: (resources) => resources.threadMutations.deleteThread(threadId),
-    });
+  deleteArchivedThread(threadId: string) {
+    return this.runOperation("archivedThreads", "delete archived thread", (r) => r.threadMutations.deleteThread(threadId));
   }
-
   modelMetadata(): ModelMetadata[] {
     return sortedModelMetadata(this.observations?.models.read().value ?? []);
   }
@@ -168,60 +143,33 @@ export class SettingsResourcesController {
     return !effort || this.effortOptions(modelIdOrName).includes(effort);
   }
 
-  private async runOperation(
-    stateKey: "hooksOperation" | "archivedThreadsOperation",
-    options: {
-      failureError: (error: unknown) => string;
-      operation: (resources: SettingsResources) => Promise<void>;
-    },
-  ): Promise<void> {
+  private async runOperation(scope: MutationScope, label: string, write: (r: SettingsResources) => Promise<unknown>) {
+    if (scope === "archivedThreads" && !this.lifetime.isActive()) return;
+    if (this.observations?.[scope].read().isFetching || this.mutations.has(scope)) return;
     const resources = this.resources;
-    this[stateKey] = true;
+    const actor = createActor(mutation, { input: () => write(resources) });
+    this.mutations.set(scope, actor);
+    const done = toPromise(actor);
+    actor.start();
     this.callbacks.display();
     try {
-      await options.operation(resources);
+      await done;
     } catch (error) {
-      if (!this.resourcesAreCurrent(resources)) return;
-      if (this.lifetime.isActive()) this.callbacks.notify(options.failureError(error));
+      if (this.mutations.get(scope) === actor && this.lifetime.isActive())
+        this.callbacks.notify(`Could not ${label}: ${errorMessage(error)}`);
     } finally {
-      if (this.resourcesAreCurrent(resources)) {
-        this[stateKey] = false;
+      if (this.mutations.get(scope) === actor) {
+        this.mutations.delete(scope);
         if (this.lifetime.isActive()) this.callbacks.display();
       }
     }
   }
-
-  private async refreshObservedResource(
-    load: (resources: SettingsResources) => Promise<unknown>,
-    blockedByOperation: boolean,
-    notifyFailure: () => void,
-  ): Promise<void> {
-    const lifetime = this.lifetime.signal();
-    if (!this.lifetime.isCurrent(lifetime) || blockedByOperation) return;
-    const resources = this.resources;
-    try {
-      await load(resources);
-    } catch {
-      if (this.lifetime.isCurrent(lifetime) && this.resourcesAreCurrent(resources)) notifyFailure();
-    }
-  }
-
-  private archivedThreadsLifecycle(): SettingsResourceLifecycleState {
-    return this.archivedThreadsOperation
-      ? { kind: "loading" }
-      : lifecycleFromObservedResult(this.observations?.archivedThreads.read(), "Could not load archived threads");
-  }
-
-  private hooksLifecycle(): SettingsResourceLifecycleState {
-    return this.hooksOperation ? { kind: "loading" } : lifecycleFromObservedResult(this.observations?.hooks.read(), "Could not load hooks");
-  }
-
-  private modelsLifecycle(): SettingsResourceLifecycleState {
-    return lifecycleFromObservedResult(this.observations?.models.read(), "Could not load models");
-  }
-
-  private resourcesAreCurrent(resources: SettingsResources): boolean {
-    return this.resources === resources;
+  private lifecycle(id: keyof typeof resourceLabels): SettingsResourceLifecycleState {
+    if (id !== "models" && this.mutations.has(id)) return { kind: "loading" };
+    const result = this.observations?.[id].read();
+    if (result?.isFetching) return { kind: "loading" };
+    if (result?.error) return { kind: "failed", error: `Could not load ${resourceLabels[id]}: ${result.error.message}` };
+    return { kind: "idle" };
   }
 
   private unsubscribe(): void {
@@ -237,12 +185,6 @@ function watchSettingsResources(resources: SettingsResources, changed: () => voi
     hooks: resources.queries.watchHooks(changed),
     archivedThreads: resources.threadCatalog.watchArchivedThreads(changed),
   };
-}
-
-function lifecycleFromObservedResult<T>(result: ObservedResult<T> | undefined, label: string): SettingsResourceLifecycleState {
-  if (result?.isFetching) return { kind: "loading" };
-  if (result?.error) return { kind: "failed", error: `${label}: ${result.error.message}` };
-  return { kind: "idle" };
 }
 
 export interface SettingsResources {
