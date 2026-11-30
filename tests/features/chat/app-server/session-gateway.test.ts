@@ -1,16 +1,16 @@
 import { describe, expect, it, vi } from "vitest";
-import type { AppServerClient } from "../../../../../src/app-server/connection/client";
-import { AppServerRpcError } from "../../../../../src/app-server/connection/json-rpc-client";
-import { ThreadSubscriptions } from "../../../../../src/app-server/connection/thread-subscriptions";
-import { createChatSessionAdapters } from "../../../../../src/features/chat/app-server/adapters/session-adapters";
-import { appServerThreadFixture } from "../../../../support/app-server-records";
-import { deferred, waitForAsyncWork } from "../../../../support/async";
+import type { AppServerClient } from "../../../../src/app-server/connection/client";
+import { AppServerRpcError } from "../../../../src/app-server/connection/json-rpc-client";
+import { ThreadSubscriptions } from "../../../../src/app-server/connection/thread-subscriptions";
+import { createChatAppServerGateway } from "../../../../src/features/chat/app-server/session-gateway";
+import { appServerThreadFixture } from "../../../support/app-server-records";
+import { deferred, waitForAsyncWork } from "../../../support/async";
 
-describe("chat session adapters", () => {
+describe("chat app-server gateway", () => {
   it("classifies input preparation failure before dispatch as definitive", async () => {
     const request = vi.fn();
     const client = { request } as unknown as AppServerClient;
-    const adapters = adaptersWithClient(client);
+    const adapters = gatewayWithClient(client);
     const input = Array.from({ length: 9 }, (_, index) => ({
       type: "additionalContext" as const,
       key: `source-${String(index)}`,
@@ -32,7 +32,7 @@ describe("chat session adapters", () => {
         throw error;
       }),
     } as unknown as AppServerClient;
-    const adapters = adaptersWithClient(client);
+    const adapters = gatewayWithClient(client);
 
     await expect(adapters.turn.steerTurn(steerRequest())).resolves.toEqual({ kind: "failed", error });
   });
@@ -55,7 +55,7 @@ describe("chat session adapters", () => {
       }),
     } as unknown as AppServerClient;
     currentClient = client;
-    const adapters = createChatSessionAdapters({
+    const adapters = createChatAppServerGateway({
       vaultPath: "/vault",
       recordThreadSubscription: vi.fn(),
       currentClient: () => currentClient,
@@ -104,7 +104,7 @@ describe("chat session adapters", () => {
         () => [],
         failure,
       );
-      const adapters = createChatSessionAdapters({
+      const adapters = createChatAppServerGateway({
         vaultPath: "/vault",
         currentClient: () => (presented ? original : replacement),
         recordThreadSubscription: (id, client) => subscriptions.record(id, client),
@@ -137,11 +137,11 @@ function adaptersWithSteerError(error: Error) {
   const client = {
     request: vi.fn().mockRejectedValue(error),
   } as unknown as AppServerClient;
-  return adaptersWithClient(client);
+  return gatewayWithClient(client);
 }
 
-function adaptersWithClient(client: AppServerClient) {
-  return createChatSessionAdapters({
+function gatewayWithClient(client: AppServerClient) {
+  return createChatAppServerGateway({
     vaultPath: "/vault",
     recordThreadSubscription: vi.fn(),
     currentClient: () => client,
