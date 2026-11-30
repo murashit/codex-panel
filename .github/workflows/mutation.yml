@@ -22,6 +22,8 @@ jobs:
   mutation:
     runs-on: ubuntu-latest
     timeout-minutes: 150
+    outputs:
+      checkpoint: ${{ steps.checkpoint.outcome == 'success' && steps.checkpoint.outputs.artifact-id || '' }}
     steps:
       - name: Checkout
         timeout-minutes: 2
@@ -56,6 +58,7 @@ jobs:
         timeout-minutes: 3
 
       - name: Run full mutation suite
+        id: suite
         run: node scripts/mutation/run.mjs
         timeout-minutes: 122
 
@@ -65,6 +68,7 @@ jobs:
         timeout-minutes: 1
 
       - name: Upload incremental checkpoint
+        id: checkpoint
         if: always()
         uses: actions/upload-artifact@v7.0.2
         timeout-minutes: 3
@@ -82,4 +86,26 @@ jobs:
           name: mutation-${{ github.sha }}-${{ github.run_id }}-${{ github.run_attempt }}
           path: reports/mutation/
           if-no-files-found: error
-          retention-days: 90
+          retention-days: ${{ steps.suite.outcome == 'success' && 90 || 7 }}
+
+  prune-checkpoints:
+    needs: mutation
+    if: >-
+      ${{ !cancelled() && needs.mutation.outputs.checkpoint != '' &&
+          github.repository == 'murashit/codex-panel' && github.ref == 'refs/heads/main' &&
+          (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      actions: write
+      checks: read
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - name: Verify retained checkpoints and remove older generations
+        run: node scripts/mutation/baseline.mjs --prune
+        env:
+          CHECKPOINT_ID: ${{ needs.mutation.outputs.checkpoint }}
+          GITHUB_TOKEN: ${{ github.token }}
