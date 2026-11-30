@@ -1,6 +1,7 @@
 import type { App } from "obsidian";
 import { sanitizeVaultFilename, splitVaultFilename, vaultRelativeFolderPath } from "../../../../domain/files/vault-write-paths";
 import { errorMessage } from "../../../../domain/text/error-message";
+import { localDate, localTime } from "../../../../domain/text/local-date-time";
 import { DEFAULT_ATTACHMENT_FOLDER } from "../../../../settings/preferences";
 import { createObsidianVaultPathDestination } from "../../../../shared/vault/write-destination.obsidian";
 import { ensureVaultFolder, uniqueVaultPath, withVaultWriteLock } from "../../../../shared/vault/write-operations";
@@ -88,7 +89,7 @@ function attachmentFilename(file: File, now: Date): string {
 
 function generatedAttachmentFilename(file: File, now: Date): string {
   const extension = extensionForMimeType(file.type);
-  return `${GENERATED_ATTACHMENT_PREFIX}-${formatTimestamp(now)}${extension ? `.${extension}` : ""}`;
+  return `${GENERATED_ATTACHMENT_PREFIX}-${localDate(now, "")}-${localTime(now, "HHmmss")}${extension ? `.${extension}` : ""}`;
 }
 
 function isImageFile(file: File, path: string): boolean {
@@ -112,20 +113,4 @@ function attachmentDisplayName(path: string): string {
   const filename = path.split("/").pop() ?? path;
   const { stem } = splitVaultFilename(filename);
   return stem || filename;
-}
-
-function formatTimestamp(date: Date): string {
-  return [
-    String(date.getFullYear()),
-    pad2(date.getMonth() + 1),
-    pad2(date.getDate()),
-    "-",
-    pad2(date.getHours()),
-    pad2(date.getMinutes()),
-    pad2(date.getSeconds()),
-  ].join("");
-}
-
-function pad2(value: number): string {
-  return value.toString().padStart(2, "0");
 }
