@@ -6,7 +6,7 @@ import {
   type RuntimePermissionState,
 } from "../../../../domain/runtime/permissions";
 import type { ApprovalsReviewer, RuntimeConfigSnapshot, ServiceTier } from "../../../../domain/runtime/settings";
-import type { RateLimitSnapshot, ThreadTokenUsage } from "../../../../domain/runtime/usage";
+import type { ThreadTokenUsage } from "../../../../domain/runtime/usage";
 import {
   type ActiveCollaborationMode,
   type CollaborationModeIntent,
@@ -81,13 +81,14 @@ export function confirmRuntimeIntentState(state: ChatRuntimeState, intents: Part
   return { ...state, pending };
 }
 
-export interface RuntimeSnapshot {
+export interface RuntimeSettingsSnapshot extends ChatRuntimeState {
+  runtimeConfig: RuntimeConfigSnapshot | null;
+  availableModels: readonly ModelMetadata[];
+}
+
+export interface ThreadContextSnapshot {
   runtimeConfig: RuntimeConfigSnapshot | null;
   activeThreadId: string | null;
-  active: ActiveThreadRuntimeState;
-  pending: PendingRuntimeIntentState;
   tokenUsage: ThreadTokenUsage | null;
-  rateLimit: RateLimitSnapshot | null;
   hasThreadTurns: boolean;
-  availableModels: readonly ModelMetadata[];
 }

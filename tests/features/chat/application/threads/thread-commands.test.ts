@@ -2,7 +2,7 @@ import type { Mock } from "vitest";
 import { describe, expect, it, vi } from "vitest";
 import type { Thread, ThreadActivationSnapshot } from "../../../../../src/domain/threads/model";
 import type { EffectOutcome } from "../../../../../src/features/chat/application/effect-outcome";
-import { runtimeSnapshotForSession } from "../../../../../src/features/chat/application/runtime/snapshot";
+import { runtimeSettingsForSession } from "../../../../../src/features/chat/application/runtime/snapshot";
 import { createChatSessionActor } from "../../../../../src/features/chat/application/state/actor";
 import { activeThreadId } from "../../../../../src/features/chat/application/state/model";
 import {
@@ -363,8 +363,8 @@ describe("thread management commands", () => {
       approval_policy: "on-request",
       service_tier: "flex",
     });
-    const shared = { runtimeConfigSnapshot: () => config, rateLimitsSnapshot: () => null, modelsSnapshot: () => [] };
-    const snapshot = () => runtimeSnapshotForSession(host.sessionActor.getSnapshot(), shared);
+    const shared = { runtimeConfigSnapshot: () => config, modelsSnapshot: () => [] };
+    const snapshot = () => runtimeSettingsForSession(host.sessionActor.getSnapshot(), shared);
     const source = resolveRuntimeControls(snapshot(), config);
     await createThreadCommands(host).rollbackThread("source");
     const draft = resolveRuntimeControls(snapshot(), config);
@@ -384,7 +384,7 @@ describe("thread management commands", () => {
       withThreadActivation: async (operation) => operation(),
       sessionActor: host.sessionActor,
       effects: { forkSideChat: vi.fn(), forkThread, startThread: vi.fn() },
-      runtimeSnapshotForState: (state) => runtimeSnapshotForSession(state, shared),
+      runtimeSnapshotForState: (state) => runtimeSettingsForSession(state, shared),
       recordStartedThread: vi.fn(),
       hydrateCreatedFork: vi.fn(),
       onThreadActivated: vi.fn(),

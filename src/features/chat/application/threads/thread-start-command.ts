@@ -3,7 +3,7 @@ import type { RuntimeServiceTierRequest, RuntimeSettingsPatch } from "../../../.
 import { runtimeConfigOrDefault } from "../../../../domain/runtime/settings";
 import type { ThreadForkOptions, ThreadForkRuntimeOverrides } from "../../../../domain/threads/fork";
 import type { Thread, ThreadActivationSnapshot } from "../../../../domain/threads/model";
-import type { RuntimeSnapshot } from "../../domain/runtime/state";
+import type { RuntimeSettingsSnapshot } from "../../domain/runtime/state";
 import { permissionProfileRequestForThreadStart, serviceTierRequestForThreadStart } from "../../domain/runtime/thread-settings-patch";
 import type { EffectOutcome } from "../effect-outcome";
 import { type ChatSessionActor, sessionReply } from "../state/actor";
@@ -46,7 +46,7 @@ export interface ThreadStartCommandHost {
   sessionActor: ChatSessionActor;
   effects: ThreadStartEffects;
   withThreadActivation<T>(operation: () => Promise<T>): Promise<T>;
-  runtimeSnapshotForState: (state: ChatSessionSnapshot) => RuntimeSnapshot;
+  runtimeSnapshotForState: (state: ChatSessionSnapshot) => RuntimeSettingsSnapshot;
   recordStartedThread: (thread: Thread) => void;
   hydrateCreatedFork: (threadId: string) => Promise<void>;
   onThreadActivated: (hadTurns: boolean) => void;

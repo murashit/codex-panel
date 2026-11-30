@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import type { ThreadGoal } from "../../../../../src/domain/threads/goal";
 import type { ThreadActivationSnapshot } from "../../../../../src/domain/threads/model";
 import type { EffectOutcome } from "../../../../../src/features/chat/application/effect-outcome";
-import { runtimeSnapshotForSession } from "../../../../../src/features/chat/application/runtime/snapshot";
+import { runtimeSettingsForSession } from "../../../../../src/features/chat/application/runtime/snapshot";
 import { createChatSessionActor } from "../../../../../src/features/chat/application/state/actor";
 import { resumedThreadAction } from "../../../../../src/features/chat/application/state/events";
 import { activeThreadId } from "../../../../../src/features/chat/application/state/model";
@@ -228,9 +228,8 @@ describe("createGoalCommands", () => {
       sessionActor,
       effects: { forkSideChat: vi.fn(), forkThread: vi.fn(), startThread: startEffect },
       runtimeSnapshotForState: (state) =>
-        runtimeSnapshotForSession(state, {
+        runtimeSettingsForSession(state, {
           runtimeConfigSnapshot: () => null,
-          rateLimitsSnapshot: () => null,
           modelsSnapshot: () => [],
         }),
       recordStartedThread: vi.fn(),

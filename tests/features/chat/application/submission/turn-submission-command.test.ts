@@ -5,7 +5,7 @@ import type { Thread } from "../../../../../src/domain/threads/model";
 import type { PreparedInput } from "../../../../../src/features/chat/application/composer/prepared-input";
 import type { EffectOutcome } from "../../../../../src/features/chat/application/effect-outcome";
 import { createLocalIdSource } from "../../../../../src/features/chat/application/local-id-source";
-import { runtimeSnapshotForSession } from "../../../../../src/features/chat/application/runtime/snapshot";
+import { runtimeSettingsForSession } from "../../../../../src/features/chat/application/runtime/snapshot";
 import { type ChatSessionActor, createChatSessionActor } from "../../../../../src/features/chat/application/state/actor";
 import { activeThreadId } from "../../../../../src/features/chat/application/state/model";
 import type { PendingWebSubmission } from "../../../../../src/features/chat/application/state/pending-submission";
@@ -781,9 +781,8 @@ describe("deferred fork submission", () => {
       hydrateCreatedFork,
       onThreadActivated,
       runtimeSnapshotForState: (state) =>
-        runtimeSnapshotForSession(state, {
+        runtimeSettingsForSession(state, {
           runtimeConfigSnapshot: () => null,
-          rateLimitsSnapshot: () => null,
           modelsSnapshot: () => [],
         }),
     });

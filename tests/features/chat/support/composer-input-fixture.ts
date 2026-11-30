@@ -91,7 +91,6 @@ export function sharedResourcesFixture(
 ): ComposerInputOptions["sharedResources"] {
   return {
     runtimeConfigSnapshot: () => null,
-    rateLimitsSnapshot: () => undefined,
     modelsSnapshot: () => null,
     skillsSnapshot: () => options.skills ?? null,
     permissionProfilesSnapshot: () => null,

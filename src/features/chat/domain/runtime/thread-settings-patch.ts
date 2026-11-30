@@ -6,7 +6,7 @@ import {
 } from "../../../../domain/runtime/settings";
 import type { PendingRuntimeIntent } from "./intent";
 import { type RuntimeControlsResolution, resolveRuntimeControls } from "./resolution";
-import type { PendingRuntimeIntentState, RuntimeSnapshot } from "./state";
+import type { PendingRuntimeIntentState, RuntimeSettingsSnapshot } from "./state";
 
 type TurnCollaborationModeWarning = "missing-model";
 
@@ -16,16 +16,22 @@ export interface PendingRuntimeSettingsPatch {
   collaborationModeWarning: TurnCollaborationModeWarning | null;
 }
 
-export function serviceTierRequestForThreadStart(snapshot: RuntimeSnapshot, config: RuntimeConfigSnapshot): RuntimeServiceTierRequest {
+export function serviceTierRequestForThreadStart(
+  snapshot: RuntimeSettingsSnapshot,
+  config: RuntimeConfigSnapshot,
+): RuntimeServiceTierRequest {
   return serviceTierRequest(snapshot, resolveRuntimeControls(snapshot, config), "thread-start");
 }
 
-export function permissionProfileRequestForThreadStart(snapshot: RuntimeSnapshot, config: RuntimeConfigSnapshot): string | undefined {
+export function permissionProfileRequestForThreadStart(
+  snapshot: RuntimeSettingsSnapshot,
+  config: RuntimeConfigSnapshot,
+): string | undefined {
   if (snapshot.pending.permissionProfile.kind === "set") return snapshot.pending.permissionProfile.value;
   return config.startupPermissions.activePermissionProfile?.id ?? undefined;
 }
 
-export function pendingRuntimeSettingsPatch(snapshot: RuntimeSnapshot, config: RuntimeConfigSnapshot): PendingRuntimeSettingsPatch {
+export function pendingRuntimeSettingsPatch(snapshot: RuntimeSettingsSnapshot, config: RuntimeConfigSnapshot): PendingRuntimeSettingsPatch {
   const update: RuntimeSettingsPatch = {};
   const intents: Partial<PendingRuntimeIntentState> = {};
   const resolution = resolveRuntimeControls(snapshot, config);
@@ -69,7 +75,7 @@ function pendingRuntimeRequestValue<T>(intent: PendingRuntimeIntent<T>, configur
 }
 
 function serviceTierRequest(
-  snapshot: RuntimeSnapshot,
+  snapshot: RuntimeSettingsSnapshot,
   resolution: RuntimeControlsResolution,
   target: "thread-start" | "thread-update",
 ): RuntimeServiceTierRequest {

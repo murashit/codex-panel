@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import type { RuntimeConfigSnapshot } from "../../../../../src/domain/runtime/settings";
 import type { Thread, ThreadActivationSnapshot } from "../../../../../src/domain/threads/model";
 import type { EffectOutcome } from "../../../../../src/features/chat/application/effect-outcome";
-import { runtimeSnapshotForSession } from "../../../../../src/features/chat/application/runtime/snapshot";
+import { runtimeSettingsForSession } from "../../../../../src/features/chat/application/runtime/snapshot";
 import { createChatSessionActor } from "../../../../../src/features/chat/application/state/actor";
 import { resumedThreadAction } from "../../../../../src/features/chat/application/state/events";
 import { activeThreadId, activeThreadState, newConversationEphemeral } from "../../../../../src/features/chat/application/state/model";
@@ -333,10 +333,9 @@ function threadStartCommands(overrides: Pick<ThreadStartCommandHost, "sessionAct
 }
 
 function runtimeSnapshotForConfig(config: RuntimeConfigSnapshot | null = null) {
-  return (state: Parameters<typeof runtimeSnapshotForSession>[0]) =>
-    runtimeSnapshotForSession(state, {
+  return (state: Parameters<typeof runtimeSettingsForSession>[0]) =>
+    runtimeSettingsForSession(state, {
       runtimeConfigSnapshot: () => config,
-      rateLimitsSnapshot: () => null,
       modelsSnapshot: () => [],
     });
 }

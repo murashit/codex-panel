@@ -6,7 +6,7 @@ import { describe, expect, it } from "vitest";
 import { createActor, fromTransition } from "xstate";
 import type { ChatSessionSource } from "../../../../../src/features/chat/application/state/actor";
 import type { ChatSessionSnapshot } from "../../../../../src/features/chat/application/state/model";
-import type { RuntimeSnapshot } from "../../../../../src/features/chat/domain/runtime/state";
+import type { RuntimeSettingsSnapshot } from "../../../../../src/features/chat/domain/runtime/state";
 import { selectChatPanelComposer } from "../../../../../src/features/chat/host/composer/view-projection";
 import { useChatSelector } from "../../../../../src/features/chat/host/shell/state-selector";
 import { selectChatPanelToolbar } from "../../../../../src/features/chat/host/toolbar/view-projection";
@@ -29,7 +29,7 @@ describe("useChatSelector", () => {
     // biome-ignore lint/correctness/noComponentHookFactories: The test creates this component once, outside any render.
     function RuntimeValue(): ComponentChild {
       renders += 1;
-      return useChatSelector<RuntimeSnapshot>(store, selector).active.model;
+      return useChatSelector<RuntimeSettingsSnapshot>(store, selector).active.model;
     }
     await act(async () => renderUiRoot(parent, <RuntimeValue />));
     const initialRenders = renders;

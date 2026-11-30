@@ -6,7 +6,7 @@ import { createChatInboundHandler } from "../../../../../src/features/chat/app-s
 import type { ComposerAttachment } from "../../../../../src/features/chat/application/composer/attachments";
 import type { ComposerInputOptions } from "../../../../../src/features/chat/application/composer/input";
 import { createLocalIdSource } from "../../../../../src/features/chat/application/local-id-source";
-import { runtimeSnapshotForSession } from "../../../../../src/features/chat/application/runtime/snapshot";
+import { runtimeSettingsForSession } from "../../../../../src/features/chat/application/runtime/snapshot";
 import { executeContextSlashCommand } from "../../../../../src/features/chat/application/slash-commands/execute-context";
 import { createChatSessionActor } from "../../../../../src/features/chat/application/state/actor";
 import {
@@ -68,7 +68,7 @@ function createHost(draft: string, options: { subagent?: boolean; input?: Partia
     withThreadActivation: async (operation) => operation(),
     onThreadActivated: vi.fn(),
     hydrateCreatedFork: vi.fn().mockResolvedValue(undefined),
-    runtimeSnapshotForState: (state) => runtimeSnapshotForSession(state, sharedResourcesFixture()),
+    runtimeSnapshotForState: (state) => runtimeSettingsForSession(state, sharedResourcesFixture()),
     recordStartedThread: vi.fn(),
     effects: {
       forkSideChat: vi.fn(),

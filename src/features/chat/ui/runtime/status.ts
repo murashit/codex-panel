@@ -1,9 +1,9 @@
 import { runtimeConfigOrDefault } from "../../../../domain/runtime/settings";
-import type { RateLimitWindow, SpendControlLimitSnapshot, ThreadTokenUsage } from "../../../../domain/runtime/usage";
+import type { RateLimitSnapshot, RateLimitWindow, SpendControlLimitSnapshot, ThreadTokenUsage } from "../../../../domain/runtime/usage";
 import { jsonPreview } from "../../../../shared/ui/json-preview";
 import { collaborationModeLabel, pendingRuntimeSettingLabel, serviceTierLabel } from "../../domain/runtime/labels";
 import { resolveRuntimeControls } from "../../domain/runtime/resolution";
-import type { RuntimeSnapshot } from "../../domain/runtime/state";
+import type { RuntimeSettingsSnapshot, ThreadContextSnapshot } from "../../domain/runtime/state";
 import type { ToolbarStatusRow as DiagnosticRow, RateLimitSummary } from "../toolbar/model";
 
 interface ContextSummary {
@@ -14,13 +14,13 @@ interface ContextSummary {
 type RateLimitSummaryRow = RateLimitSummary["rows"][number];
 
 interface StatusDetailsInput {
-  snapshot: RuntimeSnapshot;
+  snapshot: ThreadContextSnapshot & { rateLimit: RateLimitSnapshot | null };
   nowMs: number;
 }
 
 const CODEX_DEFAULT_LABEL = "(Codex default)";
 
-export function contextSummary(snapshot: RuntimeSnapshot): ContextSummary | null {
+export function contextSummary(snapshot: ThreadContextSnapshot): ContextSummary | null {
   const usage = snapshot.tokenUsage;
   const config = runtimeConfigOrDefault(snapshot.runtimeConfig);
   const contextWindow = usage?.modelContextWindow ?? config.modelContextWindow;
@@ -55,7 +55,7 @@ export function contextSummary(snapshot: RuntimeSnapshot): ContextSummary | null
   };
 }
 
-export function rateLimitSummary(snapshot: RuntimeSnapshot, nowMs: number): RateLimitSummary | null {
+export function rateLimitSummary(snapshot: { rateLimit: RateLimitSnapshot | null }, nowMs: number): RateLimitSummary | null {
   const rateLimit = snapshot.rateLimit;
   if (!rateLimit) return null;
 
@@ -80,7 +80,7 @@ export function statusDetails(input: StatusDetailsInput): DiagnosticRow[] {
   ];
 }
 
-export function modelStatusDetails(snapshot: RuntimeSnapshot): DiagnosticRow[] {
+export function modelStatusDetails(snapshot: RuntimeSettingsSnapshot): DiagnosticRow[] {
   const config = runtimeConfigOrDefault(snapshot.runtimeConfig);
   const resolution = resolveRuntimeControls(snapshot, config);
   return [
@@ -93,7 +93,7 @@ export function modelStatusDetails(snapshot: RuntimeSnapshot): DiagnosticRow[] {
   ];
 }
 
-export function effortStatusDetails(snapshot: RuntimeSnapshot): DiagnosticRow[] {
+export function effortStatusDetails(snapshot: RuntimeSettingsSnapshot): DiagnosticRow[] {
   const config = runtimeConfigOrDefault(snapshot.runtimeConfig);
   const resolution = resolveRuntimeControls(snapshot, config);
   return [

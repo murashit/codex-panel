@@ -7,7 +7,7 @@ import { createReconnectPanelCommand, type ReconnectPanelOptions } from "../../a
 import { createLocalIdSource, type LocalIdSource } from "../../application/local-id-source";
 import { activePanelOperationDecision } from "../../application/panel-operation-policy";
 import { createChatRuntimeSettingsCommands } from "../../application/runtime/settings-commands";
-import { runtimeSnapshotForSession } from "../../application/runtime/snapshot";
+import { runtimeSettingsForSession } from "../../application/runtime/snapshot";
 import type { ChatSessionActor } from "../../application/state/actor";
 import {
   activeThreadId,
@@ -124,7 +124,7 @@ export function createChatPanelSessionRuntime(host: ChatPanelSessionRuntimeHost)
     {
       sessionActor,
       runtimeSettingsPort: appServer.runtimeSettings,
-      runtimeSnapshotForState: (state) => runtimeSnapshotForSession(state, sharedResources),
+      runtimeSnapshotForState: (state) => runtimeSettingsForSession(state, sharedResources),
       collaborationModeLabel: () => {
         const runtime = sessionActor.getSnapshot().context.runtime;
         return formatCollaborationModeLabel(
@@ -152,7 +152,7 @@ export function createChatPanelSessionRuntime(host: ChatPanelSessionRuntimeHost)
     },
     hydrateCreatedFork: (threadId) =>
       threadFoundation.history.loadLatest(threadId, sessionActor.getSnapshot().context.threadStream.stableItems),
-    runtimeSnapshotForState: (state) => runtimeSnapshotForSession(state, sharedResources),
+    runtimeSnapshotForState: (state) => runtimeSettingsForSession(state, sharedResources),
     recordStartedThread: (thread) => {
       environment.plugin.threadFacts.apply({ type: "thread-upserted", thread });
     },

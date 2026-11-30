@@ -8,7 +8,7 @@ import {
   type RuntimeSettingsPort,
   type RuntimeSettingsUpdateResult,
 } from "../../../../../src/features/chat/application/runtime/settings-commands";
-import { runtimeSnapshotForSession } from "../../../../../src/features/chat/application/runtime/snapshot";
+import { runtimeSettingsForSession } from "../../../../../src/features/chat/application/runtime/snapshot";
 import { createChatSessionActor } from "../../../../../src/features/chat/application/state/actor";
 import { activeThreadId, type ChatSessionSnapshot } from "../../../../../src/features/chat/application/state/model";
 import { sideChatDraft } from "../../../../../src/features/chat/application/threads/fork-draft";
@@ -778,9 +778,8 @@ interface RuntimeSnapshotFixtureShared {
 }
 
 function runtimeSnapshotFixture(state: ChatSessionSnapshot, shared: RuntimeSnapshotFixtureShared = {}) {
-  return runtimeSnapshotForSession(state, {
+  return runtimeSettingsForSession(state, {
     runtimeConfigSnapshot: () => shared.runtimeConfig ?? runtimeConfigFixture({ model: "gpt-5.5" }),
-    rateLimitsSnapshot: () => undefined,
     modelsSnapshot: () => shared.availableModels ?? [modelFixture("gpt-5.5", "fast")],
   });
 }
