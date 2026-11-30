@@ -200,6 +200,35 @@ describe("AppServerContextConnection", () => {
     connection.dispose();
   });
 
+  const spawn = {
+    threadId: "parent",
+    turnId: "turn",
+    item: {
+      type: "subAgentActivity",
+      kind: "started",
+      id: "spawn",
+      agentThreadId: "child",
+      agentPath: "/worker",
+      model: null,
+      reasoningEffort: null,
+    },
+  } as const;
+  it.each([
+    { method: "item/started", params: { ...spawn, startedAtMs: 1 }, resumes: false },
+    { method: "item/completed", params: { ...spawn, completedAtMs: 2 }, resumes: true },
+    { method: "item/started", params: { ...spawn, item: { ...spawn.item, kind: "interacted" }, startedAtMs: 3 }, resumes: true },
+  ] as const)("handles child subscription on $method ($params.item.kind)", async (notification) => {
+    const manager = managerFixture();
+    const connection = contextConnection(manager);
+    const panel = connection.createLease();
+    await panel.connect(leaseHandlers({ onNotification: () => panel.updateThreadSubscriptions([{ threadId: "child", canResume: true }]) }));
+    manager.handlers?.onNotification(notification);
+    expect(vi.mocked(manager.client.request).mock.calls).toEqual(
+      notification.resumes ? [["thread/resume", { threadId: "child", excludeTurns: true }]] : [],
+    );
+    connection.dispose();
+  });
+
   it.each([
     { canResume: true, failCleanup: false },
     { canResume: false, failCleanup: true },
