@@ -1,14 +1,11 @@
 import { describe, expect, it, vi } from "vitest";
 import { type ChatSessionActor, createChatSessionActor } from "../../../../../src/features/chat/application/state/actor";
-import { resumedThreadFixture } from "../../support/activation-event";
-import { installComposerInputFixtures } from "../../support/composer-input-fixture";
-import { planDialogueFixture } from "../../support/dialogue";
-
-const createInput = installComposerInputFixtures();
-
 import { implementPlan, type PlanImplementationHost } from "../../../../../src/features/chat/application/submission/plan-implementation";
 import type { ThreadStreamItem } from "../../../../../src/features/chat/domain/thread-stream/items";
 import { deferred } from "../../../../support/async";
+import { resumedThreadFixture } from "../../support/activation-event";
+import { createInput } from "../../support/composer-input-fixture";
+import { planDialogueFixture } from "../../support/dialogue";
 
 const planItem = (id: string): ThreadStreamItem => planDialogueFixture(id, "Plan");
 

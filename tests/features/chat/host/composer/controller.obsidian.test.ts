@@ -22,8 +22,6 @@ import { ComposerShell } from "../../../../../src/features/chat/ui/composer/comp
 import { renderUiRoot, unmountUiRoot } from "../../../../../src/shared/ui/preact-root.dom";
 import { deferred } from "../../../../support/async";
 import { installObsidianDomShims } from "../../../../support/dom";
-import { panelThreadFixture } from "../../../../support/panel-thread";
-import { threadActivationFixture } from "../../../../support/thread-activation";
 import {
   attachmentFixture,
   attachmentSaveResult,
@@ -31,6 +29,7 @@ import {
   contextProvider,
   noteProvider,
   readingReference,
+  resumeComposerThread,
   sharedResourcesFixture,
 } from "../../support/composer-input-fixture";
 import { chatComposerSharedValuesFixture } from "../../support/shared-display-values";
@@ -83,13 +82,6 @@ function trackComposerControllerTestCleanup(cleanup: () => void): void {
   composerControllerTestCleanups.push(cleanup);
 }
 
-function resumeComposerThread(sessionActor: ChatSessionActor, threadId: string, created = false): void {
-  sessionActor.send({
-    ...threadActivationFixture(panelThreadFixture({ id: threadId })),
-    type: created ? "active-thread.created" : "active-thread.resumed",
-  });
-}
-
 type ComposerControllerOptions = ConstructorParameters<typeof ChatComposerController>[0];
 
 function composerControllerOptions(
@@ -97,7 +89,7 @@ function composerControllerOptions(
   overrides: Partial<ComposerControllerOptions> = {},
 ): ComposerControllerOptions {
   return {
-    ...composerInputOptions({ sessionActor }),
+    ...composerInputOptions(sessionActor),
     viewId: "view",
     referenceActiveNoteOnSend: () => false,
     sendShortcut: () => "enter",
