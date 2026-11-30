@@ -19,7 +19,7 @@ export function projectChatPanelGoal(model: GoalPanelState, dependencies: ChatPa
   const goalThreadId = goal?.threadId ?? null;
   return {
     ...model,
-    sendShortcut: dependencies.sendShortcut(),
+    sendShortcut: dependencies.sendShortcut,
     actions: {
       onSave: (objective, tokenBudget) => {
         void dependencies.actions.saveObjective(objective, tokenBudget);

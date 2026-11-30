@@ -468,7 +468,7 @@ describe("selection rewrite popover", () => {
   it("uses mod-enter initially and plain Enter to regenerate a preview with a new instruction", async () => {
     const second = deferred<{ replacementText: string }>();
     selectionRewriteGenerate.mockResolvedValueOnce({ replacementText: "First rewrite." }).mockReturnValueOnce(second.promise);
-    const popover = openPopover(popoverOptions({ sendShortcut: "mod-enter" }));
+    const popover = openPopover(popoverOptions({ sendShortcut: () => "mod-enter" }));
     const instruction = expectPresent(document.querySelector<HTMLTextAreaElement>(".codex-panel-selection-rewrite__instruction"));
     await act(async () => {
       instruction.dispatchEvent(new KeyboardEvent("keydown", { bubbles: true, key: "Enter" }));
@@ -670,7 +670,7 @@ function popoverOptions(overrides: Partial<SelectionRewritePopoverOptions> = {})
     // Popover-only cases replace the external editor target; command tests exercise real CodeMirror tracking.
     target: { resolve: () => (overrides.input ?? rewriteInput()).targetRange, release: vi.fn() },
     runtimeSettings: { rewriteSelectionModel: null, rewriteSelectionEffort: null },
-    sendShortcut: "enter",
+    sendShortcut: () => "enter",
     input: rewriteInput(),
     port: {
       generate: (request) => selectionRewriteGenerate(request),

@@ -22,6 +22,30 @@ afterEach(() => {
 });
 
 describe("selection rewrite command", () => {
+  it("uses the current send shortcut for an already open rewrite instruction", async () => {
+    const generate = vi.fn<SelectionRewritePort["generate"]>().mockResolvedValue({ replacementText: "New text" });
+    const { run, settings } = commandHarness({ generate });
+    void act(() => {
+      run();
+    });
+    const instruction = document.querySelector<HTMLTextAreaElement>(".codex-panel-selection-rewrite__instruction");
+    if (!instruction) throw new Error("Missing rewrite instruction");
+    void act(() => {
+      changeInputValue(instruction, "Make it concise.");
+    });
+    settings.sendShortcut = "mod-enter";
+    const enter = new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true });
+    void act(() => {
+      instruction.dispatchEvent(enter);
+    });
+    expect(enter.defaultPrevented).toBe(false);
+    expect(generate).not.toHaveBeenCalled();
+    await act(async () => {
+      instruction.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", ctrlKey: true, bubbles: true }));
+    });
+    expect(generate).toHaveBeenCalledOnce();
+  });
+
   it.each(["forward", "backward"])(
     "captures the later multiline Unicode selection from a %s selection and applies only there",
     async (direction) => {
@@ -334,6 +358,7 @@ function commandHarness(options: { noteText?: string; anchor?: number; head?: nu
     cm,
     editor,
     view,
+    settings: plugin.settings,
     controller,
     lifetime,
     run: (checking = false, targetView = view) => callback?.(checking, editor as unknown as Editor, targetView),

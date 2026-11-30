@@ -32,7 +32,7 @@ export interface GoalPanelState {
 
 export interface GoalPanelProps extends GoalPanelState {
   actions: GoalPanelActions;
-  sendShortcut: SendShortcut;
+  sendShortcut: () => SendShortcut;
 }
 
 export function GoalPanel({ goal, actions, sendShortcut, editor, readOnly, objectiveExpanded }: GoalPanelProps): UiNode {
@@ -144,7 +144,7 @@ export function GoalPanel({ goal, actions, sendShortcut, editor, readOnly, objec
                   syncGoalObjectiveHeight(event.currentTarget);
                 }}
                 onKeyDown={(event) => {
-                  if (!isComposerSendKey(event, sendShortcut)) return;
+                  if (!isComposerSendKey(event, sendShortcut())) return;
                   event.preventDefault();
                   event.stopPropagation();
                   saveObjective();

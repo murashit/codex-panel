@@ -36,7 +36,7 @@ export interface SelectionRewritePopoverOptions {
   editor: Editor;
   target: RewriteTarget;
   runtimeSettings: SelectionRewriteRuntimeSettings;
-  sendShortcut: SendShortcut;
+  sendShortcut: () => SendShortcut;
   input: SelectionRewriteInput;
   port: SelectionRewritePort;
   viewDocument: Document;
@@ -275,7 +275,7 @@ class SelectionRewritePopover {
   private handleInstructionKey(event: TargetedKeyboardEvent<HTMLTextAreaElement>) {
     if (this.handleInstructionHistoryKeyDown(event.currentTarget, event)) return;
     const hasReplacement = this.workflow.getSnapshot().context.replacementText !== null;
-    if (!(hasReplacement ? isSelectionRewriteActionKey(event) : isComposerSendKey(event, this.options.sendShortcut))) return;
+    if (!(hasReplacement ? isSelectionRewriteActionKey(event) : isComposerSendKey(event, this.options.sendShortcut()))) return;
     event.preventDefault();
     event.stopPropagation();
     this.generate();

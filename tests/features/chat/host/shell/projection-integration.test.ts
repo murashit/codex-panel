@@ -668,7 +668,8 @@ describe("chat panel projection integration", () => {
       startThread: vi.fn(),
       addSystemMessage: vi.fn(),
     });
-    const dependencies: ChatPanelGoalDependencies = { sendShortcut: () => "enter", actions: commands };
+    let shortcut: "enter" | "mod-enter" = "enter";
+    const dependencies: ChatPanelGoalDependencies = { sendShortcut: () => shortcut, actions: commands };
     const parent = document.body.appendChild(document.createElement("div"));
     const render = () =>
       renderUiRoot(parent, h(GoalPanel, projectChatPanelGoal(selectChatPanelGoal(sessionActor.getSnapshot(), currentGoal), dependencies)));
@@ -684,7 +685,11 @@ describe("chat panel projection integration", () => {
       changeInputValue(textarea, "Draft goal");
       render();
       expect(parent.querySelector<HTMLTextAreaElement>("textarea")?.value).toBe("Draft goal");
-      clickLabeledButton(parent, "Save goal");
+      shortcut = "mod-enter";
+      const enter = new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true });
+      textarea.dispatchEvent(enter);
+      expect(enter.defaultPrevented).toBe(false);
+      textarea.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", ctrlKey: true, bubbles: true }));
       await vi.waitFor(() => expect(sessionActor.getSnapshot().context.ui.goalEditor).toBeNull());
       expect(setThreadGoal).toHaveBeenCalledExactlyOnceWith("thread-1", { objective: "Draft goal", status: "active", tokenBudget: null });
       render();
