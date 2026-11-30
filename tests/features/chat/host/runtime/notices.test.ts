@@ -228,8 +228,7 @@ function noticesFixture(
   return createChatPanelRuntimeNotices({
     state,
     connected: () => true,
-    configuredCommand: () => "codex",
-    vaultPath: () => "/vault",
+    appServerContext: { vaultPath: "/vault", codexPath: "codex" },
     sharedResources,
   });
 }

@@ -752,11 +752,8 @@ function toolbarSurfaceFixture(
       connected: () => true,
     },
     visibleThreadId: overrides.visibleThreadId ?? ((_threads: readonly Thread[], threadId: string | null) => threadId),
-    settings: {
-      vaultPath: () => "/vault",
-      configuredCommand: () => "codex",
-      archiveExportEnabled: () => overrides.archiveExportEnabled ?? false,
-    },
+    appServerContext: { vaultPath: "/vault", codexPath: "codex" },
+    archiveExportEnabled: () => overrides.archiveExportEnabled ?? false,
   };
 }
 

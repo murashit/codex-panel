@@ -1,5 +1,6 @@
 import { CLIENT_VERSION } from "../../../../constants";
 import type { MetadataResourceDiagnostics } from "../../../../domain/runtime/diagnostics";
+import type { AppServerExecutionContext } from "../../../../domain/runtime/execution-context";
 import type { ToolInventorySnapshot } from "../../../../domain/runtime/tool-inventory";
 import { copyTextWithNotice } from "../../../../shared/ui/clipboard.obsidian";
 import type { ChatConnectionCoordinator } from "../../application/connection/connection-coordinator";
@@ -41,8 +42,7 @@ interface ToolbarUiActionDependencies {
   debugDetails: {
     sessionActor: ChatSessionActor;
     connected: () => boolean;
-    vaultPath: () => string;
-    configuredCommand: () => string;
+    appServerContext: AppServerExecutionContext;
     runtimeConfig: () => unknown;
     rateLimit: () => unknown;
     availableModels: () => readonly unknown[];
@@ -192,8 +192,8 @@ function runtimeDebugDetails(input: ToolbarUiActionDependencies["debugDetails"])
   return JSON.stringify(
     {
       clientVersion: CLIENT_VERSION,
-      vaultPath: input.vaultPath(),
-      configuredCommand: input.configuredCommand(),
+      vaultPath: input.appServerContext.vaultPath,
+      configuredCommand: input.appServerContext.codexPath,
       activeThreadId: activeThread?.id ?? null,
       connection: {
         connected: input.connected(),

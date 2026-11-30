@@ -1,5 +1,6 @@
 import type { SkillMetadata } from "../../../../domain/runtime/catalog";
 import type { MetadataResourceDiagnostics } from "../../../../domain/runtime/diagnostics";
+import type { AppServerExecutionContext } from "../../../../domain/runtime/execution-context";
 import type { ToolInventorySnapshot } from "../../../../domain/runtime/tool-inventory";
 import type { RateLimitSnapshot } from "../../../../domain/runtime/usage";
 import { type RuntimeSettingsResources, runtimeSettingsForSession, threadContextForSession } from "../../application/runtime/snapshot";
@@ -27,8 +28,7 @@ export interface ChatPanelRuntimeNotices {
 interface ChatPanelRuntimeNoticesInput {
   state: () => ChatSessionSnapshot;
   connected: () => boolean;
-  configuredCommand: () => string;
-  vaultPath: () => string;
+  appServerContext: AppServerExecutionContext;
   sharedResources: RuntimeSettingsResources & {
     rateLimitsSnapshot(): RateLimitSnapshot | null | undefined;
     metadataDiagnosticsSnapshot(): MetadataResourceDiagnostics;
@@ -43,7 +43,7 @@ export function createChatPanelRuntimeNotices(input: ChatPanelRuntimeNoticesInpu
       const state = input.state();
       const sections = appServerDiagnosticSections({
         connected: input.connected(),
-        configuredCommand: input.configuredCommand(),
+        configuredCommand: input.appServerContext.codexPath,
         initializeResponse: state.context.connection.initializeResponse,
         diagnostics: input.sharedResources.metadataDiagnosticsSnapshot(),
       });
@@ -54,7 +54,7 @@ export function createChatPanelRuntimeNotices(input: ChatPanelRuntimeNoticesInpu
       return noticeSectionsFromDiagnostics(
         runtimePermissionSections({
           snapshot: runtimeSettingsForSession(state, input.sharedResources),
-          vaultPath: input.vaultPath(),
+          vaultPath: input.appServerContext.vaultPath,
         }),
       );
     },

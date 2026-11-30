@@ -14,7 +14,7 @@ import { AppServerQueryScope } from "../../../src/app-server/query/query-scope";
 import { ThreadCatalog } from "../../../src/app-server/query/thread-catalog-queries";
 import { AppServerThreadGoalQueries } from "../../../src/app-server/query/thread-goal-queries";
 import { AppServerToolInventoryQueries } from "../../../src/app-server/query/tool-inventory-queries";
-import type { AppServerExecutionContext } from "../../../src/app-server/connection/execution-context";
+import type { AppServerExecutionContext } from "../../../src/domain/runtime/execution-context";
 import type { RuntimePermissionProfileSummary } from "../../../src/domain/runtime/permissions";
 import type { RateLimitSnapshot } from "../../../src/domain/runtime/usage";
 import type { ThreadGoal } from "../../../src/domain/threads/goal";

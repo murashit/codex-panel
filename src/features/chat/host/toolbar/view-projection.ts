@@ -1,5 +1,6 @@
 import type { ModelMetadata, SkillMetadata } from "../../../../domain/runtime/catalog";
 import type { MetadataResourceDiagnostics } from "../../../../domain/runtime/diagnostics";
+import type { AppServerExecutionContext } from "../../../../domain/runtime/execution-context";
 import type { RuntimeConfigSnapshot } from "../../../../domain/runtime/settings";
 import type { ToolInventorySnapshot } from "../../../../domain/runtime/tool-inventory";
 import type { RateLimitSnapshot } from "../../../../domain/runtime/usage";
@@ -21,11 +22,8 @@ export interface ChatPanelToolbarDependencies {
     connected: () => boolean;
   };
   visibleThreadId: (threads: readonly Thread[], threadId: string | null) => string | null;
-  settings: {
-    vaultPath: () => string;
-    configuredCommand: () => string;
-    archiveExportEnabled: () => boolean;
-  };
+  appServerContext: AppServerExecutionContext;
+  archiveExportEnabled: () => boolean;
 }
 
 export function projectChatPanelToolbar(
@@ -35,9 +33,9 @@ export function projectChatPanelToolbar(
   archiveBlockedThreadIds: ReadonlySet<string>,
 ): ToolbarViewModel {
   const connected = dependencies.connection.connected();
-  const vaultPath = dependencies.settings.vaultPath();
-  const configuredCommand = dependencies.settings.configuredCommand();
-  const archiveExportEnabled = dependencies.settings.archiveExportEnabled();
+  const vaultPath = dependencies.appServerContext.vaultPath;
+  const configuredCommand = dependencies.appServerContext.codexPath;
+  const archiveExportEnabled = dependencies.archiveExportEnabled();
   const selectedRowId = dependencies.visibleThreadId(model.threads, model.activeThreadId);
   const limit = rateLimitSummary(model, nowMs);
   const permissions = runtimePermissionSections({

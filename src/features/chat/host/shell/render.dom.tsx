@@ -203,7 +203,7 @@ function ChatPanelIdentityRegion({
           {
             selected: true,
             archiveBlockedThreadIds,
-            archiveExportEnabled: dependencies.settings.archiveExportEnabled(),
+            archiveExportEnabled: dependencies.archiveExportEnabled(),
           },
         )
       : undefined;

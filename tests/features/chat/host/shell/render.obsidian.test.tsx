@@ -583,11 +583,8 @@ function shellParts(options: { archiveExportEnabled?: () => boolean } = {}): Cha
           connected: () => false,
         },
         visibleThreadId: (_threads, threadId) => threadId,
-        settings: {
-          vaultPath: () => "/vault",
-          configuredCommand: () => "codex",
-          archiveExportEnabled: options.archiveExportEnabled ?? (() => true),
-        },
+        appServerContext: { vaultPath: "/vault", codexPath: "codex" },
+        archiveExportEnabled: options.archiveExportEnabled ?? (() => true),
       },
       actions: toolbarActionsFixture(),
     },
