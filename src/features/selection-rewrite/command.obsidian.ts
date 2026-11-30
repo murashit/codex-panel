@@ -66,7 +66,7 @@ export function registerSelectionRewriteCommand(
         target,
         editor,
         runtimeSettings: plugin.settings,
-        sendShortcut: plugin.settings.sendShortcut,
+        sendShortcut: () => plugin.settings.sendShortcut,
         input,
         port,
         viewDocument,

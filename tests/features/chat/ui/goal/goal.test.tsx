@@ -23,7 +23,7 @@ describe("GoalPanel", () => {
           <GoalPanel
             goal={goal()}
             actions={callbacks}
-            sendShortcut="enter"
+            sendShortcut={() => "enter"}
             readOnly={false}
             editor={editing ? { objectiveDraft: "Draft", tokenBudgetDraft: null } : null}
             objectiveExpanded={!editing}
@@ -215,7 +215,7 @@ function renderGoal(
     <GoalPanel
       goal={currentGoal}
       actions={callbacks}
-      sendShortcut={sendShortcut}
+      sendShortcut={() => sendShortcut}
       readOnly={false}
       editor={editor}
       objectiveExpanded={objectiveExpanded}
