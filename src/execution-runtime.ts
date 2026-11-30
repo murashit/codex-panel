@@ -16,13 +16,7 @@ import {
   threadListActivity,
 } from "./domain/threads/activity";
 import type { ThreadFact } from "./domain/threads/facts";
-import type {
-  ChatPanelSettingsAccess,
-  ChatRuntimeView,
-  CodexChatHost,
-  RuntimePanelOperations,
-  WorkspacePresentation,
-} from "./features/chat/host/contracts";
+import type { ChatRuntimeView, CodexChatHost, RuntimePanelOperations, WorkspacePresentation } from "./features/chat/host/contracts";
 import { createAppServerSelectionRewriteAdapter } from "./features/selection-rewrite/app-server-adapter";
 import type { SelectionRewritePort } from "./features/selection-rewrite/port";
 import { openThreadPicker, type ThreadPickerController } from "./features/thread-picker/modal.obsidian";
@@ -30,7 +24,7 @@ import { threadFactFromLifecycleNotification } from "./features/threads/app-serv
 import { createThreadMutationAdapter, createThreadTitleAdapter } from "./features/threads/app-server/workflow-adapters";
 import { createThreadAutoTitleWork, type ThreadAutoTitleWork } from "./features/threads/workflows/thread-auto-title-work";
 import { createThreadMutationCommands } from "./features/threads/workflows/thread-mutation-commands";
-import type { ThreadsViewHost, ThreadsViewSettingsAccess } from "./features/threads-view/session";
+import type { ThreadsViewHost } from "./features/threads-view/session";
 import type { ThreadsRuntimeView } from "./features/threads-view/view.obsidian";
 import type { SettingsResources } from "./settings/application/resources-controller";
 import type { CodexPanelSettings } from "./settings/preferences";
@@ -65,6 +59,7 @@ export class CodexExecutionRuntime {
     changed(this.threadListActivity());
     return () => this.panelActivityListeners.delete(changed);
   };
+  private readonly threadTitlePort: ReturnType<typeof createThreadTitleAdapter>;
   private readonly threadAutoTitleWork: ThreadAutoTitleWork;
   readonly settingsResources: SettingsResources;
   private readonly runtimeSettingsCommitQueue = createKeyedOperationCoordinator<string>();
@@ -131,8 +126,7 @@ export class CodexExecutionRuntime {
     this.threadMutations = createThreadMutationCommands({
       port: createThreadMutationAdapter(this.appServerConnection),
       archiveExport: {
-        settings: () => this.archiveExportSettings(),
-        enabled: () => this.options.settings().archiveExportEnabled,
+        settings: options.settings,
         vaultPath: this.context.vaultPath,
         vaultConfigDir: this.options.app.vault.configDir,
       },
@@ -143,8 +137,14 @@ export class CodexExecutionRuntime {
         this.notifyPanelActivityChanged();
       },
     });
+    this.threadTitlePort = createThreadTitleAdapter({
+      clientAccess: this.appServerConnection,
+      ...this.context,
+      settings: options.settings,
+      runner: this.runStructuredTurn,
+    });
     this.threadAutoTitleWork = createThreadAutoTitleWork({
-      titlePort: this.threadTitlePort(),
+      titlePort: this.threadTitlePort,
       mutations: this.threadMutations,
     });
     this.settingsResources = {
@@ -169,7 +169,7 @@ export class CodexExecutionRuntime {
     return {
       appServerConnection: this.appServerConnection,
       appServerContext: this.context,
-      settings: this.chatSettings(),
+      settings: this.options.settings,
       observeThreadListActivity: this.observeThreadListActivity,
       workspace: this.options.workspace,
       appServerQueries: this.appServerQueries,
@@ -178,7 +178,7 @@ export class CodexExecutionRuntime {
       threadCatalog: this.threadCatalog,
       threadFacts: this.threadCatalog.facts,
       threadMutations: this.threadMutations,
-      threadTitlePort: this.threadTitlePort(),
+      threadTitlePort: this.threadTitlePort,
       threadAutoTitleWork: this.threadAutoTitleWork,
       runtimeSettingsCommitQueue: this.runtimeSettingsCommitQueue,
     };
@@ -187,11 +187,11 @@ export class CodexExecutionRuntime {
   private threadsHost(): ThreadsViewHost {
     this.assertActive();
     return {
-      settings: this.threadsSettings(),
+      settings: this.options.settings,
       observeThreadListActivity: this.observeThreadListActivity,
       threadCatalog: this.threadCatalog,
       threadMutations: this.threadMutations,
-      threadTitlePort: this.threadTitlePort(),
+      threadTitlePort: this.threadTitlePort,
       openNewPanel: () => this.options.workspace.openNewPanel(),
       openThreadInAvailableView: (threadId) => this.options.workspace.openThreadInAvailableView(threadId),
     };
@@ -252,17 +252,6 @@ export class CodexExecutionRuntime {
     return runEphemeralStructuredTurn({ ...options, signal });
   };
 
-  private threadTitlePort() {
-    return createThreadTitleAdapter({
-      clientAccess: this.appServerConnection,
-      codexPath: this.context.codexPath,
-      vaultPath: this.context.vaultPath,
-      threadNamingModel: () => this.options.settings().threadNamingModel,
-      threadNamingEffort: () => this.options.settings().threadNamingEffort,
-      runner: this.runStructuredTurn,
-    });
-  }
-
   private assertActive(): void {
     if (this.lifetime.signal.aborted) throw new Error("Codex execution runtime is no longer active.");
   }
@@ -274,32 +263,5 @@ export class CodexExecutionRuntime {
     } catch {
       return false;
     }
-  }
-
-  private chatSettings(): ChatPanelSettingsAccess {
-    return {
-      referenceActiveNoteOnSend: () => this.options.settings().referenceActiveNoteOnSend,
-      attachmentFolder: () => this.options.settings().attachmentFolder,
-      archiveExportEnabled: () => this.options.settings().archiveExportEnabled,
-      scrollThreadFromComposerEdges: () => this.options.settings().scrollThreadFromComposerEdges,
-      sendShortcut: () => this.options.settings().sendShortcut,
-      showToolbar: () => this.options.settings().showToolbar,
-      newConversationsEphemeral: () => this.options.settings().newConversationsEphemeral,
-    };
-  }
-
-  private threadsSettings(): ThreadsViewSettingsAccess {
-    return {
-      archiveExportEnabled: () => this.options.settings().archiveExportEnabled,
-    };
-  }
-
-  private archiveExportSettings() {
-    const settings = this.options.settings();
-    return {
-      archiveExportFolderTemplate: settings.archiveExportFolderTemplate,
-      archiveExportFilenameTemplate: settings.archiveExportFilenameTemplate,
-      archiveExportTags: settings.archiveExportTags,
-    };
   }
 }

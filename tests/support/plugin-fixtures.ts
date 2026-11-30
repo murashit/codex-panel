@@ -19,7 +19,6 @@ import {
   toolInventoryQueriesFixture,
   workspacePanelsFixture,
 } from "../features/chat/support/host-contracts";
-import { chatPanelSettingsAccess } from "../features/chat/support/settings";
 import { chatMetadataCacheFixture, chatVaultFixture, chatWorkspaceFixture } from "./chat-obsidian";
 import { panelThreadFixture } from "./panel-thread";
 import { observeNoThreadActivity, threadMutationCommandsMock } from "./thread-mutations";
@@ -130,7 +129,7 @@ function chatHostFixture(): CodexChatHost {
     threadTitlePort: threadTitlePortFixture(),
     threadAutoTitleWork: { submit: vi.fn() },
     runtimeSettingsCommitQueue: createKeyedOperationCoordinator(),
-    settings: chatPanelSettingsAccess(settings),
+    settings: () => settings,
     workspace: workspacePanelsFixture(),
     appServerQueries: appServerQueriesFixture(),
     toolInventoryQueries: toolInventoryQueriesFixture(),

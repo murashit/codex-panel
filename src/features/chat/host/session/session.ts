@@ -59,7 +59,7 @@ export class ChatPanelSession implements ChatPanelHandle {
     viewState: Record<string, unknown> | null = null,
   ) {
     this.appServerWarmup = new DeferredTask(() => this.viewWindow(), 0);
-    this.sessionActor.send({ type: "panel.ephemeral-default-set", ephemeral: environment.plugin.settings.newConversationsEphemeral() });
+    this.sessionActor.send({ type: "panel.ephemeral-default-set", ephemeral: environment.plugin.settings().newConversationsEphemeral });
     this.runtime = this.createSessionRuntime();
     if (viewState) {
       this.applyViewState(viewState);
@@ -103,7 +103,7 @@ export class ChatPanelSession implements ChatPanelHandle {
   refreshSettings(): void {
     this.sessionActor.send({
       type: "panel.ephemeral-default-set",
-      ephemeral: this.environment.plugin.settings.newConversationsEphemeral(),
+      ephemeral: this.environment.plugin.settings().newConversationsEphemeral,
     });
     this.mountOrRepairShell();
   }
@@ -278,7 +278,7 @@ export class ChatPanelSession implements ChatPanelHandle {
       toolInventoryQueries: this.environment.plugin.toolInventoryQueries,
       threadGoalQueries: this.environment.plugin.threadGoalQueries,
       threadCatalog: this.environment.plugin.threadCatalog,
-      showToolbar: this.environment.plugin.settings.showToolbar(),
+      showToolbar: this.environment.plugin.settings().showToolbar,
       parts: this.runtime.shell.parts,
     });
   }

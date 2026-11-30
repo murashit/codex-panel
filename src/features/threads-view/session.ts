@@ -14,7 +14,7 @@ import { isThreadsArchiveConfirmPointer, renderThreadsViewShell, unmountThreadsV
 import { threadRows } from "./state";
 export interface ThreadsViewHost {
   readonly observeThreadListActivity: ObserveThreadListActivity;
-  readonly settings: ThreadsViewSettingsAccess;
+  readonly settings: () => { readonly archiveExportEnabled: boolean };
   readonly threadCatalog: ThreadsViewThreadCatalog;
   readonly threadMutations: ThreadMutationCommands;
   readonly threadTitlePort: ThreadTitlePort;
@@ -26,10 +26,6 @@ type ThreadsViewThreadCatalog = Pick<ThreadCatalogPaginatedActiveReader, "refres
   Pick<ThreadCatalogPublication, "visibleThreadId"> & {
     watchActiveThreads(changed: () => void): { read(): ObservedPaginatedResult<readonly Thread[]>; close(): void };
   };
-
-export interface ThreadsViewSettingsAccess {
-  archiveExportEnabled(): boolean;
-}
 
 export interface ThreadsViewSessionEnvironment {
   root: HTMLElement;
@@ -176,7 +172,7 @@ export class ThreadsViewSession {
           this.activity,
           this.renameEditor.read,
           this.archiveConfirmThreadId,
-          this.host.settings.archiveExportEnabled(),
+          this.host.settings().archiveExportEnabled,
           (id) => this.host.threadCatalog.visibleThreadId(threads, id),
         ),
       },

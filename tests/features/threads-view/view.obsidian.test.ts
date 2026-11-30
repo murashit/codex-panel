@@ -646,7 +646,7 @@ describe("CodexThreadsView", () => {
 
 function threadsHost(overrides: Partial<ThreadsViewHost> = {}) {
   return {
-    settings: { archiveExportEnabled: () => DEFAULT_SETTINGS.archiveExportEnabled },
+    settings: () => DEFAULT_SETTINGS,
     threadCatalog: catalogFixture(queryResult([threadFixture({ preview: "Thread preview" })])).catalog,
     observeThreadListActivity: observeNoThreadActivity,
     threadMutations: threadMutationCommandsMock(),

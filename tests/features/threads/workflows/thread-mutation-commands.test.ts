@@ -263,7 +263,7 @@ describe("ThreadMutationCommands", () => {
   });
 
   it("archives without reading transcript history when markdown export is disabled", async () => {
-    const { mutations, client, archiveDestinationFactory, archiveExportSettings } = operationsFixture();
+    const { mutations, client, archiveDestinationFactory } = operationsFixture();
 
     await expect(mutations.archiveThread("thread")).resolves.toEqual({
       kind: "archived",
@@ -271,7 +271,6 @@ describe("ThreadMutationCommands", () => {
     } satisfies ArchiveThreadResult);
 
     expect(requestMethods(client)).not.toContain("thread/read");
-    expect(archiveExportSettings).not.toHaveBeenCalled();
     expect(archiveDestinationFactory).not.toHaveBeenCalled();
     expect(client.request).toHaveBeenCalledWith("thread/archive", { threadId: "thread" });
   });
@@ -298,11 +297,6 @@ function operationsFixture(
   const client = options.client ?? clientMock();
   const archiveDestination = archiveDestinationMock();
   const archiveDestinationFactory = vi.fn(() => archiveDestination);
-  const archiveExportSettings = vi.fn(() => ({
-    archiveExportFolderTemplate: "Archive",
-    archiveExportFilenameTemplate: "{{title}} {{shortId}}",
-    archiveExportTags: DEFAULT_SETTINGS.archiveExportTags,
-  }));
   const host: ThreadMutationCommandsHost = {
     port: createThreadMutationAdapter(
       options.clientAccess ?? {
@@ -312,8 +306,12 @@ function operationsFixture(
       },
     ),
     archiveExport: {
-      settings: archiveExportSettings,
-      enabled: () => false,
+      settings: () => ({
+        archiveExportEnabled: false,
+        archiveExportFolderTemplate: "Archive",
+        archiveExportFilenameTemplate: "{{title}} {{shortId}}",
+        archiveExportTags: DEFAULT_SETTINGS.archiveExportTags,
+      }),
       vaultPath: "/vault",
       vaultConfigDir: "vault-config",
     },
@@ -326,7 +324,6 @@ function operationsFixture(
     client,
     archiveDestination,
     archiveDestinationFactory,
-    archiveExportSettings,
   };
 }
 

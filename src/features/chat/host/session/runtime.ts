@@ -172,13 +172,13 @@ export function createChatPanelSessionRuntime(host: ChatPanelSessionRuntimeHost)
     contextReferenceProvider: new VaultComposerContextReferenceProvider(environment.obsidian.app, environment.obsidian.isForeground),
     attachmentHandler: createVaultComposerAttachmentHandler({
       app: environment.obsidian.app,
-      attachmentFolder: () => environment.plugin.settings.attachmentFolder(),
+      attachmentFolder: () => environment.plugin.settings().attachmentFolder,
     }),
     sessionActor,
     viewId: environment.obsidian.viewId,
-    referenceActiveNoteOnSend: () => environment.plugin.settings.referenceActiveNoteOnSend(),
-    sendShortcut: () => environment.plugin.settings.sendShortcut(),
-    scrollThreadFromComposerEdges: () => environment.plugin.settings.scrollThreadFromComposerEdges(),
+    referenceActiveNoteOnSend: () => environment.plugin.settings().referenceActiveNoteOnSend,
+    sendShortcut: () => environment.plugin.settings().sendShortcut,
+    scrollThreadFromComposerEdges: () => environment.plugin.settings().scrollThreadFromComposerEdges,
     runtimeActions: {
       requestModel: (modelId) => runtimeSettings.requestModelFromUi(modelId),
       requestReasoningEffort: (effort) => runtimeSettings.requestReasoningEffortFromUi(effort),
@@ -281,10 +281,10 @@ export function createChatPanelSessionRuntime(host: ChatPanelSessionRuntimeHost)
     visibleThreadId: (threads: readonly Thread[], threadId: string | null) =>
       environment.plugin.threadCatalog.visibleThreadId(threads, threadId),
     appServerContext: resourceContext,
-    archiveExportEnabled: () => environment.plugin.settings.archiveExportEnabled(),
+    archiveExportEnabled: () => environment.plugin.settings().archiveExportEnabled,
   };
   const goalDependencies = {
-    sendShortcut: () => environment.plugin.settings.sendShortcut(),
+    sendShortcut: () => environment.plugin.settings().sendShortcut,
     actions: threadFeatures.goals,
   };
   const threadStreamContext = createChatThreadStreamDependencies({

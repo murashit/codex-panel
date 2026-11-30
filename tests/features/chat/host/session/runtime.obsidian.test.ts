@@ -47,7 +47,6 @@ import {
   threadTitlePortFixture,
   toolInventoryQueriesFixture,
 } from "../../support/host-contracts";
-import { chatPanelSettingsAccess } from "../../support/settings";
 import { chatComposerSharedValuesFixture } from "../../support/shared-display-values";
 
 installObsidianDomShims();
@@ -767,7 +766,7 @@ describe("chat panel session runtime", () => {
         appServerContext: overrides.plugin?.appServerContext ?? { codexPath: "codex", vaultPath: "/vault" },
         threadTitlePort: overrides.plugin?.threadTitlePort ?? threadTitlePortFixture(),
         threadAutoTitleWork: overrides.plugin?.threadAutoTitleWork ?? { submit: vi.fn() },
-        settings: overrides.plugin?.settings ?? chatPanelSettingsAccess(settingsSource),
+        settings: overrides.plugin?.settings ?? (() => settingsSource),
         workspace: {
           returnFromForkDraft: vi.fn().mockResolvedValue(true),
           openForkDraft: vi.fn(),

@@ -233,12 +233,7 @@ export function settingsTabHost(options: SettingsTabHostOptions = {}): SettingsT
   const threadMutations = createThreadMutationCommands({
     port: createThreadMutationAdapter(clientAccess),
     archiveExport: {
-      settings: () => ({
-        archiveExportFolderTemplate: settings.archiveExportFolderTemplate,
-        archiveExportFilenameTemplate: settings.archiveExportFilenameTemplate,
-        archiveExportTags: settings.archiveExportTags,
-      }),
-      enabled: () => settings.archiveExportEnabled,
+      settings: () => settings,
       vaultPath: "/vault",
       vaultConfigDir: ".obsidian",
     },
