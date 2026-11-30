@@ -216,7 +216,7 @@ describe("chat panel session runtime", () => {
         },
       });
       const rename = runtime.shell.parts.toolbar.actions.threads.rename;
-      const renameState = () => chatRenameState(runtime.shell.parts.toolbar.renameEditor.exclusiveSnapshot());
+      const renameState = () => chatRenameState(runtime.shell.parts.toolbar.renameEditor.drafts.value);
       const waitForAutoName = () => waitForAsyncWork(() => expect(renameState()).toMatchObject({ autoName: { kind: "ready" } }));
       rename.start("thread");
       await waitForAutoName();
@@ -446,7 +446,6 @@ describe("chat panel session runtime", () => {
       },
     });
     sessionActor.send({ type: "history.started", request: Symbol(), older: false });
-    runtime.observers.threadCatalog.subscribe();
     const warmup = vi.fn();
     appServerWarmup.schedule(warmup);
     const dispatchScrollCommand = vi.fn();
@@ -594,7 +593,7 @@ describe("chat panel session runtime", () => {
     await runtime.dispose(vi.fn());
 
     expect(shouldStart()).toBe(false);
-    expect(chatRenameState(runtime.shell.parts.toolbar.renameEditor.exclusiveSnapshot()).kind).toBe("idle");
+    expect(chatRenameState(runtime.shell.parts.toolbar.renameEditor.drafts.value).kind).toBe("idle");
     renamed.resolve(false);
     await Promise.resolve();
   });

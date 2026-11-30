@@ -180,7 +180,8 @@ export function threadRenameControls({
       const controls = [...event.currentTarget.querySelectorAll("[data-thread-rename-control]")];
       if (!controls.some((control) => control === event.target)) return;
       if (busy || controls.some((control) => control === event.relatedTarget)) return;
-      save(state.draft);
+      const input = event.currentTarget.querySelector<HTMLInputElement>("input[data-thread-rename-control]");
+      if (input) save(input.value);
     },
     onKeyDown: (event) => {
       if (event.key !== "Escape" || busy) return;

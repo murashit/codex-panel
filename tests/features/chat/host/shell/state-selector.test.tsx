@@ -1,14 +1,19 @@
 // @vitest-environment jsdom
 
 import type { ComponentChild } from "preact";
+import { useMemo } from "preact/hooks";
 import { act } from "preact/test-utils";
 import { describe, expect, it } from "vitest";
 import { createActor, fromTransition } from "xstate";
-import type { ChatSessionSource } from "../../../../../src/features/chat/application/state/actor";
+import { type ChatSessionSource, createChatSessionActor } from "../../../../../src/features/chat/application/state/actor";
 import type { ChatSessionSnapshot } from "../../../../../src/features/chat/application/state/model";
 import type { RuntimeSettingsSnapshot } from "../../../../../src/features/chat/domain/runtime/state";
 import { selectChatPanelComposer } from "../../../../../src/features/chat/host/composer/view-projection";
-import { useChatSelector } from "../../../../../src/features/chat/host/shell/state-selector";
+import { displaySelection, observeSelection } from "../../../../../src/features/chat/host/shell/state-selector";
+import {
+  selectChatPanelThreadStream,
+  selectThreadStreamContext,
+} from "../../../../../src/features/chat/host/thread-stream/view-projection";
 import { selectChatPanelToolbar } from "../../../../../src/features/chat/host/toolbar/view-projection";
 import { renderUiRoot, unmountUiRoot } from "../../../../../src/shared/ui/preact-root.dom";
 import { chatComposerSharedValuesFixture, chatToolbarSharedValuesFixture } from "../../support/shared-display-values";
@@ -19,7 +24,12 @@ const toolbarShared = chatToolbarSharedValuesFixture();
 const idleRename = { kind: "idle" } as const;
 const composerSelector = (state: ChatSessionSnapshot) => selectChatPanelComposer(state, composerShared);
 
-describe("useChatSelector", () => {
+function useSelection<T extends object>(actor: ChatSessionSource, select: (state: ChatSessionSnapshot) => T) {
+  const session = useMemo(() => observeSelection(actor.select((state) => state)), [actor]);
+  return useMemo(() => displaySelection(() => select(session.value)), [select, session]).value;
+}
+
+describe("session display selections", () => {
   it.each([
     ["composer", composerSelector],
     ["toolbar", (state: ChatSessionSnapshot) => selectChatPanelToolbar(state, toolbarShared, idleRename)],
@@ -30,7 +40,7 @@ describe("useChatSelector", () => {
     // biome-ignore lint/correctness/noComponentHookFactories: The test creates this component once, outside any render.
     function RuntimeValue(): ComponentChild {
       renders += 1;
-      return useChatSelector<RuntimeSettingsSnapshot>(store, selector).active.model;
+      return useSelection<RuntimeSettingsSnapshot>(store, selector).active.model;
     }
     await act(async () => renderUiRoot(parent, <RuntimeValue />));
     const initialRenders = renders;
@@ -46,6 +56,24 @@ describe("useChatSelector", () => {
     );
     expect(parent.textContent).toBe("updated-model");
     unmountUiRoot(parent);
+  });
+
+  it("keeps history layout stable when a reader opens a fork menu", () => {
+    const actor = createChatSessionActor();
+    const session = observeSelection(actor.select((state) => state));
+    const layout = displaySelection(() => selectChatPanelThreadStream(session.value));
+    const layouts: ReturnType<typeof selectChatPanelThreadStream>[] = [];
+    const stop = layout.subscribe((value) => {
+      layouts.push(value);
+    });
+    try {
+      actor.send({ type: "ui.thread-stream-fork-menu-set", itemId: "answer" });
+      expect(selectThreadStreamContext(actor.getSnapshot()).forkMenuItemId).toBe("answer");
+      expect(layouts).toHaveLength(1);
+    } finally {
+      stop();
+      actor.stop();
+    }
   });
 
   it("catches an update between the render read and subscription", async () => {
@@ -89,7 +117,7 @@ describe("useChatSelector", () => {
 });
 
 function ComposerValue({ store }: { store: ChatSessionSource }): ComponentChild {
-  return useChatSelector(store, composerSelector).draft;
+  return useSelection(store, composerSelector).draft;
 }
 
 interface ControllableStore extends ChatSessionSource {

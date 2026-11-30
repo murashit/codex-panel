@@ -1,30 +1,27 @@
-import { useLayoutEffect, useMemo, useReducer, useRef } from "preact/hooks";
+import { computed, type ReadonlySignal } from "@preact/signals";
+import type { Readable } from "xstate";
 import { isObjectValue } from "../../../../domain/objects/object-value";
-import type { ChatSessionSource } from "../../application/state/actor";
-import type { ChatSessionSnapshot } from "../../application/state/model";
+import { observedSignal } from "../../../../shared/ui/observed-signal";
 
-type ChatSelector<Selection> = (state: ChatSessionSnapshot) => Selection;
-
-export function useChatSelector<Selection extends object>(actor: ChatSessionSource, selector: ChatSelector<Selection>): Selection {
-  const selected = useMemo(() => actor.select(selector, shallowEqual), [actor, selector]);
-  const [, refresh] = useReducer((count: number) => count + 1, 0);
-  const current = selected.get();
-  const rendered = useRef(current);
-  if (!shallowEqual(rendered.current, current)) rendered.current = current;
-  useLayoutEffect(() => {
-    const update = (next: Selection) => {
-      if (!shallowEqual(rendered.current, next)) {
-        rendered.current = next;
-        refresh(undefined);
-      }
-    };
-    const subscription = selected.subscribe(update);
-    update(selected.get());
+export function observeSelection<T>(source: Readable<T>): ReadonlySignal<T> {
+  return observedSignal(source.get(), (publish) => {
+    const subscription = source.subscribe(publish);
+    publish(source.get());
     return () => {
       subscription.unsubscribe();
     };
-  }, [selected]);
-  return rendered.current;
+  });
+}
+
+/** The selectors return records. Keep their identity across unrelated actor events. */
+export function displaySelection<T extends object>(read: () => T): ReadonlySignal<T> {
+  let previous: T | undefined;
+  return computed(() => {
+    const next = read();
+    if (previous !== undefined && shallowEqual(previous, next)) return previous;
+    previous = next;
+    return next;
+  });
 }
 
 function shallowEqual(left: unknown, right: unknown): boolean {

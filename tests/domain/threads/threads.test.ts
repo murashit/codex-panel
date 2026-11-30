@@ -28,14 +28,9 @@ describe("thread helpers", () => {
     expect(threadRenameDraftTitle(uuidNamed)).toBe("Useful preview");
   });
 
-  it("builds window titles from loaded threads, restored titles, then short ids", () => {
-    const uuid = "019e0182-cb70-7a72-ab48-8bc9d0b0d781";
-
-    expect(threadWindowTitle(null, [])).toBe("Codex");
-    expect(threadWindowTitle("thread", [thread({ id: "thread", name: "  Named   thread  " })])).toBe("Codex: Named thread");
-    expect(threadWindowTitle("thread", [], "  Restored   title  ")).toBe("Codex: Restored title");
-    expect(threadWindowTitle(uuid, [thread({ id: uuid, name: null, preview: "" })])).toBe("Codex: 019e0182");
-    expect(threadWindowTitle(uuid, [], null)).toBe("Codex: 019e0182");
+  it("formats window titles and falls back to the short id", () => {
+    expect(threadWindowTitle("thread", "  Restored   title  ")).toBe("Codex: Restored title");
+    expect(threadWindowTitle("019e0182-cb70-7a72-ab48-8bc9d0b0d781", null)).toBe("Codex: 019e0182");
   });
 });
 

@@ -1,19 +1,20 @@
 // @vitest-environment jsdom
 
 import type { ComponentChild } from "preact";
+import { useMemo } from "preact/hooks";
 import { act } from "preact/test-utils";
 import { describe, expect, it, vi } from "vitest";
 import { diagnosticProbeError, diagnosticProbeOk } from "../../../../../src/domain/runtime/diagnostics";
 import type { SkillsMetadataResource } from "../../../../../src/domain/runtime/metadata";
 import type { Thread } from "../../../../../src/domain/threads/model";
 import type { ChatMetadataSource } from "../../../../../src/features/chat/host/contracts";
-import { useActiveThreadsResource, useSkillsResource } from "../../../../../src/features/chat/host/shell/shared-resource-hooks";
+import { observeActiveThreadsResource, observeSkillsResource } from "../../../../../src/features/chat/host/shell/display-resources";
 import type { ThreadCatalogPaginatedActiveReader } from "../../../../../src/features/threads/catalog/thread-catalog";
 import type { ObservedPaginatedResult } from "../../../../../src/shared/async/observed-result";
 import { renderUiRoot, unmountUiRoot } from "../../../../../src/shared/ui/preact-root.dom";
 import { panelThreadFixture } from "../../../../support/panel-thread";
 
-describe("shared display resource hooks", () => {
+describe("shared display signals", () => {
   it("subscribes panels directly to requested resources while retaining last-known-good values", async () => {
     const skillListeners = new Set<(resource: SkillsMetadataResource) => void>();
     const threadListeners = new Set<(result: ObservedPaginatedResult<readonly Thread[]>) => void>();
@@ -28,7 +29,7 @@ describe("shared display resource hooks", () => {
     });
     expect(skillListeners.size).toBe(2);
     expect(threadListeners.size).toBe(2);
-    expect(queries.observeModels).not.toHaveBeenCalled();
+    expect(queries.observeModelsResource).not.toHaveBeenCalled();
 
     await act(async () => {
       for (const listener of threadListeners) listener(threadResult([thread("thread")]));
@@ -100,7 +101,7 @@ describe("shared display resource hooks", () => {
 
 function queriesWithSkills(skillListeners: Set<(resource: SkillsMetadataResource) => void>): ChatMetadataSource {
   return {
-    observeModels: vi.fn(() => () => undefined),
+    observeModelsResource: vi.fn(() => () => undefined),
     observeMetadataResource: vi.fn((id, listener) => {
       if (id !== "skills") return () => undefined;
       const skillListener = listener as (resource: SkillsMetadataResource) => void;
@@ -138,8 +139,8 @@ function sharedSources(skillListeners: Set<(resource: SkillsMetadataResource) =>
 }
 
 function SharedValues({ queries, catalog }: { queries: ChatMetadataSource; catalog: ThreadCatalogPaginatedActiveReader }): ComponentChild {
-  const threads = useActiveThreadsResource(catalog);
-  const skills = useSkillsResource(queries);
+  const threads = useMemo(() => observeActiveThreadsResource(catalog), [catalog]).value;
+  const skills = useMemo(() => observeSkillsResource(queries), [queries]).value;
   return [
     threads.threads.map((item) => item.id).join(","),
     skills.value.map((skill) => skill.name).join(","),

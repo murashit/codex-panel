@@ -1,5 +1,12 @@
 import { vi } from "vitest";
-import type { ChatThreadStreamDependencies } from "../../../../src/features/chat/host/thread-stream/view-projection";
+import type { ChatSessionSnapshot } from "../../../../src/features/chat/application/state/model";
+import {
+  type ChatThreadStreamDependencies,
+  projectThreadStreamBlocks,
+  selectChatPanelThreadStream,
+  selectThreadStreamContext,
+  threadStreamContext,
+} from "../../../../src/features/chat/host/thread-stream/view-projection";
 
 export function threadStreamActionsFixture() {
   return {
@@ -38,5 +45,12 @@ export function threadStreamDependenciesFixture(overrides: Partial<ChatThreadStr
     actions: threadStreamActionsFixture(),
     requests: { actions: serverRequestActionsFixture(), consumeAutoFocus: () => false },
     ...overrides,
+  };
+}
+
+export function projectThreadStream(state: ChatSessionSnapshot, dependencies: ChatThreadStreamDependencies) {
+  return {
+    blocks: projectThreadStreamBlocks(selectChatPanelThreadStream(state), dependencies, null),
+    context: threadStreamContext(selectThreadStreamContext(state), dependencies),
   };
 }

@@ -8,11 +8,11 @@ import {
   threadStreamRollbackCandidateFromItems,
 } from "../../application/state/thread-stream";
 import { implementPlanTarget } from "../../application/submission/plan-implementation";
-import { type CollaborationModeSelection, collaborationModeIntentValue } from "../../domain/runtime/intent";
+import { collaborationModeIntentValue } from "../../domain/runtime/intent";
 import { type ForkCandidate, forkCandidatesFromItems, type PlanImplementationTarget } from "../../domain/thread-stream/conversation";
 import type { ThreadStreamItem } from "../../domain/thread-stream/items";
 import type { ActiveSubagentActivity } from "../../ui/thread-stream/agent-run-summary";
-import { threadStreamViewBlocks } from "../../ui/thread-stream/blocks";
+import { layoutViewBlocks, threadStreamViewBlocks } from "../../ui/thread-stream/blocks";
 import type { ThreadStreamContext, ThreadStreamDisclosureBucket } from "../../ui/thread-stream/context";
 import type { ThreadStreamTextActionTargets, ThreadStreamViewBlock } from "../../ui/thread-stream/model";
 import { projectPendingRequestBlock } from "../../ui/thread-stream/pending-requests";
@@ -41,23 +41,22 @@ export interface ChatThreadStreamDependencies {
   requests: PendingRequestActions;
 }
 
-interface ThreadStreamProjection {
-  blocks: readonly ThreadStreamViewBlock[];
-  context: ThreadStreamContext;
+/** Completed turns share neither layout groups nor text actions with a running turn. */
+export function projectHistoryDuringTurn(
+  stableItems: readonly ThreadStreamItem[],
+  activeTurnId: string | null,
+  turnBusy: boolean,
+  workspaceRoot: string,
+  turnDiffs: ReadonlyMap<string, string>,
+): readonly ThreadStreamViewBlock[] | undefined {
+  if (!turnBusy || !activeTurnId || !stableItems.length || stableItems.some((item) => item.turnId === activeTurnId)) return undefined;
+  return layoutViewBlocks({ items: stableItems, activeTurnId, workspaceRoot, turnDiffs, textActionTargetsByItemId: new Map() });
 }
 
-export function projectThreadStream(
-  model: ChatPanelThreadStreamModel,
+export function threadStreamContext(
+  model: ReturnType<typeof selectThreadStreamContext>,
   dependencies: ChatThreadStreamDependencies,
-  registrations: readonly McpServerRegistration[] | null = null,
-): ThreadStreamProjection {
-  return {
-    blocks: projectThreadStreamBlocks(model, dependencies, registrations),
-    context: threadStreamContext(model, dependencies),
-  };
-}
-
-function threadStreamContext(model: ChatPanelThreadStreamModel, dependencies: ChatThreadStreamDependencies): ThreadStreamContext {
+): ThreadStreamContext {
   const forkSourceThreadId = model.forkSourceThreadId ?? model.activeThreadId;
   return {
     activeThreadId: model.activeThreadId,
@@ -95,14 +94,17 @@ function threadStreamContext(model: ChatPanelThreadStreamModel, dependencies: Ch
   };
 }
 
-function projectThreadStreamBlocks(
+export function projectThreadStreamBlocks(
   model: ChatPanelThreadStreamModel,
   dependencies: ChatThreadStreamDependencies,
   registrations: readonly McpServerRegistration[] | null,
+  history?: readonly ThreadStreamViewBlock[],
 ): readonly ThreadStreamViewBlock[] {
   const stream = model.threadStream;
-  const canonicalItems = threadStreamItems(stream);
-  const items = appendPendingDisplayItems(canonicalItems, model.threadStream.pendingSteers, model.pendingSubmission);
+  const tail = appendPendingDisplayItems(stream.activeSegment?.items ?? [], stream.pendingSteers, model.pendingSubmission);
+  const separateHistory = Boolean(history?.length) && tail.every((item) => !item.turnId || item.turnId === model.activeTurn.turnId);
+  const canonicalItems = separateHistory ? (stream.activeSegment?.items ?? []) : threadStreamItems(stream);
+  const items = separateHistory ? tail : appendPendingDisplayItems(canonicalItems, stream.pendingSteers, model.pendingSubmission);
   const workspaceRoot = dependencies.vaultPath;
   const subagentActivities = new Map<string, ActiveSubagentActivity>();
   for (const [threadId, activity] of model.activeTurn.subagents.byThreadId) {
@@ -126,23 +128,26 @@ function projectThreadStreamBlocks(
   });
   const textActionTargetsByItemId = textActionTargetsForThreadStreamItems(rollbackCandidate, forkCandidates, planTarget);
   const pendingRequests =
-    items.length === 0
+    items.length === 0 && !history?.length
       ? null
       : projectPendingRequestBlock({ ...model.requests, registrations, approvalDetails: model.disclosureApprovalDetails });
 
-  return threadStreamViewBlocks({
-    activeThreadId: model.activeThreadId,
-    activeTurnId: model.activeTurn.turnId,
-    historyCursor: model.threadStream.historyCursor,
-    loadingHistory: model.threadStream.historyRequest !== null,
-    items,
-    workspaceRoot,
-    turnDiffs: model.threadStream.turnDiffs,
-    textActionTargetsByItemId,
-    pendingRequests,
-    subagentActivities,
-    authRecovery: model.activeTurn.authRecovery,
-  });
+  return threadStreamViewBlocks(
+    {
+      activeThreadId: model.activeThreadId,
+      activeTurnId: model.activeTurn.turnId,
+      historyCursor: model.threadStream.historyCursor,
+      loadingHistory: model.threadStream.historyRequest !== null,
+      items,
+      workspaceRoot,
+      turnDiffs: model.threadStream.turnDiffs,
+      textActionTargetsByItemId,
+      pendingRequests,
+      subagentActivities,
+      authRecovery: model.activeTurn.authRecovery,
+    },
+    separateHistory ? history : undefined,
+  );
 }
 
 function appendPendingDisplayItems(
@@ -180,37 +185,30 @@ function patchTextActionTargets(
   byItemId.set(itemId, { ...byItemId.get(itemId), ...patch });
 }
 
-export interface ChatPanelThreadStreamModel {
-  readonly activeThreadId: string | null;
-  readonly mcpRegistrationThreadId: string | null;
-  readonly forkSourceThreadId: string | null;
-  readonly forkAllowed: boolean;
-  readonly rollbackAllowed: boolean;
-  readonly planImplementationAllowed: boolean;
-  readonly turnBusy: boolean;
-  readonly activeTurn: ChatSessionSnapshot["context"]["activeTurn"];
-  readonly runtimeCollaborationMode: CollaborationModeSelection;
-  readonly threadStream: ChatSessionSnapshot["context"]["threadStream"];
-  readonly pendingSubmission: ChatSessionSnapshot["context"]["pendingSubmission"];
-  readonly requests: ChatSessionSnapshot["context"]["requests"];
-  readonly disclosureDetails: ChatSessionSnapshot["context"]["ui"]["disclosures"]["details"];
-  readonly disclosureActivityGroups: ChatSessionSnapshot["context"]["ui"]["disclosures"]["activityGroups"];
-  readonly disclosureTextDetails: ChatSessionSnapshot["context"]["ui"]["disclosures"]["textDetails"];
-  readonly disclosureUserDialogueExpanded: ChatSessionSnapshot["context"]["ui"]["disclosures"]["userDialogueExpanded"];
-  readonly disclosureApprovalDetails: ChatSessionSnapshot["context"]["ui"]["disclosures"]["approvalDetails"];
-  readonly forkMenuItemId: ChatSessionSnapshot["context"]["ui"]["forkMenuItemId"];
+type ChatPanelThreadStreamModel = ReturnType<typeof selectChatPanelThreadStream>;
+
+export function selectThreadStreamContext(state: ChatSessionSnapshot) {
+  return {
+    activeThreadId: activeThreadState(state)?.id ?? null,
+    forkSourceThreadId: forkDraft(state)?.sourceThreadId ?? null,
+    disclosureDetails: state.context.ui.disclosures.details,
+    disclosureActivityGroups: state.context.ui.disclosures.activityGroups,
+    disclosureTextDetails: state.context.ui.disclosures.textDetails,
+    disclosureUserDialogueExpanded: state.context.ui.disclosures.userDialogueExpanded,
+    forkMenuItemId: state.context.ui.forkMenuItemId,
+  };
 }
 
-export function selectChatPanelThreadStream(state: ChatSessionSnapshot): ChatPanelThreadStreamModel {
+export function selectChatPanelThreadStream(state: ChatSessionSnapshot) {
   const activeThread = activeThreadState(state);
   return {
     activeThreadId: activeThread?.id ?? null,
+    forkSourceThreadId: forkDraft(state)?.sourceThreadId ?? null,
     mcpRegistrationThreadId:
       state.context.connection.phase.kind === "connected" &&
       state.context.requests.pendingMcpElicitations.some((item) => item.params.environmentId !== null)
         ? (activeThread?.id ?? null)
         : null,
-    forkSourceThreadId: forkDraft(state)?.sourceThreadId ?? null,
     forkAllowed: activePanelOperationDecision(state, "fork").kind === "allowed",
     rollbackAllowed: activePanelOperationDecision(state, "rollback").kind === "allowed",
     planImplementationAllowed: activePanelOperationDecision(state, "implement-plan").kind === "allowed",
@@ -223,11 +221,6 @@ export function selectChatPanelThreadStream(state: ChatSessionSnapshot): ChatPan
     threadStream: state.context.threadStream,
     pendingSubmission: state.context.pendingSubmission,
     requests: state.context.requests,
-    disclosureDetails: state.context.ui.disclosures.details,
-    disclosureActivityGroups: state.context.ui.disclosures.activityGroups,
-    disclosureTextDetails: state.context.ui.disclosures.textDetails,
-    disclosureUserDialogueExpanded: state.context.ui.disclosures.userDialogueExpanded,
     disclosureApprovalDetails: state.context.ui.disclosures.approvalDetails,
-    forkMenuItemId: state.context.ui.forkMenuItemId,
   };
 }

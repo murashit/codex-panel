@@ -17,7 +17,7 @@ import { createChatSessionActor } from "../../../../../src/features/chat/applica
 import { ChatComposerController } from "../../../../../src/features/chat/host/composer/controller";
 import { selectChatPanelComposer } from "../../../../../src/features/chat/host/composer/view-projection";
 import { createVaultComposerAttachmentHandler } from "../../../../../src/features/chat/host/obsidian/composer-attachments.obsidian";
-import { useChatSelector } from "../../../../../src/features/chat/host/shell/state-selector";
+import { displaySelection, observeSelection } from "../../../../../src/features/chat/host/shell/state-selector";
 import { ComposerShell } from "../../../../../src/features/chat/ui/composer/composer";
 import { renderUiRoot, unmountUiRoot } from "../../../../../src/shared/ui/preact-root.dom";
 import { deferred } from "../../../../support/async";
@@ -347,10 +347,12 @@ describe("ChatComposerController", () => {
       composerControllerOptions(sessionActor, { noteCandidateProvider: noteProvider({ candidates: () => notes }) }),
     );
     const selector = (state: ReturnType<ChatSessionActor["getSnapshot"]>) => selectChatPanelComposer(state, emptySharedResources);
+    const session = observeSelection(sessionActor.select((state) => state));
+    const selection = displaySelection(() => selector(session.value));
     const actions = { submit: vi.fn() };
     // biome-ignore lint/correctness/noComponentHookFactories: The test creates this component once, outside any render.
     function ObservedComposer() {
-      const model = useChatSelector(sessionActor, selector);
+      const model = selection.value;
       return h(ComposerShell, controller.renderState(model, actions));
     }
     document.body.append(parent);

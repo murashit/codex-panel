@@ -11,11 +11,8 @@ export interface ThreadRenameEditorHost {
   exclusive?: boolean;
 }
 
-export interface ThreadRenameEditor {
-  readonly exclusiveSnapshot: () => RenameSnapshot | undefined;
-  readonly subscribe: (listener: () => void) => () => void;
+interface ThreadRenameCommands {
   invalidate(id?: string): void;
-  readonly read: (id: string) => ThreadRenameActiveState | undefined;
   cancelGenerations(): void;
   start(threadId: string): boolean;
   updateDraft(threadId: string, value: string): void;
@@ -108,17 +105,24 @@ function renameMachine(host: ThreadRenameEditorHost, threadId: string, draft: st
 
 type ThreadRenameActor = ActorRefFrom<ReturnType<typeof renameMachine>>;
 type RenameSnapshot = ReturnType<ThreadRenameActor["getSnapshot"]>;
-export function renameEditorState(state: RenameSnapshot | undefined): ThreadRenameActiveState | undefined {
+function renameEditorState(state: RenameSnapshot | undefined): ThreadRenameActiveState | undefined {
   if (state?.status !== "active") return undefined;
   const { draft, autoName } = state.context;
   if (state.matches("generating") && autoName.kind === "ready") return { kind: "generating", draft, autoName };
   return { kind: state.matches("saving") ? "saving" : "editing", draft, autoName };
 }
-export function createThreadRenameEditor(host: ThreadRenameEditorHost): ThreadRenameEditor {
+export function createThreadRenameWorkflow(
+  host: ThreadRenameEditorHost,
+  publish: (drafts: ReadonlyMap<string, ThreadRenameActiveState>) => void,
+): ThreadRenameCommands {
   const editors = new Map<string, ThreadRenameActor>();
-  const listeners = new Set<() => void>();
-  function notify() {
-    for (const listener of listeners) listener();
+  function publishDrafts() {
+    const active = new Map<string, ThreadRenameActiveState>();
+    for (const [id, actor] of editors) {
+      const state = renameEditorState(actor.getSnapshot());
+      if (state) active.set(id, state);
+    }
+    publish(active);
   }
   function invalidate(id?: string) {
     if (id !== undefined) {
@@ -128,7 +132,7 @@ export function createThreadRenameEditor(host: ThreadRenameEditorHost): ThreadRe
       for (const actor of editors.values()) actor.stop();
       editors.clear();
     }
-    notify();
+    publishDrafts();
   }
   async function perform(threadId: string, event: EditorEvent, phase: "saving" | "generating"): Promise<void> {
     const actor = editors.get(threadId);
@@ -139,14 +143,6 @@ export function createThreadRenameEditor(host: ThreadRenameEditorHost): ThreadRe
   }
   return {
     invalidate,
-    read: (id) => renameEditorState(editors.get(id)?.getSnapshot()),
-    exclusiveSnapshot: () => editors.values().next().value?.getSnapshot(),
-    subscribe: (listener) => {
-      listeners.add(listener);
-      return () => {
-        listeners.delete(listener);
-      };
-    },
     cancelGenerations() {
       for (const actor of editors.values()) actor.send({ type: "cancelGeneration" });
     },
@@ -166,7 +162,7 @@ export function createThreadRenameEditor(host: ThreadRenameEditorHost): ThreadRe
       editors.set(threadId, actor);
       actor.subscribe((state) => {
         if (state.status === "done") editors.delete(threadId);
-        notify();
+        publishDrafts();
       });
       actor.start();
       return true;

@@ -1,15 +1,13 @@
+import { computed } from "@preact/signals";
 import type { ComponentChild as UiNode } from "preact";
-import { useSyncExternalStore } from "preact/compat";
 import { useMemo } from "preact/hooks";
 import type { ObserveThreadListActivity } from "../../../../domain/threads/activity";
 import { listenDomEvent } from "../../../../shared/ui/events.dom";
 import { unmountUiRoot } from "../../../../shared/ui/preact-root.dom";
 import { renderObsidianUiRoot } from "../../../../shared/ui/preact-root.obsidian";
-import type { ThreadCatalogPaginatedActiveReader } from "../../../threads/catalog/thread-catalog";
-import type { ThreadRenameEditor } from "../../../threads/workflows/thread-rename-editor";
-import { activePanelOperationDecision } from "../../application/panel-operation-policy";
+import type { ThreadRenameEditor } from "../../../threads/ui/thread-rename-editor";
 import type { ChatSessionSource } from "../../application/state/actor";
-import { activeThreadId, activeThreadState, type ChatSessionSnapshot } from "../../application/state/model";
+import { activeThreadState } from "../../application/state/model";
 import { ComposerShell } from "../../ui/composer/composer";
 import { GoalPanel } from "../../ui/goal/goal";
 import { ConversationHeader } from "../../ui/header/header";
@@ -17,38 +15,25 @@ import type { ThreadStreamScrollPortBinding } from "../../ui/thread-stream/flow-
 import { ThreadStreamViewport } from "../../ui/thread-stream/stream-blocks";
 import { Toolbar, type ToolbarActions } from "../../ui/toolbar/toolbar";
 import type { ChatPanelComposerActions, ChatPanelComposerPresenter } from "../composer/view-projection";
-import { selectChatPanelComposer } from "../composer/view-projection";
-import type { ChatMetadataSource, ChatThreadGoalQueries } from "../contracts";
-import { type ChatPanelGoalDependencies, projectChatPanelGoal, selectChatPanelGoal } from "../goal/view-projection";
+import type { ChatThreadGoalQueries } from "../contracts";
+import { type ChatPanelGoalDependencies, projectChatPanelGoal } from "../goal/view-projection";
 import { conversationIdentity } from "../header/view-projection";
-import { chatRenameState } from "../session/rename-editor";
-import { type ChatThreadStreamDependencies, projectThreadStream, selectChatPanelThreadStream } from "../thread-stream/view-projection";
 import {
-  type ChatPanelToolbarDependencies,
-  projectChatPanelToolbar,
-  selectChatPanelToolbar,
-  toolbarThreadRow,
-} from "../toolbar/view-projection";
-import {
-  type ChatToolInventoryDisplayQueries,
-  metadataDiagnosticsFromResources,
-  useActiveThreadsResource,
-  useArchiveBlockedThreadIds,
-  useMcpRegistrations,
-  useModelsResource,
-  usePermissionProfilesProbe,
-  useRateLimitsResource,
-  useRuntimeConfigResource,
-  useSkillsResource,
-  useThreadGoalResource,
-  useToolInventoryResource,
-} from "./shared-resource-hooks";
-import { useChatSelector } from "./state-selector";
+  type ChatThreadStreamDependencies,
+  projectHistoryDuringTurn,
+  projectThreadStreamBlocks,
+  selectThreadStreamContext,
+  threadStreamContext,
+} from "../thread-stream/view-projection";
+import { type ChatPanelToolbarDependencies, projectChatPanelToolbar, toolbarThreadRow } from "../toolbar/view-projection";
+import type { ChatToolInventoryDisplayQueries, chatResourceSignals } from "./display-resources";
+import { createPanelDisplay, type PanelDisplay } from "./panel-display";
+import { displaySelection } from "./state-selector";
 
 export interface ChatPanelShellParts {
   toolbar: {
     observeThreadListActivity: ObserveThreadListActivity;
-    renameEditor: Pick<ThreadRenameEditor, "exclusiveSnapshot" | "subscribe">;
+    renameEditor: Pick<ThreadRenameEditor, "drafts">;
     dependencies: ChatPanelToolbarDependencies;
     actions: ToolbarActions;
   };
@@ -66,10 +51,9 @@ export interface ChatPanelShellParts {
 interface ChatPanelShellProps {
   sessionActor: ChatSessionSource;
   setNewConversationEphemeral: (ephemeral: boolean) => void;
-  metadata: ChatMetadataSource;
+  resources: ReturnType<typeof chatResourceSignals>;
   toolInventoryQueries: ChatToolInventoryDisplayQueries;
   threadGoalQueries: ChatThreadGoalQueries;
-  threadCatalog: ThreadCatalogPaginatedActiveReader;
   showToolbar: boolean;
   parts: ChatPanelShellParts;
 }
@@ -84,7 +68,10 @@ export function renderChatPanelShell(container: HTMLElement, props: ChatPanelShe
     shellMounts.set(container, startStatusBarClearanceSync(container));
   }
   syncStatusBarClearance(container);
-  renderObsidianUiRoot(container, <ChatPanelShell {...props} />);
+  renderObsidianUiRoot(
+    container,
+    <ChatPanelShell {...props} archiveExportEnabled={props.parts.toolbar.dependencies.archiveExportEnabled()} />,
+  );
 }
 
 export function unmountChatPanelShell(container: HTMLElement | null): void {
@@ -98,26 +85,26 @@ export function unmountChatPanelShell(container: HTMLElement | null): void {
 function ChatPanelShell({
   sessionActor,
   setNewConversationEphemeral,
-  metadata,
+  resources,
   toolInventoryQueries,
   threadGoalQueries,
-  threadCatalog,
   showToolbar,
   parts,
-}: ChatPanelShellProps): UiNode {
-  const archiveBlockedThreadIds = useArchiveBlockedThreadIds(parts.toolbar.observeThreadListActivity);
+  archiveExportEnabled,
+}: ChatPanelShellProps & { archiveExportEnabled: boolean }): UiNode {
+  const { observeThreadListActivity, renameEditor } = parts.toolbar;
+  const display = useMemo(
+    () => createPanelDisplay(sessionActor, resources, observeThreadListActivity, renameEditor, toolInventoryQueries, threadGoalQueries),
+    [sessionActor, resources, observeThreadListActivity, renameEditor, toolInventoryQueries, threadGoalQueries],
+  );
   return (
     <>
       {showToolbar ? (
         <div key="toolbar" className="codex-panel__toolbar">
           <ChatPanelToolbarRegion
-            sessionActor={sessionActor}
-            metadata={metadata}
-            toolInventoryQueries={toolInventoryQueries}
-            threadCatalog={threadCatalog}
-            archiveBlockedThreadIds={archiveBlockedThreadIds}
-            renameEditor={parts.toolbar.renameEditor}
+            display={display}
             dependencies={parts.toolbar.dependencies}
+            archiveExportEnabled={archiveExportEnabled}
             actions={parts.toolbar.actions}
           />
         </div>
@@ -125,75 +112,56 @@ function ChatPanelShell({
       <div key="body" className="codex-panel__body">
         <div className="codex-panel__region codex-panel__region--heading">
           <ChatPanelIdentityRegion
-            sessionActor={sessionActor}
+            display={display}
             setNewConversationEphemeral={setNewConversationEphemeral}
-            threadCatalog={threadCatalog}
-            archiveBlockedThreadIds={archiveBlockedThreadIds}
-            renameEditor={parts.toolbar.renameEditor}
-            dependencies={parts.toolbar.dependencies}
+            archiveExportEnabled={archiveExportEnabled}
             actions={parts.toolbar.actions}
             showToolbar={showToolbar}
           />
           <div className="codex-panel__region--goal">
-            <ChatPanelGoalRegion sessionActor={sessionActor} threadGoalQueries={threadGoalQueries} dependencies={parts.goal} />
+            <ChatPanelGoalRegion display={display} dependencies={parts.goal} />
           </div>
         </div>
-        <ChatPanelThreadStreamRegion
-          toolInventoryQueries={toolInventoryQueries}
-          sessionActor={sessionActor}
-          dependencies={parts.threadStream}
-        />
+        <ChatPanelThreadStreamRegion display={display} dependencies={parts.threadStream} />
         <div className="codex-panel__region codex-panel__region--composer">
-          <ChatPanelComposerRegion
-            sessionActor={sessionActor}
-            metadata={metadata}
-            presenter={parts.composer.presenter}
-            actions={parts.composer.actions}
-          />
+          <ChatPanelComposerRegion display={display} presenter={parts.composer.presenter} actions={parts.composer.actions} />
         </div>
       </div>
     </>
   );
 }
 
-function useRenameState(editor: ChatPanelShellParts["toolbar"]["renameEditor"]) {
-  const snapshot = useSyncExternalStore(editor.subscribe, editor.exclusiveSnapshot);
-  return useMemo(() => chatRenameState(snapshot), [snapshot]);
-}
-
 function ChatPanelIdentityRegion({
-  sessionActor,
+  display,
   setNewConversationEphemeral,
-  threadCatalog,
-  dependencies,
-  renameEditor,
-  archiveBlockedThreadIds,
+  archiveExportEnabled,
   actions,
   showToolbar,
-}: Pick<ChatPanelShellProps, "sessionActor" | "setNewConversationEphemeral" | "threadCatalog" | "showToolbar"> & {
-  dependencies: ChatPanelToolbarDependencies;
-  renameEditor: ChatPanelShellParts["toolbar"]["renameEditor"];
-  archiveBlockedThreadIds: ReadonlySet<string>;
+}: Pick<ChatPanelShellProps, "setNewConversationEphemeral" | "showToolbar"> & {
+  archiveExportEnabled: boolean;
+  display: PanelDisplay;
   actions: ToolbarActions;
 }): UiNode {
-  const rename = useRenameState(renameEditor);
-  const resource = useActiveThreadsResource(threadCatalog);
-  const selector = useMemo(
-    () => (state: ChatSessionSnapshot) => {
-      const active = activeThreadState(state);
-      const identity = conversationIdentity(state, resource.threads);
-      return {
-        ...identity,
-        selectable: state.matches("empty"),
-        disabled: state.matches({ empty: "creating" }),
-        active: active?.lifetime?.kind === "persistent" ? active : null,
-        historyOpen: showToolbar && state.context.ui.toolbarPanel === "history",
-        archiveConfirmThreadId: state.context.ui.archiveConfirmThreadId,
-      };
-    },
-    [resource.threads, showToolbar],
-  );
-  const model = useChatSelector(sessionActor, selector);
+  const archiveBlockedThreadIds = display.blocked.value;
+  const rename = display.rename.value;
+  const resource = display.threads.value;
+  const model = useMemo(
+    () =>
+      displaySelection(() => {
+        const state = display.session.value;
+        const active = activeThreadState(state);
+        const identity = conversationIdentity(state, display.threads.value.threads);
+        return {
+          ...identity,
+          selectable: state.matches("empty"),
+          disabled: state.matches({ empty: "creating" }),
+          active: active?.lifetime?.kind === "persistent" ? active : null,
+          historyOpen: showToolbar && state.context.ui.toolbarPanel === "history",
+          archiveConfirmThreadId: state.context.ui.archiveConfirmThreadId,
+        };
+      }),
+    [display, showToolbar],
+  ).value;
   const thread = model.active ? resource.threads.find((item) => item.id === model.active?.id) : undefined;
   const row =
     thread && !thread.ephemeral && !thread.archived
@@ -203,7 +171,7 @@ function ChatPanelIdentityRegion({
           {
             selected: true,
             archiveBlockedThreadIds,
-            archiveExportEnabled: dependencies.archiveExportEnabled(),
+            archiveExportEnabled,
           },
         )
       : undefined;
@@ -241,78 +209,29 @@ function ChatPanelIdentityRegion({
 }
 
 function ChatPanelToolbarRegion({
-  sessionActor,
-  metadata,
-  toolInventoryQueries,
-  threadCatalog,
+  display,
   dependencies,
-  renameEditor,
-  archiveBlockedThreadIds,
+  archiveExportEnabled,
   actions,
 }: {
-  sessionActor: ChatSessionSource;
-  metadata: ChatMetadataSource;
-  toolInventoryQueries: ChatToolInventoryDisplayQueries;
-  threadCatalog: ThreadCatalogPaginatedActiveReader;
   dependencies: ChatPanelToolbarDependencies;
-  renameEditor: ChatPanelShellParts["toolbar"]["renameEditor"];
-  archiveBlockedThreadIds: ReadonlySet<string>;
+  archiveExportEnabled: boolean;
+  display: PanelDisplay;
   actions: ToolbarActions;
 }): UiNode {
-  const rename = useRenameState(renameEditor);
-  const activeThreads = useActiveThreadsResource(threadCatalog);
-  const runtimeConfig = useRuntimeConfigResource(metadata);
-  const models = useModelsResource(metadata);
-  const skills = useSkillsResource(metadata);
-  const permissionProfilesProbe = usePermissionProfilesProbe(metadata);
-  const rateLimits = useRateLimitsResource(metadata);
-  const { threadId, enabled: toolInventoryEnabled } = useChatSelector(sessionActor, selectToolInventoryKey);
-  const toolInventory = useToolInventoryResource(toolInventoryQueries, threadId, toolInventoryEnabled);
-  const metadataDiagnostics = useMemo(
-    () => metadataDiagnosticsFromResources({ models, skills, permissionProfilesProbe, rateLimits }),
-    [models, skills, permissionProfilesProbe, rateLimits],
+  const archiveBlockedThreadIds = display.blocked.value;
+  const model = display.toolbar.value;
+  return (
+    <Toolbar
+      model={projectChatPanelToolbar(model, dependencies, Date.now(), archiveBlockedThreadIds, archiveExportEnabled)}
+      actions={actions}
+    />
   );
-  const selector = useMemo(
-    () => (state: ChatSessionSnapshot) =>
-      selectChatPanelToolbar(
-        state,
-        {
-          activeThreads,
-          runtimeConfig,
-          models: models.value,
-          skills: skills.value,
-          rateLimit: rateLimits.value,
-          metadataDiagnostics,
-          toolInventory,
-        },
-        rename,
-      ),
-    [activeThreads, runtimeConfig, models, skills, rateLimits, metadataDiagnostics, toolInventory, rename],
-  );
-  const model = useChatSelector(sessionActor, selector);
-  return <Toolbar model={projectChatPanelToolbar(model, dependencies, Date.now(), archiveBlockedThreadIds)} actions={actions} />;
 }
 
-function selectToolInventoryKey(state: ChatSessionSnapshot): { threadId: string | null; enabled: boolean } {
-  return {
-    threadId: activeThreadId(state),
-    enabled: state.context.connection.phase.kind === "connected" && state.context.ui.toolbarPanel === "status-panel",
-  };
-}
-
-function ChatPanelGoalRegion({
-  sessionActor,
-  threadGoalQueries,
-  dependencies,
-}: {
-  sessionActor: ChatSessionSource;
-  threadGoalQueries: ChatThreadGoalQueries;
-  dependencies: ChatPanelGoalDependencies;
-}): UiNode {
-  const { threadId, enabled } = useChatSelector(sessionActor, selectThreadGoalKey);
-  const goalResource = useThreadGoalResource(threadGoalQueries, threadId, enabled);
-  const selector = useMemo(() => (state: ChatSessionSnapshot) => selectChatPanelGoal(state, goalResource.goal), [goalResource.goal]);
-  const model = useChatSelector(sessionActor, selector);
+function ChatPanelGoalRegion({ display, dependencies }: { display: PanelDisplay; dependencies: ChatPanelGoalDependencies }): UiNode {
+  const goalResource = display.goalResource.value;
+  const model = display.goal.value;
   return (
     <>
       {goalResource.error ? <div className="codex-panel__goal-load-error">Could not load thread goal: {goalResource.error}</div> : null}
@@ -321,60 +240,41 @@ function ChatPanelGoalRegion({
   );
 }
 
-function selectThreadGoalKey(state: ChatSessionSnapshot): { threadId: string | null; enabled: boolean } {
-  return {
-    threadId: activeThreadId(state),
-    enabled: state.context.connection.phase.kind === "connected" && activePanelOperationDecision(state, "goal-read").kind === "allowed",
-  };
-}
-
 function ChatPanelThreadStreamRegion({
-  toolInventoryQueries,
-  sessionActor,
+  display,
   dependencies,
 }: {
-  sessionActor: ChatSessionSource;
+  display: PanelDisplay;
   dependencies: ChatPanelShellParts["threadStream"];
-  toolInventoryQueries: ChatToolInventoryDisplayQueries;
 }): UiNode {
-  const model = useChatSelector(sessionActor, selectChatPanelThreadStream);
-  const registrations = useMcpRegistrations(toolInventoryQueries, model.mcpRegistrationThreadId);
-  return useMemo(() => {
-    const projection = projectThreadStream(model, dependencies.context, registrations);
-    return (
-      <ThreadStreamViewport
-        state={{
-          blocks: projection.blocks,
-          context: projection.context,
-          scrollPortBinding: dependencies.scrollPortBinding,
-        }}
-      />
-    );
-  }, [model, dependencies, registrations]);
+  const model = display.stream.value;
+  const registrations = display.registrations.value;
+  const { stableItems, turnDiffs } = model.threadStream;
+  const history = useMemo(
+    () => projectHistoryDuringTurn(stableItems, model.activeTurn.turnId, model.turnBusy, dependencies.context.vaultPath, turnDiffs),
+    [stableItems, model.activeTurn.turnId, model.turnBusy, dependencies.context.vaultPath, turnDiffs],
+  );
+  const context = useMemo(() => {
+    const inputs = displaySelection(() => selectThreadStreamContext(display.session.value));
+    return computed(() => threadStreamContext(inputs.value, dependencies.context));
+  }, [display, dependencies.context]).value;
+  const blocks = useMemo(
+    () => projectThreadStreamBlocks(model, dependencies.context, registrations, history),
+    [model, dependencies.context, registrations, history],
+  );
+  return <ThreadStreamViewport state={{ blocks, context, scrollPortBinding: dependencies.scrollPortBinding }} />;
 }
 
 function ChatPanelComposerRegion({
-  sessionActor,
-  metadata,
+  display,
   presenter,
   actions,
 }: {
-  sessionActor: ChatSessionSource;
-  metadata: ChatMetadataSource;
+  display: PanelDisplay;
   presenter: ChatPanelComposerPresenter;
   actions: ChatPanelComposerActions;
 }): UiNode {
-  const runtimeConfig = useRuntimeConfigResource(metadata);
-  const models = useModelsResource(metadata);
-  const selector = useMemo(
-    () => (state: ChatSessionSnapshot) =>
-      selectChatPanelComposer(state, {
-        runtimeConfig,
-        models: models.value,
-      }),
-    [runtimeConfig, models.value],
-  );
-  const model = useChatSelector(sessionActor, selector);
+  const model = display.composer.value;
   return useMemo(() => <ComposerShell {...presenter.renderState(model, actions)} />, [model, presenter, actions]);
 }
 

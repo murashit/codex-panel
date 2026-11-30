@@ -27,13 +27,16 @@ interface ThreadStreamBlockProjectionInput {
   authRecovery: { readonly message: string; readonly phase: "running" | "completed" } | null;
 }
 
-export function threadStreamViewBlocks(input: ThreadStreamBlockProjectionInput): ThreadStreamViewBlock[] {
+export function threadStreamViewBlocks(
+  input: ThreadStreamBlockProjectionInput,
+  history: readonly ThreadStreamViewBlock[] = [],
+): ThreadStreamViewBlock[] {
   const headerBlocks = historyViewBlocks(input);
-  if (input.items.length === 0 && !input.authRecovery) {
+  if (!history.length && input.items.length === 0 && !input.authRecovery) {
     return [...headerBlocks, { kind: "empty", key: "empty" }];
   }
 
-  return [...headerBlocks, ...layoutViewBlocks(input), ...activeTurnViewBlocks(input), ...pendingRequestViewBlocks(input)];
+  return [...headerBlocks, ...history, ...layoutViewBlocks(input), ...activeTurnViewBlocks(input), ...pendingRequestViewBlocks(input)];
 }
 
 function historyViewBlocks(input: ThreadStreamBlockProjectionInput): readonly ThreadStreamViewBlock[] {
@@ -41,14 +44,16 @@ function historyViewBlocks(input: ThreadStreamBlockProjectionInput): readonly Th
   return [{ kind: "historyBar", key: "history-bar", loadingHistory: input.loadingHistory }];
 }
 
-function layoutViewBlocks(input: ThreadStreamBlockProjectionInput): readonly ThreadStreamViewBlock[] {
+type LayoutInput = Pick<
+  ThreadStreamBlockProjectionInput,
+  "items" | "activeTurnId" | "workspaceRoot" | "turnDiffs" | "textActionTargetsByItemId"
+>;
+
+export function layoutViewBlocks(input: LayoutInput): readonly ThreadStreamViewBlock[] {
   return layoutBlocksForInput(input).map((block) => threadStreamViewBlockFromLayoutBlock(block, input));
 }
 
-function threadStreamViewBlockFromLayoutBlock(
-  block: ThreadStreamLayoutBlock,
-  input: ThreadStreamBlockProjectionInput,
-): ThreadStreamViewBlock {
+function threadStreamViewBlockFromLayoutBlock(block: ThreadStreamLayoutBlock, input: LayoutInput): ThreadStreamViewBlock {
   if (block.type === "item") {
     return {
       key: threadStreamItemViewKey(block.item),
@@ -119,7 +124,7 @@ function pendingRequestViewBlocks(input: ThreadStreamBlockProjectionInput): read
   ];
 }
 
-function layoutBlocksForInput(input: ThreadStreamBlockProjectionInput): ThreadStreamLayoutBlock[] {
+function layoutBlocksForInput(input: LayoutInput): ThreadStreamLayoutBlock[] {
   const { activeTurnId } = input;
   return threadStreamLayoutBlocks(
     activeTurnId ? threadStreamItemsWithoutActiveTaskProgress(input.items, activeTurnId) : input.items,
@@ -131,7 +136,7 @@ function layoutBlocksForInput(input: ThreadStreamBlockProjectionInput): ThreadSt
 
 function threadStreamActivityItemView(
   activity: Extract<ThreadStreamLayoutBlock, { type: "activityGroup" }>["items"][number],
-  input: ThreadStreamBlockProjectionInput,
+  input: LayoutInput,
 ): ThreadStreamActivityItemView {
   if (activity.type === "steering") return activity;
   return { type: "item", id: activity.id, ...threadStreamRenderedItemView(activity.item, input, activity.annotations) };
@@ -139,7 +144,7 @@ function threadStreamActivityItemView(
 
 function threadStreamRenderedItemView(
   item: ThreadStreamItem,
-  input: ThreadStreamBlockProjectionInput,
+  input: LayoutInput,
   annotations?: ThreadStreamItemAnnotations,
 ): ThreadStreamRenderedItemView {
   switch (item.kind) {
@@ -172,7 +177,7 @@ function threadStreamRenderedItemView(
   }
 }
 
-function statusViewContext(input: ThreadStreamBlockProjectionInput): ThreadStreamStatusViewContext {
+function statusViewContext(input: LayoutInput): ThreadStreamStatusViewContext {
   return {
     activeTurnId: input.activeTurnId,
     items: input.items,

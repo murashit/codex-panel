@@ -2,8 +2,8 @@ import { errorMessage } from "../../../../domain/text/error-message";
 import type { Thread } from "../../../../domain/threads/model";
 import type { ThreadRenameActiveState, ThreadTitleContext } from "../../../../domain/threads/title";
 import { threadRenameDraftTitle } from "../../../../domain/threads/title";
+import { createThreadRenameEditor, type ThreadRenameEditor } from "../../../threads/ui/thread-rename-editor";
 import type { ThreadMutationCommands } from "../../../threads/workflows/thread-mutation-commands";
-import { createThreadRenameEditor, renameEditorState, type ThreadRenameEditor } from "../../../threads/workflows/thread-rename-editor";
 import type { ChatSessionActor } from "../../application/state/actor";
 import { activeThreadId, type ChatSessionSnapshot } from "../../application/state/model";
 import { threadStreamItems } from "../../application/state/thread-stream";
@@ -55,9 +55,11 @@ export function createThreadRenameEditorActions(host: ThreadRenameEditorActionsH
 }
 
 export type ChatRenameState = { kind: "idle" } | (ThreadRenameActiveState & { threadId: string });
-export function chatRenameState(snapshot: ReturnType<ThreadRenameEditor["exclusiveSnapshot"]>): ChatRenameState {
-  const state = renameEditorState(snapshot);
-  return state && snapshot ? { ...state, threadId: snapshot.context.threadId } : { kind: "idle" };
+export function chatRenameState(drafts: ReadonlyMap<string, ThreadRenameActiveState>): ChatRenameState {
+  const first = drafts.entries().next();
+  if (first.done) return { kind: "idle" };
+  const [threadId, state] = first.value;
+  return { ...state, threadId };
 }
 
 export function activeThreadRenameTitleContext(state: ChatSessionSnapshot, threadId: string): ThreadTitleContext | null {

@@ -1,4 +1,4 @@
-import { QueryObserver, type QueryObserverOptions } from "@tanstack/query-core";
+import { QueryObserver } from "@tanstack/query-core";
 import type { HookCatalog, HookItem, ModelMetadata } from "../../domain/runtime/catalog";
 import {
   createMetadataResourceDiagnostics,
@@ -110,32 +110,19 @@ export class AppServerMetadataQueries {
     return { id: "models", value: data?.value, probe: this.metadataProbe("models", queryKey) };
   }
 
-  observeModelsResource(
-    listener: (resource: SharedServerMetadataResourceFor<"models">) => void,
-    readProvider: () => string | undefined,
-    subscribeProvider: (listener: () => void) => () => void,
-  ): () => void {
+  observeModelsResource(provider: string | undefined, listener: (resource: SharedServerMetadataResourceFor<"models">) => void): () => void {
     this.scope.assertUsable();
-    let provider = readProvider();
-    const options = (): QueryObserverOptions<CachedMetadata<"models">> => ({
+    const observer = new QueryObserver(this.scope.client, {
       ...this.modelsQuery(provider),
       enabled: provider !== undefined,
       notifyOnChangeProps: ["data", "error", "dataUpdatedAt", "errorUpdatedAt"],
     });
-    const observer = new QueryObserver(this.scope.client, options());
     const emit = () => {
-      if (!this.scope.isDisposed()) listener(this.modelsResourceSnapshot(readProvider()));
+      if (!this.scope.isDisposed()) listener(this.modelsResourceSnapshot(provider));
     };
-    const stopProvider = subscribeProvider(() => {
-      const next = readProvider();
-      if (provider === next) return;
-      provider = next;
-      observer.setOptions(options());
-    });
     observer.subscribe(emit);
     emit();
     return this.scope.trackObserver(() => {
-      stopProvider();
       observer.destroy();
     });
   }

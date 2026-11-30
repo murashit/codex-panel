@@ -338,25 +338,11 @@ export function createChatPanelSessionRuntime(host: ChatPanelSessionRuntimeHost)
     closeToolbarPanelOnOutsidePointer: (event: PointerEvent) => {
       threadCommands.toolbarPanelActions.closeOnOutsidePointer({
         hit: toolbarOutsidePointerHit(event, environment.view.panelRoot(), environment.view.viewWindow()),
-        renameEditing: threadFeatures.rename.exclusiveSnapshot() !== undefined,
+        renameEditing: threadFeatures.rename.drafts.value.size > 0,
       });
     },
   };
   const refreshSharedThreads = (): Promise<void> => sessionConnection.refreshSharedThreads();
-  let unsubscribeSharedThreads: (() => void) | null = null;
-  const threadCatalogObserver = {
-    subscribe: () => {
-      unsubscribeSharedThreads?.();
-      unsubscribeSharedThreads = environment.plugin.threadCatalog.observeActiveThreadsResult(() => {
-        refreshTabHeader();
-      });
-    },
-    unsubscribe: () => {
-      unsubscribeSharedThreads?.();
-      unsubscribeSharedThreads = null;
-    },
-  };
-
   const commands = {
     invalidateThreadWork,
     reconnect,
@@ -383,9 +369,6 @@ export function createChatPanelSessionRuntime(host: ChatPanelSessionRuntimeHost)
     shell,
     sharedResources,
     commands,
-    observers: {
-      threadCatalog: threadCatalogObserver,
-    },
     dispose: async (unmount: () => void): Promise<void> => {
       threadReadState.dispose();
       sessionActor.send({ type: "panel.disposed" });
@@ -393,7 +376,6 @@ export function createChatPanelSessionRuntime(host: ChatPanelSessionRuntimeHost)
         sessionConnection.deactivate();
         commands.invalidateThreadWork();
         host.appServerWarmup.clear();
-        threadCatalogObserver.unsubscribe();
         unsubscribeGoalChanges();
         threadFeatures.rename.dispose();
         composerController.dispose();

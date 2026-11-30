@@ -31,11 +31,12 @@ export function projectChatPanelToolbar(
   dependencies: ChatPanelToolbarDependencies,
   nowMs: number,
   archiveBlockedThreadIds: ReadonlySet<string>,
+  archiveExportEnabled = dependencies.archiveExportEnabled(),
 ): ToolbarViewModel {
   const connected = dependencies.connection.connected();
   const vaultPath = dependencies.appServerContext.vaultPath;
   const configuredCommand = dependencies.appServerContext.codexPath;
-  const archiveExportEnabled = dependencies.archiveExportEnabled();
+
   const selectedRowId = dependencies.visibleThreadId(model.threads, model.activeThreadId);
   const limit = rateLimitSummary(model, nowMs);
   const permissions = runtimePermissionSections({

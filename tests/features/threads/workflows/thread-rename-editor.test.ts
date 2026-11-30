@@ -1,6 +1,7 @@
 import { setImmediate as nextTurn } from "node:timers/promises";
 import { describe, expect, it, vi } from "vitest";
-import { createThreadRenameEditor, type ThreadRenameEditorHost } from "../../../../src/features/threads/workflows/thread-rename-editor";
+import type { ThreadRenameActiveState } from "../../../../src/domain/threads/title";
+import { createThreadRenameWorkflow, type ThreadRenameEditorHost } from "../../../../src/features/threads/workflows/thread-rename-editor";
 import { deferred } from "../../../support/async";
 
 describe("thread rename editor", () => {
@@ -30,20 +31,24 @@ describe("thread rename editor", () => {
     editor.cancelGenerations();
 
     expect(generateTitle.mock.calls[0]?.[1].aborted).toBe(true);
-    expect(editor.read("generating")).toMatchObject({ kind: "editing", draft: "Keep my draft", autoName: { kind: "ready", context } });
-    expect(editor.read("saving")?.kind).toBe("saving");
-    expect(editor.read("preparing")?.autoName.kind).toBe("checking");
+    expect(editor.drafts.get("generating")).toMatchObject({
+      kind: "editing",
+      draft: "Keep my draft",
+      autoName: { kind: "ready", context },
+    });
+    expect(editor.drafts.get("saving")?.kind).toBe("saving");
+    expect(editor.drafts.get("preparing")?.autoName.kind).toBe("checking");
     generated.reject(new Error("Cancelled generation"));
     preparing.resolve(context);
     saved.resolve(true);
     await Promise.all([generation, save]);
     await nextTurn();
     expect(reportError).not.toHaveBeenCalled();
-    expect(editor.read("saving")).toBeUndefined();
-    expect(editor.read("preparing")?.autoName.kind).toBe("ready");
+    expect(editor.drafts.get("saving")).toBeUndefined();
+    expect(editor.drafts.get("preparing")?.autoName.kind).toBe("ready");
     await editor.autoNameDraft("generating");
     expect(generateTitle.mock.calls[1]?.[1].aborted).toBe(false);
-    expect(editor.read("generating")?.draft).toBe("Fresh title");
+    expect(editor.drafts.get("generating")?.draft).toBe("Fresh title");
   });
 
   it("retires an archived row's generation while another row stays editable", async () => {
@@ -61,15 +66,15 @@ describe("thread rename editor", () => {
     expect(generateTitle.mock.calls[0]?.[1].aborted).toBe(true);
     generated.resolve("Late title");
     await generation;
-    expect(editor.read("archived")).toBeUndefined();
-    expect(editor.read("other")?.kind).toBe("editing");
+    expect(editor.drafts.get("archived")).toBeUndefined();
+    expect(editor.drafts.get("other")?.kind).toBe("editing");
   });
 
   it("keeps an exclusive edit when a new target is unavailable", () => {
     const { editor } = fixture({ exclusive: true, initialDraft: (id) => (id === "missing" ? null : "Draft") });
     expect(editor.start("first")).toBe(true);
     expect(editor.start("missing")).toBe(false);
-    expect(editor.read("first")?.kind).toBe("editing");
+    expect(editor.drafts.get("first")?.kind).toBe("editing");
   });
 
   it("does not restore an editor whose externally owned state disappears during preparation", async () => {
@@ -84,7 +89,7 @@ describe("thread rename editor", () => {
     context.resolve({ userRequest: "Request", assistantResponse: "Response" });
     await nextTurn();
 
-    expect(editor.read("thread")).toBeUndefined();
+    expect(editor.drafts.get("thread")).toBeUndefined();
   });
 
   it("keeps independent thread-list editors concurrent", async () => {
@@ -102,17 +107,17 @@ describe("thread rename editor", () => {
     editor.start("first");
     editor.start("second");
 
-    expect(editor.read("first")?.kind).toBe("editing");
-    expect(editor.read("second")?.kind).toBe("editing");
-    expect(editor.read("second")?.autoName.kind).toBe("checking");
+    expect(editor.drafts.get("first")?.kind).toBe("editing");
+    expect(editor.drafts.get("second")?.kind).toBe("editing");
+    expect(editor.drafts.get("second")?.autoName.kind).toBe("checking");
     await editor.autoNameDraft("second");
     expect(generateTitle).not.toHaveBeenCalled();
     firstContext.resolve(readyContext);
     secondContext.resolve(null);
     await nextTurn();
 
-    expect(editor.read("first")).toMatchObject({ kind: "editing", autoName: { kind: "ready", context: readyContext } });
-    expect(editor.read("second")).toMatchObject({ kind: "editing", autoName: { kind: "unavailable" } });
+    expect(editor.drafts.get("first")).toMatchObject({ kind: "editing", autoName: { kind: "ready", context: readyContext } });
+    expect(editor.drafts.get("second")).toMatchObject({ kind: "editing", autoName: { kind: "unavailable" } });
     await editor.autoNameDraft("second");
     expect(generateTitle).not.toHaveBeenCalled();
     expect(reportError).not.toHaveBeenCalled();
@@ -134,10 +139,10 @@ describe("thread rename editor", () => {
     editor.updateDraft("thread", "Manual draft");
 
     expect(generateTitle).toHaveBeenCalledOnce();
-    expect(editor.read("thread")).toMatchObject({ kind: "generating", draft: "thread draft" });
+    expect(editor.drafts.get("thread")).toMatchObject({ kind: "generating", draft: "thread draft" });
     generated.resolve("Title");
     await generation;
-    expect(editor.read("thread")).toMatchObject({ kind: "editing", draft: "Title" });
+    expect(editor.drafts.get("thread")).toMatchObject({ kind: "editing", draft: "Title" });
   });
 
   it("ignores a generated title after the same list editor restarts", async () => {
@@ -155,7 +160,7 @@ describe("thread rename editor", () => {
     generated.resolve("Stale title");
     await generation;
 
-    expect(editor.read("thread")?.draft).toBe("thread draft");
+    expect(editor.drafts.get("thread")?.draft).toBe("thread draft");
   });
 
   it("reports an unusable generated title and keeps the editable draft", async () => {
@@ -175,7 +180,7 @@ describe("thread rename editor", () => {
     expect(reportError).toHaveBeenCalledExactlyOnceWith(
       expect.objectContaining({ message: "Codex did not return a usable thread title." }),
     );
-    expect(editor.read("thread")).toEqual({ kind: "editing", draft: "My title", autoName: { kind: "ready", context } });
+    expect(editor.drafts.get("thread")).toEqual({ kind: "editing", draft: "My title", autoName: { kind: "ready", context } });
   });
 
   it.each(["success", "failure"])("preserves a newer save when an invalidated save settles with %s", async (outcome) => {
@@ -203,7 +208,7 @@ describe("thread rename editor", () => {
     expect(reportError).not.toHaveBeenCalled();
     current.resolve();
     await second;
-    expect(editor.read("thread")).toBeUndefined();
+    expect(editor.drafts.get("thread")).toBeUndefined();
   });
 });
 
@@ -216,5 +221,16 @@ function fixture(overrides: Partial<ThreadRenameEditorHost> = {}) {
     reportError: vi.fn(),
     ...overrides,
   };
-  return { editor: createThreadRenameEditor(host) };
+  let drafts: ReadonlyMap<string, ThreadRenameActiveState> = new Map();
+  const commands = createThreadRenameWorkflow(host, (snapshot) => {
+    drafts = snapshot;
+  });
+  return {
+    editor: {
+      ...commands,
+      get drafts() {
+        return drafts;
+      },
+    },
+  };
 }
