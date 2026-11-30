@@ -41,6 +41,14 @@ interface ContextConnectionManager {
   disconnect(): void;
 }
 
+function autoAttachedThreadId(notification: ServerNotification): string | undefined {
+  if (notification.method === "thread/started") return notification.params.thread.id;
+  if (notification.method !== "item/started") return;
+  const { item } = notification.params;
+  // A live spawn already gets child updates, even before its rollout is readable.
+  return item.type === "subAgentActivity" && item.kind === "started" ? item.agentThreadId : undefined;
+}
+
 export class AppServerContextConnection implements AppServerClientAccess {
   private readonly manager: ContextConnectionManager;
   private readonly leases = new Set<ActiveLease>();
@@ -144,8 +152,8 @@ export class AppServerContextConnection implements AppServerClientAccess {
     return {
       onNotification: (notification) => {
         const client = this.manager.currentClient();
-        const attached = notification.method === "thread/started" ? notification.params.thread : null;
-        if (attached && client) this.subscriptions.record(attached.id, client);
+        const attached = autoAttachedThreadId(notification);
+        if (attached && client) this.subscriptions.record(attached, client);
         if (!this.handlers.onNotification(notification)) {
           for (const lease of this.activeLeases()) lease.handlers.onNotification(notification);
         }
