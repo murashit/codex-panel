@@ -210,8 +210,10 @@ describe("createGoalCommands", () => {
     }
     saving.resolve(scenario === "failed" ? { kind: "not-started" } : completed(undefined));
     await pending;
-    expect(sessionActor.getSnapshot().context.ui.goalEditor).toMatchObject(
-      scenario === "unchanged" ? { kind: "closed" } : { kind: "editing", objectiveDraft: scenario === "edited" ? "Draft B" : "Draft A" },
+    expect(sessionActor.getSnapshot().context.ui.goalEditor).toEqual(
+      scenario === "unchanged"
+        ? null
+        : { threadId: "thread", tokenBudgetDraft: null, objectiveDraft: scenario === "edited" ? "Draft B" : "Draft A" },
     );
   });
 
@@ -244,10 +246,10 @@ describe("createGoalCommands", () => {
     creation.resolve(completed(threadActivationFixture(panelThreadFixture({ id: "thread-new" }))));
     await expect(pending).resolves.toBe(false);
     expect(activeThreadId(sessionActor.getSnapshot())).toBe("thread-new");
-    expect(sessionActor.getSnapshot().context.ui.goalEditor).toMatchObject({ kind: "editing", objectiveDraft: "Draft B" });
+    expect(sessionActor.getSnapshot().context.ui.goalEditor).toMatchObject({ objectiveDraft: "Draft B" });
     expect(effects.setThreadGoal).toHaveBeenCalledWith("thread-new", { objective: "Draft A", status: "active", tokenBudget: null });
     await expect(commands.saveObjective("Draft B", null)).resolves.toBe(true);
-    expect(sessionActor.getSnapshot().context.ui.goalEditor.kind).toBe("closed");
+    expect(sessionActor.getSnapshot().context.ui.goalEditor).toBeNull();
     expect(startEffect).toHaveBeenCalledOnce();
   });
 

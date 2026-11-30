@@ -408,6 +408,21 @@ describe("pending request actions", () => {
       vi.useRealTimers();
     });
 
+    it("uses the displayed deadline when the input waits in the session mailbox", () => {
+      const { receive, sessionActor } = pendingRequestFixture();
+      const subscription = sessionActor.subscribe(() => {
+        subscription.unsubscribe();
+        receive(inputRequest(false));
+        vi.advanceTimersByTime(15_000);
+      });
+      sessionActor.send({ type: "connection.status-set", statusText: "Ready" });
+      expect(sessionActor.getSnapshot().context.requests.pendingUserInputs[0]?.autoResolutionAtMs).toBe(121_000);
+      vi.advanceTimersByTime(104_999);
+      expect(sessionActor.getSnapshot().context.requests.pendingUserInputs).toHaveLength(1);
+      vi.advanceTimersByTime(1);
+      expect(sessionActor.getSnapshot().context.requests.pendingUserInputs).toHaveLength(0);
+    });
+
     it("only edits extend an optional question's deadline across replays", () => {
       const step = fc.tuple(fc.constantFrom("edit", "replay"), fc.integer({ min: 0, max: 1000 }));
       fc.assert(
@@ -495,6 +510,16 @@ describe("pending request actions", () => {
       expect(response.reject).not.toHaveBeenCalled();
       expect(sessionActor.getSnapshot().context.requests.pendingUserInputs).toEqual([]);
       expect(sessionStreamItems(sessionActor.getSnapshot())).toEqual([]);
+    });
+
+    it("releases an optional deadline as soon as its thread is cleared", () => {
+      const { sessionActor, receive } = pendingRequestFixture();
+      const before = vi.getTimerCount();
+      const response = receive(inputRequest(false));
+      expect(vi.getTimerCount()).toBe(before + 1);
+      sessionActor.send({ type: "active-thread.cleared" });
+      expect(vi.getTimerCount()).toBe(before);
+      expect(response.respond).not.toHaveBeenCalled();
     });
 
     it.each(["resolved", "disconnect", "close"] as const)("clears the timer when the request is %s", (action) => {

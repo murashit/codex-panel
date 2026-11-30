@@ -57,7 +57,7 @@ export function selectChatPanelGoal(state: ChatSessionSnapshot, goal: ThreadGoal
   return {
     goal,
     readOnly: activePanelOperationDecision(state, "goal-mutation").kind !== "allowed",
-    editor: state.context.ui.goalEditor.kind === "editing" ? state.context.ui.goalEditor : null,
+    editor: state.context.ui.goalEditor,
     objectiveExpanded: goal ? state.context.ui.disclosures.goalObjectiveExpanded.has(goal.threadId) : false,
   };
 }

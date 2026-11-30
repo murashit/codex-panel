@@ -102,6 +102,24 @@ describe("session thread read state", () => {
     expect(f.request).toHaveBeenNthCalledWith(4, "thread/readState/update", expect.objectContaining({ expectedRevision: revision }));
   });
 
+  it.each(["loaded", "failed"])("waits for reconnect metadata before acknowledging on activation (read %s)", async (result) => {
+    const f = await fixture();
+    f.notify("cached");
+    f.setClient(null);
+    const read = deferred<unknown>();
+    f.request.mockReturnValueOnce(read.promise).mockResolvedValue({ readState: receipt("acknowledged", false) });
+    f.setClient(f.client);
+    f.setForeground();
+    expect(f.request).not.toHaveBeenCalledWith("thread/readState/update", expect.anything());
+    if (result === "loaded") read.resolve({ readState: receipt("fresh") });
+    else read.reject(new Error("Metadata unavailable"));
+    await flush();
+    expect(f.request).toHaveBeenLastCalledWith(
+      "thread/readState/update",
+      expect.objectContaining({ expectedRevision: result === "loaded" ? "fresh" : "cached" }),
+    );
+  });
+
   it("refreshes on reconnect and rejects responses from a retired connection scope", async () => {
     const f = await fixture();
     f.notify("r1");

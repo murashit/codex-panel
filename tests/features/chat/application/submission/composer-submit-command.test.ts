@@ -489,7 +489,7 @@ describe("submitComposer", () => {
     await pending;
     expect(input.draft).toBe("Next input");
     expect(input.isSubmissionPreparing()).toBe(false);
-    expect(sessionActor.getSnapshot().context.ui.goalEditor).toMatchObject({ kind: "editing", objectiveDraft: "Inline draft" });
+    expect(sessionActor.getSnapshot().context.ui.goalEditor).toMatchObject({ objectiveDraft: "Inline draft" });
   });
 
   it.each(["rpc-error", "empty-history", "stale-target"] as const)(

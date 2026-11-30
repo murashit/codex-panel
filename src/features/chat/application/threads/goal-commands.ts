@@ -45,8 +45,8 @@ export function createGoalCommands(host: GoalCommandsHost): GoalCommands {
     saveObjective: async (objective, tokenBudget) => {
       const editor = host.sessionActor.getSnapshot().context.ui.goalEditor;
       const saved = await saveObjective(host, objective, tokenBudget);
-      if (saved && editor.kind === "editing" && host.sessionActor.getSnapshot().context.ui.goalEditor === editor) {
-        host.sessionActor.send({ type: "ui.goal-editor-closed" });
+      if (saved && editor) {
+        host.sessionActor.send({ type: "goal.saved", draft: editor });
       }
       return saved;
     },

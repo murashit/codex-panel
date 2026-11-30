@@ -134,7 +134,7 @@ function projectThreadStreamBlocks(
     activeThreadId: model.activeThreadId,
     activeTurnId: model.activeTurn.turnId,
     historyCursor: model.threadStream.historyCursor,
-    loadingHistory: model.threadStream.loadingHistory,
+    loadingHistory: model.threadStream.historyRequest !== null,
     items,
     workspaceRoot,
     turnDiffs: model.threadStream.turnDiffs,

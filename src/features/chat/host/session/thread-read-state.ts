@@ -1,3 +1,4 @@
+import { type ActorRefFrom, createActor, fromPromise, setup, stateIn } from "xstate";
 import type { AppServerClient } from "../../../../app-server/connection/client";
 import type { ServerNotification } from "../../../../app-server/connection/rpc-messages";
 import { acknowledgeThreadReceipt, readThreadReceipt, threadReadReceipt } from "../../../../app-server/services/threads";
@@ -10,80 +11,99 @@ interface ThreadReadStateHost {
   isForeground(): boolean;
 }
 
-interface ReadScope {
-  client: AppServerClient;
-  threadId: string;
-  targetRevision: number;
-  acknowledging: Set<string>;
+type Receipt = Awaited<ReturnType<typeof readThreadReceipt>>;
+function receiptMachine(host: ThreadReadStateHost, client: AppServerClient, threadId: string, targetRevision: number) {
+  const receipt = () => host.sessionActor.getSnapshot().context.threadReadReceipt;
+  const publish = (value: Receipt) => {
+    if (host.currentClient() === client) host.sessionActor.send({ type: "active-thread.read-receipt-set", receipt: value });
+  };
+  const publishResult = ({ event }: { event: { output: Receipt } }) => {
+    publish(event.output);
+  };
+  const scope = { client, threadId, targetRevision };
+  const types: { context?: typeof scope; events?: { type: "activate" } | { type: "observed"; receipt: Receipt } } = {};
+  return setup({
+    types,
+    actors: {
+      read: fromPromise(() => readThreadReceipt(client, threadId)),
+      acknowledge: fromPromise(async () => {
+        const current = receipt();
+        if (!current) throw new Error("Missing acknowledgement revision");
+        return acknowledgeThreadReceipt(client, threadId, current.revision);
+      }),
+    },
+    guards: { canAcknowledge: () => host.currentClient() === client && host.isForeground() && receipt()?.unread === true },
+  }).createMachine({
+    context: scope,
+    initial: "loading",
+    on: {
+      observed: {
+        target: ".loaded",
+        actions: ({ event }) => {
+          publish(event.receipt);
+        },
+      },
+      activate: { guard: "canAcknowledge", target: ".acknowledging" },
+    },
+    states: {
+      loading: {
+        initial: "waiting",
+        states: { waiting: { on: { activate: "activated" } }, activated: { on: { activate: {} } } },
+        invoke: {
+          src: "read",
+          onDone: { target: "loaded", actions: publishResult },
+          onError: [{ guard: stateIn({ loading: "activated" }), target: "loaded" }, { target: "idle" }],
+        },
+      },
+      loaded: { always: [{ guard: "canAcknowledge", target: "acknowledging" }, { target: "idle" }] },
+      acknowledging: {
+        on: {
+          activate: {},
+          observed: { guard: ({ event }) => event.receipt?.unread === true && event.receipt.revision === receipt()?.revision },
+        },
+        invoke: { src: "acknowledge", onDone: { target: "idle", actions: publishResult }, onError: "refreshing" },
+      },
+      refreshing: { invoke: { src: "read", onDone: { target: "idle", actions: publishResult }, onError: "idle" } },
+      idle: {},
+    },
+  });
 }
-
 export function createSessionThreadReadState(host: ThreadReadStateHost) {
   const { sessionActor } = host;
-  let disposed = false;
-  let scope: ReadScope | null = null;
-  const current = (request: ReadScope): boolean => scope === request && host.currentClient() === request.client;
+  let subscriptionActive = true;
+  let actor: ActorRefFrom<ReturnType<typeof receiptMachine>> | undefined;
 
-  const refresh = async (request: ReadScope, onRefresh: "acknowledge" | "display-only"): Promise<void> => {
-    const before = sessionActor.getSnapshot().context.threadReadReceipt;
-    try {
-      const receipt = await readThreadReceipt(request.client, request.threadId);
-      if (!current(request) || sessionActor.getSnapshot().context.threadReadReceipt !== before) return;
-      sessionActor.send({ type: "active-thread.read-receipt-set", receipt });
-      if (onRefresh === "acknowledge") activate();
-    } catch {
-      // Keep the last receipt when a metadata refresh fails; reconnect refreshes it again.
-    }
-  };
-
-  const activate = (): void => {
-    sync();
-    const request = scope;
-    const receipt = sessionActor.getSnapshot().context.threadReadReceipt;
-    if (!request || !receipt?.unread || !host.isForeground() || request.acknowledging.has(receipt.revision)) return;
-    request.acknowledging.add(receipt.revision);
-    void acknowledgeThreadReceipt(request.client, request.threadId, receipt.revision)
-      .then(
-        (next) => {
-          if (!current(request) || sessionActor.getSnapshot().context.threadReadReceipt?.revision !== receipt.revision) return;
-          sessionActor.send({ type: "active-thread.read-receipt-set", receipt: next });
-        },
-        () => {
-          if (!current(request) || sessionActor.getSnapshot().context.threadReadReceipt?.revision !== receipt.revision) return;
-          void refresh(request, "display-only");
-        },
-      )
-      .finally(() => {
-        request.acknowledging.delete(receipt.revision);
-      });
-  };
-
-  const sync = (): void => {
-    if (disposed) return;
+  function sync() {
+    if (!subscriptionActive) return;
     const state = sessionActor.getSnapshot();
     const client = host.currentClient();
     const threadId = activeThreadId(state);
-    if (!client || !threadId) {
-      scope = null;
-    } else if (scope?.client !== client || scope.threadId !== threadId || scope.targetRevision !== state.context.panelTargetRevision) {
-      scope = { client, threadId, targetRevision: state.context.panelTargetRevision, acknowledging: new Set() };
-      void refresh(scope, "acknowledge");
-    }
-  };
+    const targetRevision = state.context.panelTargetRevision;
+    const scope = actor?.getSnapshot().context;
+    if (scope && scope.client === client && scope.threadId === threadId && scope.targetRevision === targetRevision) return;
+    actor?.stop();
+    actor = undefined;
+    if (!client || !threadId) return;
+    actor = createActor(receiptMachine(host, client, threadId, targetRevision));
+    actor.start();
+  }
   const subscription = sessionActor.subscribe(sync);
   sync();
-
   return {
-    activate,
-    receive: (notification: Extract<ServerNotification, { method: "thread/readState/changed" }>["params"]): void => {
+    activate: () => {
       sync();
-      if (!scope || notification.threadId !== scope.threadId) return;
-      sessionActor.send({ type: "active-thread.read-receipt-set", receipt: threadReadReceipt(notification.readState) });
-      activate();
+      actor?.send({ type: "activate" });
     },
-    dispose: (): void => {
-      disposed = true;
-      scope = null;
+    receive: (notification: Extract<ServerNotification, { method: "thread/readState/changed" }>["params"]) => {
+      sync();
+      if (actor?.getSnapshot().context.threadId === notification.threadId)
+        actor.send({ type: "observed", receipt: threadReadReceipt(notification.readState) });
+    },
+    dispose: () => {
+      subscriptionActive = false;
       subscription.unsubscribe();
+      actor?.stop();
+      actor = undefined;
     },
   };
 }

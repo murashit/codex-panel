@@ -109,6 +109,10 @@ export function panelThreadId(state: ChatSessionSnapshot): string | null {
 export function activeThreadState({ context: { panel: details } }: ChatSessionSnapshot) {
   return "thread" in details ? details.thread : null;
 }
+export function historySourceThreadId({ panel }: SessionContext) {
+  if ("draft" in panel) return panel.draft.kind === "persistent" ? panel.draft.sourceThreadId : null;
+  return "thread" in panel ? panel.thread.id : null;
+}
 export function activeThreadId(state: ChatSessionSnapshot) {
   return activeThreadState(state)?.id ?? null;
 }

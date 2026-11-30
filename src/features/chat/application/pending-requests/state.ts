@@ -14,9 +14,14 @@ export interface ChatRequestState {
   readonly pendingMcpElicitations: readonly PendingMcpElicitation[];
 }
 
+interface InputDeadline {
+  remainingMs(deadline: number): number;
+  readonly expire: (input: PendingUserInput) => void;
+}
+
 export type RequestAction =
   | { type: "request.approval-queued"; approval: PendingApproval }
-  | { type: "request.user-input-queued"; input: PendingUserInput }
+  | { type: "request.user-input-queued"; input: PendingUserInput; deadline?: InputDeadline }
   | { type: "request.user-input-timeout-failed"; input: PendingUserInput }
   | { type: "request.mcp-elicitation-queued"; elicitation: PendingMcpElicitation }
   | {
@@ -26,6 +31,7 @@ export type RequestAction =
       value: string;
       other?: boolean;
       autoResolutionAtMs: number | null;
+      deadline?: InputDeadline;
     }
   | { type: "request.mcp-elicitation-field-set"; requestId: PendingRequestId; fieldId: string; edit: McpElicitationFieldEdit };
 
