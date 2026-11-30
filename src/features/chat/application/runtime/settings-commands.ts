@@ -24,7 +24,7 @@ import {
   pendingRuntimeSettingsPatch as buildPendingRuntimeSettingsPatch,
   type PendingRuntimeSettingsPatch,
 } from "../../domain/runtime/thread-settings-patch";
-import { type ActivePanelOperation, activePanelOperationDecision } from "../panel-operation-policy";
+import { activePanelOperationDecision } from "../panel-operation-policy";
 import type { ChatSessionActor } from "../state/actor";
 import {
   activeThreadId,
@@ -120,7 +120,7 @@ async function commitPendingThreadSettings(
   const target = capturePanelTargetLease(state(host));
   const threadId = activeThreadId(state(host));
   if (!threadId) return { ok: true, collaborationModeApplied: true };
-  if (activePanelOperationBlocked(host, "thread-settings")) return { ok: false, collaborationModeApplied: false };
+  if (threadSettingsBlocked(host)) return { ok: false, collaborationModeApplied: false };
   const requested = state(host).context.runtime.pending;
   return host.threadCommits.run(threadId, async () => {
     let collaborationModeApplied = false;
@@ -230,7 +230,7 @@ function runtimeSettingsMatch(active: ActiveThreadRuntimeState, update: RuntimeS
 }
 
 async function requestModel(host: RuntimeSettingsCommandsContext, model: string): Promise<boolean> {
-  if (activePanelOperationBlocked(host, "thread-settings")) return false;
+  if (threadSettingsBlocked(host)) return false;
   const normalization = normalizedReasoningEffortForModelChange(host, model);
   requestPendingRuntime(host, {
     model: setRuntimeIntentValue(model),
@@ -240,7 +240,7 @@ async function requestModel(host: RuntimeSettingsCommandsContext, model: string)
 }
 
 async function resetModelToConfig(host: RuntimeSettingsCommandsContext): Promise<boolean> {
-  if (activePanelOperationBlocked(host, "thread-settings")) return false;
+  if (threadSettingsBlocked(host)) return false;
   const { config } = runtimeProjection(host);
   if (configuredResetUnavailable(host, config.model, "model")) return false;
   const normalization = normalizedReasoningEffortForModelChange(host, config.model);
@@ -266,7 +266,7 @@ async function requestModelFromUi(host: RuntimeSettingsCommandsContext, model: s
 }
 
 async function requestReasoningEffort(host: RuntimeSettingsCommandsContext, effort: ReasoningEffort): Promise<boolean> {
-  if (activePanelOperationBlocked(host, "thread-settings")) return false;
+  if (threadSettingsBlocked(host)) return false;
   const { snapshot, config } = runtimeProjection(host);
   const selectedModel = resolveRuntimeControls(snapshot, config).model.effective;
   const unsupportedEffort = unsupportedReasoningEffort(snapshot.availableModels, selectedModel, effort);
@@ -279,7 +279,7 @@ async function requestReasoningEffort(host: RuntimeSettingsCommandsContext, effo
 }
 
 async function resetReasoningEffortToConfig(host: RuntimeSettingsCommandsContext): Promise<boolean> {
-  if (activePanelOperationBlocked(host, "thread-settings")) return false;
+  if (threadSettingsBlocked(host)) return false;
   const configured = runtimeProjection(host).config.reasoningEffort;
   if (configuredResetUnavailable(host, configured, "reasoning effort")) return false;
   requestPendingRuntime(host, { reasoningEffort: configured === null ? unchangedRuntimeIntent() : resetRuntimeIntentToConfig() });
@@ -291,13 +291,13 @@ async function requestReasoningEffortFromUi(host: RuntimeSettingsCommandsContext
 }
 
 async function requestPermissionProfile(host: RuntimeSettingsCommandsContext, permissionProfile: string): Promise<boolean> {
-  if (activePanelOperationBlocked(host, "permission-settings")) return false;
+  if (threadSettingsBlocked(host)) return false;
   requestPendingRuntime(host, { permissionProfile: setRuntimeIntentValue(permissionProfile) });
   return applyPendingThreadSettings(host, ["permissionProfile"]);
 }
 
 async function resetPermissionProfileToConfig(host: RuntimeSettingsCommandsContext): Promise<boolean> {
-  if (activePanelOperationBlocked(host, "permission-settings")) return false;
+  if (threadSettingsBlocked(host)) return false;
   const configured = runtimeProjection(host).config.startupPermissions.activePermissionProfile?.id ?? null;
   if (configuredResetUnavailable(host, configured, "permission profile")) return false;
   requestPendingRuntime(host, { permissionProfile: configured === null ? unchangedRuntimeIntent() : resetRuntimeIntentToConfig() });
@@ -310,8 +310,8 @@ function configuredResetUnavailable(host: RuntimeSettingsCommandsHost, value: st
   return true;
 }
 
-function activePanelOperationBlocked(host: RuntimeSettingsCommandsHost, operation: ActivePanelOperation): boolean {
-  const decision = activePanelOperationDecision(state(host), operation);
+function threadSettingsBlocked(host: RuntimeSettingsCommandsHost): boolean {
+  const decision = activePanelOperationDecision(state(host), "thread-settings");
   if (decision.kind !== "blocked") return false;
   host.addSystemMessage(decision.message);
   return true;
@@ -323,7 +323,7 @@ async function toggleFastMode(host: RuntimeSettingsCommandsContext): Promise<voi
 }
 
 async function setFastMode(host: RuntimeSettingsCommandsContext, mode: FastModeState): Promise<void> {
-  if (activePanelOperationBlocked(host, "thread-settings")) return;
+  if (threadSettingsBlocked(host)) return;
   if (mode === "enabled") {
     const { snapshot, config } = runtimeProjection(host);
     if (!resolveRuntimeControls(snapshot, config).fastMode.available) {
@@ -349,7 +349,7 @@ async function toggleCollaborationMode(host: RuntimeSettingsCommandsContext): Pr
 }
 
 async function setCollaborationMode(host: RuntimeSettingsCommandsContext, collaborationMode: CollaborationModeSelection): Promise<boolean> {
-  if (activePanelOperationBlocked(host, "thread-settings")) return false;
+  if (threadSettingsBlocked(host)) return false;
   const target = capturePanelTargetLease(state(host));
   requestPendingRuntime(host, { collaborationMode: setCollaborationModeIntent(collaborationMode) });
   const result = await commitPendingThreadSettings(host, ["collaborationMode"]);
@@ -362,7 +362,7 @@ async function setCollaborationMode(host: RuntimeSettingsCommandsContext, collab
 }
 
 function requestDefaultCollaborationModeForNextTurn(host: RuntimeSettingsCommandsHost): void {
-  if (activePanelOperationBlocked(host, "thread-settings")) return;
+  if (threadSettingsBlocked(host)) return;
   requestPendingRuntime(host, { collaborationMode: setCollaborationModeIntent("default") });
 }
 
@@ -373,7 +373,7 @@ async function toggleAutoReview(host: RuntimeSettingsCommandsContext): Promise<v
 }
 
 async function setAutoReview(host: RuntimeSettingsCommandsContext, mode: AutoReviewState): Promise<void> {
-  if (activePanelOperationBlocked(host, "thread-settings")) return;
+  if (threadSettingsBlocked(host)) return;
   const { config } = runtimeProjection(host);
   const reviewer = mode === "enabled" ? "auto_review" : "user";
   if (config.allowedApprovalsReviewers && !config.allowedApprovalsReviewers.includes(reviewer)) {

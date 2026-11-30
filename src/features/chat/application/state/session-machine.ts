@@ -4,7 +4,14 @@ import { threadInputDecision } from "../panel-operation-policy";
 import { canSwitchThread } from "../threads/thread-switching";
 import { dataTransitions, inputDeadlineId, onEvent } from "./data-transitions";
 import type { ChatSessionEvent, EventOf } from "./events";
-import { contextHasActiveTarget, dataThreadId, historySourceThreadId, initialSessionContext, type SessionContext } from "./model";
+import {
+  contextHasActiveTarget,
+  dataThreadId,
+  emptyPanelEphemeral,
+  historySourceThreadId,
+  initialSessionContext,
+  type SessionContext,
+} from "./model";
 import { mergeHistoryPage } from "./thread-stream";
 import {
   activateThread,
@@ -36,11 +43,6 @@ function sameThread({ context, event }: Args<{ threadId: string }>) {
 }
 function settledTarget({ context, event }: Args<EventOf<"active-thread.fork-replacement-settled">>) {
   return context.panelTargetRevision === event.target.revision && dataThreadId(context) === event.target.threadId;
-}
-function freezeEphemeral({ context }: { context: SessionContext }) {
-  return {
-    panel: { ephemeral: ("ephemeral" in context.panel ? context.panel.ephemeral : undefined) ?? context.newConversationEphemeralDefault },
-  };
 }
 function acceptPanelOperation({ event }: Args<EventOf<"panel.creation-started" | "panel.cancellation-started">>) {
   event.onAccepted?.(true);
@@ -190,7 +192,11 @@ export const sessionMachine = setup<SessionContext, ChatSessionEvent>({}).create
             "panel.creation-started": beginCreation,
           },
         },
-        creating: { entry: assign(freezeEphemeral), on: finishOperation },
+        creating: {
+          tags: "creating-conversation",
+          entry: assign({ panel: ({ context }) => ({ ephemeral: emptyPanelEphemeral(context) }) }),
+          on: finishOperation,
+        },
       },
     },
     "fork-draft": {
@@ -210,13 +216,16 @@ export const sessionMachine = setup<SessionContext, ChatSessionEvent>({}).create
             },
           },
         },
-        creating: { on: { ...finishOperation, "resume.requested": resumeRequest(true) } },
-        cancelling: { on: { ...finishOperation, "input.claimed": {} } },
+        creating: {
+          tags: "fork-busy",
+          on: { ...finishOperation, "resume.requested": resumeRequest(true) },
+        },
+        cancelling: { tags: "fork-busy", on: { ...finishOperation, "input.claimed": {} } },
       },
     },
     "awaiting-resume": {
       on: {
-        "panel.restored-thread-renamed": {
+        "panel.thread-renamed": {
           guard: sameThread,
           actions: assign({
             panel: ({ context, event }) => ({ ...context.panel, fallbackTitle: event.name }),
@@ -277,7 +286,7 @@ export const sessionMachine = setup<SessionContext, ChatSessionEvent>({}).create
         "active-thread.settings-applied": {
           actions: assign(({ context, event }) => applyThreadSettings(context, event)),
         },
-        "active-thread.renamed": {
+        "panel.thread-renamed": {
           guard: sameThread,
           actions: assign({
             panel: ({ context: { panel: details }, event }) =>

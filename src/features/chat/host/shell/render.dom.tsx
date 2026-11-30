@@ -154,7 +154,7 @@ function ChatPanelIdentityRegion({
         return {
           ...identity,
           selectable: state.matches("empty"),
-          disabled: state.matches({ empty: "creating" }),
+          disabled: !state.can({ type: "panel.ephemeral-choice-set", ephemeral: !identity.ephemeral }),
           active: active?.lifetime?.kind === "persistent" ? active : null,
           historyOpen: showToolbar && state.context.ui.toolbarPanel === "history",
           archiveConfirmThreadId: state.context.ui.archiveConfirmThreadId,

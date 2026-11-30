@@ -87,7 +87,7 @@ export type ChatTransitionAction =
   | { type: "panel.operation-finished"; revision: number }
   | { type: "panel.ephemeral-default-set"; ephemeral: boolean }
   | { type: "panel.ephemeral-choice-set"; ephemeral: boolean }
-  | { type: "active-thread.renamed"; threadId: string; name: string | null }
+  | { type: "panel.thread-renamed"; threadId: string; name: string | null }
   | { type: "panel.fork-draft-applied"; preparation: ForkDraftPreparation }
   | { type: "active-thread.fork-replacement-settled"; target: ActiveThreadTarget }
   | { type: "connection.scoped-cleared" }
@@ -96,7 +96,6 @@ export type ChatTransitionAction =
   | ActiveThreadCreatedAction
   | ActiveThreadSettingsAppliedAction
   | { type: "panel.restored-thread-applied"; threadId: string; fallbackTitle: string | null }
-  | { type: "panel.restored-thread-renamed"; threadId: string; name: string | null }
   | { type: "panel.view-state-cleared" }
   | { type: "panel.disposed" }
   | { type: "turn.started"; threadId: string; turnId: string }

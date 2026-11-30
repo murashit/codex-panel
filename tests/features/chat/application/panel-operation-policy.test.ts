@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { type ActivePanelOperation, activePanelOperationDecision } from "../../../../src/features/chat/application/panel-operation-policy";
 import type { ChatActiveThreadState, ChatSessionSnapshot } from "../../../../src/features/chat/application/state/model";
-import { sessionFixture, withSessionFixture } from "../support/state";
+import { sideChatDraft } from "../../../../src/features/chat/application/threads/fork-draft";
+import { sessionFixture, transitionSession, withSessionFixture } from "../support/state";
 
 const operations: readonly ActivePanelOperation[] = [
   "submit",
@@ -10,18 +11,11 @@ const operations: readonly ActivePanelOperation[] = [
   "fork",
   "rollback",
   "thread-settings",
-  "permission-settings",
   "goal-read",
   "goal-mutation",
   "implement-plan",
 ];
-const temporaryControls: readonly ActivePanelOperation[] = [
-  "submit",
-  "compact",
-  "thread-settings",
-  "permission-settings",
-  "implement-plan",
-];
+const temporaryControls: readonly ActivePanelOperation[] = ["submit", "compact", "thread-settings", "implement-plan"];
 const agent: ChatActiveThreadState["provenance"] = {
   kind: "subagent",
   parentThreadId: null,
@@ -76,14 +70,36 @@ describe("active panel operation policy", () => {
     expectAllowedOperations(state, allowed);
   });
 
-  it.each([false, true])("uses the uncreated conversation choice (temporary=%s)", (ephemeral) => {
-    const state = withSessionFixture(sessionFixture(), { newConversationEphemeralDefault: ephemeral });
-    expectAllowedOperations(state, ephemeral ? temporaryControls : operations);
-  });
+  it.each(["panel.creation-started", "panel.cancellation-started"] as const)(
+    "blocks a fork draft during %s and restores its policy on finish",
+    (type) => {
+      const ready = transitionSession(sessionFixture(), { type: "panel.fork-draft-applied", preparation: sideChatDraft("source", null) });
+      const revision = ready.context.panelTargetRevision;
+      const busy = transitionSession(ready, { type, revision });
+      for (const operation of operations) {
+        expect(activePanelOperationDecision(busy, operation)).toEqual({
+          kind: "blocked",
+          message: "Wait for the current fork operation to finish.",
+        });
+      }
+      const finished = transitionSession(busy, { type: "panel.operation-finished", revision });
+      expect(activePanelOperationDecision(finished, "submit").kind).toBe("allowed");
+      expect(activePanelOperationDecision(finished, "compact")).toEqual({
+        kind: "blocked",
+        message: "Send a message to create this side chat before using this action.",
+      });
+    },
+  );
 
-  it("blocks conflicting operations during creation", () => {
-    const state: ChatSessionSnapshot = withSessionFixture(sessionFixture(), {}, { empty: "creating" }, { ephemeral: true });
-    expectAllowedOperations(state, []);
+  it.each([false, true])("blocks all operations during creation and restores the conversation choice (temporary=%s)", (ephemeral) => {
+    const ready = transitionSession(sessionFixture(), { type: "panel.ephemeral-default-set", ephemeral });
+    const revision = ready.context.panelTargetRevision;
+    const allowed = ephemeral ? temporaryControls : operations;
+    expectAllowedOperations(ready, allowed);
+    const creating = transitionSession(ready, { type: "panel.creation-started", revision });
+    expectAllowedOperations(creating, []);
+    const finished = transitionSession(creating, { type: "panel.operation-finished", revision });
+    expectAllowedOperations(finished, allowed);
   });
 
   it.each([
@@ -97,7 +113,6 @@ describe("active panel operation policy", () => {
     });
     expect(activePanelOperationDecision(state, "goal-mutation")).toEqual(decision);
     expect(activePanelOperationDecision(state, "thread-settings").kind).toBe("blocked");
-    expect(activePanelOperationDecision(state, "permission-settings").kind).toBe("blocked");
     expect(activePanelOperationDecision(state, "goal-read").kind).toBe("allowed");
   });
 });

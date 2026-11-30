@@ -22,7 +22,7 @@ import { modelMetadataFixture } from "../../../../support/model-metadata";
 import { panelThreadFixture } from "../../../../support/panel-thread";
 import { runtimeConfigFixture } from "../../../../support/runtime-config";
 import { resumedThreadFixture } from "../../support/activation-event";
-import { sessionFixture, withSessionFixture, withSessionPatch } from "../../support/state";
+import { sessionFixture, withSessionFixture } from "../../support/state";
 
 describe("createChatRuntimeSettingsCommands", () => {
   it("does not publish Fast intent or send settings for an unsupported model", async () => {
@@ -162,14 +162,12 @@ describe("createChatRuntimeSettingsCommands", () => {
   });
 
   it.each(["persistent", "ephemeral"] as const)("requests and resets permission profiles in a %s thread", async (kind) => {
-    let state = sessionFixture({
+    const state = sessionFixture({
       activeThread: {
         id: "thread",
         lifetime:
           kind === "ephemeral" ? { kind, mode: "side-chat" as const, sourceThreadId: "source", sourceThreadTitle: "Source" } : { kind },
       },
-    });
-    state = withSessionPatch(state, {
       runtime: {
         active: {
           activePermissionProfile: { id: ":read-only", extends: null },
@@ -350,11 +348,15 @@ describe("createChatRuntimeSettingsCommands", () => {
   it.each([null, "low"] as const)(
     "preserves server effort or pending %s effort when the selected model exposes no reasoning efforts",
     async (pendingEffort) => {
-      let state = sessionFixture({ activeThread: { id: "thread" } });
-      state = withSessionPatch(state, { runtime: { active: { model: "gpt-5.5", reasoningEffort: "high" } } });
-      if (pendingEffort)
-        state = withSessionPatch(state, { runtime: { pending: { reasoningEffort: setRuntimeIntentValue(pendingEffort) } } });
-      const store = createChatSessionActor(state);
+      const store = createChatSessionActor(
+        sessionFixture({
+          activeThread: { id: "thread" },
+          runtime: {
+            active: { model: "gpt-5.5", reasoningEffort: "high" },
+            ...(pendingEffort && { pending: { reasoningEffort: setRuntimeIntentValue(pendingEffort) } }),
+          },
+        }),
+      );
       const port = settingsPortFixture();
       const commands = runtimeCommandsFixture(
         store,
@@ -444,10 +446,12 @@ describe("createChatRuntimeSettingsCommands", () => {
   });
 
   it("requests default collaboration mode for the next turn without applying thread settings", () => {
-    let state = sessionFixture({ activeThread: { id: "thread" } });
-    state = withSessionPatch(state, { runtime: { active: { collaborationMode: "plan" } } });
-    state = withSessionPatch(state, { runtime: { pending: { collaborationMode: setCollaborationModeIntent("plan") } } });
-    const store = createChatSessionActor(state);
+    const store = createChatSessionActor(
+      sessionFixture({
+        activeThread: { id: "thread" },
+        runtime: { active: { collaborationMode: "plan" }, pending: { collaborationMode: setCollaborationModeIntent("plan") } },
+      }),
+    );
     const port = settingsPortFixture();
     const messages: string[] = [];
     const commands = runtimeCommandsFixture(store, port, messages);

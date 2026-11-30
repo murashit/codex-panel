@@ -3,7 +3,7 @@ import type { ThreadGoal, ThreadGoalStatus, ThreadGoalUpdate } from "../../../..
 import { goalChangeItem } from "../../domain/thread-stream/factories/goal-items";
 import type { EffectOutcome } from "../effect-outcome";
 import type { LocalIdSource } from "../local-id-source";
-import { activePanelOperationDecision } from "../panel-operation-policy";
+import { type ActivePanelOperationDecision, activePanelOperationDecision } from "../panel-operation-policy";
 import type { ChatSessionActor } from "../state/actor";
 import { activeThreadId, capturePanelTargetLease, panelTargetLeaseIsCurrent } from "../state/model";
 import type { ComposerSubmissionAdoption } from "../submission/input-claim";
@@ -137,22 +137,16 @@ async function startEditingCurrent(host: GoalCommandsHost): Promise<void> {
 }
 
 async function prepareGoalMutation(host: GoalCommandsHost): Promise<boolean> {
-  const decision = activePanelOperationDecision(host.sessionActor.getSnapshot(), "goal-mutation");
-  if (decision.kind === "allowed") return true;
-  if (decision.kind === "blocked") {
-    host.addSystemMessage(decision.message);
-    return false;
+  let decision = activePanelOperationDecision(host.sessionActor.getSnapshot(), "goal-mutation");
+  if (decision.kind === "resume-required") {
+    const target = capturePanelTargetLease(host.sessionActor.getSnapshot());
+    if (!(await host.ensureRestoredThreadLoaded()) || !panelTargetLeaseIsCurrent(host.sessionActor.getSnapshot(), target)) return false;
+    decision = activePanelOperationDecision(host.sessionActor.getSnapshot(), "goal-mutation");
   }
-  const target = capturePanelTargetLease(host.sessionActor.getSnapshot());
-  if (!(await host.ensureRestoredThreadLoaded()) || !panelTargetLeaseIsCurrent(host.sessionActor.getSnapshot(), target)) return false;
-  const resumedDecision = activePanelOperationDecision(host.sessionActor.getSnapshot(), "goal-mutation");
-  if (resumedDecision.kind === "allowed") return true;
-  if (resumedDecision.kind === "blocked") host.addSystemMessage(resumedDecision.message);
-  return false;
+  return reportGoalMutationDecision(host, decision);
 }
 
-function goalMutationAllowedNow(host: GoalCommandsHost): boolean {
-  const decision = activePanelOperationDecision(host.sessionActor.getSnapshot(), "goal-mutation");
+function reportGoalMutationDecision(host: GoalCommandsHost, decision: ActivePanelOperationDecision): boolean {
   if (decision.kind === "allowed") return true;
   if (decision.kind === "blocked") host.addSystemMessage(decision.message);
   return false;
@@ -184,7 +178,8 @@ function emptyPanelCanStartGoalThread(host: GoalCommandsHost): boolean {
 }
 
 function goalMutationAdmissionIsCurrent(host: GoalCommandsHost, threadId: string): boolean {
-  return activeThreadId(host.sessionActor.getSnapshot()) === threadId && goalMutationAllowedNow(host);
+  const state = host.sessionActor.getSnapshot();
+  return activeThreadId(state) === threadId && reportGoalMutationDecision(host, activePanelOperationDecision(state, "goal-mutation"));
 }
 
 function currentGoal(host: GoalCommandsHost): ThreadGoal | null {

@@ -1,6 +1,5 @@
-import type { Mock } from "vitest";
 import { describe, expect, it, vi } from "vitest";
-import type { Thread, ThreadActivationSnapshot } from "../../../../../src/domain/threads/model";
+import type { ThreadActivationSnapshot } from "../../../../../src/domain/threads/model";
 import type { EffectOutcome } from "../../../../../src/features/chat/application/effect-outcome";
 import { runtimeSettingsForSession } from "../../../../../src/features/chat/application/runtime/snapshot";
 import { createChatSessionActor } from "../../../../../src/features/chat/application/state/actor";
@@ -19,23 +18,9 @@ import { panelThreadFixture } from "../../../../support/panel-thread";
 import { runtimeConfigFromAppServerFixture } from "../../../../support/runtime-config";
 import { threadActivationFixture } from "../../../../support/thread-activation";
 import { resumedThreadFixture } from "../../support/activation-event";
-import { userDialogueFixture } from "../../support/dialogue";
-import { sessionFixture, withSessionPatch } from "../../support/state";
+import { assistantDialogueFixture, userDialogueFixture } from "../../support/dialogue";
+import { sessionFixture } from "../../support/state";
 import { taskProgressFixture as taskProgress, withStableItems } from "../../support/thread-stream";
-
-type ThreadCommandEffectsMock = { compactThread: Mock<ThreadCommandEffects["compactThread"]> };
-type ThreadMutationCommandsMock = { [Key in keyof ThreadCommandsHost["mutations"]]: Mock<ThreadCommandsHost["mutations"][Key]> };
-type ThreadCommandsHostMock = Omit<
-  ThreadCommandsHost,
-  "mutations" | "effects" | "ensureConnected" | "addSystemMessage" | "setStatus" | "openForkDraft"
-> & {
-  mutations: ThreadMutationCommandsMock;
-  effects: ThreadCommandEffectsMock;
-  ensureConnected: Mock<ThreadCommandsHost["ensureConnected"]>;
-  addSystemMessage: Mock<ThreadCommandsHost["addSystemMessage"]>;
-  setStatus: Mock<ThreadCommandsHost["setStatus"]>;
-  openForkDraft: Mock<ThreadCommandsHost["openForkDraft"]>;
-};
 
 describe("thread management commands", () => {
   it("does not compact an old panel target after connection completes", async () => {
@@ -43,12 +28,12 @@ describe("thread management commands", () => {
     const host = hostMock({
       items: [],
       activeThread: { id: "source" },
-      ensureConnected: vi.fn(() => connection.promise),
     });
+    host.ensureConnected.mockReturnValue(connection.promise);
     const compacting = createThreadCommands(host).compactThread("source");
     await waitForAsyncWork(() => expect(host.ensureConnected).toHaveBeenCalledOnce());
 
-    host.sessionActor.send(resumedThreadFixture(panelThread("other")));
+    host.sessionActor.send(resumedThreadFixture("other"));
     connection.resolve(true);
     await compacting;
 
@@ -91,14 +76,14 @@ describe("thread management commands", () => {
     const compact = deferred<EffectOutcome<void>>();
     const host = hostMock({ items: [] });
     host.effects.compactThread.mockReturnValue(compact.promise);
-    host.sessionActor.send(resumedThreadFixture(panelThread("source")));
+    host.sessionActor.send(resumedThreadFixture("source"));
     const controller = createThreadCommands(host);
 
     const pendingCompact = controller.compactThread("source");
     await waitForAsyncWork(() => {
       expect(host.effects.compactThread).toHaveBeenCalledWith("source");
     });
-    host.sessionActor.send(resumedThreadFixture(panelThread("other")));
+    host.sessionActor.send(resumedThreadFixture("other"));
     compact.resolve(completed(undefined));
     await pendingCompact;
 
@@ -107,12 +92,8 @@ describe("thread management commands", () => {
   });
 
   it("does not report compaction completion when the method rejects the mutation", async () => {
-    const host = hostMock({
-      items: [],
-      effects: {
-        compactThread: vi.fn<ThreadCommandEffects["compactThread"]>().mockResolvedValue({ kind: "not-started" }),
-      },
-    });
+    const host = hostMock({ items: [] });
+    host.effects.compactThread.mockResolvedValue({ kind: "not-started" });
     const controller = createThreadCommands(host);
 
     await controller.compactThread("source");
@@ -174,11 +155,11 @@ describe("thread management commands", () => {
   });
 
   it.each([
-    { case: "an empty stream", items: [] },
-    { case: "a missing turn in the loaded stream", items: turnItems() },
-  ])("does not create a draft without a valid loaded boundary in $case", async ({ items }) => {
+    { case: "an empty stream", items: [], turnId: null },
+    { case: "a missing turn in the loaded stream", items: turnItems(), turnId: "missing" },
+  ])("does not create a draft without a valid loaded boundary in $case", async ({ items, turnId }) => {
     const host = hostMock({ items, activeThread: { id: "source" } });
-    await createThreadCommands(host).forkThreadFromTurn("source", "missing", false);
+    await createThreadCommands(host).forkThreadFromTurn("source", turnId, false);
     expect(host.openForkDraft).not.toHaveBeenCalled();
     expect(host.addSystemMessage).toHaveBeenCalledWith("Could not find a completed turn to fork.");
   });
@@ -331,7 +312,7 @@ describe("thread management commands", () => {
     { serviceTier: "priority", intent: "reset" },
   ])("preserves inherited runtime through preparation and creation without resending it (%j)", async ({ serviceTier, intent }) => {
     const host = hostMock({ items: turnItems(), activeThread: { id: "source" } });
-    const activation: ThreadActivationSnapshot = threadActivationFixture(panelThread("source"), {
+    const activation: ThreadActivationSnapshot = threadActivationFixture(panelThreadFixture({ id: "source" }), {
       canAcceptDirectInput: true,
       approvalPolicy: "never",
       sandboxPolicy: { type: "readOnly", networkAccess: false },
@@ -379,7 +360,7 @@ describe("thread management commands", () => {
     ] as const) {
       expect(draft[field]).toEqual(source[field]);
     }
-    const forkThread = vi.fn(async () => completed({ ...activation, model: "server-model", thread: panelThread("child") }));
+    const forkThread = vi.fn(async () => completed({ ...activation, model: "server-model", thread: panelThreadFixture({ id: "child" }) }));
     const starter = createThreadStartCommand({
       withThreadActivation: async (operation) => operation(),
       sessionActor: host.sessionActor,
@@ -437,82 +418,37 @@ describe("thread management commands", () => {
 });
 
 function turnItems(): ThreadStreamItem[] {
-  return [
-    userDialogueFixture("u1", "one", { turnId: "turn-1" }),
-    {
-      id: "a1",
-      kind: "dialogue",
-      role: "assistant",
-      text: "one answer",
-      turnId: "turn-1",
-      dialogueKind: "assistantResponse",
-      dialogueState: "completed",
-    },
-    { id: "u2", kind: "dialogue", dialogueKind: "user", role: "user", text: "two", turnId: "turn-2" },
-    {
-      id: "a2",
-      kind: "dialogue",
-      role: "assistant",
-      text: "two answer",
-      turnId: "turn-2",
-      dialogueKind: "assistantResponse",
-      dialogueState: "completed",
-    },
-    { id: "u3", kind: "dialogue", dialogueKind: "user", role: "user", text: "three", turnId: "turn-3" },
-    {
-      id: "a3",
-      kind: "dialogue",
-      role: "assistant",
-      text: "three answer",
-      turnId: "turn-3",
-      dialogueKind: "assistantResponse",
-      dialogueState: "completed",
-    },
-  ];
+  return ["one", "two", "three"].flatMap((text, index) => {
+    const number = index + 1;
+    const turnId = `turn-${number}`;
+    return [userDialogueFixture(`u${number}`, text, { turnId }), assistantDialogueFixture(`a${number}`, `${text} answer`, { turnId })];
+  });
 }
 
 function hostMock({
   items,
   activeThread,
-  mutations: mutationOverrides = {},
-  effects: effectsOverrides = {},
-  ensureConnected = vi.fn<ThreadCommandsHost["ensureConnected"]>().mockResolvedValue(true),
 }: {
   items: ThreadStreamItem[];
-  activeThread?: NonNullable<Parameters<typeof withSessionPatch>[1]["activeThread"]>;
-  mutations?: Partial<ThreadMutationCommandsMock>;
-  effects?: Partial<ThreadCommandEffectsMock>;
-  ensureConnected?: ThreadCommandsHostMock["ensureConnected"];
-}): ThreadCommandsHostMock {
-  let state = withStableItems(sessionFixture(), items);
-  if (activeThread) state = withSessionPatch(state, { activeThread });
-  const sessionActor = createChatSessionActor(state);
+  activeThread?: NonNullable<Parameters<typeof sessionFixture>[0]>["activeThread"];
+}) {
+  const sessionActor = createChatSessionActor(withStableItems(sessionFixture(activeThread ? { activeThread } : undefined), items));
   return {
     sessionActor,
-    effects: { compactThread: vi.fn<ThreadCommandEffects["compactThread"]>().mockResolvedValue(completed(undefined)), ...effectsOverrides },
+    effects: { compactThread: vi.fn<ThreadCommandEffects["compactThread"]>().mockResolvedValue(completed(undefined)) },
     mutations: {
       archiveThread: vi.fn<ThreadCommandsHost["mutations"]["archiveThread"]>().mockResolvedValue(true),
       renameThread: vi.fn<ThreadCommandsHost["mutations"]["renameThread"]>().mockResolvedValue(true),
       setThreadPinned: vi.fn<ThreadCommandsHost["mutations"]["setThreadPinned"]>().mockResolvedValue(undefined),
-      ...mutationOverrides,
     },
-    ensureConnected,
+    ensureConnected: vi.fn<ThreadCommandsHost["ensureConnected"]>().mockResolvedValue(true),
     addSystemMessage: vi.fn(),
     setStatus: vi.fn(),
     openForkDraft: vi.fn<ThreadCommandsHost["openForkDraft"]>().mockImplementation(async (preparation, inNewPanel) => {
       if (!inNewPanel) sessionActor.send({ type: "panel.fork-draft-applied", preparation });
     }),
-  };
+  } satisfies ThreadCommandsHost;
 }
-function panelThread(id: string, overrides: Partial<Thread> = {}): Thread {
-  return panelThreadFixture({
-    id,
-    createdAt: 0,
-    updatedAt: 0,
-    ...overrides,
-  });
-}
-
 function completed<T>(value: T): EffectOutcome<T> {
   return { kind: "completed", value };
 }

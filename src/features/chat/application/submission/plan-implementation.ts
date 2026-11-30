@@ -1,9 +1,9 @@
-import { type CollaborationModeSelection, collaborationModeIntentValue } from "../../domain/runtime/intent";
+import { collaborationModeIntentValue } from "../../domain/runtime/intent";
 import { latestImplementablePlanTargetFromItems, type PlanImplementationTarget } from "../../domain/thread-stream/conversation";
 import { activePanelOperationDecision } from "../panel-operation-policy";
 import type { ChatSessionActor } from "../state/actor";
 import { activeThreadId, type ChatSessionSnapshot } from "../state/model";
-import { type ChatThreadStreamState, threadStreamItems } from "../state/thread-stream";
+import { threadStreamItems } from "../state/thread-stream";
 import type { ComposerSubmissionClaim } from "./input-claim";
 
 const IMPLEMENT_PLAN_PROMPT = "Please implement this plan.";
@@ -16,43 +16,29 @@ export interface PlanImplementationHost {
   requestDefaultCollaborationModeForNextTurn(): void;
 }
 
-interface PlanImplementationState {
-  hasConversation: boolean;
-  modeAllowed: boolean;
-  turnBusy: boolean;
-  collaborationMode: CollaborationModeSelection;
-  threadStream: ChatThreadStreamState;
+export function canImplementPlan(state: ChatSessionSnapshot): boolean {
+  const { runtime } = state.context;
+  return (
+    (activeThreadId(state) !== null || state.matches("fork-draft")) &&
+    !state.hasTag("turn-busy") &&
+    activePanelOperationDecision(state, "implement-plan").kind === "allowed" &&
+    collaborationModeIntentValue(runtime.pending.collaborationMode, runtime.active.collaborationMode) === "plan"
+  );
 }
 
-function implementPlanTargetFromState(state: ChatSessionSnapshot): PlanImplementationTarget | null {
-  return implementPlanTarget({
-    hasConversation: activeThreadId(state) !== null || state.matches("fork-draft"),
-    modeAllowed: activePanelOperationDecision(state, "implement-plan").kind === "allowed",
-    turnBusy: state.hasTag("turn-busy"),
-    collaborationMode: collaborationModeIntentValue(
-      state.context.runtime.pending.collaborationMode,
-      state.context.runtime.active.collaborationMode,
-    ),
-    threadStream: state.context.threadStream,
-  });
-}
-
-export function implementPlanTarget(state: PlanImplementationState): PlanImplementationTarget | null {
-  if (!state.hasConversation || !state.modeAllowed || state.turnBusy || state.collaborationMode !== "plan") {
-    return null;
-  }
-  return latestImplementablePlanTargetFromItems(threadStreamItems(state.threadStream));
+function implementPlanTarget(state: ChatSessionSnapshot): PlanImplementationTarget | null {
+  return canImplementPlan(state) ? latestImplementablePlanTargetFromItems(threadStreamItems(state.context.threadStream)) : null;
 }
 
 export async function implementPlan(host: PlanImplementationHost, itemId: string): Promise<void> {
   const initial = host.sessionActor.getSnapshot();
-  if (itemId !== implementPlanTargetFromState(initial)?.itemId) return;
+  if (itemId !== implementPlanTarget(initial)?.itemId) return;
   const claim = await host.claimSubmission(IMPLEMENT_PLAN_PROMPT);
   if (!claim) return;
   try {
     if (!(await host.ensureConnected())) return;
     const current = host.sessionActor.getSnapshot();
-    if (!claim.isCurrent() || itemId !== implementPlanTargetFromState(current)?.itemId) return;
+    if (!claim.isCurrent() || itemId !== implementPlanTarget(current)?.itemId) return;
 
     host.requestDefaultCollaborationModeForNextTurn();
     host.sessionActor.send({ type: "ui.panel-set", panel: null });
