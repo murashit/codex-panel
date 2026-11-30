@@ -681,7 +681,7 @@ describe("chat panel projection integration", () => {
       render();
       expect(parent.querySelector<HTMLTextAreaElement>("textarea")?.value).toBe("Draft goal");
       clickLabeledButton(parent, "Save goal");
-      await vi.waitFor(() => expect(sessionActor.getSnapshot().context.ui.goalEditor.kind).toBe("closed"));
+      await vi.waitFor(() => expect(sessionActor.getSnapshot().context.ui.goalEditor).toBeNull());
       expect(setThreadGoal).toHaveBeenCalledExactlyOnceWith("thread-1", { objective: "Draft goal", status: "active", tokenBudget: null });
       render();
       expect(parent.querySelector("textarea")).toBeNull();

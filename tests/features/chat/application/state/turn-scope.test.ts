@@ -185,7 +185,7 @@ describe("active turn aggregate", () => {
 
     store.send({ type: "thread-stream.deduped-log-added", text: item.text, item });
     store.send({ type: "thread-stream.pending-steer-removed", clientId: "unknown" });
-    store.send({ type: "thread-stream.history-loading-set", loading: false });
+    store.send({ type: "history.invalidated" });
 
     expect(store.getSnapshot()).toBe(current);
     expect(listener).not.toHaveBeenCalled();

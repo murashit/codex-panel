@@ -31,7 +31,7 @@ export interface ChatThreadStreamState {
   readonly stableItems: readonly ThreadStreamItem[];
   readonly turnDiffs: ReadonlyMap<string, string>;
   readonly historyCursor: string | null;
-  readonly loadingHistory: boolean;
+  readonly historyRequest: symbol | null;
   readonly reportedLogs: ReadonlySet<string>;
 }
 
@@ -41,18 +41,17 @@ export interface ThreadStreamRollbackCandidate {
   text: string;
 }
 
+export interface LoadedHistoryPage {
+  page: ThreadHistoryPage;
+  stableItemsAtStart: readonly ThreadStreamItem[];
+  displayItems: readonly ThreadStreamItem[];
+  older: boolean;
+}
+
 export type ThreadStreamAction =
   | { type: "thread-stream.item-added"; item: ThreadStreamItem }
   | { type: "thread-stream.system-item-added"; item: ThreadStreamItem }
   | { type: "thread-stream.deduped-log-added"; text: string; item: ThreadStreamItem }
-  | { type: "thread-stream.history-loading-set"; loading: boolean }
-  | {
-      type: "thread-stream.history-loaded";
-      page: ThreadHistoryPage;
-      stableItemsAtStart: readonly ThreadStreamItem[];
-      displayItems: readonly ThreadStreamItem[];
-      older: boolean;
-    }
   | { type: "thread-stream.item-upserted"; item: ThreadStreamItem }
   | { type: "thread-stream.pending-steer-added"; item: UserThreadStreamDialogueItem }
   | { type: "thread-stream.pending-steer-removed"; clientId: string }
@@ -70,7 +69,7 @@ export function initialChatThreadStreamState(
     stableItems: page ? reconcileHistoryItems(items, page.turns) : items,
     turnDiffs: new Map(),
     historyCursor: page?.nextCursor ?? null,
-    loadingHistory: false,
+    historyRequest: null,
     reportedLogs: new Set(),
   };
 }
@@ -123,6 +122,21 @@ export function acknowledgeThreadStreamPrompt(segment: ChatThreadStreamActiveSeg
   return replaceActiveSegmentItem(segment, index, (item) => (item.turnId ? item : { ...item, turnId }));
 }
 
+export function mergeHistoryPage(state: ChatThreadStreamState, action: LoadedHistoryPage) {
+  const { stableItemsAtStart, displayItems } = action;
+  // Active rows remain live even if the turn moved into stable history while the read was pending.
+  const baseline = new Set(stableItemsAtStart);
+  const live = threadStreamItems(state).filter((item) => !baseline.has(item));
+  const segment = state.activeSegment;
+  const items = reconcileHistoryItems(displayItems, action.page.turns, live, action.older, (item) =>
+    segment?.indexById.has(item.id) ? segment.turnId : null,
+  );
+  return patchObject(state, {
+    ...replaceThreadStreamContent(state, items),
+    historyCursor: action.page.nextCursor,
+  });
+}
+
 export function reduceThreadStreamSlice(state: ChatThreadStreamState, action: ThreadStreamAction): ChatThreadStreamState {
   switch (action.type) {
     case "thread-stream.item-added":
@@ -134,22 +148,6 @@ export function reduceThreadStreamSlice(state: ChatThreadStreamState, action: Th
         reportedLogs: new Set([...state.reportedLogs, action.text]),
         ...appendThreadStreamItemPatch(state, action.item),
       });
-    case "thread-stream.history-loaded": {
-      const { stableItemsAtStart, displayItems } = action;
-      // Active rows remain live even if the turn moved into stable history while the read was pending.
-      const baseline = new Set(stableItemsAtStart);
-      const live = threadStreamItems(state).filter((item) => !baseline.has(item));
-      const segment = state.activeSegment;
-      const items = reconcileHistoryItems(displayItems, action.page.turns, live, action.older, (item) =>
-        segment?.indexById.has(item.id) ? segment.turnId : null,
-      );
-      return patchObject(state, {
-        ...replaceThreadStreamContent(state, items),
-        historyCursor: action.page.nextCursor,
-      });
-    }
-    case "thread-stream.history-loading-set":
-      return patchObject(state, { loadingHistory: action.loading });
     case "thread-stream.item-upserted":
       return upsertThreadStreamItem(state, action.item);
     case "thread-stream.pending-steer-added":

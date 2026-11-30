@@ -528,12 +528,19 @@ describe("transitionSession", () => {
       turnId: "turn",
       delta: "working",
     });
+    const request = Symbol();
+    state = transitionSession(state, { type: "history.started", request, older: false });
     const page: ChatSessionEvent = {
-      type: "thread-stream.history-loaded",
-      page: { turns: [{ id: "turn", items: [{ ...dialogueItem("assistant"), turnId: "turn" }] }], nextCursor: null },
-      displayItems: [],
-      stableItemsAtStart,
-      older: false,
+      type: "history.finished",
+      request,
+      revision: state.context.panelTargetRevision,
+      threadId: "thread",
+      result: {
+        page: { turns: [{ id: "turn", items: [{ ...dialogueItem("assistant"), turnId: "turn" }] }], nextCursor: null },
+        displayItems: [],
+        stableItemsAtStart,
+        older: false,
+      },
     };
     state = transitionSession(state, page);
     const next = transitionSession(state, first === "notification" ? response : notification);
@@ -737,7 +744,7 @@ function threadScopedResidue(options: { threadId?: string; turnId?: string; draf
     },
     threadStream: {
       historyCursor: "cursor",
-      loadingHistory: true,
+      historyRequest: Symbol(),
       turnDiffs: new Map([[turnId, "@@"]]),
     },
     requests: {
@@ -756,7 +763,7 @@ function threadScopedResidue(options: { threadId?: string; turnId?: string; draf
         textDetails: new Set(["previous:details"]),
       },
       forkMenuItemId: "previous",
-      goalEditor: { kind: "editing", threadId, objectiveDraft: "draft", tokenBudgetDraft: null },
+      goalEditor: { threadId, objectiveDraft: "draft", tokenBudgetDraft: null },
     },
   });
   state = withStableItems(state, [dialogueItem(options.itemId ?? "previous-message")]);
@@ -768,7 +775,7 @@ function expectThreadScopeReset(state: ChatSessionSnapshot, options: { items: re
   expect(sessionStreamItems(state)).toEqual(options.items);
   expect(state.context.threadStream.turnDiffs.size).toBe(0);
   expect(state.context.threadStream.historyCursor).toBeNull();
-  expect(state.context.threadStream.loadingHistory).toBe(false);
+  expect(state.context.threadStream.historyRequest !== null).toBe(false);
   expect(state.context.requests.approvals).toEqual([]);
   expect(state.context.requests.pendingUserInputs).toEqual([]);
   expect(state.context.composer.draft).toBe("");
@@ -777,7 +784,7 @@ function expectThreadScopeReset(state: ChatSessionSnapshot, options: { items: re
   expect(state.context.composer.suggestionsDismissedSignature).toBeNull();
   expect(uiDisclosureCount(state)).toBe(0);
   expect(state.context.ui.forkMenuItemId).toBeNull();
-  expect(state.context.ui.goalEditor.kind).toBe("closed");
+  expect(state.context.ui.goalEditor).toBeNull();
 }
 
 function suggestion(display: string): ChatSessionSnapshot["context"]["composer"]["suggestions"][number] {

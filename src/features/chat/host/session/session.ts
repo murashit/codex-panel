@@ -1,4 +1,5 @@
 import { Notice } from "obsidian";
+import { createActor, setup } from "xstate";
 import { codexTextInput } from "../../../../domain/input/input";
 import { errorMessage } from "../../../../domain/text/error-message";
 import { threadMeaningfulTitle, threadWindowTitle } from "../../../../domain/threads/title";
@@ -27,14 +28,27 @@ import { type ChatThreadStreamScrollBinding, createChatThreadStreamScrollBinding
 import { chatPanelViewState, parseChatPanelViewState } from "../view-state";
 import { createChatPanelSessionRuntime } from "./runtime";
 
+const lifetimeTypes: { events?: { type: "open" } | { type: "close" } } = {};
+const lifetimeMachine = setup({ types: lifetimeTypes }).createMachine({
+  initial: "created",
+  on: { close: ".closed" },
+  states: {
+    created: { on: { open: "open" } },
+    open: {},
+    closed: { type: "final" },
+  },
+});
+
 export class ChatPanelSession implements ChatPanelHandle {
   private readonly sessionActor: ChatSessionActor = createChatSessionActor();
   private readonly runtime: ReturnType<typeof createChatPanelSessionRuntime>;
 
   private readonly appServerWarmup: DeferredTask;
   private readonly threadStreamScrollBinding: ChatThreadStreamScrollBinding = createChatThreadStreamScrollBinding();
-  private opened = false;
-  private closing = false;
+  private readonly lifetime = createActor(lifetimeMachine).start();
+  private get closing() {
+    return this.lifetime.getSnapshot().status === "done";
+  }
   private observedPanelActivity: PanelActivity | null = null;
   private unsubscribePanelActivity: (() => void) | null = null;
   private foregroundWindow: Window | null = null;
@@ -112,7 +126,7 @@ export class ChatPanelSession implements ChatPanelHandle {
         !state.context.pendingSubmission &&
         !state.context.inputClaim &&
         state.context.composer.draft.trim().length === 0 &&
-        state.context.ui.goalEditor.kind === "closed",
+        state.context.ui.goalEditor === null,
     };
   }
 
@@ -187,8 +201,8 @@ export class ChatPanelSession implements ChatPanelHandle {
   }
 
   open(): void {
-    if (this.closing) return;
-    this.opened = true;
+    if (!this.lifetime.getSnapshot().can({ type: "open" })) return;
+    this.lifetime.send({ type: "open" });
     this.observePanelActivity();
     const activate = () => {
       this.observeForegroundWindow();
@@ -212,8 +226,7 @@ export class ChatPanelSession implements ChatPanelHandle {
 
   async close(): Promise<void> {
     if (this.closing) return;
-    this.opened = false;
-    this.closing = true;
+    this.lifetime.send({ type: "close" });
     const disposal = this.runtime.dispose(() => {
       unmountChatPanelShell(this.environment.view.panelRoot());
     });
@@ -271,7 +284,7 @@ export class ChatPanelSession implements ChatPanelHandle {
   }
 
   private scheduleWarmup(): void {
-    const shouldWarmup = (): boolean => this.opened && !this.runtime.connection.manager.isConnected();
+    const shouldWarmup = (): boolean => this.lifetime.getSnapshot().matches("open") && !this.runtime.connection.manager.isConnected();
     if (!shouldWarmup()) return;
 
     this.appServerWarmup.schedule(() => {

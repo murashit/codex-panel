@@ -1,3 +1,4 @@
+import { type ActorRefFrom, assign, createActor, fromPromise, setup, waitFor } from "xstate";
 import type { ServerInitialization } from "../../../../domain/runtime/metadata";
 import { errorMessage } from "../../../../domain/text/error-message";
 import type { ChatSessionActor } from "../state/actor";
@@ -52,43 +53,64 @@ export interface ChatConnectionCoordinator {
   refreshStatusPanel(): Promise<void>;
 }
 
+function connectionWorkflow(host: ChatConnectionCoordinatorHost) {
+  const types: { events?: { type: "invalidate" }; context?: { error: unknown } } = {};
+  return setup({
+    types,
+    actors: {
+      initialize: fromPromise(({ signal }) => initializeConnection(host, () => signal.aborted)),
+      hydrate: fromPromise(({ signal }) => hydrateConnectedResources(host, () => signal.aborted)),
+    },
+  }).createMachine({
+    context: { error: null },
+    initial: "initializing",
+    on: { invalidate: ".finished" },
+    states: {
+      initializing: {
+        invoke: {
+          src: "initialize",
+          onDone: [{ guard: () => host.connection.isConnected(), target: "hydrating" }, { target: "finished" }],
+          onError: { target: "failed", actions: assign({ error: ({ event }) => event.error }) },
+        },
+      },
+      hydrating: {
+        invoke: {
+          src: "hydrate",
+          onDone: "finished",
+          onError: { target: "failed", actions: assign({ error: ({ event }) => event.error }) },
+        },
+      },
+      finished: { type: "final" },
+      failed: { type: "final" },
+    },
+  });
+}
 export function createChatConnectionCoordinator(host: ChatConnectionCoordinatorHost): ChatConnectionCoordinator {
-  let generation = 0;
-  let activeConnection: { initialization: Promise<void>; hydration: Promise<void> } | null = null;
-  const invalidate = (): void => {
-    generation += 1;
-    activeConnection = null;
+  const machine = connectionWorkflow(host);
+  let active: ActorRefFrom<typeof machine> | undefined;
+  const invalidate = () => {
+    active?.send({ type: "invalidate" });
   };
-  const isStale = (candidateGeneration: number): boolean => candidateGeneration !== generation;
-  const startConnection = (): NonNullable<typeof activeConnection> => {
-    const connectionGeneration = generation;
-    const connectionIsStale = (): boolean => isStale(connectionGeneration);
-    const initialization = initializeConnection(host, connectionIsStale);
-    const hydration = initialization.then(async () => {
-      if (connectionIsStale() || !host.connection.isConnected()) return;
-      await hydrateConnectedResources(host, connectionIsStale);
-    });
-    const active = { initialization, hydration };
-    activeConnection = active;
-    const clear = (): void => {
-      if (activeConnection === active) activeConnection = null;
-    };
-    void hydration.then(clear, clear);
-    return active;
-  };
+  async function ensure(hydrate: boolean) {
+    if (!host.canConnect()) return;
+    let actor = active;
+    if (!actor) {
+      if (host.connection.isConnected()) return;
+      actor = createActor(machine);
+      active = actor;
+      actor.subscribe({
+        complete: () => {
+          if (active === actor) active = undefined;
+        },
+      });
+      actor.start();
+    }
+    const state = await waitFor(actor, (state) => state.status === "done" || (!hydrate && state.matches("hydrating")));
+    if (state.matches("failed")) throw state.context.error;
+  }
   const coordinator: ChatConnectionCoordinator = {
-    ensureConnected: async () => {
-      if (!host.canConnect()) return;
-      if (activeConnection) return activeConnection.initialization;
-      if (host.connection.isConnected()) return;
-      await startConnection().initialization;
-    },
-    ensureHydrated: async () => {
-      if (!host.canConnect()) return;
-      if (activeConnection) return activeConnection.hydration;
-      if (host.connection.isConnected()) return;
-      await startConnection().hydration;
-    },
+    ensureConnected: () => ensure(false),
+    ensureHydrated: () => ensure(true),
     invalidate,
     handleExit: () => {
       invalidate();

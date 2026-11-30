@@ -5,14 +5,11 @@ import { patchObject } from "./patch";
 
 type ChatRenameUiState = { readonly kind: "idle" } | (ThreadRenameActiveState & { readonly threadId: string });
 
-type ChatGoalEditorUiState =
-  | { readonly kind: "closed" }
-  | {
-      readonly kind: "editing";
-      readonly threadId: string | null;
-      readonly objectiveDraft: string;
-      readonly tokenBudgetDraft: number | null;
-    };
+export interface GoalDraft {
+  readonly threadId: string | null;
+  readonly objectiveDraft: string;
+  readonly tokenBudgetDraft: number | null;
+}
 
 type ChatDisclosureBucket = keyof ReturnType<typeof initialDisclosureUiState>;
 
@@ -22,7 +19,7 @@ export interface ChatUiState {
   readonly toolbarPanel: "history" | "chat-actions" | "status-panel" | null;
   readonly archiveConfirmThreadId: string | null;
   readonly rename: ChatRenameUiState;
-  readonly goalEditor: ChatGoalEditorUiState;
+  readonly goalEditor: GoalDraft | null;
   readonly forkMenuItemId: string | null;
   readonly disclosures: ChatDisclosureUiState;
 }
@@ -51,7 +48,7 @@ export function initialUiState(): ChatUiState {
     toolbarPanel: null,
     archiveConfirmThreadId: null,
     rename: initialRenameUiState(),
-    goalEditor: initialGoalEditorUiState(),
+    goalEditor: null,
     forkMenuItemId: null,
     disclosures: initialDisclosureUiState(),
   };
@@ -68,16 +65,15 @@ export function reduceUiSlice(state: ChatUiState, action: UiAction): ChatUiState
     case "ui.goal-editor-started":
       return patchObject(state, {
         goalEditor: {
-          kind: "editing",
           threadId: action.threadId,
           objectiveDraft: action.objective,
           tokenBudgetDraft: action.tokenBudget,
         },
       });
     case "ui.goal-editor-draft-updated":
-      return patchObject(state, { goalEditor: goalEditorDraftUpdated(state.goalEditor, action.objective) });
+      return patchObject(state, { goalEditor: state.goalEditor && { ...state.goalEditor, objectiveDraft: action.objective } });
     case "ui.goal-editor-closed":
-      return patchObject(state, { goalEditor: initialGoalEditorUiState() });
+      return patchObject(state, { goalEditor: null });
     case "ui.thread-stream-fork-menu-set":
       return patchObject(state, { forkMenuItemId: action.itemId });
     case "ui.disclosure-set":
@@ -125,10 +121,6 @@ function initialRenameUiState(): ChatRenameUiState {
   return { kind: "idle" };
 }
 
-function initialGoalEditorUiState(): ChatGoalEditorUiState {
-  return { kind: "closed" };
-}
-
 function initialDisclosureUiState() {
   return {
     details: new Set<string>(),
@@ -138,11 +130,6 @@ function initialDisclosureUiState() {
     goalObjectiveExpanded: new Set<string>(),
     approvalDetails: new Set<string>(),
   };
-}
-
-function goalEditorDraftUpdated(state: ChatGoalEditorUiState, objective: string): ChatGoalEditorUiState {
-  if (state.kind !== "editing") return state;
-  return { ...state, objectiveDraft: objective };
 }
 
 function chatRenameUiState(threadId: string | null, state: ThreadRenameActiveState | undefined): ChatRenameUiState {

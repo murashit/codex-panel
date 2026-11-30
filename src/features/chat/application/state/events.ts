@@ -4,7 +4,7 @@ import { type RuntimePermissionState, runtimePermissionStateOrDefault } from "..
 import { parseServiceTier } from "../../../../domain/runtime/settings";
 import type { ThreadTokenUsage } from "../../../../domain/runtime/usage";
 import type { ThreadActivationSnapshot, ThreadReadReceipt } from "../../../../domain/threads/model";
-import type { PendingRequestId } from "../../domain/pending-requests/model";
+import type { PendingRequestId, PendingUserInput } from "../../domain/pending-requests/model";
 import type { CollaborationModeSelection } from "../../domain/runtime/intent";
 import type { ActiveThreadRuntimeState, PendingRuntimeIntentState } from "../../domain/runtime/state";
 import type { TurnOutcome } from "../../domain/runtime/turn-outcome";
@@ -16,8 +16,9 @@ import type { ForkDraftPreparation } from "../threads/fork-draft";
 import type { ComposerAction } from "./composer";
 import type { ActiveThreadLifetime, ActiveThreadTarget, ChatConnectionPhase, LoadingResume } from "./model";
 import type { PendingWebSubmission } from "./pending-submission";
+import type { LoadedHistoryPage } from "./thread-stream";
 import type { TurnScopeAction } from "./turn-scope";
-import type { UiAction } from "./ui";
+import type { GoalDraft, UiAction } from "./ui";
 
 interface ThreadActivationOptions {
   resumeId?: symbol;
@@ -58,6 +59,18 @@ type PendingSubmissionAction =
   | { type: "web-submission.steer-pending"; submissionId: string; item: UserThreadStreamDialogueItem };
 
 export type ChatTransitionAction =
+  | { type: "input.deadlines-cleared" }
+  | { type: "input.deadline-elapsed"; input: PendingUserInput; expire: (input: PendingUserInput) => void }
+  | { type: "history.started"; request: symbol; older: boolean; reply?: (accepted: true) => void }
+  | { type: "history.invalidated" }
+  | {
+      type: "history.finished";
+      request: symbol;
+      revision: number;
+      threadId: string;
+      result: LoadedHistoryPage | null;
+      onAccepted?: () => void;
+    }
   | {
       type: "resume.requested";
       attempt: LoadingResume;
@@ -67,7 +80,7 @@ export type ChatTransitionAction =
     }
   | { type: "resume.finished"; id: symbol }
   | { type: "resume.invalidated" }
-  | { type: "input.claimed"; claim: SubmissionInput; revision: number; draft?: string; onAccepted: () => void }
+  | { type: "input.claimed"; claim: SubmissionInput; revision: number; draft?: string; onAccepted?: () => void }
   | { type: "input.released"; claim: SubmissionInput }
   | { type: "panel.creation-started"; revision: number; onAccepted?: (accepted: true) => void }
   | { type: "panel.cancellation-started"; revision: number; onAccepted?: (accepted: true) => void }
@@ -139,5 +152,5 @@ export type RuntimeAction =
 
 type ChatSliceAction = ConnectionAction | ActiveThreadAction | RuntimeAction | RequestAction | TurnScopeAction | ComposerAction | UiAction;
 
-export type ChatSessionEvent = ChatSliceAction | ChatTransitionAction;
+export type ChatSessionEvent = ChatSliceAction | ChatTransitionAction | { type: "goal.saved"; draft: GoalDraft };
 export type EventOf<T extends ChatSessionEvent["type"]> = Extract<ChatSessionEvent, { type: T }>;

@@ -1,3 +1,4 @@
+import { setImmediate as nextTurn } from "node:timers/promises";
 import { describe, expect, it, vi } from "vitest";
 import type { Thread } from "../../../../../src/domain/threads/model";
 import type { ThreadTitleContext } from "../../../../../src/domain/threads/title";
@@ -30,7 +31,7 @@ describe("ThreadRenameEditorActions", () => {
       generateThreadTitle,
     });
     actions.start("thread");
-    await flushPromises();
+    await nextTurn();
     const autoName = actions.autoNameDraft("thread");
     await Promise.resolve();
     actions.start("other");
@@ -51,7 +52,7 @@ describe("ThreadRenameEditorActions", () => {
     });
 
     actions.start("thread");
-    await flushPromises();
+    await nextTurn();
     const autoName = actions.autoNameDraft("thread");
     actions.cancel("thread");
     connection.resolve(undefined);
@@ -113,18 +114,18 @@ describe("ThreadRenameEditorActions", () => {
     });
 
     actions.start("thread");
-    await flushPromises();
+    await nextTurn();
     expect(resolveThreadTitleContext).toHaveBeenCalledExactlyOnceWith("thread");
 
     const saving = actions.save("thread", "Unsaved draft");
-    await flushPromises();
+    await nextTurn();
     actions.updateDraft("thread", "Changed while saving");
     context.resolve(readyContext);
-    await flushPromises();
+    await nextTurn();
     expect(sessionActor.getSnapshot().context.ui.rename.kind).toBe("saving");
     saved.reject(new Error("Rename failed."));
     await saving;
-    await flushPromises();
+    await nextTurn();
     expect(resolveThreadTitleContext).toHaveBeenCalledOnce();
 
     await actions.autoNameDraft("thread");
@@ -143,7 +144,7 @@ describe("ThreadRenameEditorActions", () => {
 
     actions.start("thread");
     const save = actions.save("thread", "Old draft");
-    await flushPromises();
+    await nextTurn();
     const shouldStart = renameThread.mock.calls[0]?.[2]?.shouldStart;
     if (!shouldStart) throw new Error("Expected inline rename validity to be forwarded");
     expect(shouldStart()).toBe(true);
@@ -171,7 +172,7 @@ describe("ThreadRenameEditorActions", () => {
       const { actions, sessionActor } = actionsFixture({ generateThreadTitle });
 
       actions.start("thread");
-      await flushPromises();
+      await nextTurn();
       const first = actions.autoNameDraft("thread");
       await vi.waitFor(() => expect(generateThreadTitle).toHaveBeenCalledTimes(1));
       expect(generateThreadTitle).toHaveBeenCalledWith(
@@ -183,7 +184,7 @@ describe("ThreadRenameEditorActions", () => {
       else {
         actions.invalidate();
         actions.start("thread");
-        await flushPromises();
+        await nextTurn();
       }
       expect(generateThreadTitle.mock.calls[0]?.[1].aborted).toBe(true);
       expect(sessionActor.getSnapshot().context.ui.rename).toMatchObject({ threadId: "thread", draft: "Thread preview", kind: "editing" });
@@ -233,11 +234,6 @@ function threadFixture(id: string): Thread {
     id,
     preview: "Thread preview",
   });
-}
-
-async function flushPromises(): Promise<void> {
-  await Promise.resolve();
-  await Promise.resolve();
 }
 
 function pendingTitleGeneration() {

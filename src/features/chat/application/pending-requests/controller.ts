@@ -38,8 +38,6 @@ interface PendingRequestsHost {
 }
 
 export class PendingRequests {
-  private readonly userInputTimers = new Map<PendingRequestId, number>();
-
   constructor(private readonly host: PendingRequestsHost) {}
 
   queueApproval(approval: PendingApproval): void {
@@ -50,8 +48,7 @@ export class PendingRequests {
     const pending = input.params.isBlocking
       ? input
       : { ...input, autoResolutionAtMs: Date.now() + NON_BLOCKING_USER_INPUT_AUTO_RESOLUTION_MS };
-    this.host.sessionActor.send({ type: "request.user-input-queued", input: pending });
-    if (this.pendingUserInput(input.requestId) === pending) this.scheduleUserInputAutoResolution(pending);
+    this.host.sessionActor.send({ type: "request.user-input-queued", input: pending, deadline: this.deadline });
   }
 
   queueMcpElicitation(elicitation: PendingMcpElicitation): void {
@@ -64,18 +61,14 @@ export class PendingRequests {
     for (const approval of state.context.requests.approvals) {
       if (approval.kind !== "humanCommand" && approval.turnId !== turnId) this.resolve(approval.requestId);
     }
-    for (const requestId of this.userInputTimers.keys()) {
-      if (!this.pendingUserInput(requestId)) this.clearUserInputTimer(requestId);
-    }
   }
 
   resolve(requestId: PendingRequestId): void {
-    this.clearUserInputTimer(requestId);
     this.host.sessionActor.send({ type: "request.resolved", requestId });
   }
 
   clear(): void {
-    for (const requestId of this.userInputTimers.keys()) this.clearUserInputTimer(requestId);
+    this.host.sessionActor.send({ type: "input.deadlines-cleared" });
   }
 
   resolveApproval(requestId: PendingRequestId, action: ApprovalAction): boolean {
@@ -102,7 +95,6 @@ export class PendingRequests {
       this.host.addSystemMessage("Could not send user input because Codex app-server is not connected.");
       return true;
     }
-    this.clearUserInputTimer(requestId);
     this.host.sessionActor.send({
       type: "request.resolved",
       requestId,
@@ -118,7 +110,6 @@ export class PendingRequests {
       this.host.addSystemMessage("Could not cancel user input because Codex app-server is not connected.");
       return true;
     }
-    this.clearUserInputTimer(requestId);
     this.host.sessionActor.send({
       type: "request.resolved",
       requestId,
@@ -142,9 +133,15 @@ export class PendingRequests {
     const input = this.pendingUserInput(requestId);
     if (!input) return;
     const autoResolutionAtMs = input.params.isBlocking ? null : Date.now() + NON_BLOCKING_USER_INPUT_AUTO_RESOLUTION_MS;
-    this.host.sessionActor.send({ type: "request.user-input-draft-set", requestId, questionId, value, other, autoResolutionAtMs });
-    const updated = this.pendingUserInput(requestId);
-    if (updated && updated !== input) this.scheduleUserInputAutoResolution(updated);
+    this.host.sessionActor.send({
+      type: "request.user-input-draft-set",
+      requestId,
+      questionId,
+      value,
+      other,
+      autoResolutionAtMs,
+      deadline: this.deadline,
+    });
   }
 
   setMcpElicitationField(requestId: PendingRequestId, fieldId: string, edit: McpElicitationFieldEdit): void {
@@ -177,27 +174,15 @@ export class PendingRequests {
     return this.state.pendingUserInputs.find((input) => input.requestId === requestId);
   }
 
-  private scheduleUserInputAutoResolution(input: PendingUserInput): void {
-    if (input.autoResolutionAtMs === null) return;
-    this.clearUserInputTimer(input.requestId);
-    const delayMs = Math.max(0, input.autoResolutionAtMs - Date.now());
-    const timer = window.setTimeout(() => {
-      this.userInputTimers.delete(input.requestId);
-      if (this.pendingUserInput(input.requestId) !== input) return;
+  private readonly deadline = {
+    remainingMs: (deadline: number) => Math.max(0, deadline - Date.now()),
+    expire: (input: PendingUserInput): void => {
       if (!this.host.responses.respondUserInput(input.requestId, null)) {
         this.host.sessionActor.send({ type: "request.user-input-timeout-failed", input });
         this.host.addSystemMessage("Could not auto-resolve user input because Codex app-server is not connected.");
         return;
       }
       this.resolve(input.requestId);
-    }, delayMs);
-    this.userInputTimers.set(input.requestId, timer);
-  }
-
-  private clearUserInputTimer(requestId: PendingRequestId): void {
-    const timer = this.userInputTimers.get(requestId);
-    if (timer === undefined) return;
-    window.clearTimeout(timer);
-    this.userInputTimers.delete(requestId);
-  }
+    },
+  };
 }

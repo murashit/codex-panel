@@ -69,7 +69,7 @@ describe("HistoryController", () => {
         published ||= event === "latest";
       }
       expect(sessionActor.getSnapshot().context.threadStream.historyCursor).toBe(published ? "latest" : null);
-      expect(sessionActor.getSnapshot().context.threadStream.loadingHistory).toBe(!published);
+      expect(sessionActor.getSnapshot().context.threadStream.historyRequest !== null).toBe(!published);
     }
     expect(sessionStreamItems(sessionActor.getSnapshot())).toEqual([
       expect.objectContaining({ id: "page", text: "latest" }),
@@ -82,7 +82,7 @@ describe("HistoryController", () => {
     const { loader, sessionActor, addSystemMessage } = historyFixture(() => pending.promise);
 
     const loading = loader.loadLatest();
-    expect(sessionActor.getSnapshot().context.threadStream.loadingHistory).toBe(true);
+    expect(sessionActor.getSnapshot().context.threadStream.historyRequest !== null).toBe(true);
 
     if (change === "explicit invalidation") loader.invalidate();
     else {
@@ -95,7 +95,7 @@ describe("HistoryController", () => {
 
     expect(sessionStreamItems(sessionActor.getSnapshot())).toEqual([]);
     expect(sessionActor.getSnapshot().context.threadStream.historyCursor).toBeNull();
-    expect(sessionActor.getSnapshot().context.threadStream.loadingHistory).toBe(false);
+    expect(sessionActor.getSnapshot().context.threadStream.historyRequest !== null).toBe(false);
     expect(addSystemMessage).not.toHaveBeenCalled();
   });
 
@@ -116,13 +116,13 @@ describe("HistoryController", () => {
     await staleLoad;
 
     expect(addSystemMessage).not.toHaveBeenCalled();
-    expect(sessionActor.getSnapshot().context.threadStream.loadingHistory).toBe(true);
+    expect(sessionActor.getSnapshot().context.threadStream.historyRequest !== null).toBe(true);
 
     current.reject(new Error("History unavailable"));
     await currentLoad;
 
     expect(addSystemMessage).toHaveBeenCalledExactlyOnceWith("History unavailable");
-    expect(sessionActor.getSnapshot().context.threadStream.loadingHistory).toBe(false);
+    expect(sessionActor.getSnapshot().context.threadStream.historyRequest !== null).toBe(false);
     expect(sessionActor.getSnapshot().context.threadStream.historyCursor).toBe("older");
 
     await loader[method]();
@@ -163,7 +163,7 @@ describe("HistoryController", () => {
 
       expect(sessionStreamItems(sessionActor.getSnapshot()).map((item) => item.id)).toEqual(["other-boundary"]);
       expect(sessionActor.getSnapshot().context.threadStream.historyCursor).toBe("source-older");
-      expect(sessionActor.getSnapshot().context.threadStream.loadingHistory).toBe(false);
+      expect(sessionActor.getSnapshot().context.threadStream.historyRequest !== null).toBe(false);
       expect(addSystemMessage).not.toHaveBeenCalled();
     },
   );
@@ -310,7 +310,7 @@ describe("HistoryController", () => {
 
     expect(readHistoryPage).toHaveBeenCalledWith("thread", null, 20);
     expect(sessionStreamItems(sessionActor.getSnapshot())).toEqual([]);
-    expect(sessionActor.getSnapshot().context.threadStream.loadingHistory).toBe(false);
+    expect(sessionActor.getSnapshot().context.threadStream.historyRequest !== null).toBe(false);
     expect(setThreadTurnPresence).not.toHaveBeenCalled();
     expect(addSystemMessage).not.toHaveBeenCalled();
   });

@@ -158,13 +158,13 @@ describe("chat panel session runtime", () => {
     sessionActor.send({ type: "panel.restored-thread-applied", threadId: "thread-1", fallbackTitle: null });
     const restoring = runtime.thread.ensureRestoredThreadLoaded();
     await waitForAsyncWork(() => expect(contextConnection.connect).toHaveBeenCalledOnce());
-    sessionActor.send({ type: "thread-stream.history-loading-set", loading: true });
+    sessionActor.send({ type: "thread-stream.history-request-set", request: Symbol() });
 
     runtime.commands.invalidateThreadWork();
     connecting.resolve(serverInitializationFixture());
 
     await expect(restoring).resolves.toBe(false);
-    expect(sessionActor.getSnapshot().context.threadStream.loadingHistory).toBe(false);
+    expect(sessionActor.getSnapshot().context.threadStream.historyRequest !== null).toBe(false);
     expect(request).not.toHaveBeenCalled();
     await runtime.dispose(() => undefined);
   });
@@ -411,7 +411,7 @@ describe("chat panel session runtime", () => {
         },
       },
     });
-    sessionActor.send({ type: "thread-stream.history-loading-set", loading: true });
+    sessionActor.send({ type: "thread-stream.history-request-set", request: Symbol() });
     runtime.observers.threadCatalog.subscribe();
     const warmup = vi.fn();
     appServerWarmup.schedule(warmup);
@@ -428,7 +428,7 @@ describe("chat panel session runtime", () => {
 
     const disposal = runtime.dispose(unmount);
 
-    expect(sessionActor.getSnapshot().context.threadStream.loadingHistory).toBe(false);
+    expect(sessionActor.getSnapshot().context.threadStream.historyRequest !== null).toBe(false);
     expect(unmount).toHaveBeenCalledOnce();
 
     await disposal;

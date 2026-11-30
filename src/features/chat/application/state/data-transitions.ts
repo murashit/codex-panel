@@ -15,7 +15,14 @@ export function onEvent<E extends ChatSessionEvent>(reduce: (state: SessionConte
   return {
     actions: enqueueActions<SessionContext, E, undefined, ChatSessionEvent, never, never, never>(({ context, event, enqueue }) => {
       const next = reduce(context, event);
-      if (next !== context) enqueue.assign(next);
+      if (next === context) return;
+      if (context.requests.pendingUserInputs !== next.requests.pendingUserInputs) {
+        for (const input of context.requests.pendingUserInputs) {
+          if (input.autoResolutionAtMs !== null && !next.requests.pendingUserInputs.some((item) => item.requestId === input.requestId))
+            enqueue.cancel(inputDeadlineId(input.requestId));
+        }
+      }
+      enqueue.assign(next);
     }),
   };
 }
@@ -33,11 +40,36 @@ const readReceipt = onEvent((state, event: EventOf<"active-thread.read-receipt-s
 );
 const runtime = onEvent((state, event: RuntimeAction) => patchObject(state, { runtime: reduceRuntimeSlice(state.runtime, event) }));
 const composer = onEvent((state, event: ComposerAction) => patchObject(state, { composer: reduceComposerSlice(state.composer, event) }));
-const requests = onEvent((state, event: RequestAction | EventOf<"request.resolved">) =>
-  event.type === "request.resolved"
-    ? reduceRequestResolvedTransition(state, event)
-    : patchObject(state, { requests: reduceRequestSlice(state.requests, event) }),
-);
+export function inputDeadlineId(id: string | number) {
+  return `input:${typeof id}:${String(id)}`;
+}
+type RequestEvent = RequestAction | EventOf<"request.resolved">;
+const requests = {
+  actions: enqueueActions<SessionContext, RequestEvent, undefined, ChatSessionEvent, never, never, never>(
+    ({ context, event, self, enqueue }) => {
+      if (event.type === "request.resolved") {
+        enqueue.cancel(inputDeadlineId(event.requestId));
+        const next = reduceRequestResolvedTransition(context, event);
+        if (next !== context) enqueue.assign(next);
+        return;
+      }
+      const requests = reduceRequestSlice(context.requests, event);
+      if (requests === context.requests) return;
+      enqueue.assign({ requests });
+      if ((event.type !== "request.user-input-queued" && event.type !== "request.user-input-draft-set") || !event.deadline) return;
+      const requestId = event.type === "request.user-input-queued" ? event.input.requestId : event.requestId;
+      const input = requests.pendingUserInputs.find((item) => item.requestId === requestId);
+      if (!input || input.autoResolutionAtMs === null) return;
+      const id = inputDeadlineId(requestId);
+      enqueue.cancel(id);
+      enqueue.sendTo(
+        self,
+        { type: "input.deadline-elapsed", input, expire: event.deadline.expire },
+        { id, delay: event.deadline.remainingMs(input.autoResolutionAtMs) },
+      );
+    },
+  ),
+};
 const ui = onEvent((state, event: UiAction) => patchObject(state, { ui: reduceUiSlice(state.ui, event) }));
 const updateSubmission = onEvent(
   (state, event: EventOf<"web-submission.committed" | "web-submission.failed" | "web-submission.cancelled">) =>
@@ -50,6 +82,10 @@ export const dataTransitions = {
   "thread-stream.*": onEvent(updateThreadStream),
   "auth-recovery.*": onEvent(updateAuthRecovery),
   "subagent-activity.*": onEvent(updateSubagents),
+  "goal.saved": {
+    guard: ({ context, event }: { context: SessionContext; event: EventOf<"goal.saved"> }) => context.ui.goalEditor === event.draft,
+    ...onEvent((state) => ({ ...state, ui: { ...state.ui, goalEditor: null } })),
+  },
   "ui.*": ui,
   "request.*": requests,
   "composer.*": composer,

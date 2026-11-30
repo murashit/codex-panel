@@ -2,9 +2,10 @@ import { assign, enqueueActions, setup } from "xstate";
 import { threadMeaningfulTitle } from "../../../../domain/threads/title";
 import { threadInputDecision } from "../panel-operation-policy";
 import { canSwitchThread } from "../threads/thread-switching";
-import { dataTransitions, onEvent } from "./data-transitions";
+import { dataTransitions, inputDeadlineId, onEvent } from "./data-transitions";
 import type { ChatSessionEvent, EventOf } from "./events";
-import { contextHasActiveTarget, dataThreadId, initialSessionContext, type SessionContext } from "./model";
+import { contextHasActiveTarget, dataThreadId, historySourceThreadId, initialSessionContext, type SessionContext } from "./model";
+import { mergeHistoryPage } from "./thread-stream";
 import {
   activateThread,
   applyThreadSettings,
@@ -78,6 +79,47 @@ export const sessionMachine = setup<SessionContext, ChatSessionEvent>({}).create
   context: () => initialSessionContext(),
   on: {
     ...dataTransitions,
+    "input.deadline-elapsed": {
+      guard: ({ context, event }) => context.requests.pendingUserInputs.includes(event.input),
+      actions: ({ event }) => {
+        event.expire(event.input);
+      },
+    },
+    "input.deadlines-cleared": {
+      actions: enqueueActions(({ context, enqueue }) => {
+        for (const input of context.requests.pendingUserInputs) enqueue.cancel(inputDeadlineId(input.requestId));
+      }),
+    },
+    "history.started": {
+      guard: ({ context, event }) => !event.older || context.threadStream.historyRequest === null,
+      actions: [
+        assign({ threadStream: ({ context, event }) => ({ ...context.threadStream, historyRequest: event.request }) }),
+        ({ event }) => {
+          event.reply?.(true);
+        },
+      ],
+    },
+    "history.invalidated": {
+      guard: ({ context }) => context.threadStream.historyRequest !== null,
+      actions: assign({ threadStream: ({ context }) => ({ ...context.threadStream, historyRequest: null }) }),
+    },
+    "history.finished": {
+      guard: ({ context, event }) =>
+        context.threadStream.historyRequest === event.request &&
+        context.panelTargetRevision === event.revision &&
+        historySourceThreadId(context) === event.threadId,
+      actions: [
+        assign({
+          threadStream: ({ context, event }) => ({
+            ...(event.result ? mergeHistoryPage(context.threadStream, event.result) : context.threadStream),
+            historyRequest: null,
+          }),
+        }),
+        ({ event }) => {
+          event.onAccepted?.();
+        },
+      ],
+    },
     "input.claimed": {
       guard: ({ context, event }) =>
         !context.inputClaim &&
@@ -89,7 +131,7 @@ export const sessionMachine = setup<SessionContext, ChatSessionEvent>({}).create
           composer: event.draft === undefined ? context.composer : { ...context.composer, draft: "", suggestions: [], suggestSelected: 0 },
         })),
         ({ event }) => {
-          event.onAccepted();
+          event.onAccepted?.();
         },
       ],
     },
@@ -112,30 +154,30 @@ export const sessionMachine = setup<SessionContext, ChatSessionEvent>({}).create
     "active-thread.created": {
       target: ".active",
       guard: currentRevision,
-      actions: assign(({ context, event }) => activateThread(context, event)),
+      ...onEvent(activateThread),
     },
     "active-thread.resumed": {
       target: ".active",
       guard: ({ context, event }) =>
         currentRevision({ context, event }) && (event.resumeId === undefined || context.resumeAttempt?.id === event.resumeId),
-      actions: assign(({ context, event }) => activateThread(context, event)),
+      ...onEvent(activateThread),
     },
     "panel.fork-draft-applied": {
       target: ".fork-draft",
-      actions: assign(({ context, event }) => prepareFork(context, event)),
+      ...onEvent(prepareFork),
     },
     "panel.restored-thread-applied": {
       target: ".awaiting-resume",
-      actions: assign(({ context, event }) => restoreThread(context, event.threadId, event.fallbackTitle)),
+      ...onEvent((context, event: EventOf<"panel.restored-thread-applied">) => restoreThread(context, event.threadId, event.fallbackTitle)),
     },
     "active-thread.cleared": {
       target: ".empty",
       guard: currentRevision,
-      actions: assign(({ context }) => clearThreadScopedState(context)),
+      ...onEvent((context) => clearThreadScopedState(context)),
     },
-    "panel.view-state-cleared": { target: ".empty", actions: assign(({ context }) => clearView(context)) },
+    "panel.view-state-cleared": { target: ".empty", ...onEvent((context) => clearView(context)) },
     "connection.scoped-cleared": {
-      actions: assign(({ context }) => clearConnectionScopedState(context, context.panel)),
+      ...onEvent((context) => clearConnectionScopedState(context, context.panel)),
     },
   },
   states: {
@@ -247,11 +289,11 @@ export const sessionMachine = setup<SessionContext, ChatSessionEvent>({}).create
           {
             target: "#session.empty",
             guard: ({ context: { panel: details } }) => "thread" in details && details.thread.lifetime?.kind === "ephemeral",
-            actions: assign(({ context }) => clearConnectionScopedState(context, {}, true)),
+            ...onEvent((context) => clearConnectionScopedState(context, {}, true)),
           },
           {
             target: "#session.awaiting-resume",
-            actions: assign(({ context }) => {
+            ...onEvent((context) => {
               const { panel: details } = context;
               if (!("thread" in details)) throw new Error("Missing active thread");
               return clearConnectionScopedState(context, {
