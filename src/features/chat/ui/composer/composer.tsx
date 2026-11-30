@@ -3,7 +3,7 @@ import { useLayoutEffect, useRef, useState } from "preact/hooks";
 import { disposeDomListeners, listenDomEscapeKey, listenDomEvent, listenOutsideDomEvent } from "../../../../shared/ui/events.dom";
 import { Icon, IconButton } from "../../../../shared/ui/icon.dom";
 import { syncTextareaHeight } from "../../../../shared/ui/textarea-autogrow.measure";
-import type { OrdinaryComposerAction } from "../../domain/composer/action";
+import type { ComposerActionState } from "../../domain/composer/action";
 
 interface ComposerSuggestion {
   display: string;
@@ -66,17 +66,11 @@ export interface ComposerCallbacks {
   onSuggestionInsert: (suggestion: ComposerSuggestion) => void;
 }
 
-export interface ComposerShellProps {
+export interface ComposerShellProps extends ComposerActionState {
   cancelFork?: { onCancel: () => void; disabled: boolean } | undefined;
   viewId: string;
   draft: string;
-  busy: boolean;
-  action: OrdinaryComposerAction;
-  submissionDisabled: boolean;
-  directInputDisabled: boolean;
   runtimeControlsDisabled: boolean;
-  sendDisabled: boolean;
-  webSubmissionCancellable: boolean;
   normalPlaceholder: string;
   meta: ComposerMetaViewModel;
   suggestions: readonly ComposerSuggestion[];
@@ -91,13 +85,10 @@ export function ComposerShell({
   cancelFork,
   viewId,
   draft,
-  busy,
   action,
-  submissionDisabled,
-  directInputDisabled,
+  actionDisabled,
+  inputReadOnly,
   runtimeControlsDisabled,
-  sendDisabled,
-  webSubmissionCancellable,
   normalPlaceholder,
   meta,
   suggestions,
@@ -139,9 +130,8 @@ export function ComposerShell({
     if (pendingSelection.value === draft) restoreComposerSelection(composerRef.current, pendingSelection);
     onPendingSelectionApplied();
   }, [draft, pendingSelection, onPendingSelectionApplied]);
-  const sendMode = composerSendMode(busy, action, submissionDisabled, directInputDisabled, sendDisabled, webSubmissionCancellable);
-  const composerLocked = submissionDisabled || directInputDisabled;
-  const visibleSuggestions = composerLocked ? [] : suggestions;
+  const sendMode = { ...ACTION_BUTTONS[action], disabled: actionDisabled };
+  const visibleSuggestions = inputReadOnly ? [] : suggestions;
   const normalizedSelectedSuggestionIndex = visibleSuggestions.length === 0 ? 0 : Math.min(selectedSuggestionIndex, suggestions.length - 1);
   const selectedSuggestionId =
     visibleSuggestions.length > 0 ? composerSuggestionOptionId(viewId, normalizedSelectedSuggestionIndex) : undefined;
@@ -152,13 +142,13 @@ export function ComposerShell({
         <textarea
           ref={composerRef}
           className="codex-panel-ui__text-input codex-panel__composer-input"
-          placeholder={sendMode.canInterrupt && !composerLocked ? "Steer the current turn..." : normalPlaceholder}
+          placeholder={(action === "interrupt" || action === "steer") && !inputReadOnly ? "Steer the current turn..." : normalPlaceholder}
           aria-autocomplete="list"
           aria-haspopup="listbox"
           aria-controls={composerSuggestionsListId(viewId)}
           aria-activedescendant={selectedSuggestionId}
           value={draft}
-          readOnly={composerLocked}
+          readOnly={inputReadOnly}
           onInput={(event) => {
             syncComposerHeight(event.currentTarget);
             callbacks.onInput(event.currentTarget.value);
@@ -178,7 +168,7 @@ export function ComposerShell({
           meta={meta}
           sendMode={sendMode}
           callbacks={callbacks}
-          disabled={composerLocked || runtimeControlsDisabled}
+          disabled={inputReadOnly || runtimeControlsDisabled}
         />
       </div>
       <ComposerSuggestions
@@ -456,37 +446,14 @@ interface ComposerSendMode {
   label: string;
   className: string;
   disabled: boolean;
-  canInterrupt: boolean;
 }
 
-function composerSendMode(
-  busy: boolean,
-  action: OrdinaryComposerAction,
-  submissionDisabled: boolean,
-  directInputDisabled: boolean,
-  sendDisabled: boolean,
-  webSubmissionCancellable: boolean,
-): ComposerSendMode {
-  if (webSubmissionCancellable) {
-    return {
-      icon: "square",
-      label: "Cancel web import",
-      className: "is-interrupt",
-      disabled: false,
-      canInterrupt: false,
-    };
-  }
-  const canInterrupt = action !== "send";
-  const interruptMode = action === "interrupt";
-  const canSteer = action === "steer";
-  return {
-    icon: interruptMode ? "square" : canSteer ? "corner-down-right" : "send",
-    label: interruptMode ? "Interrupt" : canSteer ? "Steer" : "Send",
-    className: interruptMode ? "is-interrupt" : canSteer ? "is-steer" : "",
-    disabled: submissionDisabled || (directInputDisabled && !interruptMode) || (sendDisabled && !interruptMode) || (busy && !canInterrupt),
-    canInterrupt,
-  };
-}
+const ACTION_BUTTONS = {
+  send: { icon: "send", label: "Send", className: "" },
+  steer: { icon: "corner-down-right", label: "Steer", className: "is-steer" },
+  interrupt: { icon: "square", label: "Interrupt", className: "is-interrupt" },
+  "cancel-web": { icon: "square", label: "Cancel web import", className: "is-interrupt" },
+} satisfies Record<ComposerActionState["action"], Omit<ComposerSendMode, "disabled">>;
 
 function ComposerActions({
   cancelFork,

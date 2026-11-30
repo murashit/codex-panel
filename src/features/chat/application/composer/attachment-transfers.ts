@@ -45,11 +45,6 @@ export class ComposerAttachmentTransfers {
     this.lifetime.activate();
   }
 
-  blocksSubmission(canInterrupt: boolean): boolean {
-    if (!this.state.context.composer.attachmentSavePending) return false;
-    return !(canInterrupt && this.state.context.composer.draft.trim().length === 0);
-  }
-
   dispose(): void {
     this.lifetime.dispose();
     this.settlePendingSaves(Array.from(this.insertions.values()).reverse(), null);
