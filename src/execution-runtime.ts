@@ -26,7 +26,7 @@ import { createThreadAutoTitleWork, type ThreadAutoTitleWork } from "./features/
 import { createThreadMutationCommands } from "./features/threads/workflows/thread-mutation-commands";
 import type { ThreadsViewHost } from "./features/threads-view/session";
 import type { ThreadsRuntimeView } from "./features/threads-view/view.obsidian";
-import type { SettingsResources } from "./settings/application/resources-controller";
+import type { SettingsResources } from "./settings/application/resources";
 import type { CodexPanelSettings } from "./settings/preferences";
 import { createKeyedOperationCoordinator } from "./shared/async/keyed-operation-coordinator";
 import { createObsidianVaultMarkdownDestination } from "./shared/vault/write-destination.obsidian";

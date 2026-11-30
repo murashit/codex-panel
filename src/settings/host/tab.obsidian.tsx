@@ -1,3 +1,4 @@
+import { type Signal, signal } from "@preact/signals";
 import {
   type App,
   Notice,
@@ -15,7 +16,6 @@ import { listenDomEvent } from "../../shared/ui/events.dom";
 import { IconButton } from "../../shared/ui/icon.dom";
 import { unmountUiRoot } from "../../shared/ui/preact-root.dom";
 import { renderObsidianUiRoot } from "../../shared/ui/preact-root.obsidian";
-import { SettingsResourcesController } from "../application/resources-controller";
 import {
   type CodexPanelSettings,
   DEFAULT_ARCHIVE_EXPORT_FILENAME_TEMPLATE,
@@ -30,25 +30,25 @@ import { CodexHooksContent, type CodexHooksViewModel } from "../ui/codex-hooks";
 import { ObsidianCommitTextInput } from "../ui/controls.obsidian";
 import { ModelEffortControl } from "../ui/panel-helpers";
 import type { SettingsTabHost } from "./contracts";
+import { SettingsTabResources } from "./tab-resources";
 
 export class CodexPanelSettingTab extends PluginSettingTab {
-  private readonly resources: SettingsResourcesController;
+  private readonly resources: SettingsTabResources;
   private displayed = false;
   private settingsRefreshNeeded = false;
   private settingsMutationQueue: Promise<void> = Promise.resolve();
-  private archivedDeleteConfirmThreadId: string | null = null;
+  private readonly archivedDeleteConfirmThreadId = signal<string | null>(null);
+  private readonly preferences: Signal<CodexPanelSettings>;
   private disposeOutsidePointer: (() => void) | null = null;
-  private readonly declarativeIslandRefreshers = new Set<() => void>();
   private readonly cancelArchivedDeleteConfirmOnOutsidePointer = (event: PointerEvent): void => {
-    if (!this.archivedDeleteConfirmThreadId) return;
+    if (!this.archivedDeleteConfirmThreadId.value) return;
     const target = event.target;
     const viewWindow = this.containerEl.ownerDocument.defaultView;
     if (viewWindow && target instanceof viewWindow.Element) {
       const deleteConfirm = target.closest(".codex-panel-settings__archived-row--delete-confirming");
       if (deleteConfirm && this.containerEl.contains(deleteConfirm)) return;
     }
-    this.archivedDeleteConfirmThreadId = null;
-    this.requestRender();
+    this.archivedDeleteConfirmThreadId.value = null;
   };
 
   constructor(
@@ -57,18 +57,13 @@ export class CodexPanelSettingTab extends PluginSettingTab {
     private readonly plugin: SettingsTabHost,
   ) {
     super(app, owner);
-    this.resources = new SettingsResourcesController(plugin.resources, {
-      display: () => {
-        this.requestRender();
-      },
-      notify: (message) => {
-        new Notice(message);
-      },
+    this.preferences = signal({ ...plugin.settings });
+    this.resources = new SettingsTabResources(plugin.resources, (message) => {
+      new Notice(message);
     });
   }
 
   override getSettingDefinitions(): SettingDefinitionItem[] {
-    const selectionRewriteDescription = "Model and effort used by Rewrite selection.";
     return [
       {
         name: "Codex details",
@@ -106,41 +101,12 @@ export class CodexPanelSettingTab extends PluginSettingTab {
         heading: "Panel helpers",
         cls: "codex-panel-settings__section",
         items: [
-          {
-            name: "Automatic thread naming",
-            desc: "Model and effort used when Codex Panel generates thread names.",
-            render: (setting) =>
-              this.renderDeclarativeControl(setting, () => {
-                return (
-                  <ModelEffortControl
-                    modelValue={this.plugin.settings.threadNamingModel}
-                    effortValue={this.plugin.settings.threadNamingEffort}
-                    models={this.resources.modelMetadata()}
-                    onModelChange={(value) => void this.setThreadNamingModel(value)}
-                    onEffortChange={(value) => void this.setPreference("threadNamingEffort", value)}
-                  />
-                );
-              }),
-          },
-          {
-            name: "Selection rewrite",
-            desc: selectionRewriteDescription,
-            render: (setting) =>
-              this.renderDeclarativeControl(setting, () => {
-                const modelsLifecycle = this.resources.snapshot().modelsLifecycle;
-                const modelError = modelsLifecycle.kind === "failed" ? modelsLifecycle.error : null;
-                setting.setDesc(modelError ? `${selectionRewriteDescription} ${modelError}` : selectionRewriteDescription);
-                return (
-                  <ModelEffortControl
-                    modelValue={this.plugin.settings.rewriteSelectionModel}
-                    effortValue={this.plugin.settings.rewriteSelectionEffort}
-                    models={this.resources.modelMetadata()}
-                    onModelChange={(value) => void this.setRewriteSelectionModel(value)}
-                    onEffortChange={(value) => void this.setPreference("rewriteSelectionEffort", value)}
-                  />
-                );
-              }),
-          },
+          this.modelEffortDefinition(
+            "threadNaming",
+            "Automatic thread naming",
+            "Model and effort used when Codex Panel generates thread names.",
+          ),
+          this.modelEffortDefinition("rewriteSelection", "Selection rewrite", "Model and effort used by Rewrite selection."),
         ],
       },
       {
@@ -258,10 +224,10 @@ export class CodexPanelSettingTab extends PluginSettingTab {
 
   override hide(): void {
     this.displayed = false;
-    this.declarativeIslandRefreshers.clear();
+
     this.disposeOutsidePointer?.();
     this.disposeOutsidePointer = null;
-    this.archivedDeleteConfirmThreadId = null;
+    this.archivedDeleteConfirmThreadId.value = null;
     this.resources.dispose();
     unmountUiRoot(this.containerEl);
     super.hide();
@@ -290,13 +256,9 @@ export class CodexPanelSettingTab extends PluginSettingTab {
 
   private renderDeclarativeIsland(container: HTMLElement, renderNode: () => UiNode): () => void {
     this.beginDeclarativeDisplay();
-    const refresh = (): void => {
-      renderObsidianUiRoot(container, renderNode());
-    };
-    this.declarativeIslandRefreshers.add(refresh);
-    refresh();
+    const Island = renderNode;
+    renderObsidianUiRoot(container, <Island />);
     return () => {
-      this.declarativeIslandRefreshers.delete(refresh);
       unmountUiRoot(container);
     };
   }
@@ -308,7 +270,7 @@ export class CodexPanelSettingTab extends PluginSettingTab {
       render: (setting) =>
         this.renderDeclarativeControl(setting, () => (
           <ObsidianCommitTextInput
-            value={this.plugin.settings[options.key]}
+            value={this.preferences.value[options.key]}
             placeholder={options.placeholder}
             normalizeValue={(value) => normalizeTextPreference(options.key, value)}
             onCommit={(value) => void this.setPreference(options.key, value)}
@@ -318,56 +280,63 @@ export class CodexPanelSettingTab extends PluginSettingTab {
   }
 
   private archivedThreadsViewModel(): ArchivedThreadsViewModel {
-    const resources = this.resources.snapshot();
+    const state = this.resources.archivedThreads();
     return {
-      threads: resources.archivedThreads,
-      loading: resources.archivedThreadsLifecycle.kind === "loading",
-      error: resources.archivedThreadsLifecycle.kind === "failed" ? resources.archivedThreadsLifecycle.error : null,
-      deleteConfirmThreadId: this.archivedDeleteConfirmThreadId,
+      threads: state.threads,
+      ...displayLifecycle(state),
+      deleteConfirmThreadId: this.archivedDeleteConfirmThreadId.value,
       onRestore: (threadId) => {
-        this.archivedDeleteConfirmThreadId = null;
-        this.requestRender();
+        this.archivedDeleteConfirmThreadId.value = null;
         void this.resources.restoreArchivedThread(threadId);
       },
       onStartDelete: (threadId) => {
-        this.archivedDeleteConfirmThreadId = threadId;
-        this.requestRender();
+        this.archivedDeleteConfirmThreadId.value = threadId;
       },
       onDelete: (threadId) => {
-        this.archivedDeleteConfirmThreadId = null;
-        this.requestRender();
+        this.archivedDeleteConfirmThreadId.value = null;
         void this.resources.deleteArchivedThread(threadId);
       },
     };
   }
 
   private codexHooksViewModel(): CodexHooksViewModel {
-    const resources = this.resources.snapshot();
+    const state = this.resources.hooks();
     return {
-      catalog: resources.hookCatalog,
-      loading: resources.hooksLifecycle.kind === "loading",
-      error: resources.hooksLifecycle.kind === "failed" ? resources.hooksLifecycle.error : null,
+      catalog: state.catalog,
+      ...displayLifecycle(state),
       onTrust: (hook) => void this.resources.trustHook(hook),
       onToggleEnabled: (hook, enabled) => void this.resources.setHookEnabled(hook, enabled),
     };
   }
 
-  private setThreadNamingModel(value: string | null): Promise<void> {
-    return this.queueSettingsMutation((settings) => {
-      settings.threadNamingModel = value;
-      if (!this.resources.effortSupported(settings.threadNamingModel, settings.threadNamingEffort)) {
-        settings.threadNamingEffort = null;
-      }
-    });
-  }
-
-  private setRewriteSelectionModel(value: string | null): Promise<void> {
-    return this.queueSettingsMutation((settings) => {
-      settings.rewriteSelectionModel = value;
-      if (!this.resources.effortSupported(settings.rewriteSelectionModel, settings.rewriteSelectionEffort)) {
-        settings.rewriteSelectionEffort = null;
-      }
-    });
+  private modelEffortDefinition(feature: "threadNaming" | "rewriteSelection", name: string, desc: string): SettingDefinition {
+    const modelKey = `${feature}Model` as const;
+    const effortKey = `${feature}Effort` as const;
+    return {
+      name,
+      desc,
+      render: (setting) =>
+        this.renderDeclarativeControl(setting, () => {
+          if (feature === "rewriteSelection") {
+            const { error } = displayLifecycle(this.resources.lifecycle("models"));
+            setting.setDesc(error ? `${desc} ${error}` : desc);
+          }
+          return (
+            <ModelEffortControl
+              modelValue={this.preferences.value[modelKey]}
+              effortValue={this.preferences.value[effortKey]}
+              models={this.resources.models.value}
+              onModelChange={(model) =>
+                void this.queueSettingsMutation((settings) => {
+                  settings[modelKey] = model;
+                  if (!this.resources.effortSupported(model, settings[effortKey])) settings[effortKey] = null;
+                })
+              }
+              onEffortChange={(effort) => void this.setPreference(effortKey, effort)}
+            />
+          );
+        }),
+    };
   }
 
   private setPreference<Key extends keyof CodexPanelSettings>(key: Key, value: CodexPanelSettings[Key]): Promise<void> {
@@ -384,6 +353,7 @@ export class CodexPanelSettingTab extends PluginSettingTab {
       if (mutate(candidateSettings) === false) return;
       try {
         const { replacementResources } = await this.plugin.publishSettings(candidateSettings);
+        this.preferences.value = { ...this.plugin.settings };
         if (replacementResources) {
           this.resources.replaceResources(replacementResources);
           if (this.displayed) this.resources.maybeAutoLoad();
@@ -401,15 +371,12 @@ export class CodexPanelSettingTab extends PluginSettingTab {
       if (this.settingsRefreshNeeded) {
         this.settingsRefreshNeeded = false;
         if (this.displayed) this.update();
-      } else {
-        this.requestRender();
       }
     });
     return operation;
   }
+}
 
-  private requestRender(): void {
-    if (!this.displayed) return;
-    for (const refresh of this.declarativeIslandRefreshers) refresh();
-  }
+function displayLifecycle(state: ReturnType<SettingsTabResources["lifecycle"]>) {
+  return { loading: state.kind === "loading", error: state.kind === "failed" ? state.error : null };
 }

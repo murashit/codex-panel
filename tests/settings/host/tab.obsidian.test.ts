@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 
 import { Setting, type SettingDefinition, type SettingDefinitionItem } from "obsidian";
+import { act } from "preact/test-utils";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { modelMetadataFromCatalogModels } from "../../../src/app-server/protocol/catalog";
 import { CodexPanelSettingTab } from "../../../src/settings/host/tab.obsidian";
@@ -621,11 +622,16 @@ describe("settings tab", () => {
     tab.display();
     await flushPromises();
 
+    const description = vi.spyOn(Setting.prototype, "setDesc");
     clickButtonByLabel(tab, "Delete thread");
 
+    expect(description).not.toHaveBeenCalled();
+    description.mockRestore();
     expect(tab.containerEl.querySelector(".codex-panel-settings__archived-row--delete-confirming")).not.toBeNull();
 
-    tab.containerEl.dispatchEvent(new MouseEvent("pointerdown", { bubbles: true }));
+    act(() => {
+      tab.containerEl.dispatchEvent(new MouseEvent("pointerdown", { bubbles: true }));
+    });
 
     expect(tab.containerEl.querySelector(".codex-panel-settings__archived-row--delete-confirming")).toBeNull();
     expect(requestMethods(client)).not.toContain("thread/delete");
@@ -826,7 +832,7 @@ function buttonLabels(tab: CodexPanelSettingTab): string[] {
 }
 
 function clickButtonByLabel(tab: CodexPanelSettingTab, label: string): void {
-  buttonByLabel(tab, label).click();
+  act(() => buttonByLabel(tab, label).click());
 }
 
 function pointerDownButtonByLabel(tab: CodexPanelSettingTab, label: string): void {

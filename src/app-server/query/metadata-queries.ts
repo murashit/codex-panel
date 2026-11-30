@@ -15,7 +15,7 @@ import {
   type SharedServerMetadataResourceId,
   type SharedServerMetadataSnapshotValues,
 } from "../../domain/runtime/metadata";
-import type { ResultObservation } from "../../shared/async/observed-result";
+import type { ResultListener } from "../../shared/async/observed-result";
 import { runtimeConfigSnapshotFromAppServerConfig } from "../protocol/runtime-config";
 import { accountRateLimitsSummaryFromResponse, rateLimitSnapshotFromAccountRateLimitsResponse } from "../protocol/runtime-metrics";
 import {
@@ -140,11 +140,11 @@ export class AppServerMetadataQueries {
     });
   }
 
-  watchModels(changed: () => void): ResultObservation<readonly ModelMetadata[]> {
+  watchModels(changed: ResultListener<readonly ModelMetadata[]>): () => void {
     return this.scope.watchResult(this.queries["models"], (data) => data.value, changed);
   }
 
-  watchHooks(changed: () => void): ResultObservation<HookCatalog> {
+  watchHooks(changed: ResultListener<HookCatalog>): () => void {
     return this.scope.watchResult(this.hooksQueryOptions, (catalog) => catalog, changed);
   }
 

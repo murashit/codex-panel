@@ -67,6 +67,7 @@
     "vitest": "^5.0.0"
   },
   "dependencies": {
+    "@preact/signals": "^2.11.4",
     "@tanstack/query-core": "^5.108.3",
     "defuddle": "^0.19.13",
     "diff": "^9.0.0",
