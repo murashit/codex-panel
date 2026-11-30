@@ -65,7 +65,7 @@ export class CodexExecutionRuntime {
     changed(this.threadListActivity());
     return () => this.panelActivityListeners.delete(changed);
   };
-  private threadAutoTitleWork: ThreadAutoTitleWork | null = null;
+  private readonly threadAutoTitleWork: ThreadAutoTitleWork;
   readonly settingsResources: SettingsResources;
   private readonly runtimeSettingsCommitQueue = createKeyedOperationCoordinator<string>();
   private readonly lifetime = new AbortController();
@@ -125,7 +125,7 @@ export class CodexExecutionRuntime {
     this.threadGoalQueries = new AppServerThreadGoalQueries(this.queryScope);
     this.threadCatalog = new ThreadCatalog(this.queryScope, (facts) => {
       if (this.lifetime.signal.aborted) return;
-      for (const fact of facts) this.threadAutoTitleWork?.applyThreadFact(fact);
+      for (const fact of facts) this.threadAutoTitleWork.applyThreadFact(fact);
       options.onThreadFacts(facts);
     });
     this.threadMutations = createThreadMutationCommands({
@@ -179,7 +179,7 @@ export class CodexExecutionRuntime {
       threadFacts: this.threadCatalog.facts,
       threadMutations: this.threadMutations,
       threadTitlePort: this.threadTitlePort(),
-      threadAutoTitleWork: this.currentThreadAutoTitleWork(),
+      threadAutoTitleWork: this.threadAutoTitleWork,
       runtimeSettingsCommitQueue: this.runtimeSettingsCommitQueue,
     };
   }
@@ -198,12 +198,10 @@ export class CodexExecutionRuntime {
   }
 
   attachChatView(view: ChatRuntimeView): void {
-    this.assertActive();
     view.attachRuntime(this.chatHost());
   }
 
   attachThreadsView(view: ThreadsRuntimeView): void {
-    this.assertActive();
     view.attachRuntime(this.threadsHost());
   }
 
@@ -235,8 +233,7 @@ export class CodexExecutionRuntime {
     if (this.lifetime.signal.aborted) return;
     this.lifetime.abort();
     this.panelActivityListeners.clear();
-    this.threadAutoTitleWork?.dispose();
-    this.threadAutoTitleWork = null;
+    this.threadAutoTitleWork.dispose();
     this.tryCleanup(() => {
       this.activeThreadPicker?.close();
     });
@@ -264,12 +261,6 @@ export class CodexExecutionRuntime {
       threadNamingEffort: () => this.options.settings().threadNamingEffort,
       runner: this.runStructuredTurn,
     });
-  }
-
-  private currentThreadAutoTitleWork(): ThreadAutoTitleWork {
-    this.assertActive();
-    if (!this.threadAutoTitleWork) throw new Error("Codex execution runtime is no longer active.");
-    return this.threadAutoTitleWork;
   }
 
   private assertActive(): void {

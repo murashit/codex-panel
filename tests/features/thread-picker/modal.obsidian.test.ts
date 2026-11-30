@@ -122,6 +122,17 @@ describe("Open thread picker", () => {
     expect(display).not.toHaveBeenCalled();
   });
 
+  it("closes once when attaching the native picker fails", async () => {
+    const { catalog, modal, onClosed } = picker();
+    vi.spyOn(catalog, "observeActiveThreadsResult").mockImplementationOnce(() => {
+      throw new Error("Cannot observe threads");
+    });
+    await waitForAsyncWork(() => expect(onClosed).toHaveBeenCalledOnce());
+    expect(notices.at(-1)).toBe("Cannot observe threads");
+    modal.close();
+    expect(onClosed).toHaveBeenCalledOnce();
+  });
+
   it("stays closed when an initial load completes after dismissal", async () => {
     const pending = deferred<readonly Thread[]>();
     const { modal, display, onClosed } = picker(() => pending.promise);

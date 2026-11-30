@@ -9,12 +9,10 @@ export interface ThreadsRowModel extends ThreadRowCoreProjection {
   liveStatus: ThreadsLiveStatus | null;
 }
 
-export type ThreadsRenameState = ThreadRenameActiveState;
-
 export function threadRows(
   threads: readonly Thread[],
   activity: ThreadListActivity,
-  renameStates: ReadonlyMap<string, ThreadsRenameState>,
+  renameState: (id: string) => ThreadRenameActiveState | undefined = () => undefined,
   archiveConfirmThreadId: string | null = null,
   defaultArchiveSaveMarkdown = false,
   visibleThreadId: (id: string | null) => string | null = (id) => id,
@@ -27,7 +25,7 @@ export function threadRows(
         thread,
         selected: threadPanelActivity?.lastFocused ?? false,
         archiveBlockedThreadIds: activity.archiveBlockedThreadIds,
-        renameState: renameStates.get(thread.id),
+        renameState: renameState(thread.id),
         archiveConfirmActive: archiveConfirmThreadId === thread.id,
         defaultArchiveSaveMarkdown,
       }),

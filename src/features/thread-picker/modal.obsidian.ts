@@ -1,4 +1,5 @@
 import { type App, Notice, Platform, SuggestModal } from "obsidian";
+import { createActor, fromPromise, setup } from "xstate";
 import { errorMessage } from "../../domain/text/error-message";
 import type { Thread } from "../../domain/threads/model";
 import { threadSearchMatches } from "../../domain/threads/search";
@@ -22,7 +23,7 @@ export interface ThreadPickerController {
 
 export function openThreadPicker(host: ThreadPickerHost, onClosed: () => void) {
   const modal = new ThreadPickerModal(host, onClosed);
-  void modal.openWhenReady();
+  modal.start();
   return modal;
 }
 
@@ -30,7 +31,7 @@ export function openThreadPicker(host: ThreadPickerHost, onClosed: () => void) {
 class CatalogUpdateEvent extends Event {}
 
 class ThreadPickerModal extends SuggestModal<Thread> {
-  private phase: "loading" | "open" | "closed" = "loading";
+  private readonly lifecycle = createActor(this.pickerMachine());
   private stopRecent?: () => void;
   private search?: ReturnType<ThreadCatalogSearchReader["watchActiveThreadSearch"]>;
 
@@ -46,30 +47,69 @@ class ThreadPickerModal extends SuggestModal<Thread> {
     ]);
   }
 
-  async openWhenReady(): Promise<void> {
-    try {
-      const catalog = this.host.threadCatalog;
-      const threads = await (catalog.recentActiveThreadsSnapshot() ?? catalog.fetchActiveThreads());
-      if (this.phase === "closed") return;
-      if (threads.length > 0 || catalog.hasMoreActiveThreads()) {
-        this.phase = "open";
-        this.open();
-        return;
-      }
-      new Notice("No Codex threads found.");
-    } catch (error) {
-      if (this.phase === "closed") return;
-      new Notice(errorMessage(error));
-    }
-    this.close();
+  start(): void {
+    this.lifecycle.start();
+  }
+
+  private pickerMachine() {
+    const types: { events?: { type: "close" } | { type: "nativeClosed" } } = {};
+    return setup({
+      types,
+      actors: {
+        load: fromPromise(async () => {
+          const catalog = this.host.threadCatalog;
+          const threads = await (catalog.recentActiveThreadsSnapshot() ?? catalog.fetchActiveThreads());
+          if (!threads.length && !catalog.hasMoreActiveThreads()) throw new Error("No Codex threads found.");
+        }),
+      },
+    }).createMachine({
+      initial: "loading",
+      states: {
+        loading: {
+          invoke: {
+            src: "load",
+            onDone: "open",
+            onError: {
+              target: "closed",
+              actions: ({ event }) => {
+                new Notice(errorMessage(event.error));
+              },
+            },
+          },
+          on: { close: "closed" },
+        },
+        open: {
+          entry: () => {
+            try {
+              this.open();
+            } catch (error) {
+              new Notice(errorMessage(error));
+              this.close();
+            }
+          },
+          on: {
+            close: {
+              target: "closing",
+              actions: () => {
+                super.close();
+              },
+            },
+            nativeClosed: "closed",
+          },
+        },
+        closing: { on: { nativeClosed: "closed" } },
+        closed: {
+          type: "final",
+          entry: () => {
+            this.onClosed();
+          },
+        },
+      },
+    });
   }
 
   override close(): void {
-    if (this.phase === "open") super.close();
-    else if (this.phase === "loading") {
-      this.phase = "closed";
-      this.onClosed();
-    }
+    this.lifecycle.send({ type: "close" });
   }
 
   override onOpen(): void {
@@ -82,13 +122,12 @@ class ThreadPickerModal extends SuggestModal<Thread> {
   }
 
   override onClose(): void {
-    this.phase = "closed";
     this.stopRecent?.();
     this.search?.close();
     this.inputEl.removeEventListener("input", this.handleSearchInput, true);
     this.inputEl.removeEventListener("keydown", this.handleInputKeydown, true);
     super.onClose();
-    this.onClosed();
+    this.lifecycle.send({ type: "nativeClosed" });
   }
 
   override getSuggestions(query: string): Thread[] {

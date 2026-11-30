@@ -11,7 +11,7 @@ import type { ThreadTitlePort } from "../threads/workflows/ports";
 import type { ThreadMutationCommands } from "../threads/workflows/thread-mutation-commands";
 import { createThreadRenameEditor, type ThreadRenameEditor } from "../threads/workflows/thread-rename-editor";
 import { isThreadsArchiveConfirmPointer, renderThreadsViewShell, unmountThreadsViewShell } from "./shell.dom";
-import { type ThreadsRenameState, threadRows } from "./state";
+import { threadRows } from "./state";
 export interface ThreadsViewHost {
   readonly observeThreadListActivity: ObserveThreadListActivity;
   readonly settings: ThreadsViewSettingsAccess;
@@ -43,7 +43,6 @@ export class ThreadsViewSession {
   private readonly mutations: ThreadMutationCommands;
   private readonly renameEditor: ThreadRenameEditor;
   private readonly renderTask: DeferredTask;
-  private readonly renameStates = new Map<string, ThreadsRenameState>();
   private activity = EMPTY_THREAD_ACTIVITY;
   private stopObservingActivity: (() => void) | null = null;
   private observation: ReturnType<ThreadsViewThreadCatalog["watchActiveThreads"]> | null = null;
@@ -55,16 +54,8 @@ export class ThreadsViewSession {
     this.renderTask = new DeferredTask(() => this.viewWindow(), 0);
     this.mutations = this.host.threadMutations;
     this.renameEditor = createThreadRenameEditor({
-      state: {
-        get: (threadId) => this.renameStates.get(threadId),
-        replace: (threadId, state) => {
-          if (state) this.renameStates.set(threadId, state);
-          else this.renameStates.delete(threadId);
-          this.render();
-        },
-        clear: () => {
-          this.renameStates.clear();
-        },
+      changed: () => {
+        this.render();
       },
       initialDraft: (threadId) => {
         const thread = this.observation?.read().value?.find((item) => item.id === threadId);
@@ -183,7 +174,7 @@ export class ThreadsViewSession {
         rows: threadRows(
           threads,
           this.activity,
-          this.renameStates,
+          this.renameEditor.read,
           this.archiveConfirmThreadId,
           this.host.settings.archiveExportEnabled(),
           (id) => this.host.threadCatalog.visibleThreadId(threads, id),
@@ -272,7 +263,7 @@ export class ThreadsViewSession {
         return;
       }
       if (this.archiveConfirmThreadId === threadId) this.archiveConfirmThreadId = null;
-      this.renameStates.delete(threadId);
+      this.renameEditor.invalidate(threadId);
     } catch (error) {
       if (!this.lifetime.isCurrent(viewLifetime)) return;
       this.noticeError(error);

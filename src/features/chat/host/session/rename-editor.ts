@@ -26,17 +26,12 @@ export interface ThreadRenameEditorActions extends ThreadRenameEditor {
 export function createThreadRenameEditorActions(host: ThreadRenameEditorActionsHost): ThreadRenameEditorActions {
   const editor = createThreadRenameEditor({
     exclusive: true,
-    state: {
-      get: (threadId) => {
-        const state = host.sessionActor.getSnapshot().context.ui.rename;
-        return state.kind !== "idle" && state.threadId === threadId ? state : undefined;
-      },
-      replace: (threadId, state) => {
-        host.sessionActor.send({ type: "ui.rename-set", threadId, state });
-      },
-      clear: () => {
-        host.sessionActor.send({ type: "ui.rename-set", threadId: null, state: undefined });
-      },
+    isAttached: (id) => {
+      const state = host.sessionActor.getSnapshot().context.ui.rename;
+      return state.kind !== "idle" && state.threadId === id;
+    },
+    changed: (threadId, state) => {
+      host.sessionActor.send({ type: "ui.rename-set", threadId, state });
     },
     initialDraft: (threadId) => {
       const thread = host.threadById(threadId);

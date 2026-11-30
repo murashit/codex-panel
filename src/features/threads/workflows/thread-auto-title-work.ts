@@ -1,3 +1,4 @@
+import { type ActorRefFrom, createActor, fromPromise } from "xstate";
 import type { ThreadFact } from "../../../domain/threads/facts";
 import type { ThreadTitleContext } from "../../../domain/threads/title";
 import type { ThreadTitlePort } from "./ports";
@@ -14,77 +15,65 @@ interface ThreadAutoTitleWorkHost {
   mutations: Pick<ThreadMutationCommands, "renameThread">;
 }
 
+interface TitleJob {
+  host: ThreadAutoTitleWorkHost;
+  threadId: string;
+  context: ThreadTitleContext;
+}
+const generateTitle = fromPromise<undefined, TitleJob>(async ({ input: { host, threadId, context }, signal }) => {
+  const title = await host.titlePort.generateTitle(context, signal);
+  if (title && !signal.aborted) await host.mutations.renameThread(threadId, title, { shouldStart: () => !signal.aborted });
+});
+
 export function createThreadAutoTitleWork(host: ThreadAutoTitleWorkHost): ThreadAutoTitleWork {
+  const work = new Map<string, ActorRefFrom<typeof generateTitle>>();
+  const titled = new Set<string>();
+  const unavailable = new Set<string>();
   let disposed = false;
-  const titledThreadIds = new Set<string>();
-  const unavailableThreadIds = new Set<string>();
-  const generationControllers = new Map<string, AbortController>();
-
-  const operationIsCurrent = (threadId: string, controller: AbortController): boolean => generationControllers.get(threadId) === controller;
-  const cancelThreadWork = (threadId: string): void => {
-    generationControllers.get(threadId)?.abort();
-    generationControllers.delete(threadId);
-  };
-
-  const generateAndRename = async (threadId: string, context: ThreadTitleContext, controller: AbortController): Promise<void> => {
-    try {
-      const title = await host.titlePort.generateTitle(context, controller.signal);
-      if (!title || !operationIsCurrent(threadId, controller)) return;
-      await host.mutations.renameThread(threadId, title, {
-        shouldStart: () => operationIsCurrent(threadId, controller),
-      });
-    } catch {
-      // First-turn naming is best-effort shared metadata work.
-    } finally {
-      if (generationControllers.get(threadId) === controller) generationControllers.delete(threadId);
-    }
-  };
-
+  function recordName(id: string, name: string | null | undefined) {
+    if (name?.trim()) {
+      titled.add(id);
+      work.get(id)?.stop();
+    } else titled.delete(id);
+  }
   return {
     submit(threadId, context) {
-      if (disposed || unavailableThreadIds.has(threadId) || titledThreadIds.has(threadId) || generationControllers.has(threadId)) return;
-      const controller = new AbortController();
-      generationControllers.set(threadId, controller);
-      void generateAndRename(threadId, context, controller);
+      if (disposed || work.has(threadId) || titled.has(threadId) || unavailable.has(threadId)) return;
+      const actor = createActor(generateTitle, { input: { host, threadId, context } });
+      work.set(threadId, actor);
+      const release = () => {
+        work.delete(threadId);
+      };
+      actor.subscribe({ complete: release, error: release });
+      actor.start();
     },
-
     applyThreadFact(fact) {
+      if (disposed) return;
       switch (fact.type) {
-        case "thread-renamed":
-          if (fact.name?.trim()) {
-            titledThreadIds.add(fact.threadId);
-            cancelThreadWork(fact.threadId);
-          } else {
-            titledThreadIds.delete(fact.threadId);
-          }
-          return;
         case "thread-upserted":
-          unavailableThreadIds.delete(fact.thread.id);
-          if (fact.thread.name?.trim()) {
-            titledThreadIds.add(fact.thread.id);
-            cancelThreadWork(fact.thread.id);
-          } else {
-            titledThreadIds.delete(fact.thread.id);
-          }
-          return;
-        case "thread-archived":
+          unavailable.delete(fact.thread.id);
+          recordName(fact.thread.id, fact.thread.name);
+          break;
+        case "thread-renamed":
+          recordName(fact.threadId, fact.name);
+          break;
         case "thread-deleted":
-          unavailableThreadIds.add(fact.threadId);
-          cancelThreadWork(fact.threadId);
-          return;
+        case "thread-archived":
+          unavailable.add(fact.threadId);
+          work.get(fact.threadId)?.stop();
+          break;
         case "thread-unarchived":
-          unavailableThreadIds.delete(fact.threadId);
-          return;
+          unavailable.delete(fact.threadId);
+          break;
         case "thread-pinned":
-          return;
+          break;
       }
     },
-
     dispose() {
-      if (disposed) return;
       disposed = true;
-      for (const controller of generationControllers.values()) controller.abort();
-      generationControllers.clear();
+      for (const actor of work.values()) actor.stop();
+      titled.clear();
+      unavailable.clear();
     },
   };
 }
