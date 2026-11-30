@@ -1,10 +1,12 @@
 import type { ComponentChild as UiNode } from "preact";
+import { useSyncExternalStore } from "preact/compat";
 import { useMemo } from "preact/hooks";
 import type { ObserveThreadListActivity } from "../../../../domain/threads/activity";
 import { listenDomEvent } from "../../../../shared/ui/events.dom";
 import { unmountUiRoot } from "../../../../shared/ui/preact-root.dom";
 import { renderObsidianUiRoot } from "../../../../shared/ui/preact-root.obsidian";
 import type { ThreadCatalogPaginatedActiveReader } from "../../../threads/catalog/thread-catalog";
+import type { ThreadRenameEditor } from "../../../threads/workflows/thread-rename-editor";
 import { activePanelOperationDecision } from "../../application/panel-operation-policy";
 import type { ChatSessionSource } from "../../application/state/actor";
 import { activeThreadId, activeThreadState, type ChatSessionSnapshot } from "../../application/state/model";
@@ -19,6 +21,7 @@ import { selectChatPanelComposer } from "../composer/view-projection";
 import type { ChatMetadataSource, ChatThreadGoalQueries } from "../contracts";
 import { type ChatPanelGoalDependencies, projectChatPanelGoal, selectChatPanelGoal } from "../goal/view-projection";
 import { conversationIdentity } from "../header/view-projection";
+import { chatRenameState } from "../session/rename-editor";
 import { type ChatThreadStreamDependencies, projectThreadStream, selectChatPanelThreadStream } from "../thread-stream/view-projection";
 import {
   type ChatPanelToolbarDependencies,
@@ -45,6 +48,7 @@ import { useChatSelector } from "./state-selector";
 export interface ChatPanelShellParts {
   toolbar: {
     observeThreadListActivity: ObserveThreadListActivity;
+    renameEditor: Pick<ThreadRenameEditor, "exclusiveSnapshot" | "subscribe">;
     dependencies: ChatPanelToolbarDependencies;
     actions: ToolbarActions;
   };
@@ -112,6 +116,7 @@ function ChatPanelShell({
             toolInventoryQueries={toolInventoryQueries}
             threadCatalog={threadCatalog}
             archiveBlockedThreadIds={archiveBlockedThreadIds}
+            renameEditor={parts.toolbar.renameEditor}
             dependencies={parts.toolbar.dependencies}
             actions={parts.toolbar.actions}
           />
@@ -124,6 +129,7 @@ function ChatPanelShell({
             setNewConversationEphemeral={setNewConversationEphemeral}
             threadCatalog={threadCatalog}
             archiveBlockedThreadIds={archiveBlockedThreadIds}
+            renameEditor={parts.toolbar.renameEditor}
             dependencies={parts.toolbar.dependencies}
             actions={parts.toolbar.actions}
             showToolbar={showToolbar}
@@ -150,19 +156,27 @@ function ChatPanelShell({
   );
 }
 
+function useRenameState(editor: ChatPanelShellParts["toolbar"]["renameEditor"]) {
+  const snapshot = useSyncExternalStore(editor.subscribe, editor.exclusiveSnapshot);
+  return useMemo(() => chatRenameState(snapshot), [snapshot]);
+}
+
 function ChatPanelIdentityRegion({
   sessionActor,
   setNewConversationEphemeral,
   threadCatalog,
   dependencies,
+  renameEditor,
   archiveBlockedThreadIds,
   actions,
   showToolbar,
 }: Pick<ChatPanelShellProps, "sessionActor" | "setNewConversationEphemeral" | "threadCatalog" | "showToolbar"> & {
   dependencies: ChatPanelToolbarDependencies;
+  renameEditor: ChatPanelShellParts["toolbar"]["renameEditor"];
   archiveBlockedThreadIds: ReadonlySet<string>;
   actions: ToolbarActions;
 }): UiNode {
+  const rename = useRenameState(renameEditor);
   const resource = useActiveThreadsResource(threadCatalog);
   const selector = useMemo(
     () => (state: ChatSessionSnapshot) => {
@@ -173,7 +187,6 @@ function ChatPanelIdentityRegion({
         selectable: state.matches("empty"),
         disabled: state.matches({ empty: "creating" }),
         active: active?.lifetime?.kind === "persistent" ? active : null,
-        rename: state.context.ui.rename,
         historyOpen: showToolbar && state.context.ui.toolbarPanel === "history",
         archiveConfirmThreadId: state.context.ui.archiveConfirmThreadId,
       };
@@ -184,11 +197,15 @@ function ChatPanelIdentityRegion({
   const thread = model.active ? resource.threads.find((item) => item.id === model.active?.id) : undefined;
   const row =
     thread && !thread.ephemeral && !thread.archived
-      ? toolbarThreadRow(thread, model, {
-          selected: true,
-          archiveBlockedThreadIds,
-          archiveExportEnabled: dependencies.settings.archiveExportEnabled(),
-        })
+      ? toolbarThreadRow(
+          thread,
+          { ...model, rename },
+          {
+            selected: true,
+            archiveBlockedThreadIds,
+            archiveExportEnabled: dependencies.settings.archiveExportEnabled(),
+          },
+        )
       : undefined;
   return (
     <ConversationHeader
@@ -229,6 +246,7 @@ function ChatPanelToolbarRegion({
   toolInventoryQueries,
   threadCatalog,
   dependencies,
+  renameEditor,
   archiveBlockedThreadIds,
   actions,
 }: {
@@ -237,9 +255,11 @@ function ChatPanelToolbarRegion({
   toolInventoryQueries: ChatToolInventoryDisplayQueries;
   threadCatalog: ThreadCatalogPaginatedActiveReader;
   dependencies: ChatPanelToolbarDependencies;
+  renameEditor: ChatPanelShellParts["toolbar"]["renameEditor"];
   archiveBlockedThreadIds: ReadonlySet<string>;
   actions: ToolbarActions;
 }): UiNode {
+  const rename = useRenameState(renameEditor);
   const activeThreads = useActiveThreadsResource(threadCatalog);
   const runtimeConfig = useRuntimeConfigResource(metadata);
   const models = useModelsResource(metadata);
@@ -254,16 +274,20 @@ function ChatPanelToolbarRegion({
   );
   const selector = useMemo(
     () => (state: ChatSessionSnapshot) =>
-      selectChatPanelToolbar(state, {
-        activeThreads,
-        runtimeConfig,
-        models: models.value,
-        skills: skills.value,
-        rateLimit: rateLimits.value,
-        metadataDiagnostics,
-        toolInventory,
-      }),
-    [activeThreads, runtimeConfig, models, skills, rateLimits, metadataDiagnostics, toolInventory],
+      selectChatPanelToolbar(
+        state,
+        {
+          activeThreads,
+          runtimeConfig,
+          models: models.value,
+          skills: skills.value,
+          rateLimit: rateLimits.value,
+          metadataDiagnostics,
+          toolInventory,
+        },
+        rename,
+      ),
+    [activeThreads, runtimeConfig, models, skills, rateLimits, metadataDiagnostics, toolInventory, rename],
   );
   const model = useChatSelector(sessionActor, selector);
   return <Toolbar model={projectChatPanelToolbar(model, dependencies, Date.now(), archiveBlockedThreadIds)} actions={actions} />;

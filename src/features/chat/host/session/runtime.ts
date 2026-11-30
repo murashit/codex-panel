@@ -324,6 +324,7 @@ export function createChatPanelSessionRuntime(host: ChatPanelSessionRuntimeHost)
       toolbar: {
         observeThreadListActivity: environment.plugin.observeThreadListActivity,
         dependencies: toolbarDependencies,
+        renameEditor: threadFeatures.rename,
         actions: toolbarActions,
       },
       goal: goalDependencies,
@@ -342,7 +343,7 @@ export function createChatPanelSessionRuntime(host: ChatPanelSessionRuntimeHost)
     closeToolbarPanelOnOutsidePointer: (event: PointerEvent) => {
       threadCommands.toolbarPanelActions.closeOnOutsidePointer({
         hit: toolbarOutsidePointerHit(event, environment.view.panelRoot(), environment.view.viewWindow()),
-        renameEditing: threadFeatures.rename.isEditing(),
+        renameEditing: threadFeatures.rename.exclusiveSnapshot() !== undefined,
       });
     },
   };
@@ -399,7 +400,7 @@ export function createChatPanelSessionRuntime(host: ChatPanelSessionRuntimeHost)
         host.appServerWarmup.clear();
         threadCatalogObserver.unsubscribe();
         unsubscribeGoalChanges();
-        threadFeatures.rename.invalidate();
+        threadFeatures.rename.dispose();
         composerController.dispose();
         host.threadStreamScrollBinding.dispose();
         unmount();

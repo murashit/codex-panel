@@ -5,28 +5,34 @@ import type { ThreadTitleContext } from "../../../../../src/domain/threads/title
 import { createChatSessionActor } from "../../../../../src/features/chat/application/state/actor";
 import {
   createThreadRenameEditorActions,
-  type ThreadRenameEditorActions,
   type ThreadRenameEditorActionsHost,
 } from "../../../../../src/features/chat/host/session/rename-editor";
 import { deferred } from "../../../../support/async";
 import { panelThreadFixture } from "../../../../support/panel-thread";
+import { resumedThreadFixture } from "../../support/activation-event";
 
 describe("ThreadRenameEditorActions", () => {
   it("starts an untitled thread with a blank rename draft, then edits and cancels it", () => {
-    const { actions, sessionActor } = actionsFixture({ threads: [{ ...threadFixture("thread"), preview: "" }] });
+    const { actions } = actionsFixture({ threads: [{ ...threadFixture("thread"), preview: "" }] });
 
     actions.start("thread");
-    expect(sessionActor.getSnapshot().context.ui.rename).toMatchObject({ threadId: "thread", draft: "", kind: "editing" });
+    expect(actions.read("thread")).toMatchObject({
+      draft: "",
+      kind: "editing",
+    });
     actions.updateDraft("thread", "New name");
 
-    expect(sessionActor.getSnapshot().context.ui.rename).toMatchObject({ threadId: "thread", draft: "New name", kind: "editing" });
+    expect(actions.read("thread")).toMatchObject({
+      draft: "New name",
+      kind: "editing",
+    });
     actions.cancel("thread");
-    expect(sessionActor.getSnapshot().context.ui.rename).toEqual({ kind: "idle" });
+    expect(actions.exclusiveSnapshot()).toBeUndefined();
   });
 
   it("aborts auto-name when rename moves to another thread", async () => {
     const { generatedTitle, generateThreadTitle, generationSignal } = pendingTitleGeneration();
-    const { actions, sessionActor } = actionsFixture({
+    const { actions } = actionsFixture({
       threads: [threadFixture("thread"), { ...threadFixture("other"), preview: "Other preview" }],
       generateThreadTitle,
     });
@@ -37,16 +43,22 @@ describe("ThreadRenameEditorActions", () => {
     actions.start("other");
 
     expect(generationSignal()?.aborted).toBe(true);
-    expect(sessionActor.getSnapshot().context.ui.rename).toMatchObject({ threadId: "other", draft: "Other preview", kind: "editing" });
+    expect(actions.read("other")).toMatchObject({
+      draft: "Other preview",
+      kind: "editing",
+    });
     generatedTitle.resolve("Stale generated title");
     await autoName;
-    expect(sessionActor.getSnapshot().context.ui.rename).toMatchObject({ threadId: "other", draft: "Other preview", kind: "editing" });
+    expect(actions.read("other")).toMatchObject({
+      draft: "Other preview",
+      kind: "editing",
+    });
   });
 
   it("does not revive rename preparation after cancellation while connection is pending", async () => {
     const connection = deferred<undefined>();
     const generateThreadTitle = vi.fn().mockResolvedValue("Generated title");
-    const { actions, sessionActor } = actionsFixture({
+    const { actions } = actionsFixture({
       ensureConnected: vi.fn(() => connection.promise),
       generateThreadTitle,
     });
@@ -59,13 +71,13 @@ describe("ThreadRenameEditorActions", () => {
     await autoName;
 
     expect(generateThreadTitle).not.toHaveBeenCalled();
-    expect(sessionActor.getSnapshot().context.ui.rename).toEqual({ kind: "idle" });
+    expect(actions.exclusiveSnapshot()).toBeUndefined();
   });
 
   it("blocks cancellation while a rename save is pending", async () => {
     const connection = deferred<undefined>();
     const renameThreadRequest = vi.fn().mockResolvedValue(true);
-    const { actions, sessionActor } = actionsFixture({
+    const { actions } = actionsFixture({
       ensureConnected: vi.fn(() => connection.promise),
       renameThread: renameThreadRequest,
     });
@@ -73,12 +85,15 @@ describe("ThreadRenameEditorActions", () => {
     actions.start("thread");
     const save = actions.save("thread", "Saved title");
     actions.cancel("thread");
-    expect(sessionActor.getSnapshot().context.ui.rename).toMatchObject({ threadId: "thread", draft: "Thread preview", kind: "saving" });
+    expect(actions.read("thread")).toMatchObject({
+      draft: "Thread preview",
+      kind: "saving",
+    });
     connection.resolve(undefined);
     await save;
 
     expect(renameThreadRequest).toHaveBeenCalledExactlyOnceWith("thread", "Saved title", { shouldStart: expect.any(Function) });
-    expect(sessionActor.getSnapshot().context.ui.rename).toEqual({ kind: "idle" });
+    expect(actions.exclusiveSnapshot()).toBeUndefined();
   });
 
   it.each([
@@ -90,13 +105,16 @@ describe("ThreadRenameEditorActions", () => {
     const renameThread = vi.fn().mockResolvedValue(true);
     if (boundary === "connection") ensureConnected.mockRejectedValue(new Error(message));
     else renameThread.mockRejectedValue(new Error(message));
-    const { actions, sessionActor } = actionsFixture({ ensureConnected, renameThread, addSystemMessage });
+    const { actions } = actionsFixture({ ensureConnected, renameThread, addSystemMessage });
 
     actions.start("thread");
     actions.updateDraft("thread", "Unsaved draft");
     await actions.save("thread", "Unsaved draft");
 
-    expect(sessionActor.getSnapshot().context.ui.rename).toMatchObject({ threadId: "thread", draft: "Unsaved draft", kind: "editing" });
+    expect(actions.read("thread")).toMatchObject({
+      draft: "Unsaved draft",
+      kind: "editing",
+    });
     expect(addSystemMessage).toHaveBeenCalledWith(message);
     expect(renameThread).toHaveBeenCalledTimes(boundary === "connection" ? 0 : 1);
   });
@@ -107,7 +125,7 @@ describe("ThreadRenameEditorActions", () => {
     const readyContext = { userRequest: "Name this thread.", assistantResponse: "Done." };
     const resolveThreadTitleContext = vi.fn().mockReturnValue(context.promise);
     const generateThreadTitle = vi.fn().mockResolvedValue("Generated title");
-    const { actions, sessionActor } = actionsFixture({
+    const { actions } = actionsFixture({
       renameThread: vi.fn(() => saved.promise),
       resolveThreadTitleContext,
       generateThreadTitle,
@@ -122,7 +140,7 @@ describe("ThreadRenameEditorActions", () => {
     actions.updateDraft("thread", "Changed while saving");
     context.resolve(readyContext);
     await nextTurn();
-    expect(sessionActor.getSnapshot().context.ui.rename.kind).toBe("saving");
+    expect(actions.read("thread")?.kind).toBe("saving");
     saved.reject(new Error("Rename failed."));
     await saving;
     await nextTurn();
@@ -130,33 +148,31 @@ describe("ThreadRenameEditorActions", () => {
 
     await actions.autoNameDraft("thread");
     expect(generateThreadTitle).toHaveBeenCalledWith(readyContext, expect.any(AbortSignal));
-    expect(sessionActor.getSnapshot().context.ui.rename).toMatchObject({ threadId: "thread", draft: "Generated title", kind: "editing" });
+    expect(actions.read("thread")).toMatchObject({
+      draft: "Generated title",
+      kind: "editing",
+    });
   });
 
-  it("does not report a delayed save failure after the edit is invalidated", async () => {
-    const saved = deferred<boolean>();
-    const addSystemMessage = vi.fn();
-    const renameThread = vi.fn<ThreadRenameEditorActionsHost["renameThread"]>(() => saved.promise);
-    const { actions, sessionActor } = actionsFixture({
-      renameThread,
-      addSystemMessage,
-    });
-
+  it("begins a fresh edit on the same thread immediately after its UI resets during a save", async () => {
+    const pending = deferred<boolean>();
+    const renameThread = vi.fn<ThreadRenameEditorActionsHost["renameThread"]>(() => pending.promise);
+    const { actions, sessionActor, addSystemMessage } = actionsFixture({ renameThread });
+    const open = resumedThreadFixture(threadFixture("thread"));
+    sessionActor.send(open);
     actions.start("thread");
-    const save = actions.save("thread", "Old draft");
+    const saving = actions.save("thread", "Old title");
     await nextTurn();
-    const shouldStart = renameThread.mock.calls[0]?.[2]?.shouldStart;
-    if (!shouldStart) throw new Error("Expected inline rename validity to be forwarded");
-    expect(shouldStart()).toBe(true);
-
-    actions.invalidate();
-    expect(shouldStart()).toBe(false);
-    actions.start("thread");
-    actions.updateDraft("thread", "New draft");
-    saved.reject(new Error("Stale rename failed."));
-    await save;
-
-    expect(sessionActor.getSnapshot().context.ui.rename).toMatchObject({ threadId: "thread", draft: "New draft", kind: "editing" });
+    const mayStart = renameThread.mock.calls[0]?.[2]?.shouldStart;
+    expect(mayStart?.()).toBe(true);
+    sessionActor.send(open);
+    expect(mayStart?.()).toBe(false);
+    expect(actions.start("thread")).toBe(true);
+    actions.updateDraft("thread", "Fresh draft");
+    pending.reject(new Error("Old save failed"));
+    await saving;
+    await nextTurn();
+    expect(actions.read("thread")?.draft).toBe("Fresh draft");
     expect(addSystemMessage).not.toHaveBeenCalled();
   });
 
@@ -169,7 +185,7 @@ describe("ThreadRenameEditorActions", () => {
         .fn<ThreadRenameEditorActionsHost["generateThreadTitle"]>()
         .mockReturnValueOnce(firstTitle.promise)
         .mockReturnValueOnce(secondTitle.promise);
-      const { actions, sessionActor } = actionsFixture({ generateThreadTitle });
+      const { actions } = actionsFixture({ generateThreadTitle });
 
       actions.start("thread");
       await nextTurn();
@@ -187,33 +203,33 @@ describe("ThreadRenameEditorActions", () => {
         await nextTurn();
       }
       expect(generateThreadTitle.mock.calls[0]?.[1].aborted).toBe(true);
-      expect(sessionActor.getSnapshot().context.ui.rename).toMatchObject({ threadId: "thread", draft: "Thread preview", kind: "editing" });
+      expect(actions.read("thread")).toMatchObject({
+        draft: "Thread preview",
+        kind: "editing",
+      });
       const second = actions.autoNameDraft("thread");
       await vi.waitFor(() => expect(generateThreadTitle).toHaveBeenCalledTimes(2));
 
       firstTitle.resolve("Cancelled title");
       await first;
 
-      expect(sessionActor.getSnapshot().context.ui.rename).toMatchObject({
-        threadId: "thread",
+      expect(actions.read("thread")).toMatchObject({
         draft: "Thread preview",
         kind: "generating",
       });
       secondTitle.resolve("Current title");
       await second;
-      expect(sessionActor.getSnapshot().context.ui.rename).toMatchObject({ threadId: "thread", draft: "Current title", kind: "editing" });
+      expect(actions.read("thread")).toMatchObject({
+        draft: "Current title",
+        kind: "editing",
+      });
     },
   );
 });
 
 function actionsFixture(
-  overrides: Partial<Pick<ThreadRenameEditorActionsHost, "ensureConnected" | "addSystemMessage">> & {
-    renameThread?: ThreadRenameEditorActionsHost["renameThread"];
-    generateThreadTitle?: ThreadRenameEditorActionsHost["generateThreadTitle"];
-    resolveThreadTitleContext?: ThreadRenameEditorActionsHost["resolveThreadTitleContext"];
-    threads?: Thread[];
-  } = {},
-): ThreadRenameEditorActionsHost & { actions: ThreadRenameEditorActions } {
+  overrides: Partial<Omit<ThreadRenameEditorActionsHost, "threadById" | "sessionActor">> & { threads?: Thread[] } = {},
+) {
   const sessionActor = createChatSessionActor();
   const threads = overrides.threads ?? [threadFixture("thread")];
   const host = {

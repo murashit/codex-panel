@@ -1,9 +1,6 @@
-import type { ThreadRenameActiveState } from "../../../../domain/threads/title";
 import { approvalDetailsDisclosureId } from "../../domain/pending-requests/disclosure-ids";
 import type { PendingRequestId } from "../../domain/pending-requests/model";
 import { patchObject } from "./patch";
-
-type ChatRenameUiState = { readonly kind: "idle" } | (ThreadRenameActiveState & { readonly threadId: string });
 
 export interface GoalDraft {
   readonly threadId: string | null;
@@ -18,7 +15,7 @@ type ChatDisclosureUiState = Readonly<Record<ChatDisclosureBucket, ReadonlySet<s
 export interface ChatUiState {
   readonly toolbarPanel: "history" | "chat-actions" | "status-panel" | null;
   readonly archiveConfirmThreadId: string | null;
-  readonly rename: ChatRenameUiState;
+  readonly lifetime: symbol;
   readonly goalEditor: GoalDraft | null;
   readonly forkMenuItemId: string | null;
   readonly disclosures: ChatDisclosureUiState;
@@ -31,7 +28,6 @@ export type UiAction =
       toggle?: boolean;
     }
   | { type: "ui.archive-confirm-set"; threadId: string | null }
-  | { type: "ui.rename-set"; threadId: string | null; state: ThreadRenameActiveState | undefined }
   | { type: "ui.goal-editor-started"; threadId: string | null; objective: string; tokenBudget: number | null }
   | { type: "ui.goal-editor-draft-updated"; objective: string }
   | { type: "ui.goal-editor-closed" }
@@ -47,7 +43,7 @@ export function initialUiState(): ChatUiState {
   return {
     toolbarPanel: null,
     archiveConfirmThreadId: null,
-    rename: initialRenameUiState(),
+    lifetime: Symbol("panel UI"),
     goalEditor: null,
     forkMenuItemId: null,
     disclosures: initialDisclosureUiState(),
@@ -60,8 +56,6 @@ export function reduceUiSlice(state: ChatUiState, action: UiAction): ChatUiState
       return setPanelSlice(state, action.panel, action.toggle ?? false);
     case "ui.archive-confirm-set":
       return patchObject(state, { archiveConfirmThreadId: action.threadId });
-    case "ui.rename-set":
-      return patchObject(state, { rename: chatRenameUiState(action.threadId, action.state) });
     case "ui.goal-editor-started":
       return patchObject(state, {
         goalEditor: {
@@ -117,10 +111,6 @@ function setDisclosureSlice(state: ChatUiState, bucket: ChatDisclosureBucket, id
   });
 }
 
-function initialRenameUiState(): ChatRenameUiState {
-  return { kind: "idle" };
-}
-
 function initialDisclosureUiState() {
   return {
     details: new Set<string>(),
@@ -130,9 +120,4 @@ function initialDisclosureUiState() {
     goalObjectiveExpanded: new Set<string>(),
     approvalDetails: new Set<string>(),
   };
-}
-
-function chatRenameUiState(threadId: string | null, state: ThreadRenameActiveState | undefined): ChatRenameUiState {
-  if (threadId === null || state === undefined) return initialRenameUiState();
-  return { ...state, threadId };
 }
