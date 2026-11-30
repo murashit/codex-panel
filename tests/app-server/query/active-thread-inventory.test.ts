@@ -67,20 +67,20 @@ describe("active thread inventory", () => {
   it("applies meaningful updates and removals, while ignoring unrelated changes", () => {
     const original = inventory([page([thread("first", 1), thread("second", 2)], null, 2)]);
     const same = applyActiveThreadMutation(original, {
-      kind: "update",
+      kind: "rename",
       list: "active",
       threadId: "first",
-      changes: { name: null },
+      name: null,
     });
     expect(same).toBe(original);
 
     const updated = applyActiveThreadMutation(original, {
-      kind: "update",
+      kind: "rename",
       list: "active",
       threadId: "first",
-      changes: { name: "First", recencyAt: 9 },
+      name: "First",
     });
-    expect(updated?.pages[0]?.threads[0]).toMatchObject({ id: "first", name: "First", recencyAt: 9 });
+    expect(updated?.pages[0]?.threads[0]).toMatchObject({ id: "first", name: "First", recencyAt: 1 });
 
     const removed = applyActiveThreadMutation(original, { kind: "remove", list: "active", threadId: "first" });
     expect(removed?.pages[0]?.threads.map((item) => item.id)).toEqual(["second"]);

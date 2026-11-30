@@ -26,10 +26,13 @@ function threadListChangesForFact(snapshots: ThreadLists, fact: ThreadFact): Thr
       return isThreadVisibleInCatalog(fact.thread) ? [{ kind: "upsert", thread: { ...fact.thread, archived: false } }] : [];
     case "thread-renamed":
     case "thread-pinned": {
-      const changes = fact.type === "thread-renamed" ? { name: fact.name } : { isPinned: fact.isPinned };
+      const change =
+        fact.type === "thread-renamed"
+          ? ({ kind: "rename", name: fact.name } as const)
+          : ({ kind: "pin", isPinned: fact.isPinned } as const);
       return [
-        { kind: "update", list: "active", threadId: fact.threadId, changes },
-        { kind: "update", list: "archived", threadId: fact.threadId, changes },
+        { ...change, list: "active", threadId: fact.threadId },
+        { ...change, list: "archived", threadId: fact.threadId },
       ];
     }
     case "thread-archived":

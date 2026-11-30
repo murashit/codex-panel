@@ -262,8 +262,7 @@ export class ThreadCatalog {
     }
   }
 
-  applyThreadCatalogChanges(changes: readonly ThreadCatalogChange[]): void {
-    this.scope.assertUsable();
+  private applyThreadCatalogChanges(changes: readonly ThreadCatalogChange[]): void {
     if (changes.length === 0) return;
     const activeChanges = changes.filter((change) => threadCatalogChangeList(change) === "active");
     if (activeChanges.length > 0) {
@@ -272,7 +271,7 @@ export class ThreadCatalog {
       const pages = this.requestedPageCount ?? before?.pages.length ?? 1;
       const after = activeChanges.reduce<ActiveThreadData | undefined>(applyActiveThreadMutation, before);
       this.publishThreadProjection(key, activeChanges, before, after, {
-        invalidate: activeChanges.some(activeThreadChangeInvalidatesPages),
+        invalidate: activeChanges.some((change) => change.kind !== "rename"),
         refresh: () => this.scope.client.infiniteQuery({ ...this.activeThreadsQueryOptions(), staleTime: 0, pages }),
       });
     }
@@ -418,10 +417,6 @@ export class ThreadCatalog {
       isFetchingNextPage: result.isFetchingNextPage,
     };
   }
-}
-
-function activeThreadChangeInvalidatesPages(change: ThreadCatalogChange): boolean {
-  return change.kind !== "update" || Object.hasOwn(change.changes, "isPinned") || Object.hasOwn(change.changes, "recencyAt");
 }
 
 function factRemovesThread(fact: ThreadFact, threadId: string): boolean {

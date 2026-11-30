@@ -12,12 +12,8 @@ type ThreadCatalogList = "active" | "archived";
 export type ThreadCatalogChange =
   | { readonly kind: "upsert"; readonly thread: Thread }
   | { readonly kind: "remove"; readonly list: ThreadCatalogList; readonly threadId: string }
-  | {
-      readonly kind: "update";
-      readonly list: ThreadCatalogList;
-      readonly threadId: string;
-      readonly changes: Partial<Pick<Thread, "name" | "isPinned" | "recencyAt">>;
-    }
+  | { readonly kind: "rename"; readonly list: ThreadCatalogList; readonly threadId: string; readonly name: string | null }
+  | { readonly kind: "pin"; readonly list: ThreadCatalogList; readonly threadId: string; readonly isPinned: boolean }
   | { readonly kind: "revalidate"; readonly list: ThreadCatalogList };
 
 export function threadCatalogChangeList(change: ThreadCatalogChange): ThreadCatalogList {
@@ -40,9 +36,13 @@ export function applyThreadCatalogChange(snapshot: readonly Thread[] | null, cha
       if (!snapshot.some((thread) => thread.id === change.threadId)) return snapshot;
       return snapshot.filter((thread) => thread.id !== change.threadId);
     }
-    case "update": {
-      if (!snapshot.some((thread) => thread.id === change.threadId && !threadCatalogUpdateEqual(thread, change.changes))) return snapshot;
-      return snapshot.map((thread) => (thread.id === change.threadId ? { ...thread, ...change.changes } : thread));
+    case "rename": {
+      if (!snapshot.some((thread) => thread.id === change.threadId && thread.name !== change.name)) return snapshot;
+      return snapshot.map((thread) => (thread.id === change.threadId ? { ...thread, name: change.name } : thread));
+    }
+    case "pin": {
+      if (!snapshot.some((thread) => thread.id === change.threadId && (thread.isPinned === true) !== change.isPinned)) return snapshot;
+      return snapshot.map((thread) => (thread.id === change.threadId ? { ...thread, isPinned: change.isPinned } : thread));
     }
   }
 }
@@ -58,13 +58,5 @@ function threadCatalogEntryEqual(left: Thread, right: Thread): boolean {
     left.updatedAt === right.updatedAt &&
     left.recencyAt === right.recencyAt &&
     JSON.stringify(left.provenance) === JSON.stringify(right.provenance)
-  );
-}
-
-function threadCatalogUpdateEqual(thread: Thread, changes: Partial<Pick<Thread, "name" | "isPinned" | "recencyAt">>): boolean {
-  return (
-    (!Object.hasOwn(changes, "name") || changes.name === thread.name) &&
-    (!Object.hasOwn(changes, "isPinned") || (changes.isPinned === true) === (thread.isPinned === true)) &&
-    (!Object.hasOwn(changes, "recencyAt") || changes.recencyAt === thread.recencyAt)
   );
 }

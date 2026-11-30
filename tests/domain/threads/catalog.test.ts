@@ -65,21 +65,15 @@ describe("thread catalog read model", () => {
     expect(applyThreadCatalogChange(snapshot, { kind: "upsert", thread: first })).toBe(snapshot);
   });
 
-  it("updates named fields only when the thread actually changes", () => {
+  it("preserves unchanged names and treats an absent pin as unpinned", () => {
     const snapshot = [thread("first"), thread("second")];
 
-    expect(applyThreadCatalogChange(null, { kind: "update", list: "active", threadId: "first", changes: { name: "new" } })).toBeNull();
-    expect(applyThreadCatalogChange(snapshot, { kind: "update", list: "active", threadId: "missing", changes: { name: "new" } })).toBe(
-      snapshot,
-    );
-    expect(applyThreadCatalogChange(snapshot, { kind: "update", list: "active", threadId: "first", changes: { name: "first" } })).toBe(
-      snapshot,
-    );
-    expect(applyThreadCatalogChange(snapshot, { kind: "update", list: "active", threadId: "first", changes: { recencyAt: 1 } })).toBe(
-      snapshot,
-    );
-    expect(applyThreadCatalogChange(snapshot, { kind: "update", list: "active", threadId: "first", changes: { recencyAt: 10 } })).toEqual([
-      { ...snapshot[0], recencyAt: 10 },
+    expect(applyThreadCatalogChange(null, { kind: "rename", list: "active", threadId: "first", name: "new" })).toBeNull();
+    expect(applyThreadCatalogChange(snapshot, { kind: "rename", list: "active", threadId: "missing", name: "new" })).toBe(snapshot);
+    expect(applyThreadCatalogChange(snapshot, { kind: "rename", list: "active", threadId: "first", name: "first" })).toBe(snapshot);
+    expect(applyThreadCatalogChange(snapshot, { kind: "pin", list: "active", threadId: "first", isPinned: false })).toBe(snapshot);
+    expect(applyThreadCatalogChange(snapshot, { kind: "pin", list: "active", threadId: "first", isPinned: true })).toEqual([
+      { ...snapshot[0], isPinned: true },
       snapshot[1],
     ]);
   });
