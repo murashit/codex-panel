@@ -13,6 +13,7 @@ on:
 permissions:
   contents: read
   actions: read
+  checks: read
 
 concurrency:
   group: mutation-${{ github.ref }}
@@ -23,7 +24,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 150
     outputs:
-      checkpoint: ${{ steps.checkpoint.outcome == 'success' && steps.checkpoint.outputs.artifact-id || '' }}
+      audit: ${{ steps.audit.outcome }}
     steps:
       - name: Checkout
         timeout-minutes: 2
@@ -32,6 +33,7 @@ jobs:
           persist-credentials: false
 
       - name: Verify Mutation workflow dependencies
+        id: audit
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -68,7 +70,6 @@ jobs:
         timeout-minutes: 1
 
       - name: Upload incremental checkpoint
-        id: checkpoint
         if: always()
         uses: actions/upload-artifact@v7.0.2
         timeout-minutes: 3
@@ -91,7 +92,7 @@ jobs:
   prune-checkpoints:
     needs: mutation
     if: >-
-      ${{ !cancelled() && needs.mutation.outputs.checkpoint != '' &&
+      ${{ !cancelled() && needs.mutation.outputs.audit == 'success' &&
           github.repository == 'murashit/codex-panel' && github.ref == 'refs/heads/main' &&
           (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') }}
     runs-on: ubuntu-latest
@@ -107,5 +108,4 @@ jobs:
       - name: Verify retained checkpoints and remove older generations
         run: node scripts/mutation/baseline.mjs --prune
         env:
-          CHECKPOINT_ID: ${{ needs.mutation.outputs.checkpoint }}
           GITHUB_TOKEN: ${{ github.token }}

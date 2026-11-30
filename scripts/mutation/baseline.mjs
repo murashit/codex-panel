@@ -48,7 +48,8 @@ function readCheckpoint(content) {
       throw new Error("Invalid incremental test file");
     }
   }
-  return report;
+  if (!Object.values(report.files).some((file) => file.mutants.some((mutant) => mutant.status !== "Pending")))
+    throw new Error("No recorded mutant results");
 }
 
 function validLocation(location, endOptional = false) {
@@ -58,12 +59,9 @@ function validLocation(location, endOptional = false) {
   );
 }
 
-function readBaseline(metadataContent, checkpointContent, requireProgress = false) {
+function readBaseline(metadataContent, checkpointContent) {
   const metadata = JSON.parse(metadataContent);
-  const report = readCheckpoint(checkpointContent);
-  if (requireProgress && !Object.values(report.files).some((file) => file.mutants.some((mutant) => mutant.status !== "Pending")))
-    throw new Error("No recorded mutant results");
-
+  readCheckpoint(checkpointContent);
   if (metadata.schemaVersion !== 1 || metadata.checkpointHash !== hash(checkpointContent)) {
     throw new Error("Baseline metadata or checkpoint hash mismatch");
   }
@@ -148,28 +146,39 @@ function readArchive(archive) {
     [
       "-c",
       `
-import io, json, stat, sys, zipfile
-with zipfile.ZipFile(io.BytesIO(sys.stdin.buffer.read())) as z:
-    names = ['baseline.json', 'stryker-incremental.json']
-    if sorted(z.namelist()) != sorted(names): raise ValueError('Unexpected archive entries')
-    for name in names:
-        entry = z.getinfo(name)
-        if entry.file_size > 100 * 1024 * 1024 or stat.S_ISLNK(entry.external_attr >> 16): raise ValueError('Unsafe archive entry')
-    print(json.dumps({name: z.read(name).decode('utf-8') for name in names}))
+import io, json, stat, sys, zipfile, zlib
+try:
+    with zipfile.ZipFile(io.BytesIO(sys.stdin.buffer.read())) as z:
+        names = ['baseline.json', 'stryker-incremental.json']
+        if sorted(z.namelist()) != sorted(names): raise ValueError('Unexpected archive entries')
+        for name in names:
+            entry = z.getinfo(name)
+            if entry.file_size > 100 * 1024 * 1024 or stat.S_ISLNK(entry.external_attr >> 16): raise ValueError('Unsafe archive entry')
+        print(json.dumps({name: z.read(name).decode('utf-8') for name in names}))
+except (ValueError, zipfile.BadZipFile, EOFError, zlib.error):
+    sys.exit(2)
 `,
     ],
     { input: archive, maxBuffer: 220 * 1024 * 1024 },
   );
-  if (result.status !== 0) throw new Error("Invalid baseline archive");
+  if (result.error) throw result.error;
+  if (result.status === 2) return null;
+  if (result.status !== 0) throw new Error("Baseline archive reader failed");
   return JSON.parse(result.stdout);
 }
 
-async function* checkpoints() {
+async function* checkpoints(current) {
   // Repository artifacts are newest first, including reruns of older runs.
   for (let page = 1; ; page++) {
     const { artifacts } = await api(`actions/artifacts?per_page=100&page=${page}`);
     for (const artifact of artifacts) {
-      if (!artifact.expired && /^mutation-baseline-\d+-\d+$/.test(artifact.name)) yield artifact;
+      if (artifact.expired || !/^mutation-baseline-\d+-\d+$/.test(artifact.name)) continue;
+      try {
+        const run = await checkpointRun(artifact, current);
+        if (run) yield { artifact, run };
+      } catch (error) {
+        console.log(`Skipped baseline artifact ${artifact.id}: ${error.message}`);
+      }
     }
     if (artifacts.length < 100) break;
   }
@@ -184,125 +193,146 @@ function trustedRun(run, current) {
   );
 }
 
-async function readArtifact(artifact, run, requireProgress = false) {
+// A null result means the retrieved bytes are invalid. Acquisition and reader
+// failures throw so that cleanup leaves the unverified artifact in place.
+async function readArtifact(artifact, run) {
   if (artifact.size_in_bytes > 100 * 1024 * 1024) throw new Error("Oversized baseline archive");
-  const files = readArchive(await api(`actions/artifacts/${artifact.id}/zip`));
-  const content = files["stryker-incremental.json"];
-  const metadata = readBaseline(files["baseline.json"], content, requireProgress);
+  const archive = await api(`actions/artifacts/${artifact.id}/zip`);
   if (
-    metadata.commit !== run.head_sha ||
-    String(metadata.runId) !== String(run.id) ||
-    artifact.name !== `mutation-baseline-${run.id}-${metadata.runAttempt}`
+    !Buffer.isBuffer(archive) ||
+    archive.length !== artifact.size_in_bytes ||
+    (artifact.digest && artifact.digest !== `sha256:${hash(archive)}`)
   )
-    throw new Error("Invalid baseline provenance");
-  metadata.artifactId = artifact.id;
-  return { metadata, content };
-}
-
-async function restoreBaseline(cwd = process.cwd()) {
-  rmSync(resolve(cwd, directory), { recursive: true, force: true });
-  if (!process.env.GITHUB_TOKEN) throw new Error("Baseline restore requires GITHUB_TOKEN");
-  const current = await api(`actions/runs/${process.env.GITHUB_RUN_ID}`);
-  for await (const artifact of checkpoints()) {
-    try {
-      const run = await api(`actions/runs/${artifact.workflow_run.id}`);
-      if (run.id === current.id || run.status !== "completed" || !trustedRun(run, current)) continue;
-      const { metadata, content } = await readArtifact(artifact, run);
-      mkdirSync(resolve(cwd, directory), { recursive: true });
-      writeFileSync(resolve(cwd, directory, "baseline.json"), JSON.stringify(metadata));
-      writeFileSync(resolve(cwd, checkpoint), content);
-      console.log(`Restored baseline artifact ${artifact.id} from run ${run.id} (${metadata.completed ? "complete" : "incomplete"})`);
-      return;
-    } catch (error) {
-      console.log(`Skipped baseline artifact ${artifact.id}: ${error.message}`);
-    }
+    throw new Error("Incomplete or unexpected download");
+  const files = readArchive(archive);
+  if (!files) {
+    console.log(`Invalid baseline archive ${artifact.id}`);
+    return null;
   }
-  console.log("No valid trusted baseline found; next mutation run will be cold.");
+  const content = files["stryker-incremental.json"];
+  try {
+    const metadata = readBaseline(files["baseline.json"], content);
+    if (
+      metadata.commit !== run.head_sha ||
+      String(metadata.runId) !== String(run.id) ||
+      artifact.name !== `mutation-baseline-${run.id}-${metadata.runAttempt}`
+    )
+      throw new Error("Invalid baseline provenance");
+    metadata.artifactId = artifact.id;
+    return { metadata, content };
+  } catch (error) {
+    console.log(`Invalid baseline ${artifact.id}: ${error.message}`);
+    return null;
+  }
 }
 
-async function pruneCheckpoints() {
+async function checkpointRun(artifact, current) {
+  const source = artifact.workflow_run;
+  if (
+    !Number.isSafeInteger(source?.id) ||
+    !Number.isSafeInteger(artifact.id) ||
+    source.head_branch !== "main" ||
+    String(source.repository_id) !== process.env.GITHUB_REPOSITORY_ID ||
+    source.head_repository_id !== source.repository_id
+  )
+    return null;
+  const run = source.id === current.id ? current : await api(`actions/runs/${source.id}`);
+  const attempt = Number(artifact.name.split("-").at(-1));
+  if (
+    !trustedRun(run, current) ||
+    run.path !== current.path ||
+    run.id !== source.id ||
+    run.head_sha !== source.head_sha ||
+    artifact.name !== `mutation-baseline-${run.id}-${attempt}` ||
+    !(attempt >= 1 && attempt <= run.run_attempt)
+  )
+    return null;
+  // REST head_branch is a short name; a manual dispatch can also target a tag named main.
+  if (run.id !== current.id && run.event === "workflow_dispatch") {
+    const result = await github("graphql", {
+      method: "POST",
+      body: JSON.stringify({
+        query: "query($id: ID!) { node(id: $id) { ... on WorkflowRun { checkSuite { branch { prefix name } } } } }",
+        variables: { id: run.node_id },
+      }),
+    });
+    if (result.errors) throw new Error("Could not verify the manual run ref");
+    const ref = result.data?.node?.checkSuite?.branch;
+    if (ref?.prefix !== "refs/heads/" || ref.name !== "main") return null;
+  }
+  if (run.id === current.id && process.env.GITHUB_REF !== "refs/heads/main") return null;
+  return run;
+}
+
+async function selectCheckpoints(prune) {
   const env = process.env;
-  if (env.GITHUB_REPOSITORY !== "murashit/codex-panel" || env.GITHUB_REF !== "refs/heads/main" || !/^\d+$/.test(env.CHECKPOINT_ID ?? ""))
-    throw new Error("Expected a trusted main upload");
+  if (prune && (env.GITHUB_REPOSITORY !== "murashit/codex-panel" || env.GITHUB_REF !== "refs/heads/main"))
+    throw new Error("Expected a trusted main run");
+  if (!prune) rmSync(directory, { recursive: true, force: true });
   const current = await api(`actions/runs/${env.GITHUB_RUN_ID}`);
   if (
-    !trustedRun(current, current) ||
-    current.path !== ".github/workflows/mutation.yml" ||
-    current.head_sha !== env.GITHUB_SHA ||
-    String(current.id) !== env.GITHUB_RUN_ID ||
-    String(current.run_attempt) !== env.GITHUB_RUN_ATTEMPT ||
-    current.status !== "in_progress"
+    prune &&
+    (!trustedRun(current, current) ||
+      current.path !== ".github/workflows/mutation.yml" ||
+      current.head_sha !== env.GITHUB_SHA ||
+      String(current.id) !== env.GITHUB_RUN_ID ||
+      String(current.run_attempt) !== env.GITHUB_RUN_ATTEMPT ||
+      current.status !== "in_progress")
   )
     throw new Error("Unexpected cleanup run");
 
-  // Finish discovery before deleting: a failed page or run lookup leaves the inventory intact.
-  const generations = [];
-  for await (const artifact of checkpoints()) {
-    const source = artifact.workflow_run;
-    if (
-      !Number.isSafeInteger(source?.id) ||
-      !Number.isSafeInteger(artifact.id) ||
-      source.head_branch !== "main" ||
-      String(source.repository_id) !== env.GITHUB_REPOSITORY_ID ||
-      source.head_repository_id !== source.repository_id
-    )
+  const keepers = [];
+  const obsolete = [];
+  let previousTime = Infinity;
+  for await (const { artifact, run } of checkpoints(current)) {
+    // Earlier attempts have finished and can seed a rerun. Its own upload exists only after the suite.
+    if (!prune && artifact.name === `mutation-baseline-${current.id}-${current.run_attempt}`) continue;
+    if (run.id !== current.id && run.status !== "completed") {
+      if (prune) throw new Error("Concurrent Mutation run");
       continue;
-    const run = source.id === current.id ? current : await api(`actions/runs/${source.id}`);
-    const attempt = Number(artifact.name.split("-").at(-1));
-    if (
-      !trustedRun(run, current) ||
-      run.path !== current.path ||
-      run.id !== source.id ||
-      run.head_sha !== source.head_sha ||
-      artifact.name !== `mutation-baseline-${run.id}-${attempt}` ||
-      !(attempt >= 1 && attempt <= run.run_attempt)
-    )
-      continue;
-    // REST head_branch is a short name; a manual dispatch can also target a tag named main.
-    if (run.id !== current.id && run.event === "workflow_dispatch") {
-      const result = await github("graphql", {
-        method: "POST",
-        body: JSON.stringify({
-          query: "query($id: ID!) { node(id: $id) { ... on WorkflowRun { checkSuite { branch { prefix name } } } } }",
-          variables: { id: run.node_id },
-        }),
-      });
-      if (result.errors) throw new Error("Could not verify the manual run ref");
-      const ref = result.data?.node?.checkSuite?.branch;
-      if (ref?.prefix !== "refs/heads/" || ref.name !== "main") continue;
     }
-    if (run.id !== current.id && run.status !== "completed") throw new Error("Concurrent Mutation run");
-    if (run.id === current.id && attempt !== current.run_attempt) continue;
-    generations.push({ artifact, run });
+    const time = Date.parse(artifact.created_at);
+    if (prune && !(time < previousTime)) throw new Error("Ambiguous checkpoint order");
+    previousTime = time;
+    let baseline;
+    try {
+      if (keepers.length < 2) baseline = await readArtifact(artifact, run);
+    } catch (error) {
+      console.log(`Skipped baseline artifact ${artifact.id}: ${error.message}`);
+      continue;
+    }
+    if (!baseline) {
+      obsolete.push(artifact);
+      continue;
+    }
+    if (!prune) {
+      mkdirSync(directory, { recursive: true });
+      writeFileSync(resolve(directory, "baseline.json"), JSON.stringify(baseline.metadata));
+      writeFileSync(checkpoint, baseline.content);
+      console.log(
+        `Restored baseline artifact ${artifact.id} from run ${run.id} (${baseline.metadata.completed ? "complete" : "incomplete"})`,
+      );
+      return;
+    }
+    keepers.push(artifact);
   }
-  const [latest, backup, ...older] = generations;
-  if (String(latest?.artifact.id) !== env.CHECKPOINT_ID || latest.run.id !== current.id)
-    throw new Error("Current upload is not the newest checkpoint");
-  if (!backup) return;
-  // Timestamps must establish strict age, including across pagination boundaries.
-  for (let i = 1; i < generations.length; i++) {
-    if (!(Date.parse(generations[i].artifact.created_at) < Date.parse(generations[i - 1].artifact.created_at)))
-      throw new Error("Ambiguous checkpoint order");
-  }
-  for (const { artifact, run } of [latest, backup]) await readArtifact(artifact, run, true);
-  // Artifacts have immutable IDs; main Mutation runs are serialized through this job.
-  // Stop if either retained artifact disappeared or expired since verification.
-  for (const { artifact } of older) {
-    for (const keeper of [latest, backup]) {
-      const live = await api(`actions/artifacts/${keeper.artifact.id}`);
-      if (live.id !== keeper.artifact.id || live.expired !== false) throw new Error("Checkpoint changed during cleanup");
+  if (!prune) console.log("No valid trusted baseline found; next mutation run will be cold.");
+  if (keepers.length !== 2) return;
+  // Finish discovery first; recheck both immutable keeper IDs before each deletion.
+  for (const artifact of obsolete) {
+    for (const keeper of keepers) {
+      const live = await api(`actions/artifacts/${keeper.id}`);
+      if (live.id !== keeper.id || live.expired !== false) throw new Error("Checkpoint changed during cleanup");
     }
     await api(`actions/artifacts/${artifact.id}`, "DELETE");
-    console.log(`Deleted older checkpoint ${artifact.id}`);
+    console.log(`Deleted checkpoint ${artifact.id}`);
   }
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
   const args = process.argv.slice(2);
-  if (args.length === 0) {
-    await restoreBaseline();
-  } else if (args.length === 1 && args[0] === "--prune") {
-    await pruneCheckpoints();
+  if (!args.length || (args.length === 1 && args[0] === "--prune")) {
+    await selectCheckpoints(args[0] === "--prune");
   } else {
     console.error("Usage: node scripts/mutation/baseline.mjs [--prune]");
     process.exitCode = 1;
