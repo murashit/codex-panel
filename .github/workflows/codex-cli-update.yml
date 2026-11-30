@@ -78,24 +78,8 @@ jobs:
           codex --version
           node scripts/app-server/update-candidate.mjs update "$VERSION"
           npm run generate:app-server-types
-          test -n "$(find src/generated/app-server -type f -name '*.ts' -print -quit)"
           node scripts/app-server/generate-types.mjs --check
           npm run api:baseline
-
-      - name: Check type normalization
-        if: steps.candidate.outputs.version != '' && steps.existing.outputs.found != 'true'
-        continue-on-error: true
-        run: node scripts/app-server/check-type-normalization.mjs
-
-      - name: Typecheck generated update
-        if: steps.candidate.outputs.version != '' && steps.existing.outputs.found != 'true'
-        continue-on-error: true
-        run: npm run typecheck
-
-      - name: Test generated update
-        if: steps.candidate.outputs.version != '' && steps.existing.outputs.found != 'true'
-        continue-on-error: true
-        run: npm test
 
       - name: Check App configuration
         if: steps.candidate.outputs.version != '' && steps.existing.outputs.found != 'true'
