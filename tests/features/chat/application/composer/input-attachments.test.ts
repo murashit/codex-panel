@@ -10,12 +10,10 @@ import {
   attachmentFixture,
   attachmentSaveResult,
   contextProvider,
-  installComposerInputFixtures,
+  createInput,
   resumeComposerThread,
 } from "../../support/composer-input-fixture";
 import { sessionFixture } from "../../support/state";
-
-const createInput = installComposerInputFixtures();
 
 describe("ComposerInput attachment lifetime", () => {
   it("settles pending placeholders when an ephemeral conversation expires while preserving the draft", async () => {

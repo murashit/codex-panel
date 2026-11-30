@@ -5,16 +5,14 @@ import { sideChatDraft } from "../../../../../src/features/chat/application/thre
 import { panelThreadFixture } from "../../../../support/panel-thread";
 import {
   contextProvider,
+  createInput,
   editorReference,
-  installComposerInputFixtures,
   noteProvider,
   readingReference,
   resumeComposerThread,
   sharedResourcesFixture,
 } from "../../support/composer-input-fixture";
 import { sessionFixture } from "../../support/state";
-
-const createInput = installComposerInputFixtures();
 
 describe("ComposerInput", () => {
   it.each(["cancel", "submit"] as const)("admits only the first queued fork operation (%s)", async (first) => {

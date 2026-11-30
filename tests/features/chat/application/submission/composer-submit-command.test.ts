@@ -26,7 +26,7 @@ import {
   attachmentFixture,
   attachmentSaveResult,
   contextProvider,
-  installComposerInputFixtures,
+  createInput,
   noteProvider,
   sharedResourcesFixture,
 } from "../../support/composer-input-fixture";
@@ -41,8 +41,6 @@ function thread(id: string): Thread {
     updatedAt: 0,
   });
 }
-
-const createInput = installComposerInputFixtures();
 
 function createHost(draft: string, options: { subagent?: boolean; input?: Partial<ComposerInputOptions> } = {}) {
   const sessionActor =

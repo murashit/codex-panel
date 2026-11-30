@@ -1,4 +1,4 @@
-import { afterEach, vi } from "vitest";
+import { onTestFinished, vi } from "vitest";
 import type { SkillMetadata } from "../../../../src/domain/runtime/catalog";
 import type { Thread } from "../../../../src/domain/threads/model";
 import type { ComposerAttachment } from "../../../../src/features/chat/application/composer/attachments";
@@ -17,9 +17,12 @@ import { substringMatcher } from "../application/composer/fuzzy-matcher.test-sup
 
 // These providers stand in for Obsidian and shared app-server queries. The input,
 // reducer, suggestion preparation and claim lifecycle remain production code.
-export function composerInputOptions(overrides: Partial<ComposerInputOptions> = {}): ComposerInputOptions {
+export function composerInputOptions(
+  sessionActor: ChatSessionActor,
+  overrides: Partial<Omit<ComposerInputOptions, "sessionActor">> = {},
+): ComposerInputOptions {
   return {
-    sessionActor: createChatSessionActor(),
+    sessionActor,
     attachmentHandler: { saveFiles: async () => attachmentSaveResult([]) },
     fuzzyMatcher: substringMatcher,
     onAttachmentError: vi.fn(),
@@ -32,60 +35,54 @@ export function composerInputOptions(overrides: Partial<ComposerInputOptions> = 
   };
 }
 
-// Install in each suite: Vitest reuses imported modules with isolate:false.
-export function installComposerInputFixtures() {
-  const inputs = new Set<ComposerInput>();
-  afterEach(() => {
-    for (const input of inputs) input.dispose();
-    inputs.clear();
-  });
-  return (overrides: Partial<Omit<ComposerInputOptions, "view">> = {}) => {
-    const sessionActor = overrides.sessionActor ?? createChatSessionActor();
-    let cursor: Omit<ComposerSelection, "value"> | null = null;
-    let liveValue: string | undefined;
-    const view = {
-      selection: () => {
-        const value = liveValue ?? sessionActor.getSnapshot().context.composer.draft;
-        return { value, ...(cursor ?? { start: value.length, end: value.length, direction: "none" as const }) };
-      },
-      setSelection: vi.fn((selection: ComposerSelection | null) => {
-        cursor = selection ? { start: selection.start, end: selection.end, direction: selection.direction } : null;
-      }),
-      focus: vi.fn(),
-    };
-    const options = composerInputOptions({ ...overrides, sessionActor, view });
-    const input = new ComposerInput(options);
-    inputs.add(input);
-    return {
-      input,
-      sessionActor,
-      view,
-      insertFirstSuggestion: () => {
-        const suggestion = sessionActor.getSnapshot().context.composer.suggestions[0];
-        if (!suggestion) throw new Error(`No suggestion for ${input.draft}`);
-        input.insertSuggestion(suggestion, "enter");
-      },
-      select: (start: number, end = start) => {
-        cursor = { start, end, direction: "none" };
-      },
-      edit: (value: string) => {
-        // An input event exposes the new text before the reducer is updated.
-        // No renderer or second draft store is needed for this application port.
-        liveValue = value;
-        cursor = { start: value.length, end: value.length, direction: "none" };
-        try {
-          input.editDraft(value);
-        } finally {
-          liveValue = undefined;
-        }
-      },
-      prepareInput: (text: string, snapshot = input.captureInputSnapshot()) =>
-        prepareComposerInput(text, snapshot, (target) => options.noteCandidateProvider.resolveFileReference(target)),
-      dispose: () => {
-        inputs.delete(input);
-        input.dispose();
-      },
-    };
+export function createInput({ sessionActor = createChatSessionActor(), ...overrides }: Partial<Omit<ComposerInputOptions, "view">> = {}) {
+  let cursor: Omit<ComposerSelection, "value"> | null = null;
+  let liveValue: string | undefined;
+  const view = {
+    selection: () => {
+      const value = liveValue ?? sessionActor.getSnapshot().context.composer.draft;
+      return { value, ...(cursor ?? { start: value.length, end: value.length, direction: "none" as const }) };
+    },
+    setSelection: vi.fn((selection: ComposerSelection | null) => {
+      cursor = selection ? { start: selection.start, end: selection.end, direction: selection.direction } : null;
+    }),
+    focus: vi.fn(),
+  };
+  const options = composerInputOptions(sessionActor, { ...overrides, view });
+  const input = new ComposerInput(options);
+  let disposed = false;
+  const dispose = () => {
+    if (disposed) return;
+    disposed = true;
+    input.dispose();
+  };
+  onTestFinished(dispose);
+  return {
+    input,
+    sessionActor,
+    view,
+    insertFirstSuggestion: () => {
+      const suggestion = sessionActor.getSnapshot().context.composer.suggestions[0];
+      if (!suggestion) throw new Error(`No suggestion for ${input.draft}`);
+      input.insertSuggestion(suggestion, "enter");
+    },
+    select: (start: number, end = start) => {
+      cursor = { start, end, direction: "none" };
+    },
+    edit: (value: string) => {
+      // An input event exposes the new text before the reducer is updated.
+      // No renderer or second draft store is needed for this application port.
+      liveValue = value;
+      cursor = { start: value.length, end: value.length, direction: "none" };
+      try {
+        input.editDraft(value);
+      } finally {
+        liveValue = undefined;
+      }
+    },
+    prepareInput: (text: string, snapshot = input.captureInputSnapshot()) =>
+      prepareComposerInput(text, snapshot, (target) => options.noteCandidateProvider.resolveFileReference(target)),
+    dispose,
   };
 }
 

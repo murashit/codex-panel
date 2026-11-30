@@ -23,12 +23,10 @@ import { threadActivationFixture } from "../../../../support/thread-activation";
 import { createThreadActivationFixture } from "../../support/activation";
 import { resumedThreadFixture } from "../../support/activation-event";
 import { emptyComposerInputSnapshot } from "../../support/composer-input";
-import { installComposerInputFixtures } from "../../support/composer-input-fixture";
+import { createInput } from "../../support/composer-input-fixture";
 import { userDialogueFixture } from "../../support/dialogue";
 import { sessionStreamItems } from "../../support/thread-stream";
 import { pendingWebSubmissionFixture } from "../../support/web-submission";
-
-const createInput = installComposerInputFixtures();
 
 const preparedText = (text: string): PreparedInput => ({ text, input: textInput(text) });
 const completed = <T>(value: T): EffectOutcome<T> => ({ kind: "completed", value });

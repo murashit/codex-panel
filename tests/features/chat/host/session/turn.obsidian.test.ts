@@ -9,10 +9,9 @@ import { createSessionTurn } from "../../../../../src/features/chat/host/session
 import { deferred } from "../../../../support/async";
 import { panelThreadFixture } from "../../../../support/panel-thread";
 import { resumedThreadFixture } from "../../support/activation-event";
-import { contextProvider, installComposerInputFixtures } from "../../support/composer-input-fixture";
+import { contextProvider, createInput } from "../../support/composer-input-fixture";
 import { planDialogueFixture } from "../../support/dialogue";
 
-const createInput = installComposerInputFixtures();
 afterEach(() => vi.restoreAllMocks());
 
 describe("createSessionTurn", () => {
