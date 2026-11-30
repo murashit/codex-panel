@@ -1,6 +1,7 @@
 import { assign, createActor, fromPromise, setup, toPromise } from "xstate";
 import type { RuntimeServiceTierRequest, RuntimeSettingsPatch } from "../../../../domain/runtime/settings";
 import { runtimeConfigOrDefault } from "../../../../domain/runtime/settings";
+import type { ThreadForkOptions, ThreadForkRuntimeOverrides } from "../../../../domain/threads/fork";
 import type { Thread, ThreadActivationSnapshot } from "../../../../domain/threads/model";
 import type { RuntimeSnapshot } from "../../domain/runtime/state";
 import { permissionProfileRequestForThreadStart, serviceTierRequestForThreadStart } from "../../domain/runtime/thread-settings-patch";
@@ -17,7 +18,7 @@ import {
   newConversationEphemeral,
   panelTargetLeaseIsCurrent,
 } from "../state/model";
-import { forkRuntimeSettings, type ThreadForkOptions, type ThreadForkRuntimeOverrides } from "./fork-draft";
+import { forkRuntimeSettings } from "./fork-draft";
 
 interface ThreadStartRequest {
   ephemeral?: boolean;

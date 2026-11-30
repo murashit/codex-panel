@@ -1,9 +1,6 @@
 import type { AppServerRequestClient } from "../../../../app-server/services/request-client";
-import {
-  appServerForkRuntimeSettings,
-  type ForkRuntimeSettings,
-  threadActivationSnapshotFromAppServerResponse,
-} from "../../../../app-server/services/threads";
+import { appServerForkRuntimeSettings, threadActivationSnapshotFromAppServerResponse } from "../../../../app-server/services/threads";
+import type { ThreadForkRuntimeOverrides } from "../../../../domain/threads/fork";
 import type { ThreadActivationSnapshot } from "../../../../domain/threads/model";
 
 /** Creates the side-chat boundary; subscription lifetime belongs to the shared connection. */
@@ -11,7 +8,7 @@ export async function forkSideChat(
   client: AppServerRequestClient,
   vaultPath: string,
   sourceThreadId: string,
-  runtime: ForkRuntimeSettings,
+  runtime: ThreadForkRuntimeOverrides,
   isCurrent: () => boolean,
   recordSubscription: (threadId: string) => void,
 ): Promise<ThreadActivationSnapshot | null> {
