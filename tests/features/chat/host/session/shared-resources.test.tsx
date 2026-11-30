@@ -6,7 +6,7 @@ import { AppServerMetadataQueries } from "../../../../../src/app-server/query/me
 import { AppServerQueryScope } from "../../../../../src/app-server/query/query-scope";
 import { AppServerToolInventoryQueries } from "../../../../../src/app-server/query/tool-inventory-queries";
 import { createChatRuntimeSettingsCommands } from "../../../../../src/features/chat/application/runtime/settings-commands";
-import { runtimeSnapshotForSession } from "../../../../../src/features/chat/application/runtime/snapshot";
+import { runtimeSettingsForSession } from "../../../../../src/features/chat/application/runtime/snapshot";
 import { createChatSessionActor } from "../../../../../src/features/chat/application/state/actor";
 import { resolveRuntimeControls } from "../../../../../src/features/chat/domain/runtime/resolution";
 import { createSessionSharedResources, type SessionSharedResources } from "../../../../../src/features/chat/host/session/shared-resources";
@@ -80,7 +80,7 @@ it("uses the provider catalogue for restored controls and display while isolatin
   const first = makePanel();
   const second = makePanel();
   first.store.send({ type: "panel.restored-thread-applied", threadId: "thread-A", fallbackTitle: null });
-  const snapshot = () => runtimeSnapshotForSession(first.store.getSnapshot(), first.resources);
+  const snapshot = () => runtimeSettingsForSession(first.store.getSnapshot(), first.resources);
   const updateThreadSettings = vi.fn().mockResolvedValue({ kind: "accepted" });
   const commands = createChatRuntimeSettingsCommands(
     {

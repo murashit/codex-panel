@@ -3,7 +3,7 @@ import { sortedModelMetadata } from "../../../../domain/runtime/catalog";
 import { runtimeConfigOrDefault } from "../../../../domain/runtime/settings";
 import { compactReasoningEffortLabel } from "../../domain/runtime/labels";
 import { type RuntimeControlsResolution, resolveRuntimeControls } from "../../domain/runtime/resolution";
-import type { RuntimeSnapshot } from "../../domain/runtime/state";
+import type { RuntimeSettingsSnapshot, ThreadContextSnapshot } from "../../domain/runtime/state";
 import { contextSummary } from "../runtime/status";
 import type { ComposerMetaViewModel } from "./composer";
 
@@ -12,7 +12,7 @@ type ComposerContextMeterCell = ComposerContextMeter["cells"][number];
 type ComposerRuntimeChoice = ComposerMetaViewModel["modelChoices"][number];
 
 interface ComposerPresentationInput {
-  snapshot: RuntimeSnapshot;
+  snapshot: RuntimeSettingsSnapshot & ThreadContextSnapshot;
   disconnected: boolean;
   sideChatActive: boolean;
   inputRestriction: "read-only" | "agent-unknown" | null;
@@ -57,7 +57,7 @@ interface RuntimeComposerChoicesInput {
 
 function composerMetaViewModel(
   disconnected: boolean,
-  snapshot: RuntimeSnapshot,
+  snapshot: RuntimeSettingsSnapshot & ThreadContextSnapshot,
   resolution: RuntimeControlsResolution,
 ): Omit<ComposerMetaViewModel, "modelChoices" | "effortChoices"> {
   if (disconnected) {
@@ -103,7 +103,7 @@ function composerMetaViewModel(
   };
 }
 
-function emptyThreadContextPercent(snapshot: RuntimeSnapshot): number | null {
+function emptyThreadContextPercent(snapshot: ThreadContextSnapshot): number | null {
   return snapshot.activeThreadId ? null : 0;
 }
 

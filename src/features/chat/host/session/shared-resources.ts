@@ -2,12 +2,14 @@ import type { SkillMetadata } from "../../../../domain/runtime/catalog";
 import type { MetadataResourceDiagnostics } from "../../../../domain/runtime/diagnostics";
 import type { RuntimePermissionProfileSummary } from "../../../../domain/runtime/permissions";
 import type { ToolInventorySnapshot } from "../../../../domain/runtime/tool-inventory";
+import type { RateLimitSnapshot } from "../../../../domain/runtime/usage";
 import type { Thread } from "../../../../domain/threads/model";
-import type { ChatRuntimeSharedResources } from "../../application/runtime/snapshot";
+import type { RuntimeSettingsResources } from "../../application/runtime/snapshot";
 import type { ChatSessionActor } from "../../application/state/actor";
 import type { ChatMetadataSource, CodexChatHost } from "../contracts";
 
-export interface SessionSharedResources extends ChatRuntimeSharedResources, ChatMetadataSource {
+export interface SessionSharedResources extends RuntimeSettingsResources, ChatMetadataSource {
+  rateLimitsSnapshot(): RateLimitSnapshot | null | undefined;
   skillsSnapshot(): readonly SkillMetadata[] | null;
   permissionProfilesSnapshot(): readonly RuntimePermissionProfileSummary[] | null;
   activeThreadsSnapshot(): readonly Thread[] | null;
@@ -56,7 +58,6 @@ export function createSessionSharedResources(
         queries.observeMetadataResource("runtimeConfig", listener),
         queries.observeMetadataResource("skills", listener),
         queries.observeMetadataResource("permissionProfiles", listener),
-        queries.observeMetadataResource("rateLimits", listener),
         plugin.threadCatalog.observeActiveThreadsResult(listener),
       ];
       const stopModelChanges = observeModels(listener);

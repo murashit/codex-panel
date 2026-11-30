@@ -8,7 +8,7 @@ import {
   setRuntimeIntentValue,
   unchangedRuntimeIntent,
 } from "./intent";
-import type { RuntimeSnapshot } from "./state";
+import type { RuntimeSettingsSnapshot } from "./state";
 
 interface AutoReviewResolution {
   readonly active: boolean;
@@ -18,10 +18,10 @@ interface AutoReviewResolution {
 }
 
 interface CollaborationModeResolution {
-  readonly active: RuntimeSnapshot["active"]["collaborationMode"];
-  readonly pending: RuntimeSnapshot["pending"]["collaborationMode"];
-  readonly confirmed: NonNullable<RuntimeSnapshot["active"]["collaborationMode"]>;
-  readonly effective: NonNullable<RuntimeSnapshot["active"]["collaborationMode"]>;
+  readonly active: RuntimeSettingsSnapshot["active"]["collaborationMode"];
+  readonly pending: RuntimeSettingsSnapshot["pending"]["collaborationMode"];
+  readonly confirmed: NonNullable<RuntimeSettingsSnapshot["active"]["collaborationMode"]>;
+  readonly effective: NonNullable<RuntimeSettingsSnapshot["active"]["collaborationMode"]>;
   readonly dirty: boolean;
 }
 
@@ -54,7 +54,7 @@ export interface RuntimeControlsResolution {
   readonly supportedReasoningEfforts: readonly ReasoningEffort[];
 }
 
-export function resolveRuntimeControls(snapshot: RuntimeSnapshot, config: RuntimeConfigSnapshot): RuntimeControlsResolution {
+export function resolveRuntimeControls(snapshot: RuntimeSettingsSnapshot, config: RuntimeConfigSnapshot): RuntimeControlsResolution {
   const model = resolveRuntimeValue({
     configured: config.model,
     active: snapshot.active.model,
@@ -91,7 +91,7 @@ export function resolveRuntimeControls(snapshot: RuntimeSnapshot, config: Runtim
 }
 
 function resolveServiceTier(
-  snapshot: RuntimeSnapshot,
+  snapshot: RuntimeSettingsSnapshot,
   config: RuntimeConfigSnapshot,
   fastServiceTierId: string | null,
 ): RuntimeLayeredValue<ServiceTier> {
@@ -113,7 +113,7 @@ function resolveServiceTier(
 }
 
 function serviceTierValue(
-  snapshot: RuntimeSnapshot,
+  snapshot: RuntimeSettingsSnapshot,
   config: RuntimeConfigSnapshot,
   effective: ServiceTier | null,
   source: RuntimeLayeredValue<ServiceTier>["source"],
@@ -156,7 +156,7 @@ function isFastServiceTier(value: string | null | undefined, fastServiceTierId: 
   return fastServiceTierId !== null && sameServiceTier(value, fastServiceTierId);
 }
 
-function resolveCollaborationMode(snapshot: RuntimeSnapshot): CollaborationModeResolution {
+function resolveCollaborationMode(snapshot: RuntimeSettingsSnapshot): CollaborationModeResolution {
   const active = snapshot.active.collaborationMode;
   const pending = snapshot.pending.collaborationMode;
   const confirmed = effectiveCollaborationMode(active);
@@ -171,7 +171,7 @@ function resolveCollaborationMode(snapshot: RuntimeSnapshot): CollaborationModeR
   };
 }
 
-function resolveRuntimePermissions(snapshot: RuntimeSnapshot, config: RuntimeConfigSnapshot): RuntimePermissionsResolution {
+function resolveRuntimePermissions(snapshot: RuntimeSettingsSnapshot, config: RuntimeConfigSnapshot): RuntimePermissionsResolution {
   return {
     permissionProfile: resolveRuntimeValue({
       configured: config.startupPermissions.activePermissionProfile?.id ?? null,
@@ -190,7 +190,7 @@ function resolveRuntimePermissions(snapshot: RuntimeSnapshot, config: RuntimeCon
 }
 
 function resolveRuntimeSandboxPolicy(
-  snapshot: RuntimeSnapshot,
+  snapshot: RuntimeSettingsSnapshot,
   config: RuntimeConfigSnapshot,
 ): RuntimeLayeredValue<RuntimeSandboxPolicy, RuntimeSandboxPolicy | null> {
   return resolveRuntimeValue({

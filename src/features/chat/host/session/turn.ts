@@ -9,7 +9,6 @@ import type { ReconnectPanelOptions } from "../../application/connection/reconne
 import type { LocalIdSource } from "../../application/local-id-source";
 import type { PendingRequests } from "../../application/pending-requests/controller";
 import type { ChatRuntimeSettingsCommands } from "../../application/runtime/settings-commands";
-import type { ChatRuntimeSharedResources } from "../../application/runtime/snapshot";
 import { executePanelSlashCommand, type PanelSlashCommandHost } from "../../application/slash-commands/execute";
 import type { ChatSessionActor } from "../../application/state/actor";
 import { activeThreadId } from "../../application/state/model";
@@ -69,8 +68,7 @@ interface SessionTurnInput {
   goals: GoalCommands;
   reconnect: (options?: ReconnectPanelOptions) => Promise<void>;
   runtimeProjection: ChatPanelRuntimeNotices;
-  sharedResources: ChatRuntimeSharedResources & {
-    toolInventorySnapshot(threadId: string | null): ToolInventorySnapshot | null;
+  sharedResources: {
     ensureToolInventory(threadId: string | null): Promise<ToolInventorySnapshot>;
   };
 }

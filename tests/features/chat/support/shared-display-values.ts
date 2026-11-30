@@ -6,7 +6,6 @@ export function chatComposerSharedValuesFixture(patch: Partial<ChatPanelComposer
   return {
     runtimeConfig: null,
     models: [],
-    rateLimit: null,
     ...patch,
   };
 }
@@ -14,6 +13,7 @@ export function chatComposerSharedValuesFixture(patch: Partial<ChatPanelComposer
 export function chatToolbarSharedValuesFixture(patch: Partial<ChatPanelToolbarSharedValues> = {}): ChatPanelToolbarSharedValues {
   return {
     ...chatComposerSharedValuesFixture(),
+    rateLimit: null,
     activeThreads: { threads: [], hasMore: false, isFetching: false, isFetchingNextPage: false, error: null },
     skills: [],
     metadataDiagnostics: createMetadataResourceDiagnostics(),

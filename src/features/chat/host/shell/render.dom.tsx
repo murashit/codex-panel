@@ -342,15 +342,13 @@ function ChatPanelComposerRegion({
 }): UiNode {
   const runtimeConfig = useRuntimeConfigResource(metadata);
   const models = useModelsResource(metadata);
-  const rateLimits = useRateLimitsResource(metadata);
   const selector = useMemo(
     () => (state: ChatSessionSnapshot) =>
       selectChatPanelComposer(state, {
         runtimeConfig,
         models: models.value,
-        rateLimit: rateLimits.value,
       }),
-    [runtimeConfig, models.value, rateLimits.value],
+    [runtimeConfig, models.value],
   );
   const model = useChatSelector(sessionActor, selector);
   return useMemo(() => <ComposerShell {...presenter.renderState(model, actions)} />, [model, presenter, actions]);

@@ -6,9 +6,8 @@ import type { RateLimitSnapshot } from "../../../../domain/runtime/usage";
 import { compareThreadsPinnedFirst, type Thread } from "../../../../domain/threads/model";
 import { threadRowCoreProjection } from "../../../threads/list/row-projection";
 import { activePanelOperationDecision } from "../../application/panel-operation-policy";
-import { runtimeSnapshotForChatSlices } from "../../application/runtime/snapshot";
 import { activeThreadState, type ChatSessionSnapshot, panelThreadProvenance } from "../../application/state/model";
-import type { RuntimeSnapshot } from "../../domain/runtime/state";
+import type { RuntimeSettingsSnapshot } from "../../domain/runtime/state";
 import { appServerDiagnosticSections } from "../../ui/runtime/diagnostics";
 import { runtimePermissionSections } from "../../ui/runtime/permissions";
 import { rateLimitSummary } from "../../ui/runtime/status";
@@ -111,7 +110,9 @@ export interface ChatPanelToolbarSharedValues {
   readonly toolInventory: ToolInventorySnapshot | null;
 }
 
-export interface ChatPanelToolbarModel extends RuntimeSnapshot {
+export interface ChatPanelToolbarModel extends RuntimeSettingsSnapshot {
+  readonly rateLimit: RateLimitSnapshot | null;
+  readonly activeThreadId: string | null;
   readonly threads: readonly Thread[];
   readonly hasMoreThreads: boolean;
   readonly threadListLoading: boolean;
@@ -136,14 +137,11 @@ export function selectChatPanelToolbar(state: ChatSessionSnapshot, shared: ChatP
   const activeThread = activeThreadState(state);
   const threads = shared.activeThreads;
   return {
-    ...runtimeSnapshotForChatSlices({
-      runtimeConfig: shared.runtimeConfig,
-      activeThread: { id: activeThread?.id ?? null, tokenUsage: activeThread?.tokenUsage ?? null },
-      runtime: state.context.runtime,
-      rateLimit: shared.rateLimit,
-      hasThreadTurns: false,
-      availableModels: shared.models,
-    }),
+    ...state.context.runtime,
+    runtimeConfig: shared.runtimeConfig,
+    availableModels: shared.models,
+    activeThreadId: activeThread?.id ?? null,
+    rateLimit: shared.rateLimit,
     threads: threads.threads,
     hasMoreThreads: threads.hasMore,
     threadListLoading: threads.isFetching && threads.threads.length === 0,

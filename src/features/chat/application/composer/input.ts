@@ -5,7 +5,7 @@ import { runtimeConfigOrDefault } from "../../../../domain/runtime/settings";
 import type { Thread } from "../../../../domain/threads/model";
 import { resolveRuntimeControls } from "../../domain/runtime/resolution";
 import { activePanelOperationDecision } from "../panel-operation-policy";
-import { type ChatRuntimeSharedResources, runtimeSnapshotForSession } from "../runtime/snapshot";
+import { type RuntimeSettingsResources, runtimeSettingsForSession } from "../runtime/snapshot";
 import { type ThreadCommandTarget, threadCommandTargetForDraft } from "../slash-commands/arguments";
 import { activePanelOperationForSlashCommandSuggestion } from "../slash-commands/catalog";
 import type { ChatSessionActor } from "../state/actor";
@@ -50,7 +50,7 @@ export interface ComposerInputOptions {
   sessionActor: ChatSessionActor;
   referenceActiveNoteOnSend: () => boolean;
   onAttachmentError: (message: string) => void;
-  sharedResources: ChatRuntimeSharedResources & {
+  sharedResources: RuntimeSettingsResources & {
     skillsSnapshot(): readonly SkillMetadata[] | null;
     permissionProfilesSnapshot(): readonly RuntimePermissionProfileSummary[] | null;
     activeThreadsSnapshot(): readonly Thread[] | null;
@@ -335,22 +335,20 @@ export class ComposerInput {
   }
 
   private activeSuggestions(beforeCursor: string, state: ChatSessionSnapshot): readonly ComposerSuggestion[] {
+    const snapshot = runtimeSettingsForSession(state, this.options.sharedResources);
+    const controls = resolveRuntimeControls(snapshot, runtimeConfigOrDefault(snapshot.runtimeConfig));
     return activeComposerSuggestions(
       beforeCursor,
       () => this.options.noteCandidateProvider.candidates(),
       this.options.sharedResources.skillsSnapshot() ?? [],
       this.options.sharedResources.activeThreadsSnapshot() ?? [],
-      this.options.sharedResources.modelsSnapshot() ?? [],
-      this.currentModelForSuggestions(),
+      snapshot.availableModels,
+      controls.model.effective,
       {
         activeThreadId: activeThreadState(state)?.id ?? null,
         slashCommandAvailable: (command) => {
           if (activePanelOperationDecision(state, "submit").kind === "blocked") return false;
-          if (command === "fast") {
-            const snapshot = runtimeSnapshotForSession(state, this.options.sharedResources);
-            const config = runtimeConfigOrDefault(this.options.sharedResources.runtimeConfigSnapshot());
-            if (!resolveRuntimeControls(snapshot, config).fastMode.available) return false;
-          }
+          if (command === "fast" && !controls.fastMode.available) return false;
           const operation = activePanelOperationForSlashCommandSuggestion(command);
           return !operation || activePanelOperationDecision(state, operation).kind === "allowed";
         },
@@ -432,12 +430,6 @@ export class ComposerInput {
   private suggestionSignature(): string | null {
     const selection = this.options.view.selection();
     return selection ? composerSuggestionSignature(selection.value, selection.start) : null;
-  }
-
-  private currentModelForSuggestions(): string | null {
-    const state = this.state;
-    const config = runtimeConfigOrDefault(this.options.sharedResources.runtimeConfigSnapshot());
-    return resolveRuntimeControls(runtimeSnapshotForSession(state, this.options.sharedResources), config).model.effective;
   }
 
   private contextReferences() {

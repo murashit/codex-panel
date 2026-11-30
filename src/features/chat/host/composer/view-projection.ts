@@ -1,8 +1,7 @@
 import type { ModelMetadata, ReasoningEffort } from "../../../../domain/runtime/catalog";
 import type { RuntimeConfigSnapshot } from "../../../../domain/runtime/settings";
-import type { RateLimitSnapshot } from "../../../../domain/runtime/usage";
 import { activePanelOperationDecision } from "../../application/panel-operation-policy";
-import { runtimeSnapshotForChatSlices, threadStreamItemsHaveThreadTurns } from "../../application/runtime/snapshot";
+import { threadContextForSession } from "../../application/runtime/snapshot";
 import {
   activeThreadState,
   type ChatActiveThreadState,
@@ -11,8 +10,7 @@ import {
   isSideChatLifetime,
   panelThreadProvenance,
 } from "../../application/state/model";
-import { threadStreamItems } from "../../application/state/thread-stream";
-import type { RuntimeSnapshot } from "../../domain/runtime/state";
+import type { RuntimeSettingsSnapshot, ThreadContextSnapshot } from "../../domain/runtime/state";
 import type { ComposerShellProps } from "../../ui/composer/composer";
 import { composerPresentation } from "../../ui/composer/presentation";
 
@@ -50,10 +48,9 @@ export function projectChatPanelComposer(model: ChatPanelComposerModel, actions:
 export interface ChatPanelComposerSharedValues {
   readonly runtimeConfig: RuntimeConfigSnapshot | null;
   readonly models: readonly ModelMetadata[];
-  readonly rateLimit: RateLimitSnapshot | null;
 }
 
-export interface ChatPanelComposerModel extends RuntimeSnapshot {
+export interface ChatPanelComposerModel extends RuntimeSettingsSnapshot, ThreadContextSnapshot {
   readonly connectionPhase: ChatSessionSnapshot["context"]["connection"]["phase"];
   readonly sideChatActive: boolean;
   readonly forkDraft: boolean;
@@ -78,14 +75,9 @@ export function selectChatPanelComposer(state: ChatSessionSnapshot, shared: Chat
   const draft = forkDraft(state);
   const sideChat = draft?.kind === "side-chat" ? draft : isSideChatLifetime(lifetime) ? lifetime : null;
   return {
-    ...runtimeSnapshotForChatSlices({
-      runtimeConfig: shared.runtimeConfig,
-      activeThread: { id: activeThread?.id ?? null, tokenUsage: activeThread?.tokenUsage ?? null },
-      runtime: state.context.runtime,
-      rateLimit: shared.rateLimit,
-      hasThreadTurns: hasThreadTurns(state),
-      availableModels: shared.models,
-    }),
+    ...state.context.runtime,
+    ...threadContextForSession(state, shared.runtimeConfig),
+    availableModels: shared.models,
     connectionPhase: state.context.connection.phase,
     sideChatActive: sideChat !== null,
     forkDraft: state.matches("fork-draft"),
@@ -103,9 +95,4 @@ export function selectChatPanelComposer(state: ChatSessionSnapshot, shared: Chat
     turnBusy: state.hasTag("turn-busy"),
     canInterrupt: state.matches({ active: "running" }),
   };
-}
-
-function hasThreadTurns(state: ChatSessionSnapshot): boolean {
-  const stream = state.context.threadStream;
-  return threadStreamItemsHaveThreadTurns(threadStreamItems(stream));
 }

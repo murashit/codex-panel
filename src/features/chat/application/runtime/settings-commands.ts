@@ -19,7 +19,7 @@ import {
 } from "../../domain/runtime/intent";
 import { modelOverrideMessage, reasoningEffortOverrideMessage } from "../../domain/runtime/labels";
 import { resolveRuntimeControls } from "../../domain/runtime/resolution";
-import type { ActiveThreadRuntimeState, PendingRuntimeIntentState, RuntimeSnapshot } from "../../domain/runtime/state";
+import type { ActiveThreadRuntimeState, PendingRuntimeIntentState, RuntimeSettingsSnapshot } from "../../domain/runtime/state";
 import {
   pendingRuntimeSettingsPatch as buildPendingRuntimeSettingsPatch,
   type PendingRuntimeSettingsPatch,
@@ -55,7 +55,7 @@ type FastModeState = "enabled" | "disabled";
 export interface RuntimeSettingsCommandsHost {
   sessionActor: ChatSessionActor;
   runtimeSettingsPort: RuntimeSettingsPort;
-  runtimeSnapshotForState: (state: ChatSessionSnapshot) => RuntimeSnapshot;
+  runtimeSnapshotForState: (state: ChatSessionSnapshot) => RuntimeSettingsSnapshot;
   collaborationModeLabel: () => string;
   addSystemMessage: (text: string) => void;
 }
@@ -423,7 +423,7 @@ function reportCollaborationModeWarning(host: RuntimeSettingsCommandsHost): void
 }
 
 function runtimeProjection(host: RuntimeSettingsCommandsHost): {
-  snapshot: RuntimeSnapshot;
+  snapshot: RuntimeSettingsSnapshot;
   config: RuntimeConfigSnapshot;
 } {
   const current = state(host);

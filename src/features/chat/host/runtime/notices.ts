@@ -1,7 +1,8 @@
 import type { SkillMetadata } from "../../../../domain/runtime/catalog";
 import type { MetadataResourceDiagnostics } from "../../../../domain/runtime/diagnostics";
 import type { ToolInventorySnapshot } from "../../../../domain/runtime/tool-inventory";
-import { type ChatRuntimeSharedResources, runtimeSnapshotForSession } from "../../application/runtime/snapshot";
+import type { RateLimitSnapshot } from "../../../../domain/runtime/usage";
+import { type RuntimeSettingsResources, runtimeSettingsForSession, threadContextForSession } from "../../application/runtime/snapshot";
 import { activeThreadId, type ChatSessionSnapshot } from "../../application/state/model";
 import type { ThreadStreamNoticeSection } from "../../domain/thread-stream/items";
 import { appServerDiagnosticSections } from "../../ui/runtime/diagnostics";
@@ -28,7 +29,8 @@ interface ChatPanelRuntimeNoticesInput {
   connected: () => boolean;
   configuredCommand: () => string;
   vaultPath: () => string;
-  sharedResources: ChatRuntimeSharedResources & {
+  sharedResources: RuntimeSettingsResources & {
+    rateLimitsSnapshot(): RateLimitSnapshot | null | undefined;
     metadataDiagnosticsSnapshot(): MetadataResourceDiagnostics;
     skillsSnapshot(): readonly SkillMetadata[] | null;
     toolInventorySnapshot(threadId: string | null): ToolInventorySnapshot | null;
@@ -51,25 +53,28 @@ export function createChatPanelRuntimeNotices(input: ChatPanelRuntimeNoticesInpu
       const state = input.state();
       return noticeSectionsFromDiagnostics(
         runtimePermissionSections({
-          snapshot: runtimeSnapshotForSession(state, input.sharedResources),
+          snapshot: runtimeSettingsForSession(state, input.sharedResources),
           vaultPath: input.vaultPath(),
         }),
       );
     },
     modelStatusDetails: () => {
       const state = input.state();
-      const snapshot = runtimeSnapshotForSession(state, input.sharedResources);
+      const snapshot = runtimeSettingsForSession(state, input.sharedResources);
       return noticeSectionsFromRows(buildModelStatusDetails(snapshot));
     },
     effortStatusDetails: () => {
       const state = input.state();
-      return noticeSectionsFromRows(buildEffortStatusDetails(runtimeSnapshotForSession(state, input.sharedResources)));
+      return noticeSectionsFromRows(buildEffortStatusDetails(runtimeSettingsForSession(state, input.sharedResources)));
     },
     statusDetails: () => {
       const state = input.state();
       return noticeSectionsFromRows(
         buildStatusDetails({
-          snapshot: runtimeSnapshotForSession(state, input.sharedResources),
+          snapshot: {
+            ...threadContextForSession(state, input.sharedResources.runtimeConfigSnapshot()),
+            rateLimit: input.sharedResources.rateLimitsSnapshot() ?? null,
+          },
           nowMs: Date.now(),
         }),
       );
