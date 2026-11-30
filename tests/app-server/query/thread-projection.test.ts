@@ -47,8 +47,8 @@ describe("thread projection", () => {
     expect(
       projectThreadFacts({ active: [thread("thread")], archived: [] }, [{ type: "thread-pinned", threadId: "thread", isPinned: true }]),
     ).toEqual([
-      { kind: "update", list: "active", threadId: "thread", changes: { isPinned: true } },
-      { kind: "update", list: "archived", threadId: "thread", changes: { isPinned: true } },
+      { kind: "pin", list: "active", threadId: "thread", isPinned: true },
+      { kind: "pin", list: "archived", threadId: "thread", isPinned: true },
     ]);
   });
 

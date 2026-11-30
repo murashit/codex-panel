@@ -2,7 +2,6 @@ import { setImmediate as nextEventLoopTurn } from "node:timers/promises";
 import { onlineManager } from "@tanstack/query-core";
 import { describe, expect, it, vi } from "vitest";
 import type { AppServerClientAccess } from "../../../src/app-server/connection/client-access";
-import type { AppServerExecutionContext } from "../../../src/app-server/connection/execution-context";
 import {
   type CatalogHookMetadata,
   type CatalogModel,
@@ -15,6 +14,7 @@ import { AppServerQueryScope } from "../../../src/app-server/query/query-scope";
 import { ThreadCatalog } from "../../../src/app-server/query/thread-catalog-queries";
 import { AppServerThreadGoalQueries } from "../../../src/app-server/query/thread-goal-queries";
 import { AppServerToolInventoryQueries } from "../../../src/app-server/query/tool-inventory-queries";
+import type { AppServerExecutionContext } from "../../../src/app-server/connection/execution-context";
 import type { RuntimePermissionProfileSummary } from "../../../src/domain/runtime/permissions";
 import type { RateLimitSnapshot } from "../../../src/domain/runtime/usage";
 import type { ThreadGoal } from "../../../src/domain/threads/goal";
@@ -469,7 +469,7 @@ describe("app-server query resources", () => {
     await catalog.refreshActiveThreads();
 
     await expect(catalog.refreshActiveThreads()).rejects.toThrow("offline");
-    catalog.applyThreadCatalogChanges([{ kind: "update", list: "active", threadId: "target", changes: { name: "from-event" } }]);
+    catalog.facts.apply({ type: "thread-renamed", threadId: "target", name: "from-event" });
     expect(catalog.activeThreadsSnapshot()?.[0]?.name).toBe("from-event");
     await expect(catalog.fetchActiveThreads()).resolves.toMatchObject([{ ...thread("target"), name: "refreshed" }]);
   });
@@ -527,7 +527,7 @@ describe("app-server query resources", () => {
     const observation = catalog.watchArchivedThreads(() => archivedResults(observation.read().value));
     try {
       expect(observation.read().value).toMatchObject([thread("archived", true)]);
-      catalog.applyThreadCatalogChanges([{ kind: "remove", list: "archived", threadId: "archived" }]);
+      catalog.facts.apply({ type: "thread-deleted", threadId: "archived" });
       expect(archivedResults).toHaveBeenLastCalledWith([]);
       expect(catalog.activeThreadsSnapshot()).toMatchObject([thread("active")]);
     } finally {
@@ -540,7 +540,7 @@ describe("app-server query resources", () => {
     await catalog.refreshArchivedThreads();
     const first = catalog.watchArchivedThreads(() => second.close());
     const second = catalog.watchArchivedThreads(vi.fn());
-    catalog.applyThreadCatalogChanges([{ kind: "remove", list: "archived", threadId: "archived" }]);
+    catalog.facts.apply({ type: "thread-deleted", threadId: "archived" });
 
     expect(first.read().value).toEqual([]);
     expect(second.read().value).toMatchObject([thread("archived", true)]);
@@ -554,7 +554,7 @@ describe("app-server query resources", () => {
     expect(cache.threadCatalog.hasMoreActiveThreads()).toBe(true);
     expect(listThreads).toHaveBeenCalledOnce();
 
-    cache.threadCatalog.applyThreadCatalogChanges([{ kind: "update", list: "active", threadId: "first", changes: { name: "renamed" } }]);
+    cache.threadCatalog.facts.apply({ type: "thread-renamed", threadId: "first", name: "renamed" });
     await cache.threadCatalog.loadMoreActiveThreads();
     expect(cache.threadCatalog.activeThreadsSnapshot()).toEqual([{ ...thread("first"), name: "renamed" }, thread("second")]);
     expect(cache.threadCatalog.hasMoreActiveThreads()).toBe(false);
@@ -626,7 +626,7 @@ describe("app-server query resources", () => {
     await cache.threadCatalog.refreshActiveThreads();
     await cache.threadCatalog.loadMoreActiveThreads();
 
-    cache.threadCatalog.applyThreadCatalogChanges([{ kind: "update", list: "active", threadId: "older", changes: { recencyAt: 30 } }]);
+    cache.threadCatalog.facts.apply({ type: "thread-upserted", thread: { ...older, recencyAt: 30 } });
 
     expect(cache.threadCatalog.activeThreadsSnapshot()?.map((item) => item.id)).toEqual(["older", "recent"]);
     expect(cache.threadCatalog.recentActiveThreadsSnapshot()?.map((item) => item.id)).toEqual(["older"]);
@@ -638,12 +638,12 @@ describe("app-server query resources", () => {
     await cache.threadCatalog.refreshActiveThreads();
     await cache.threadCatalog.loadMoreActiveThreads();
 
-    cache.threadCatalog.applyThreadCatalogChanges([{ kind: "upsert", thread: { ...thread("new"), recencyAt: 30 } }]);
+    cache.threadCatalog.facts.apply({ type: "thread-upserted", thread: { ...thread("new"), recencyAt: 30 } });
     expect(cache.threadCatalog.recentActiveThreadsSnapshot()?.map((item) => item.id)).toEqual(["new"]);
 
-    cache.threadCatalog.applyThreadCatalogChanges([
-      { kind: "remove", list: "active", threadId: "new" },
-      { kind: "remove", list: "active", threadId: "first" },
+    cache.threadCatalog.facts.applyBatch([
+      { type: "thread-deleted", threadId: "new" },
+      { type: "thread-deleted", threadId: "first" },
     ]);
     expect(cache.threadCatalog.recentActiveThreadsSnapshot()?.map((item) => item.id)).toEqual(["second"]);
   });
@@ -728,7 +728,7 @@ describe("app-server query resources", () => {
     const cache = cacheWithRequestHandlers({ "thread/list": listThreads });
     await cache.threadCatalog.refreshActiveThreads();
 
-    cache.threadCatalog.applyThreadCatalogChanges([{ kind: "upsert", thread: thread("new-first") }]);
+    cache.threadCatalog.facts.apply({ type: "thread-upserted", thread: thread("new-first") });
     expect(cache.threadCatalog.activeThreadsSnapshot()?.map((item) => item.id)).toEqual(["new-first", "old-first", "old-second"]);
     expect(listThreads).toHaveBeenCalledOnce();
 
@@ -746,7 +746,7 @@ describe("app-server query resources", () => {
       .mockResolvedValueOnce({ data: [thread("new-second")], nextCursor: null });
     const cache = cacheWithRequestHandlers({ "thread/list": listThreads });
     await cache.threadCatalog.refreshActiveThreads();
-    cache.threadCatalog.applyThreadCatalogChanges([{ kind: "upsert", thread: thread("event-thread") }]);
+    cache.threadCatalog.facts.apply({ type: "thread-upserted", thread: thread("event-thread") });
 
     await cache.threadCatalog.loadMoreActiveThreads();
     expect(cache.threadCatalog.activeThreadsSnapshot()).toEqual([thread("event-thread"), thread("new-second")]);
@@ -764,9 +764,7 @@ describe("app-server query resources", () => {
     await cache.threadCatalog.refreshActiveThreads();
     await cache.threadCatalog.loadMoreActiveThreads();
 
-    cache.threadCatalog.applyThreadCatalogChanges([
-      { kind: "upsert", thread: { ...thread("second"), name: "Updated without re-ranking" } },
-    ]);
+    cache.threadCatalog.facts.apply({ type: "thread-upserted", thread: { ...thread("second"), name: "Updated without re-ranking" } });
 
     expect(cache.threadCatalog.activeThreadsSnapshot()).toEqual([
       thread("first"),
@@ -787,9 +785,7 @@ describe("app-server query resources", () => {
 
     const refresh = cache.threadCatalog.refreshActiveThreads();
     await nextEventLoopTurn();
-    cache.threadCatalog.applyThreadCatalogChanges([
-      { kind: "update", list: "active", threadId: "target", changes: { name: "from-event" } },
-    ]);
+    cache.threadCatalog.facts.apply({ type: "thread-renamed", threadId: "target", name: "from-event" });
 
     expect(cache.threadCatalog.activeThreadsSnapshot()?.[0]?.name).toBe("from-event");
     staleRead.resolve({ data: [{ ...thread("target"), name: "stale" }], nextCursor: null });
@@ -806,9 +802,7 @@ describe("app-server query resources", () => {
 
     const initial = cache.threadCatalog.fetchActiveThreads();
     await nextEventLoopTurn();
-    cache.threadCatalog.applyThreadCatalogChanges([
-      { kind: "update", list: "active", threadId: "target", changes: { name: "from-event" } },
-    ]);
+    cache.threadCatalog.facts.apply({ type: "thread-renamed", threadId: "target", name: "from-event" });
     staleRead.resolve({ data: [{ ...thread("target"), name: "stale" }], nextCursor: null });
 
     await vi.waitFor(() => expect(listThreads).toHaveBeenCalledTimes(2));
@@ -826,7 +820,7 @@ describe("app-server query resources", () => {
     const cache = cacheWithRequestHandlers({ "thread/list": listThreads });
 
     await expect(cache.threadCatalog.refreshActiveThreads()).rejects.toThrow("threads offline");
-    cache.threadCatalog.applyThreadCatalogChanges([{ kind: "upsert", thread: thread("created") }]);
+    cache.threadCatalog.facts.apply({ type: "thread-upserted", thread: thread("created") });
 
     await vi.waitFor(() => expect(listThreads).toHaveBeenCalledTimes(2));
     await vi.waitFor(() => expect(cache.threadCatalog.activeThreadsSnapshot()).toEqual([thread("created")]));
