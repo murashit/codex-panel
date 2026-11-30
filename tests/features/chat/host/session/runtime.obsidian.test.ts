@@ -158,7 +158,7 @@ describe("chat panel session runtime", () => {
     sessionActor.send({ type: "panel.restored-thread-applied", threadId: "thread-1", fallbackTitle: null });
     const restoring = runtime.thread.ensureRestoredThreadLoaded();
     await waitForAsyncWork(() => expect(contextConnection.connect).toHaveBeenCalledOnce());
-    sessionActor.send({ type: "thread-stream.history-request-set", request: Symbol() });
+    sessionActor.send({ type: "history.started", request: Symbol(), older: false });
 
     runtime.commands.invalidateThreadWork();
     connecting.resolve(serverInitializationFixture());
@@ -411,7 +411,7 @@ describe("chat panel session runtime", () => {
         },
       },
     });
-    sessionActor.send({ type: "thread-stream.history-request-set", request: Symbol() });
+    sessionActor.send({ type: "history.started", request: Symbol(), older: false });
     runtime.observers.threadCatalog.subscribe();
     const warmup = vi.fn();
     appServerWarmup.schedule(warmup);

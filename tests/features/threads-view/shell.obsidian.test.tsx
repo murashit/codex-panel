@@ -99,13 +99,13 @@ describe("threads view renderer decisions", () => {
 
   it("shows unread only for open panels without changing selection or row actions", () => {
     const parent = mountParent();
-    const rows = threadRows([threadFixture()], threadListActivity([panelActivity({ unread: true, lastFocused: true })]), new Map());
+    const rows = threadRows([threadFixture()], threadListActivity([panelActivity({ unread: true, lastFocused: true })]));
     expect(rows[0]?.liveStatus).toBe("unread");
     renderThreadsViewShell(parent, { status: null, loading: false, rows }, threadsViewActions());
     expect(parent.querySelector(".codex-panel-threads__row--unread")).not.toBeNull();
     expect(parent.querySelector(".is-selected")).not.toBeNull();
     expect(parent.querySelectorAll(".codex-panel-threads__row-button")).toHaveLength(3);
-    expect(threadRows([threadFixture()], threadListActivity([]), new Map())[0]?.liveStatus).toBeNull();
+    expect(threadRows([threadFixture()], threadListActivity([]))[0]?.liveStatus).toBeNull();
   });
 
   it("renders live thread rows and toolbar controls", () => {
@@ -113,7 +113,6 @@ describe("threads view renderer decisions", () => {
     const rows = threadRows(
       [threadFixture({ id: "closed", preview: "Closed thread" }), threadFixture({ id: "open", preview: "Open thread", updatedAt: 2 })],
       threadListActivity([panelActivity({ threadId: "open", pending: true, lastFocused: true })]),
-      new Map(),
     );
 
     renderThreadsViewShell(parent, { status: null, loading: false, rows }, threadsViewActions());

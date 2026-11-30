@@ -1,5 +1,6 @@
-import { Component, ItemView, type WorkspaceLeaf } from "obsidian";
+import type { WorkspaceLeaf } from "obsidian";
 import { VIEW_TYPE_CODEX_THREADS } from "../../constants";
+import { RuntimeItemView } from "../../shared/ui/runtime-item-view.obsidian";
 import { registerViewPointerDown } from "../../shared/ui/view-pointer.obsidian";
 import { type ThreadsViewHost, ThreadsViewSession } from "./session";
 
@@ -12,10 +13,7 @@ export interface ThreadsViewRuntimeOwner {
   attachThreadsView(view: ThreadsRuntimeView): void;
 }
 
-export class CodexThreadsView extends ItemView {
-  private attachment: { session: ThreadsViewSession; owner: Component } | null = null;
-  private opened = false;
-
+export class CodexThreadsView extends RuntimeItemView<ThreadsViewSession> {
   constructor(
     leaf: WorkspaceLeaf,
     private readonly runtimeOwner: ThreadsViewRuntimeOwner,
@@ -25,51 +23,17 @@ export class CodexThreadsView extends ItemView {
   }
 
   attachRuntime(plugin: ThreadsViewHost): void {
-    if (this.attachment) throw new Error("Codex threads view is already attached to an execution runtime.");
-    const owner = new Component();
-    let session: ThreadsViewSession | null = null;
-    try {
-      this.addChild(owner);
-      session = new ThreadsViewSession({
-        root: this.containerEl,
-        host: plugin,
-        registerPointerDown: (handler) => {
-          registerViewPointerDown(owner, this.containerEl, handler);
-        },
-        viewWindow: () => this.containerEl.doc.defaultView,
-      });
-      this.attachment = { session, owner };
-      if (this.opened) session.open();
-    } catch {
-      this.attachment = null;
-      try {
-        session?.close();
-      } catch {
-        // Continue releasing the owner even if the partially attached session fails to close.
-      }
-      try {
-        this.removeChild(owner);
-      } catch {
-        // Leave the view detached for a later reload.
-      }
-    }
-  }
-
-  detachRuntime(): void {
-    const attachment = this.attachment;
-    if (!attachment) return;
-    const { session, owner } = attachment;
-    try {
-      session.close();
-    } catch {
-      // The session is detached even when its cleanup reports an error.
-    }
-    this.attachment = null;
-    try {
-      this.removeChild(owner);
-    } catch {
-      // The session is already detached; leave DOM cleanup to the owner lifecycle.
-    }
+    this.attachSession(
+      (owner) =>
+        new ThreadsViewSession({
+          root: this.containerEl,
+          host: plugin,
+          registerPointerDown: (handler) => {
+            registerViewPointerDown(owner, this.containerEl, handler);
+          },
+          viewWindow: () => this.containerEl.doc.defaultView,
+        }),
+    );
   }
 
   override getViewType(): string {
@@ -84,21 +48,11 @@ export class CodexThreadsView extends ItemView {
     return "list-video";
   }
 
-  override async onOpen(): Promise<void> {
-    this.opened = true;
-    this.attachment?.session.open();
-  }
-
-  override async onClose(): Promise<void> {
-    this.opened = false;
-    this.detachRuntime();
-  }
-
   refresh(): Promise<void> {
-    return this.attachment?.session.refresh() ?? Promise.resolve();
+    return this.session?.refresh() ?? Promise.resolve();
   }
 
   refreshSettings(): void {
-    this.attachment?.session.refreshSettings();
+    this.session?.refreshSettings();
   }
 }

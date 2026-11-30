@@ -466,9 +466,8 @@ describe("selection rewrite popover", () => {
   });
 
   it("uses mod-enter initially and plain Enter to regenerate a preview with a new instruction", async () => {
-    selectionRewriteGenerate
-      .mockResolvedValueOnce({ replacementText: "First rewrite." })
-      .mockResolvedValueOnce({ replacementText: "Second rewrite." });
+    const second = deferred<{ replacementText: string }>();
+    selectionRewriteGenerate.mockResolvedValueOnce({ replacementText: "First rewrite." }).mockReturnValueOnce(second.promise);
     const popover = openPopover(popoverOptions({ sendShortcut: "mod-enter" }));
     const instruction = expectPresent(document.querySelector<HTMLTextAreaElement>(".codex-panel-selection-rewrite__instruction"));
     await act(async () => {
@@ -488,6 +487,14 @@ describe("selection rewrite popover", () => {
       await flushPromises();
     });
 
+    void act(() => {
+      selectionRewriteGenerate.mock.calls[0]?.[0].onPreview("Stale progress");
+    });
+    expect(document.querySelector(".codex-panel-selection-rewrite__stream-preview")?.textContent).toBe("");
+    await act(async () => {
+      second.resolve({ replacementText: "Second rewrite." });
+      await flushPromises();
+    });
     expect(selectionRewriteGenerate).toHaveBeenCalledTimes(2);
     expect(selectionRewriteGenerate.mock.calls[1]?.[0].prompt).toContain("Try another version.");
     expect(document.querySelector(".codex-panel-selection-rewrite__diff")?.textContent).toContain("Second rewrite.");

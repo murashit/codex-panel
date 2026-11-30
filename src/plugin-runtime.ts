@@ -244,9 +244,7 @@ export class CodexPanelRuntime implements ChatViewRuntimeOwner, ThreadsViewRunti
   }
 
   private async detachWorkspaceViews(): Promise<void> {
-    const chatCleanup = this.chatRuntimeViews().map((view) => view.detachRuntime());
-    for (const view of this.threadsViews()) view.detachRuntime();
-    await Promise.all(chatCleanup);
+    await Promise.all([...this.chatRuntimeViews(), ...this.threadsViews()].map((view) => view.detachRuntime()));
   }
 
   private reattachWorkspaceViews(runtime: CodexExecutionRuntime): void {

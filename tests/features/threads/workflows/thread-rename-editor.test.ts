@@ -1,3 +1,4 @@
+import { setImmediate as nextTurn } from "node:timers/promises";
 import { describe, expect, it, vi } from "vitest";
 import type { ThreadRenameActiveState } from "../../../../src/domain/threads/title";
 import { createThreadRenameEditor, type ThreadRenameEditorHost } from "../../../../src/features/threads/workflows/thread-rename-editor";
@@ -23,7 +24,7 @@ describe("thread rename editor", () => {
     editor.start("generating");
     editor.start("saving");
     editor.start("preparing");
-    await flushPromises();
+    await nextTurn();
     editor.updateDraft("generating", "Keep my draft");
     const generation = editor.autoNameDraft("generating");
     const save = editor.save("saving", "Saved title");
@@ -37,13 +38,32 @@ describe("thread rename editor", () => {
     preparing.resolve(context);
     saved.resolve(true);
     await Promise.all([generation, save]);
-    await flushPromises();
+    await nextTurn();
     expect(reportError).not.toHaveBeenCalled();
     expect(states.has("saving")).toBe(false);
     expect(states.get("preparing")?.autoName.kind).toBe("ready");
     await editor.autoNameDraft("generating");
     expect(generateTitle.mock.calls[1]?.[1].aborted).toBe(false);
     expect(states.get("generating")?.draft).toBe("Fresh title");
+  });
+
+  it("retires an archived row's generation while another row stays editable", async () => {
+    const generated = deferred<string>();
+    const generateTitle = vi.fn<ThreadRenameEditorHost["generateTitle"]>(() => generated.promise);
+    const { editor, states } = fixture({
+      generateTitle,
+      resolveTitleContext: async () => ({ userRequest: "Request", assistantResponse: "Answer" }),
+    });
+    editor.start("archived");
+    editor.start("other");
+    await nextTurn();
+    const generation = editor.autoNameDraft("archived");
+    editor.invalidate("archived");
+    expect(generateTitle.mock.calls[0]?.[1].aborted).toBe(true);
+    generated.resolve("Late title");
+    await generation;
+    expect(states.has("archived")).toBe(false);
+    expect(editor.read("other")?.kind).toBe("editing");
   });
 
   it("keeps an exclusive edit when a new target is unavailable", () => {
@@ -59,11 +79,11 @@ describe("thread rename editor", () => {
     const { editor, states } = fixture({ resolveTitleContext });
 
     editor.start("thread");
-    await flushPromises();
+    await nextTurn();
     expect(resolveTitleContext).toHaveBeenCalledExactlyOnceWith("thread");
     states.delete("thread");
     context.resolve({ userRequest: "Request", assistantResponse: "Response" });
-    await flushPromises();
+    await nextTurn();
 
     expect(states.has("thread")).toBe(false);
   });
@@ -90,7 +110,7 @@ describe("thread rename editor", () => {
     expect(generateTitle).not.toHaveBeenCalled();
     firstContext.resolve(readyContext);
     secondContext.resolve(null);
-    await flushPromises();
+    await nextTurn();
 
     expect(states.get("first")).toMatchObject({ kind: "editing", autoName: { kind: "ready", context: readyContext } });
     expect(states.get("second")).toMatchObject({ kind: "editing", autoName: { kind: "unavailable" } });
@@ -108,9 +128,9 @@ describe("thread rename editor", () => {
     });
 
     editor.start("thread");
-    await flushPromises();
+    await nextTurn();
     const generation = editor.autoNameDraft("thread");
-    await flushPromises();
+    await nextTurn();
     await editor.autoNameDraft("thread");
     editor.updateDraft("thread", "Manual draft");
 
@@ -129,9 +149,9 @@ describe("thread rename editor", () => {
     });
 
     editor.start("thread");
-    await flushPromises();
+    await nextTurn();
     const generation = editor.autoNameDraft("thread");
-    await flushPromises();
+    await nextTurn();
     editor.start("thread");
     generated.resolve("Stale title");
     await generation;
@@ -149,7 +169,7 @@ describe("thread rename editor", () => {
     });
 
     editor.start("thread");
-    await flushPromises();
+    await nextTurn();
     editor.updateDraft("thread", "My title");
     await editor.autoNameDraft("thread");
 
@@ -171,11 +191,11 @@ describe("thread rename editor", () => {
 
     editor.start("thread");
     const first = editor.save("thread", "First");
-    await flushPromises();
+    await nextTurn();
     editor.invalidate();
     editor.start("thread");
     const second = editor.save("thread", "Second");
-    await flushPromises();
+    await nextTurn();
 
     if (outcome === "success") old.resolve();
     else old.reject(new Error("Old save failed"));
@@ -212,13 +232,11 @@ describe("thread rename editor", () => {
 function fixture(overrides: Partial<ThreadRenameEditorHost> = {}) {
   const states = new Map<string, ThreadRenameActiveState>();
   const host: ThreadRenameEditorHost = {
-    state: {
-      get: (threadId) => states.get(threadId),
-      replace: (threadId, state) => {
-        if (state) states.set(threadId, state);
-        else states.delete(threadId);
-      },
-      clear: () => states.clear(),
+    isAttached: (id) => states.has(id),
+    changed: (id, state) => {
+      if (id === null) states.clear();
+      else if (state) states.set(id, state);
+      else states.delete(id);
     },
     initialDraft: (threadId) => `${threadId} draft`,
     renameThread: vi.fn().mockResolvedValue(true),
@@ -228,9 +246,4 @@ function fixture(overrides: Partial<ThreadRenameEditorHost> = {}) {
     ...overrides,
   };
   return { editor: createThreadRenameEditor(host), states };
-}
-
-async function flushPromises(): Promise<void> {
-  await Promise.resolve();
-  await Promise.resolve();
 }
