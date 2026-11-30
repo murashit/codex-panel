@@ -5,7 +5,7 @@ import { projectTurnRuntimeFact } from "../../../../../src/features/chat/applica
 import type { ThreadStreamItem } from "../../../../../src/features/chat/domain/thread-stream/items";
 import { assistantDialogueFixture, userDialogueFixture } from "../../support/dialogue";
 import { sessionFixture, transitionSession } from "../../support/state";
-import { sessionStreamItems, withStableItems } from "../../support/thread-stream";
+import { assistantDelta, sessionStreamItems, withStableItems } from "../../support/thread-stream";
 
 function activeRunningState(): ChatSessionSnapshot {
   return transitionSession(sessionFixture({ activeThread: { id: "thread-active" } }), {
@@ -34,12 +34,10 @@ describe("TurnRuntimeFact projection", () => {
 
     expect(completedState.context.activeTurn.authRecovery).toMatchObject({ phase: "completed", message: "Authentication refreshed." });
 
-    const nextActivity = projectTurnRuntimeFact(completedState, {
-      type: "thread-stream.assistant-delta-appended",
-      turnId: "turn-active",
-      itemId: "assistant",
-      delta: "Continuing",
-    });
+    const nextActivity = projectTurnRuntimeFact(
+      completedState,
+      assistantDelta({ turnId: "turn-active", itemId: "assistant", delta: "Continuing" }),
+    );
     const nextState = applyActions(completedState, nextActivity.events);
 
     expect(nextState.context.activeTurn.authRecovery).toBeNull();
@@ -123,12 +121,7 @@ describe("TurnRuntimeFact projection", () => {
       ...sessionStreamItems(state),
       { id: "unrelated", kind: "reviewResult", reviewKind: "message", role: "tool", text: "Auto-review documentation changed" },
     ]);
-    state = transitionSession(state, {
-      type: "thread-stream.assistant-delta-appended",
-      itemId: "answer",
-      turnId: "turn-active",
-      delta: "Hello",
-    });
+    state = transitionSession(state, assistantDelta({ itemId: "answer", turnId: "turn-active", delta: "Hello" }));
     const steer = userDialogueFixture("steer", "Clarify", { clientId: "steer", turnId: "turn-active" });
     state = transitionSession(state, { type: "thread-stream.pending-steer-added", item: steer });
     const item: ThreadStreamItem = {
@@ -145,12 +138,7 @@ describe("TurnRuntimeFact projection", () => {
     let next = applyActions(state, projection.events);
     next = applyActions(next, projectTurnRuntimeFact(next, { type: "autoReviewUpdated", item }).events);
     expect(next.context.threadStream.pendingSteers).toEqual([steer]);
-    next = transitionSession(next, {
-      type: "thread-stream.assistant-delta-appended",
-      itemId: "answer",
-      turnId: "turn-active",
-      delta: " world",
-    });
+    next = transitionSession(next, assistantDelta({ itemId: "answer", turnId: "turn-active", delta: " world" }));
     next = applyActions(
       next,
       projectTurnRuntimeFact(next, { type: "thread-stream.user-message-observed", item: { ...steer, id: "server-steer" } }).events,

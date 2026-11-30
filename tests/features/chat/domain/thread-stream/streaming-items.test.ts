@@ -2,8 +2,7 @@ import * as fc from "fast-check";
 import { describe, expect, it } from "vitest";
 import type { ThreadStreamItem } from "../../../../../src/features/chat/domain/thread-stream/items";
 import {
-  appendAssistantStreamingDelta,
-  appendPlanStreamingDelta,
+  appendDialogueDelta,
   appendTextStreamingDelta,
   appendToolOutputStreamingDelta,
 } from "../../../../../src/features/chat/domain/thread-stream/streaming-items";
@@ -14,21 +13,28 @@ describe("streaming item deltas", () => {
     const current = assistantDialogueFixture("rendered-assistant", "hello", {
       sourceItemId: "assistant",
       dialogueState: "streaming",
-      copyText: "hello",
       turnId: "turn",
     }) satisfies ThreadStreamItem;
 
-    expect(appendAssistantStreamingDelta(current, "assistant", "turn", " world")).toMatchObject({
+    expect(
+      appendDialogueDelta(current, { dialogueKind: "assistantResponse", itemId: "assistant", turnId: "turn", delta: " world" }),
+    ).toMatchObject({
       id: "rendered-assistant",
       text: "hello world",
-      copyText: "hello world",
     });
   });
 
   it("creates a new streamed item when the current preview belongs to another source", () => {
     const current = toolItem("previous", "previous output");
 
-    expect(appendPlanStreamingDelta(current, "plan", "turn", "<proposed_plan>\nWork\n</proposed_plan>")).toMatchObject({
+    expect(
+      appendDialogueDelta(current, {
+        dialogueKind: "proposedPlan",
+        itemId: "plan",
+        turnId: "turn",
+        delta: "<proposed_plan>\nWork\n</proposed_plan>",
+      }),
+    ).toMatchObject({
       id: "plan",
       sourceItemId: "plan",
       kind: "dialogue",
@@ -43,11 +49,12 @@ describe("streaming item deltas", () => {
       fc.property(fc.array(chunk, { minLength: 1, maxLength: 10 }), (chunks) => {
         const expected = chunks.join("");
         const assistant = chunks.reduce<ThreadStreamItem | null>(
-          (current, delta) => appendAssistantStreamingDelta(current, "assistant", "turn", delta),
+          (current, delta) =>
+            appendDialogueDelta(current, { dialogueKind: "assistantResponse", itemId: "assistant", turnId: "turn", delta }),
           null,
         );
         const plan = chunks.reduce<ThreadStreamItem | null>(
-          (current, delta) => appendPlanStreamingDelta(current, "plan", "turn", delta),
+          (current, delta) => appendDialogueDelta(current, { dialogueKind: "proposedPlan", itemId: "plan", turnId: "turn", delta }),
           null,
         );
         const tool = chunks.reduce<ThreadStreamItem | null>(
@@ -55,8 +62,8 @@ describe("streaming item deltas", () => {
           null,
         );
 
-        expect(assistant).toMatchObject({ text: expected, copyText: expected, turnId: "turn" });
-        expect(plan).toMatchObject({ text: expected, copyText: expected, turnId: "turn" });
+        expect(assistant).toMatchObject({ text: expected, turnId: "turn" });
+        expect(plan).toMatchObject({ text: expected, turnId: "turn" });
         expect(tool).toMatchObject({ output: expected, turnId: "turn" });
       }),
     );
@@ -65,8 +72,17 @@ describe("streaming item deltas", () => {
   it("does not reinterpret an existing source item with an incompatible kind", () => {
     const current = toolItem("shared", "output");
 
-    expect(appendAssistantStreamingDelta(current, "shared", "turn", "text")).toBe(current);
+    expect(appendDialogueDelta(current, { dialogueKind: "assistantResponse", itemId: "shared", turnId: "turn", delta: "text" })).toBe(
+      current,
+    );
     expect(appendTextStreamingDelta(current, "shared", "turn", "reasoning", "text", "reasoning")).toBe(current);
+  });
+
+  it("promotes provisional assistant text to a plan and ignores later answer deltas for that plan", () => {
+    const response = assistantDialogueFixture("a", "first");
+    const plan = appendDialogueDelta(response, { dialogueKind: "proposedPlan", itemId: "a", turnId: "turn", delta: " step" });
+    expect(plan).toMatchObject({ dialogueKind: "proposedPlan", text: "first step", dialogueState: "streaming" });
+    expect(appendDialogueDelta(plan, { dialogueKind: "assistantResponse", itemId: "a", turnId: "turn", delta: "answer" })).toBe(plan);
   });
 
   it("supports reasoning output only when the stream consumer opts in", () => {

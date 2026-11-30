@@ -234,8 +234,7 @@ describe("panel thread stream rendering and action menu", () => {
           id: "a1",
           kind: "dialogue",
           role: "assistant",
-          text: "rendered answer",
-          copyText: "# Answer",
+          text: "# Answer",
           turnId: "turn-1",
           dialogueKind: "assistantResponse",
           dialogueState: "completed",
@@ -259,7 +258,7 @@ describe("panel thread stream rendering and action menu", () => {
   it("expands assistant fork actions in the copy region and dispatches both fork choices", () => {
     const onForkMenuToggle = vi.fn();
     const onFork = vi.fn();
-    const item: ThreadStreamItem = assistantDialogueFixture("a1", "answer", { copyText: "answer", turnId: "turn-1" });
+    const item: ThreadStreamItem = assistantDialogueFixture("a1", "answer", { turnId: "turn-1" });
 
     const { blocks: closedBlocks, context: closedContext } = projectedThreadStream({
       items: [item],
@@ -304,7 +303,9 @@ describe("panel thread stream rendering and action menu", () => {
 
   it("updates text item content when a streaming plan delta completes", () => {
     const parent = document.createElement("div");
+    const copyText = vi.fn();
     const baseContext = {
+      copyText,
       renderMarkdown: (element: HTMLElement, text: string) => element.createDiv({ text: `markdown:${text}` }),
     };
 
@@ -322,6 +323,8 @@ describe("panel thread stream rendering and action menu", () => {
     );
     expect(parent.querySelector(".codex-panel__stream-item-content")?.textContent).toBe("**answer** [[Note]]");
     expect(parent.querySelector(".codex-panel__stream-item-content a")).toBeNull();
+    parent.querySelector<HTMLButtonElement>('[aria-label="Copy message"]')?.click();
+    expect(copyText).toHaveBeenCalledWith("**answer** [[Note]]");
 
     renderThreadStreamBlocksInAct(
       parent,
@@ -435,7 +438,7 @@ describe("panel thread stream rendering and action menu", () => {
   });
 
   it("hides copy action for the active assistant dialogue while a turn is running", () => {
-    const item = assistantDialogueFixture("a-running", "partial", { sourceItemId: "a-running", copyText: "partial", turnId: "turn-1" });
+    const item = assistantDialogueFixture("a-running", "partial", { sourceItemId: "a-running", turnId: "turn-1" });
     const context = {
       activeTurnId: "turn-1",
       items: [item],

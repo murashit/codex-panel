@@ -9,11 +9,11 @@ import type {
   ThreadStreamItem,
   UserThreadStreamDialogueItem,
 } from "../../domain/thread-stream/items";
+import type { DialogueDelta } from "../../domain/thread-stream/streaming-items";
 import type { AuthRecoveryProgress } from "./auth-recovery";
 
 export type StreamUpdate =
-  | { type: "thread-stream.assistant-delta-appended"; itemId: string; turnId: string; delta: string }
-  | { type: "thread-stream.plan-delta-appended"; itemId: string; turnId: string; delta: string }
+  | ({ type: "thread-stream.dialogue-delta-appended" } & DialogueDelta)
   | {
       type: "thread-stream.item-text-appended";
       itemId: string;

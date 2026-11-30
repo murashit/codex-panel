@@ -27,8 +27,6 @@ import { normalizeFileChanges } from "./file-changes";
 import { createReviewResultItem } from "./review-result-items";
 
 type UserMessageItem = Extract<TurnItem, { type: "userMessage" }>;
-type AgentMessageItem = Extract<TurnItem, { type: "agentMessage" }>;
-type PlanItem = Extract<TurnItem, { type: "plan" }>;
 type HookPromptItem = Extract<TurnItem, { type: "hookPrompt" }>;
 type ReasoningItem = Extract<TurnItem, { type: "reasoning" }>;
 type CommandExecutionItem = Extract<TurnItem, { type: "commandExecution" }>;
@@ -104,13 +102,19 @@ function threadStreamItemFromTurnItemCore(item: TurnItem, turnId?: string): Thre
     case "userMessage":
       return userThreadStreamItem(item, turnId);
     case "agentMessage":
-      return assistantThreadStreamItemFromTurn(item, turnId);
+    case "plan":
+      return {
+        ...turnItemSourceFields(item, turnId),
+        kind: "dialogue",
+        dialogueKind: item.type === "plan" ? "proposedPlan" : "assistantResponse",
+        role: "assistant",
+        text: item.type === "plan" ? normalizeProposedPlanMarkdown(item.text) : item.text,
+        dialogueState: "completed",
+      };
     case "commandExecution":
       return commandThreadStreamItem(item, turnId);
     case "fileChange":
       return fileChangeThreadStreamItem(item, turnId);
-    case "plan":
-      return proposedPlanThreadStreamItem(item, turnId);
     case "hookPrompt":
       return hookPromptThreadStreamItem(item, turnId);
     case "reasoning":
@@ -172,31 +176,6 @@ function userThreadStreamItem(item: UserMessageItem, turnId?: string): ThreadStr
     text: userMessageDisplayText(text, item.content),
     copyText: text,
     ...definedProp("clientId", item.clientId),
-  };
-}
-
-function assistantThreadStreamItemFromTurn(item: AgentMessageItem, turnId?: string): ThreadStreamItem {
-  return {
-    ...turnItemSourceFields(item, turnId),
-    kind: "dialogue",
-    dialogueKind: "assistantResponse",
-    role: "assistant",
-    text: item.text,
-    copyText: item.text,
-    dialogueState: "completed",
-  };
-}
-
-function proposedPlanThreadStreamItem(item: PlanItem, turnId?: string): ThreadStreamItem {
-  const text = normalizeProposedPlanMarkdown(item.text);
-  return {
-    ...turnItemSourceFields(item, turnId),
-    kind: "dialogue",
-    dialogueKind: "proposedPlan",
-    role: "assistant",
-    text,
-    copyText: text,
-    dialogueState: "completed",
   };
 }
 

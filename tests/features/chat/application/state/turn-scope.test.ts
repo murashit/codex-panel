@@ -7,6 +7,7 @@ import type { UserThreadStreamDialogueItem } from "../../../../../src/features/c
 import { resumedThreadFixture } from "../../support/activation-event";
 import { userDialogueFixture } from "../../support/dialogue";
 import { sessionFixture, transitionSession } from "../../support/state";
+import { assistantDelta } from "../../support/thread-stream";
 
 describe("active turn aggregate", () => {
   it("only advertises turn transitions that the session will accept", () => {
@@ -57,7 +58,7 @@ describe("active turn aggregate", () => {
                 if (deliveredTurn === turnId) running = false;
               } else {
                 const delta = String(position);
-                actor.send({ type: "thread-stream.assistant-delta-appended", turnId: deliveredTurn, itemId: "answer", delta });
+                actor.send(assistantDelta({ turnId: deliveredTurn, itemId: "answer", delta }));
                 if (running && deliveredTurn === turnId) answer += delta;
               }
               const snapshot = actor.getSnapshot();
@@ -95,12 +96,10 @@ describe("active turn aggregate", () => {
     });
 
     expect(secondOptimisticStart).toBe(optimistic);
-    const preAckDelta = transitionSession(secondOptimisticStart, {
-      type: "thread-stream.assistant-delta-appended",
-      itemId: "assistant",
-      turnId: "turn-1",
-      delta: "working",
-    });
+    const preAckDelta = transitionSession(
+      secondOptimisticStart,
+      assistantDelta({ itemId: "assistant", turnId: "turn-1", delta: "working" }),
+    );
     expect(preAckDelta).toBe(secondOptimisticStart);
 
     const running = transitionSession(preAckDelta, {
@@ -129,12 +128,7 @@ describe("active turn aggregate", () => {
       outcome: null,
     });
 
-    const withMoreDelta = transitionSession(withChildTurn, {
-      type: "thread-stream.assistant-delta-appended",
-      itemId: "assistant",
-      turnId: "turn-1",
-      delta: " more",
-    });
+    const withMoreDelta = transitionSession(withChildTurn, assistantDelta({ itemId: "assistant", turnId: "turn-1", delta: " more" }));
     expect(withMoreDelta.context.activeTurn).toBe(withChildTurn.context.activeTurn);
     expect(withMoreDelta.context.threadStream.stableItems).toBe(withChildTurn.context.threadStream.stableItems);
     expect(withMoreDelta.context.activeTurn.subagents.byThreadId.has("child-thread")).toBe(true);
@@ -149,12 +143,7 @@ describe("active turn aggregate", () => {
     });
     expect(withAuthRecovery.context.activeTurn.authRecovery).toMatchObject({ phase: "completed" });
 
-    const stale = transitionSession(withAuthRecovery, {
-      type: "thread-stream.assistant-delta-appended",
-      itemId: "stale-assistant",
-      turnId: "old-turn",
-      delta: "stale",
-    });
+    const stale = transitionSession(withAuthRecovery, assistantDelta({ itemId: "stale-assistant", turnId: "old-turn", delta: "stale" }));
     expect(stale).toBe(withAuthRecovery);
 
     const completed = transitionSession(withAuthRecovery, {

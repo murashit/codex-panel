@@ -124,35 +124,25 @@ interface ThreadStreamDialogueBase extends ThreadStreamBase {
   readonly role: "user" | "assistant";
   readonly text: string;
   readonly clientId?: string;
-  readonly copyText?: string;
   readonly referencedFiles?: readonly ThreadStreamFileReference[];
   readonly contextAttachments?: readonly ThreadStreamContextAttachment[];
 }
 
 export interface UserThreadStreamDialogueItem extends ThreadStreamDialogueBase {
+  readonly copyText?: string;
   readonly dialogueKind: "user";
   readonly role: "user";
   readonly dialogueState?: never;
 }
 
-interface AssistantResponseThreadStreamDialogueItem extends ThreadStreamDialogueBase {
-  readonly dialogueKind: "assistantResponse";
+export interface AssistantThreadStreamDialogueItem extends ThreadStreamDialogueBase {
+  readonly dialogueKind: "assistantResponse" | "proposedPlan";
   readonly role: "assistant";
   readonly dialogueState: DialogueState;
   readonly executionState?: never;
 }
 
-interface ProposedPlanThreadStreamDialogueItem extends ThreadStreamDialogueBase {
-  readonly dialogueKind: "proposedPlan";
-  readonly role: "assistant";
-  readonly dialogueState: DialogueState;
-  readonly executionState?: never;
-}
-
-export type ThreadStreamDialogueItem =
-  | UserThreadStreamDialogueItem
-  | AssistantResponseThreadStreamDialogueItem
-  | ProposedPlanThreadStreamDialogueItem;
+export type ThreadStreamDialogueItem = UserThreadStreamDialogueItem | AssistantThreadStreamDialogueItem;
 
 export interface ThreadStreamFileReference {
   readonly name: string;

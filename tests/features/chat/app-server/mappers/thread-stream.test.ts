@@ -24,7 +24,6 @@ describe("turn item conversion preserves app-server semantics", () => {
       kind: "dialogue",
       role: "assistant",
       text: "Answer text",
-      copyText: "Answer text",
       dialogueState: "completed",
     };
     expect(threadStreamItemsFromTurn(completedTurn([item], { id: "t1" }))).toMatchObject([expected]);
@@ -134,7 +133,6 @@ describe("turn item conversion preserves app-server semantics", () => {
       kind: "dialogue",
       role: "assistant",
       text: "# Plan",
-      copyText: "# Plan",
       dialogueKind: "proposedPlan",
       dialogueState: "completed",
       turnId: "t1",

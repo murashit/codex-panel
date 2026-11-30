@@ -36,15 +36,10 @@ export function turnRuntimeFactFromNotification(
         ),
       };
     case "item/agentMessage/delta":
-      return {
-        type: "thread-stream.assistant-delta-appended",
-        itemId: notification.params.itemId,
-        turnId: notification.params.turnId,
-        delta: notification.params.delta,
-      };
     case "item/plan/delta":
       return {
-        type: "thread-stream.plan-delta-appended",
+        type: "thread-stream.dialogue-delta-appended",
+        dialogueKind: notification.method === "item/plan/delta" ? "proposedPlan" : "assistantResponse",
         itemId: notification.params.itemId,
         turnId: notification.params.turnId,
         delta: notification.params.delta,
