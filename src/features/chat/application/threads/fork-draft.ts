@@ -1,6 +1,4 @@
-import type { ReasoningEffort } from "../../../../domain/runtime/catalog";
-import type { RuntimeApprovalPolicy, RuntimeSandboxPolicy } from "../../../../domain/runtime/permissions";
-import type { ApprovalsReviewer, ServiceTier } from "../../../../domain/runtime/settings";
+import type { ThreadForkPosition, ThreadForkRuntimeOverrides } from "../../../../domain/threads/fork";
 import { type ActiveThreadRuntimeState, type ChatRuntimeState, initialChatRuntimeState } from "../../domain/runtime/state";
 import type { ForkDisplaySnapshot } from "./fork-display-snapshot";
 
@@ -34,26 +32,6 @@ export interface ForkDraftPreparation {
   readonly runtime: ChatRuntimeState;
   readonly draft: ForkDraft;
   readonly display: ForkDisplaySnapshot;
-}
-
-type ThreadForkPosition =
-  | { readonly kind: "through-turn"; readonly turnId: string }
-  | { readonly kind: "before-turn"; readonly turnId: string };
-
-export interface ThreadForkOptions {
-  readonly position?: ThreadForkPosition;
-  readonly deferGoalContinuation?: boolean;
-  readonly runtime?: ThreadForkRuntimeOverrides;
-}
-
-export interface ThreadForkRuntimeOverrides {
-  readonly model?: string;
-  readonly reasoningEffort?: ReasoningEffort | null;
-  readonly serviceTier?: ServiceTier | null;
-  readonly approvalPolicy?: RuntimeApprovalPolicy;
-  readonly approvalsReviewer?: ApprovalsReviewer;
-  readonly permissions?: string;
-  readonly sandboxPolicy?: RuntimeSandboxPolicy;
 }
 
 export function forkDraftRuntime({ active, pending }: ChatRuntimeState): ChatRuntimeState {

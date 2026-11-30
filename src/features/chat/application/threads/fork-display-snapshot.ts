@@ -1,11 +1,9 @@
+import type { ThreadForkPosition } from "../../../../domain/threads/fork";
 import type { ThreadStreamItem } from "../../domain/thread-stream/items";
 import type { ChatThreadStreamState } from "../state/thread-stream";
 import { threadStreamItems } from "../state/thread-stream";
 
-export type ForkDisplayBoundary =
-  | { readonly kind: "latest" }
-  | { readonly kind: "through-turn"; readonly turnId: string }
-  | { readonly kind: "before-turn"; readonly turnId: string };
+export type ForkDisplayBoundary = { readonly kind: "latest" } | ThreadForkPosition;
 
 export interface ForkDisplaySnapshot {
   readonly historyCursor?: string | null;

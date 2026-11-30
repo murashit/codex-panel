@@ -2,6 +2,7 @@ import { normalizeReasoningEffort } from "../../domain/runtime/catalog";
 import { type RuntimePermissionState, runtimePermissionStateOrDefault } from "../../domain/runtime/permissions";
 import type { ApprovalsReviewer, RuntimeServiceTierRequest, RuntimeSettingsPatch, ServiceTier } from "../../domain/runtime/settings";
 import { parseServiceTier } from "../../domain/runtime/settings";
+import type { ThreadForkOptions, ThreadForkRuntimeOverrides } from "../../domain/threads/fork";
 import type { ThreadGoal, ThreadGoalUpdate } from "../../domain/threads/goal";
 import type { Thread, ThreadActivationSnapshot, ThreadReadReceipt } from "../../domain/threads/model";
 import type { ThreadTranscript, TurnTranscriptSummary } from "../../domain/threads/transcript";
@@ -277,31 +278,11 @@ export async function readReferencedThreadTranscriptPage(
   };
 }
 
-type ThreadForkPosition =
-  | { readonly kind: "through-turn"; readonly turnId: string }
-  | { readonly kind: "before-turn"; readonly turnId: string };
-
-interface AppServerForkThreadOptions {
-  readonly position?: ThreadForkPosition;
-  readonly deferGoalContinuation?: boolean;
-  readonly runtime?: ForkRuntimeSettings;
-}
-
-export interface ForkRuntimeSettings {
-  readonly model?: string;
-  readonly reasoningEffort?: string | null;
-  readonly serviceTier?: ServiceTier | null;
-  readonly approvalPolicy?: RuntimePermissionState["approvalPolicy"];
-  readonly approvalsReviewer?: ApprovalsReviewer;
-  readonly permissions?: string;
-  readonly sandboxPolicy?: RuntimePermissionState["sandboxPolicy"];
-}
-
 export async function forkThread(
   client: AppServerRequestClient,
   threadId: string,
   cwd: string,
-  options: AppServerForkThreadOptions = {},
+  options: ThreadForkOptions = {},
 ): Promise<ThreadActivationSnapshot> {
   const position = options.position;
   const response = await client.request("thread/fork", {
@@ -317,7 +298,7 @@ export async function forkThread(
 }
 
 export function appServerForkRuntimeSettings(
-  runtime: ForkRuntimeSettings | undefined,
+  runtime: ThreadForkRuntimeOverrides | undefined,
 ): Pick<
   ClientRequestParams<"thread/fork">,
   "model" | "serviceTier" | "approvalPolicy" | "approvalsReviewer" | "permissions" | "sandbox" | "config"
@@ -327,7 +308,7 @@ export function appServerForkRuntimeSettings(
   return {
     ...(runtime?.model !== undefined ? { model: runtime.model } : {}),
     ...(runtime?.serviceTier !== undefined ? { serviceTier: runtime.serviceTier } : {}),
-    ...(runtime?.approvalPolicy !== undefined && runtime.approvalPolicy !== null ? { approvalPolicy: runtime.approvalPolicy } : {}),
+    ...(runtime?.approvalPolicy !== undefined ? { approvalPolicy: runtime.approvalPolicy } : {}),
     ...(runtime?.approvalsReviewer !== undefined ? { approvalsReviewer: runtime.approvalsReviewer } : {}),
     ...(permissions !== undefined ? { permissions } : {}),
     ...(sandbox !== undefined ? { sandbox } : {}),
