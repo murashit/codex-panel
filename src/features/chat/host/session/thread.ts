@@ -8,7 +8,7 @@ import { ThreadActivation } from "../../application/threads/activation";
 import { type ActiveThreadIdentitySync, createActiveThreadIdentitySync } from "../../application/threads/active-thread-identity-sync";
 import { type AutoTitleCoordinator, createAutoTitleCoordinator } from "../../application/threads/auto-title-coordinator";
 import type { ForkDisplaySnapshot } from "../../application/threads/fork-display-snapshot";
-import type { ForkDraftPreparation } from "../../application/threads/fork-draft";
+import { type ForkDraftPreparation, sideChatDraft } from "../../application/threads/fork-draft";
 import { createGoalCommands, type GoalCommands } from "../../application/threads/goal-commands";
 import { HistoryController } from "../../application/threads/history-controller";
 import { createThreadCommands, type ThreadCommands, type ThreadCommandsHost } from "../../application/threads/thread-commands";
@@ -80,6 +80,7 @@ interface SessionThreadCommandInput {
 interface SessionThreadCommandsResult {
   commands: ThreadCommands;
   toolbarPanelActions: ToolbarPanelActions;
+  openSideChat: (threadId: string, message?: string) => Promise<void>;
   navigation: ThreadNavigationCommands;
 }
 
@@ -219,7 +220,18 @@ export function createSessionThreadCommands(host: SessionThreadHost, input: Sess
       composerController.focusComposer();
     },
   });
-  return { commands, toolbarPanelActions, navigation };
+  return {
+    commands,
+    toolbarPanelActions,
+    navigation,
+    openSideChat(threadId, message) {
+      const source = environment.plugin.threadCatalog.activeThreadsSnapshot()?.find((thread) => thread.id === threadId);
+      return environment.plugin.workspace.openForkDraft(
+        sideChatDraft(threadId, source?.name ?? source?.preview ?? null, sessionActor.getSnapshot().context.runtime),
+        message,
+      );
+    },
+  };
 }
 
 function createSessionThreadLifecycle(

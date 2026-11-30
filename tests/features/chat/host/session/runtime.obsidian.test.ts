@@ -66,6 +66,35 @@ describe("chat panel session runtime", () => {
     document.body.replaceChildren();
   });
 
+  it("opens the same side-chat draft from the toolbar and /btw, forwarding the command's initial prompt", async () => {
+    const origin = threadFixture({ id: "origin", name: "Original title" });
+    const openForkDraft = vi.fn<ChatPanelEnvironment["plugin"]["workspace"]["openForkDraft"]>().mockResolvedValue(undefined);
+    const client = { request: vi.fn().mockResolvedValue({}) } as unknown as AppServerClient;
+    const { runtime, sessionActor } = sessionRuntimeFixture({
+      environment: {
+        plugin: {
+          appServerConnection: contextConnectionHarness({ currentClient: () => client }).connection,
+          workspace: { openForkDraft },
+          threadCatalog: { activeThreadsSnapshot: () => [origin] },
+        },
+      },
+    });
+    await runtime.connection.coordinator.ensureConnected();
+    sessionActor.send(resumedThreadFixture(origin));
+    runtime.shell.parts.toolbar.actions.chat.startSideChat();
+    runtime.composer.input.setDraft("/btw Compare the options");
+    await runtime.turn.submissionCommands.composerSubmit.submit();
+
+    const expected = expect.objectContaining({
+      draft: { kind: "side-chat", sourceThreadId: "origin", sourceThreadTitle: "Original title" },
+    });
+    expect(openForkDraft.mock.calls).toEqual([
+      [expected, undefined],
+      [expected, "Compare the options"],
+    ]);
+    await runtime.dispose(vi.fn());
+  });
+
   it("resolves chat wikilinks independently of the active note", async () => {
     const workspace = chatWorkspaceFixture();
     workspace.getActiveFile = vi.fn(() => ({ path: "topics/Source.md" })) as never;
