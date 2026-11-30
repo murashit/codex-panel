@@ -120,10 +120,10 @@ export function forkDraft({ context: { panel: details } }: ChatSessionSnapshot) 
   return "draft" in details ? details.draft : null;
 }
 export function newConversationEphemeral(state: ChatSessionSnapshot) {
-  const { panel: details } = state.context;
-  return (
-    state.matches("empty") && (("ephemeral" in details ? details.ephemeral : undefined) ?? state.context.newConversationEphemeralDefault)
-  );
+  return state.matches("empty") && emptyPanelEphemeral(state.context);
+}
+export function emptyPanelEphemeral({ panel, newConversationEphemeralDefault }: SessionContext) {
+  return ("ephemeral" in panel ? panel.ephemeral : undefined) ?? newConversationEphemeralDefault;
 }
 export function isSideChatLifetime(
   lifetime: ActiveThreadLifetime | null | undefined,

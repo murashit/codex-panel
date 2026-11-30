@@ -244,7 +244,6 @@ export function activePanelOperationForSlashCommand(command: SlashCommandName, a
     case "plan":
       return "thread-settings";
     case "permissions":
-      return args ? "permission-settings" : null;
     case "model":
     case "reasoning":
       return args ? "thread-settings" : null;

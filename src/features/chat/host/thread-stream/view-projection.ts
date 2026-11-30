@@ -7,9 +7,13 @@ import {
   threadStreamItems,
   threadStreamRollbackCandidateFromItems,
 } from "../../application/state/thread-stream";
-import { implementPlanTarget } from "../../application/submission/plan-implementation";
-import { collaborationModeIntentValue } from "../../domain/runtime/intent";
-import { type ForkCandidate, forkCandidatesFromItems, type PlanImplementationTarget } from "../../domain/thread-stream/conversation";
+import { canImplementPlan } from "../../application/submission/plan-implementation";
+import {
+  type ForkCandidate,
+  forkCandidatesFromItems,
+  latestImplementablePlanTargetFromItems,
+  type PlanImplementationTarget,
+} from "../../domain/thread-stream/conversation";
 import type { ThreadStreamItem } from "../../domain/thread-stream/items";
 import type { ActiveSubagentActivity } from "../../ui/thread-stream/agent-run-summary";
 import { layoutViewBlocks, threadStreamViewBlocks } from "../../ui/thread-stream/blocks";
@@ -119,13 +123,7 @@ export function projectThreadStreamBlocks(
   const { turnBusy } = model;
   const rollbackCandidate = !turnBusy && model.rollbackAllowed ? threadStreamRollbackCandidateFromItems(canonicalItems) : null;
   const forkCandidates = !turnBusy && model.forkAllowed ? forkCandidatesFromItems(canonicalItems) : [];
-  const planTarget = implementPlanTarget({
-    hasConversation: model.activeThreadId !== null || model.forkSourceThreadId !== null,
-    modeAllowed: model.planImplementationAllowed,
-    turnBusy,
-    collaborationMode: model.runtimeCollaborationMode,
-    threadStream: stream,
-  });
+  const planTarget = model.planImplementationAllowed ? latestImplementablePlanTargetFromItems(canonicalItems) : null;
   const textActionTargetsByItemId = textActionTargetsForThreadStreamItems(rollbackCandidate, forkCandidates, planTarget);
   const pendingRequests =
     items.length === 0 && !history?.length
@@ -203,7 +201,6 @@ export function selectChatPanelThreadStream(state: ChatSessionSnapshot) {
   const activeThread = activeThreadState(state);
   return {
     activeThreadId: activeThread?.id ?? null,
-    forkSourceThreadId: forkDraft(state)?.sourceThreadId ?? null,
     mcpRegistrationThreadId:
       state.context.connection.phase.kind === "connected" &&
       state.context.requests.pendingMcpElicitations.some((item) => item.params.environmentId !== null)
@@ -211,13 +208,9 @@ export function selectChatPanelThreadStream(state: ChatSessionSnapshot) {
         : null,
     forkAllowed: activePanelOperationDecision(state, "fork").kind === "allowed",
     rollbackAllowed: activePanelOperationDecision(state, "rollback").kind === "allowed",
-    planImplementationAllowed: activePanelOperationDecision(state, "implement-plan").kind === "allowed",
+    planImplementationAllowed: canImplementPlan(state),
     turnBusy: state.hasTag("turn-busy"),
     activeTurn: state.context.activeTurn,
-    runtimeCollaborationMode: collaborationModeIntentValue(
-      state.context.runtime.pending.collaborationMode,
-      state.context.runtime.active.collaborationMode,
-    ),
     threadStream: state.context.threadStream,
     pendingSubmission: state.context.pendingSubmission,
     requests: state.context.requests,
