@@ -287,6 +287,13 @@ describe("ChatInboundHandler", () => {
       const handler = handlerForState(activeRunningState());
       handler.handleNotification(itemStarted({ type: "reasoning", id: "r1", summary: ["thinking"], content: [] }));
 
+      const reasoning = sessionStreamItems(handler.currentState()).find((item) => item.id === "r1");
+      handler.handleNotification({
+        method: "item/plan/delta",
+        params: { threadId: "thread-active", turnId: "turn-active", itemId: "p1", delta: "plan" },
+      });
+      expect(sessionStreamItems(handler.currentState()).find((item) => item.id === "r1")).toEqual(reasoning);
+
       handler.handleNotification({
         method: "item/agentMessage/delta",
         params: { threadId: "thread-active", turnId: "turn-active", itemId: "a1", delta: "answer" },

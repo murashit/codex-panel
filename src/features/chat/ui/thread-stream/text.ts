@@ -1,5 +1,5 @@
 import { definedPatch } from "../../../../domain/objects/optional-properties";
-import { normalizeProposedPlanMarkdown } from "../../domain/thread-stream/format/proposed-plan";
+import { dialogueDisplayText } from "../../domain/thread-stream/format/proposed-plan";
 import type { ThreadStreamItem, ThreadStreamNoticeSection, ThreadStreamUserInputQuestionResult } from "../../domain/thread-stream/items";
 import type { ThreadStreamItemAnnotations } from "./layout";
 import {
@@ -21,10 +21,7 @@ export function threadStreamTextView(
   options: { activeTurnId: string | null; actionTargets?: ThreadStreamTextActionTargets },
 ): ThreadStreamTextView {
   const renderMode = textRenderMode(item);
-  const body =
-    item.kind === "dialogue" && item.dialogueKind === "proposedPlan" && item.dialogueState === "streaming"
-      ? normalizeProposedPlanMarkdown(item.text)
-      : item.text;
+  const body = item.kind === "dialogue" ? dialogueDisplayText(item) : item.text;
   return {
     id: item.id,
     roleLabel: roleLabelForTextItem(item),
@@ -33,7 +30,7 @@ export function threadStreamTextView(
     contentKey: `${item.id}\u001f${renderMode}`,
     renderMode,
     collapsible: item.kind === "dialogue" && item.role === "user",
-    ...definedPatch("copyText", copyTextForTextItem(item, options.activeTurnId)),
+    ...definedPatch("copyText", copyTextForTextItem(item, body, options.activeTurnId)),
     actionTargets: options.actionTargets ?? {},
     metadata: textMetadataView(item, annotations),
   };
@@ -52,12 +49,10 @@ function roleLabelForTextItem(item: TextItem): string {
   return "System";
 }
 
-function copyTextForTextItem(item: TextItem, activeTurnId: string | null): string | undefined {
-  if (item.kind !== "dialogue" || item.copyText === undefined) return undefined;
-  if (activeTurnId && item.role === "assistant" && item.turnId === activeTurnId) return undefined;
-  return item.dialogueKind === "proposedPlan" && item.dialogueState === "streaming"
-    ? normalizeProposedPlanMarkdown(item.copyText)
-    : item.copyText;
+function copyTextForTextItem(item: TextItem, body: string, activeTurnId: string | null): string | undefined {
+  if (item.kind !== "dialogue") return undefined;
+  if (item.role === "user") return item.copyText;
+  return activeTurnId && item.turnId === activeTurnId ? undefined : body;
 }
 
 function textMetadataView(item: TextItem, annotations?: ThreadStreamItemAnnotations): ThreadStreamTextMetadataView {

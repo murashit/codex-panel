@@ -1,46 +1,33 @@
-import { RUNNING_EXECUTION_STATE, type ThreadStreamItem, type ThreadStreamItemKind } from "./items";
+import { type AssistantThreadStreamDialogueItem, RUNNING_EXECUTION_STATE, type ThreadStreamItem, type ThreadStreamItemKind } from "./items";
 
-export function appendAssistantStreamingDelta(
-  current: ThreadStreamItem | null,
-  itemId: string,
-  turnId: string,
-  delta: string,
-): ThreadStreamItem {
-  const matching = matchingSourceItem(current, itemId);
-  if (matching) {
-    if (matching.kind !== "dialogue" || matching.dialogueKind !== "assistantResponse") return matching;
-    const text = `${matching.text}${delta}`;
-    return {
-      ...matching,
-      text,
-      copyText: text,
-      turnId: matching.turnId ?? turnId,
-      dialogueState: "streaming",
-    };
-  }
-  return streamedAssistantDialogueItem(itemId, turnId, delta, "assistantResponse");
+export interface DialogueDelta {
+  readonly dialogueKind: AssistantThreadStreamDialogueItem["dialogueKind"];
+  readonly itemId: string;
+  readonly turnId: string;
+  readonly delta: string;
 }
 
-export function appendPlanStreamingDelta(
+export function appendDialogueDelta(
   current: ThreadStreamItem | null,
-  itemId: string,
-  turnId: string,
-  delta: string,
+  { dialogueKind, itemId, turnId, delta }: DialogueDelta,
 ): ThreadStreamItem {
   const matching = matchingSourceItem(current, itemId);
   if (matching) {
     if (matching.kind !== "dialogue" || matching.role !== "assistant") return matching;
-    const text = `${matching.text}${delta}`;
-    return {
-      ...matching,
-      dialogueKind: "proposedPlan",
-      text,
-      copyText: text,
-      turnId: matching.turnId ?? turnId,
-      dialogueState: "streaming",
-    };
+    if (matching.dialogueKind === "proposedPlan" && dialogueKind === "assistantResponse") return matching;
+    return { ...matching, dialogueKind, text: matching.text + delta, turnId: matching.turnId ?? turnId, dialogueState: "streaming" };
   }
-  return streamedAssistantDialogueItem(itemId, turnId, delta, "proposedPlan");
+  return {
+    id: itemId,
+    kind: "dialogue",
+    role: "assistant",
+    dialogueKind,
+    text: delta,
+    turnId,
+    sourceItemId: itemId,
+    provenance: { source: "appServer", channel: "notification", event: "streamingDelta", sourceItemId: itemId },
+    dialogueState: "streaming",
+  };
 }
 
 export function appendTextStreamingDelta(
@@ -80,26 +67,6 @@ export function appendToolOutputStreamingDelta(
 function matchingSourceItem(current: ThreadStreamItem | null, itemId: string): ThreadStreamItem | null {
   if (!current) return null;
   return current.id === itemId || current.sourceItemId === itemId ? current : null;
-}
-
-function streamedAssistantDialogueItem(
-  itemId: string,
-  turnId: string,
-  text: string,
-  dialogueKind: "assistantResponse" | "proposedPlan",
-): ThreadStreamItem {
-  return {
-    id: itemId,
-    kind: "dialogue",
-    dialogueKind,
-    role: "assistant",
-    text,
-    copyText: text,
-    turnId,
-    sourceItemId: itemId,
-    provenance: { source: "appServer", channel: "notification", event: "streamingDelta", sourceItemId: itemId },
-    dialogueState: "streaming",
-  };
 }
 
 export const STREAMED_COMMAND_RUNNING_TEXT = "Command running";

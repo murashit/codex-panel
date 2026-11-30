@@ -8,6 +8,7 @@ import {
 } from "../../../../../src/features/chat/application/state/thread-stream";
 import type { ThreadStreamItem, UserThreadStreamDialogueItem } from "../../../../../src/features/chat/domain/thread-stream/items";
 import { assistantDialogueFixture, userDialogueFixture } from "../../support/dialogue";
+import { assistantDelta } from "../../support/thread-stream";
 
 describe("thread stream state", () => {
   it("updates turn diffs and deduplicates reported logs", () => {
@@ -27,12 +28,7 @@ describe("thread stream state", () => {
   it("appends assistant deltas after stable history", () => {
     const history = dialogueItem("history");
     const running = activeView("turn", [], [history]);
-    const next = reduceThreadStreamSlice(running, {
-      type: "thread-stream.assistant-delta-appended",
-      itemId: "assistant",
-      turnId: "turn",
-      delta: "hello",
-    });
+    const next = reduceThreadStreamSlice(running, assistantDelta({ itemId: "assistant", turnId: "turn", delta: "hello" }));
 
     expect(threadStreamItems(next)).toEqual([history, expect.objectContaining({ id: "assistant", text: "hello", turnId: "turn" })]);
   });
@@ -46,12 +42,7 @@ describe("thread stream state", () => {
       contextAttachments: [{ label: "Pending context" }],
     }) satisfies Extract<ThreadStreamItem, { dialogueKind: "user" }>;
     state = reduceThreadStreamSlice(state, { type: "thread-stream.pending-steer-added", item: pending });
-    state = reduceThreadStreamSlice(state, {
-      type: "thread-stream.assistant-delta-appended",
-      itemId: "assistant",
-      turnId: "turn",
-      delta: "working",
-    });
+    state = reduceThreadStreamSlice(state, assistantDelta({ itemId: "assistant", turnId: "turn", delta: "working" }));
 
     expect(threadStreamItems(state).map((item) => item.id)).toEqual(["prompt", "assistant"]);
     expect(state.pendingSteers).toEqual([pending]);
@@ -209,18 +200,8 @@ describe("thread stream state", () => {
 
   it("ignores deltas from a different active turn", () => {
     let state = activeView("turn-active", []);
-    state = reduceThreadStreamSlice(state, {
-      type: "thread-stream.assistant-delta-appended",
-      itemId: "assistant",
-      turnId: "turn-active",
-      delta: "active",
-    });
-    const next = reduceThreadStreamSlice(state, {
-      type: "thread-stream.assistant-delta-appended",
-      itemId: "stale",
-      turnId: "turn-stale",
-      delta: "stale",
-    });
+    state = reduceThreadStreamSlice(state, assistantDelta({ itemId: "assistant", turnId: "turn-active", delta: "active" }));
+    const next = reduceThreadStreamSlice(state, assistantDelta({ itemId: "stale", turnId: "turn-stale", delta: "stale" }));
 
     expect(threadStreamItems(next)).toEqual([expect.objectContaining({ id: "assistant", text: "active" })]);
   });

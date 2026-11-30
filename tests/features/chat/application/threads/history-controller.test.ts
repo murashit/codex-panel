@@ -8,16 +8,16 @@ import type { ThreadStreamItem } from "../../../../../src/features/chat/domain/t
 import { deferred, eventOrders } from "../../../../support/async";
 import { panelThreadFixture } from "../../../../support/panel-thread";
 import { resumedThreadFixture } from "../../support/activation-event";
-import { userDialogueFixture } from "../../support/dialogue";
+import { assistantDialogueFixture, userDialogueFixture } from "../../support/dialogue";
 import { sessionFixture } from "../../support/state";
-import { historyPage, sessionStreamItems, taskProgressFixture as taskProgress } from "../../support/thread-stream";
+import { assistantDelta, historyPage, sessionStreamItems, taskProgressFixture as taskProgress } from "../../support/thread-stream";
 
 describe("HistoryController", () => {
   it.each(["loadLatest", "loadOlder"] as const)("keeps a completed live turn when %s returns an older snapshot", async (method) => {
     const pending = deferred<ThreadHistoryPage>();
     const { loader, sessionActor } = historyFixture(() => pending.promise, { historyCursor: "cursor" });
     sessionActor.send({ type: "turn.started", threadId: "thread", turnId: "running" });
-    sessionActor.send({ type: "thread-stream.assistant-delta-appended", itemId: "answer", turnId: "running", delta: "Hello" });
+    sessionActor.send(assistantDelta({ itemId: "answer", turnId: "running", delta: "Hello" }));
     const loading = loader[method]();
     sessionActor.send({
       type: "turn.completed",
@@ -203,7 +203,7 @@ describe("HistoryController", () => {
     const { loader, sessionActor } = historyFixture(() => pending.promise, { historyCursor: "cursor" });
     const loading = loader[method]();
     sessionActor.send({ type: "turn.started", threadId: "thread", turnId: "running" });
-    sessionActor.send({ type: "thread-stream.assistant-delta-appended", itemId: "answer", turnId: "running", delta: "Hello" });
+    sessionActor.send(assistantDelta({ itemId: "answer", turnId: "running", delta: "Hello" }));
     const steer = userDialogueFixture("steer", "Clarify", { clientId: "steer", turnId: "running" });
     sessionActor.send({ type: "thread-stream.pending-steer-added", item: steer });
 
@@ -216,7 +216,7 @@ describe("HistoryController", () => {
     pending.resolve(historyPage({ "older-turn": [message("older", "Earlier answer")], running: [canonicalUser] }));
     await loading;
     expect(sessionActor.getSnapshot().context.threadStream.pendingSteers).toEqual([steer]);
-    sessionActor.send({ type: "thread-stream.assistant-delta-appended", itemId: "answer", turnId: "running", delta: " world" });
+    sessionActor.send(assistantDelta({ itemId: "answer", turnId: "running", delta: " world" }));
     const observed = projectTurnRuntimeFact(sessionActor.getSnapshot(), {
       type: "thread-stream.user-message-observed",
       item: { ...steer, id: "server-steer" },
@@ -268,11 +268,11 @@ describe("HistoryController", () => {
     sessionActor.send({ type: "turn.started", threadId: "thread", turnId: "running" });
     sessionActor.send({ type: "thread-stream.item-upserted", item: followUp });
     sessionActor.send({ type: "thread-stream.item-upserted", item: progress });
-    sessionActor.send({ type: "thread-stream.assistant-delta-appended", itemId: "answer", turnId: "running", delta: "Hello" });
+    sessionActor.send(assistantDelta({ itemId: "answer", turnId: "running", delta: "Hello" }));
 
     pending.resolve(historyPage({ running: [prompt, followUp, message("answer", "Stale answer")] }));
     await loading;
-    sessionActor.send({ type: "thread-stream.assistant-delta-appended", itemId: "answer", turnId: "running", delta: " world" });
+    sessionActor.send(assistantDelta({ itemId: "answer", turnId: "running", delta: " world" }));
 
     expect(sessionStreamItems(sessionActor.getSnapshot())).toEqual([
       prompt,
@@ -337,15 +337,7 @@ function historyFixture(
 }
 
 function message(id: string, text: string, turnId = "turn"): ThreadStreamItem {
-  return {
-    id,
-    kind: "dialogue" as const,
-    role: "assistant" as const,
-    text,
-    dialogueKind: "assistantResponse" as const,
-    dialogueState: "completed" as const,
-    turnId,
-  };
+  return assistantDialogueFixture(id, text, { turnId });
 }
 
 function userMessage(id: string, text: string, turnId: string, clientId: string, inherited = false): ThreadStreamItem {
@@ -379,7 +371,7 @@ function applyForkDraft(sessionActor: ReturnType<typeof createChatSessionActor>,
 
 function completeLiveTurn(sessionActor: ReturnType<typeof createChatSessionActor>): void {
   sessionActor.send({ type: "turn.started", threadId: "thread", turnId: "running" });
-  sessionActor.send({ type: "thread-stream.assistant-delta-appended", itemId: "answer", turnId: "running", delta: "Hello" });
+  sessionActor.send(assistantDelta({ itemId: "answer", turnId: "running", delta: "Hello" }));
   sessionActor.send({
     type: "turn.completed",
     turnId: "running",

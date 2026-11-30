@@ -78,8 +78,7 @@ function staleThreadStreamAction(
 ): boolean {
   const running = activeTurn.turnId;
   switch (action.type) {
-    case "thread-stream.assistant-delta-appended":
-    case "thread-stream.plan-delta-appended":
+    case "thread-stream.dialogue-delta-appended":
     case "thread-stream.item-text-appended":
     case "thread-stream.tool-output-appended":
     case "thread-stream.item-output-appended":

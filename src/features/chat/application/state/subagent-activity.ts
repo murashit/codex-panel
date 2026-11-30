@@ -5,12 +5,7 @@ import {
   UNKNOWN_AGENT_COORDINATION_LIFECYCLE,
 } from "../../domain/thread-stream/agent-coordination";
 import type { ThreadStreamItem } from "../../domain/thread-stream/items";
-import {
-  appendAssistantStreamingDelta,
-  appendPlanStreamingDelta,
-  appendTextStreamingDelta,
-  appendToolOutputStreamingDelta,
-} from "../../domain/thread-stream/streaming-items";
+import { appendDialogueDelta, appendTextStreamingDelta, appendToolOutputStreamingDelta } from "../../domain/thread-stream/streaming-items";
 import { mergeThreadStreamItem } from "../../domain/thread-stream/updates";
 import type { TurnRuntimeFact } from "../turns/runtime-facts";
 
@@ -75,18 +70,11 @@ function reduceChildRuntimeFact(state: ChatSubagentActivityState, threadId: stri
     case "autoReviewUpdated":
     case "reviewWarning":
       return observeItem(state, threadId, fact.item, true);
-    case "thread-stream.assistant-delta-appended":
+    case "thread-stream.dialogue-delta-appended":
       return updateCurrentTurnEntry(state, threadId, fact.turnId, (entry) => ({
         ...entry,
         childTurnId: fact.turnId,
-        latestItem: appendAssistantStreamingDelta(entry.latestItem, fact.itemId, fact.turnId, fact.delta),
-        statusPreview: null,
-      }));
-    case "thread-stream.plan-delta-appended":
-      return updateCurrentTurnEntry(state, threadId, fact.turnId, (entry) => ({
-        ...entry,
-        childTurnId: fact.turnId,
-        latestItem: appendPlanStreamingDelta(entry.latestItem, fact.itemId, fact.turnId, fact.delta),
+        latestItem: appendDialogueDelta(entry.latestItem, fact),
         statusPreview: null,
       }));
     case "thread-stream.item-text-appended":

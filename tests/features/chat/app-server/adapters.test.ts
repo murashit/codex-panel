@@ -359,11 +359,11 @@ describe("chat app-server adapters", () => {
         id: "old",
         items: [
           { kind: "dialogue", role: "user", text: "prompt", copyText: "prompt" },
-          { kind: "dialogue", role: "assistant", text: "answer", copyText: "answer" },
+          { kind: "dialogue", role: "assistant", text: "answer" },
         ],
       },
       { id: "no-display-items", items: [] },
-      { id: "new", items: [{ kind: "dialogue", role: "assistant", text: "latest", copyText: "latest" }] },
+      { id: "new", items: [{ kind: "dialogue", role: "assistant", text: "latest" }] },
     ]);
   });
 

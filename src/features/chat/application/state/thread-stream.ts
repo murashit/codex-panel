@@ -1,10 +1,9 @@
 import { threadStreamUserRoles } from "../../domain/thread-stream/conversation";
 import { reconcileHistoryItems, type ThreadHistoryPage } from "../../domain/thread-stream/history";
-import type { ThreadStreamDialogueItem, ThreadStreamItem, UserThreadStreamDialogueItem } from "../../domain/thread-stream/items";
+import type { ThreadStreamItem, UserThreadStreamDialogueItem } from "../../domain/thread-stream/items";
 import { matchesOptimisticUserDialogue } from "../../domain/thread-stream/local-dialogue-ids";
 import {
-  appendAssistantStreamingDelta,
-  appendPlanStreamingDelta,
+  appendDialogueDelta,
   appendTextStreamingDelta,
   appendToolOutputStreamingDelta,
   streamedItemOutputThreadStreamItem,
@@ -161,16 +160,10 @@ export function reduceThreadStreamSlice(state: ChatThreadStreamState, action: Th
       return observeUserMessage(state, action.item);
     case "thread-stream.reasoning-completed":
       return completeReasoningInThreadStream(state, action.turnId);
-    case "thread-stream.assistant-delta-appended": {
-      const current = completeReasoningInThreadStream(state, action.turnId);
-      return updateStreamItemBySourceId(current, action.turnId, action.itemId, (item) =>
-        appendAssistantStreamingDelta(item, action.itemId, action.turnId, action.delta),
-      );
+    case "thread-stream.dialogue-delta-appended": {
+      const current = action.dialogueKind === "assistantResponse" ? completeReasoningInThreadStream(state, action.turnId) : state;
+      return updateStreamItemBySourceId(current, action.turnId, action.itemId, (item) => appendDialogueDelta(item, action));
     }
-    case "thread-stream.plan-delta-appended":
-      return updateStreamItemBySourceId(state, action.turnId, action.itemId, (item) =>
-        appendPlanStreamingDelta(item, action.itemId, action.turnId, action.delta),
-      );
     case "thread-stream.item-text-appended":
       return updateStreamItemBySourceId(state, action.turnId, action.itemId, (item) =>
         appendTextStreamingDelta(item, action.itemId, action.turnId, action.label, action.delta, action.kind),
@@ -374,8 +367,8 @@ function latestTurnId(items: readonly ThreadStreamItem[]): string | null {
   return null;
 }
 
-function turnInitiatorDialogueForTurn(items: readonly ThreadStreamItem[], turnId: string): ThreadStreamDialogueItem | null {
+function turnInitiatorDialogueForTurn(items: readonly ThreadStreamItem[], turnId: string): UserThreadStreamDialogueItem | null {
   const roles = threadStreamUserRoles(items);
   const item = items.find((item, index) => item.turnId === turnId && roles[index] === "initiator");
-  return item?.kind === "dialogue" ? item : null;
+  return item?.kind === "dialogue" && item.role === "user" ? item : null;
 }

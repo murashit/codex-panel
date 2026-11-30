@@ -17,7 +17,7 @@ import { resumedThreadFixture } from "../../support/activation-event";
 import { assistantDialogueFixture, userDialogueFixture } from "../../support/dialogue";
 import { reservedRuntimeSettings } from "../../support/settings";
 import { sessionFixture, transitionSession, withSessionPatch } from "../../support/state";
-import { sessionStreamItems, withStableItems } from "../../support/thread-stream";
+import { assistantDelta, sessionStreamItems, withStableItems } from "../../support/thread-stream";
 
 describe("transitionSession", () => {
   it("preserves fork details across operation changes and unrelated edits", () => {
@@ -522,12 +522,7 @@ describe("transitionSession", () => {
     state = transitionSession(state, first === "notification" ? notification : response);
     const stableItemsAtStart = state.context.threadStream.stableItems;
     state = transitionSession(state, { type: "thread-stream.system-item-added", item: notice });
-    state = transitionSession(state, {
-      type: "thread-stream.assistant-delta-appended",
-      itemId: "assistant",
-      turnId: "turn",
-      delta: "working",
-    });
+    state = transitionSession(state, assistantDelta({ itemId: "assistant", turnId: "turn", delta: "working" }));
     const request = Symbol();
     state = transitionSession(state, { type: "history.started", request, older: false });
     const page: ChatSessionEvent = {
