@@ -1,18 +1,18 @@
 // @vitest-environment jsdom
 
 import { describe, expect, it, onTestFinished, vi } from "vitest";
-import type { Thread } from "../../../src/domain/threads/model";
 import { openThreadPicker } from "../../../src/features/thread-picker/modal.obsidian";
+import type { Thread as AppServerThread } from "../../../src/generated/app-server/v2/Thread";
 import { notices } from "../../mocks/obsidian";
 import { deferred, waitForAsyncWork } from "../../support/async";
 import { popoutWindow } from "../../support/dom";
 import { panelThreadFixture as thread } from "../../support/panel-thread";
-import { threadCatalogFixture } from "../../support/thread-catalog";
+import { type ThreadListReader, threadCatalogFixture, threadListRecord } from "../../support/thread-catalog";
 
-const recent = thread({ id: "recent", name: "Target" });
-const older = thread({ id: "older", name: "Older target" });
+const recent = threadListRecord({ id: "recent", name: "Target" });
+const older = threadListRecord({ id: "older", name: "Older target" });
 
-function picker(read = async (): Promise<readonly Thread[]> => [recent]) {
+function picker(read: ThreadListReader = async () => [recent]) {
   const { catalog } = threadCatalogFixture(read);
   const onClosed = vi.fn();
   const openThreadInCurrentView = vi.fn(async (_id: string) => undefined);
@@ -38,12 +38,12 @@ function picker(read = async (): Promise<readonly Thread[]> => [recent]) {
 describe("Open thread picker", () => {
   it("uses recent pin order and searches older rows by title", async () => {
     const read = vi
-      .fn()
+      .fn<ThreadListReader>()
       .mockResolvedValueOnce([recent, older])
-      .mockResolvedValue([recent, older, thread({ id: "oldest", name: "Another target" })]);
+      .mockResolvedValue([recent, older, threadListRecord({ id: "oldest", name: "Another target" })]);
     const { catalog, type, shows } = picker(read);
     await shows(["recent", "older"]);
-    catalog.facts.apply({ type: "thread-upserted", thread: recent });
+    catalog.facts.apply({ type: "thread-upserted", thread: thread({ id: recent.id, name: recent.name }) });
     catalog.facts.apply({ type: "thread-pinned", threadId: older.id, isPinned: true });
     await shows(["older", "recent"]);
     expect(read).toHaveBeenCalledOnce();
@@ -55,7 +55,11 @@ describe("Open thread picker", () => {
   });
 
   it("shows a failed search in the picker and retries on the next input", async () => {
-    const read = vi.fn().mockResolvedValueOnce([recent]).mockRejectedValueOnce(new Error("Search unavailable")).mockResolvedValue([older]);
+    const read = vi
+      .fn<ThreadListReader>()
+      .mockResolvedValueOnce([recent])
+      .mockRejectedValueOnce(new Error("Search unavailable"))
+      .mockResolvedValue([older]);
     const { modal, type, shows } = picker(read);
     await shows(["recent"]);
     type("target");
@@ -66,8 +70,8 @@ describe("Open thread picker", () => {
   });
 
   it.each(["clear", "close"])("keeps a pending scan from updating the display after %s", async (action) => {
-    const scan = deferred<readonly Thread[]>();
-    const read = vi.fn().mockResolvedValueOnce([recent]).mockReturnValueOnce(scan.promise);
+    const scan = deferred<readonly AppServerThread[]>();
+    const read = vi.fn<ThreadListReader>().mockResolvedValueOnce([recent]).mockReturnValueOnce(scan.promise);
     const { modal, type, display, shows } = picker(read);
     await shows(["recent"]);
     type("older");
@@ -88,7 +92,7 @@ describe("Open thread picker", () => {
     type(query);
     await shows(["recent"]);
     const replacement = catalog.beginReplacement(recent.id, "create");
-    replacement.attach(older);
+    replacement.attach(thread({ id: older.id, name: older.name }));
     rows = [older];
     replacement.finish(true);
     await waitForAsyncWork(() => expect(display).toHaveBeenLastCalledWith(["older"]));
@@ -99,8 +103,8 @@ describe("Open thread picker", () => {
     await shows(["recent"]);
     const viewWindow = target === "popout" ? popoutWindow() : window;
     const Key = (viewWindow as Window & { KeyboardEvent: typeof KeyboardEvent }).KeyboardEvent;
-    modal.onChooseSuggestion(recent, new MouseEvent("click", { ctrlKey: true }));
-    modal.onChooseSuggestion(recent, new Key("keydown", { key: "Enter" }));
+    modal.onChooseSuggestion(thread({ id: recent.id }), new MouseEvent("click", { ctrlKey: true }));
+    modal.onChooseSuggestion(thread({ id: recent.id }), new Key("keydown", { key: "Enter" }));
     modal.inputEl.dispatchEvent(new Key("keydown", { key: "Enter", ctrlKey: true }));
     modal.inputEl.dispatchEvent(new Key("keydown", { key: "Enter", metaKey: true }));
     expect(openThreadInCurrentView.mock.calls).toEqual([["recent"], ["recent"]]);
@@ -134,7 +138,7 @@ describe("Open thread picker", () => {
   });
 
   it("stays closed when an initial load completes after dismissal", async () => {
-    const pending = deferred<readonly Thread[]>();
+    const pending = deferred<readonly AppServerThread[]>();
     const { modal, display, onClosed } = picker(() => pending.promise);
     modal.close();
     pending.resolve([recent]);

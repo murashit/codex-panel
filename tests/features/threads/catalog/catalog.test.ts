@@ -1,14 +1,14 @@
 import { describe, expect, it, vi } from "vitest";
 import { eventOrders } from "../../../support/async";
 import { panelThreadFixture as thread } from "../../../support/panel-thread";
-import { threadCatalogFixture } from "../../../support/thread-catalog";
+import { threadCatalogFixture, threadListRecord } from "../../../support/thread-catalog";
 
 describe("thread replacement publication", () => {
   it("publishes a replacement across active, archived, and search inventories while unrelated rows stay current", async () => {
-    const source = thread({ id: "source", updatedAt: 5 });
-    const replacement = thread({ id: "replacement", preview: "Resumed fork", updatedAt: 6 });
-    const other = thread({ id: "other" });
-    let active = [source];
+    const source = thread({ recencyAt: null, id: "source", updatedAt: 5 });
+    const replacement = thread({ recencyAt: null, id: "replacement", preview: "Resumed fork", updatedAt: 6 });
+    const other = thread({ recencyAt: null, id: "other" });
+    let active = [threadListRecord({ id: source.id, updatedAt: source.updatedAt })];
     let archived: typeof active = [];
     const { catalog } = threadCatalogFixture(async (includeArchived) => (includeArchived ? archived : active));
     await Promise.all([catalog.fetchActiveThreads(), catalog.refreshArchivedThreads()]);
@@ -21,8 +21,11 @@ describe("thread replacement publication", () => {
       const visible = rows.map(({ id }) => id).filter((id) => id === source.id || id === replacement.id);
       frames.push({ visible, selected: catalog.visibleThreadId(rows, replacement.id) });
     });
-    active = [replacement, other];
-    archived = [{ ...source, archived: true }];
+    active = [
+      threadListRecord({ id: replacement.id, preview: replacement.preview, updatedAt: replacement.updatedAt }),
+      threadListRecord({ id: other.id }),
+    ];
+    archived = [threadListRecord({ id: source.id, updatedAt: source.updatedAt })];
     const search = catalog.watchActiveThreadSearch(vi.fn());
     await Promise.all([catalog.refreshActiveThreads(), catalog.refreshArchivedThreads()]);
 
@@ -34,7 +37,7 @@ describe("thread replacement publication", () => {
     publication.finish(true);
     catalog.facts.apply({ type: "thread-archived", threadId: source.id });
     expect(catalog.activeThreadsSnapshot()).toEqual([replacement, other]);
-    expect(catalog.archivedThreadsSnapshot()).toEqual(archived);
+    expect(catalog.archivedThreadsSnapshot()).toEqual([{ ...source, archived: true }]);
     expect(new Set(await catalog.fetchActiveThreadSearch())).toEqual(new Set([replacement, other]));
     expect(frames.at(-1)?.selected).toBe(replacement.id);
     for (const { visible, selected } of frames) expect(visible).toEqual([selected]);
@@ -43,15 +46,15 @@ describe("thread replacement publication", () => {
   });
 
   it("publishes an archive accepted on retry before its notification arrives", async () => {
-    const source = thread({ id: "source" });
-    const child = thread({ id: "replacement" });
-    let active = [source];
+    const source = thread({ recencyAt: null, id: "source" });
+    const child = thread({ recencyAt: null, id: "replacement" });
+    let active = [threadListRecord({ id: source.id, updatedAt: source.updatedAt })];
     const { catalog } = threadCatalogFixture(async () => active);
     await catalog.fetchActiveThreads();
     const replacement = catalog.beginReplacement(source.id);
     replacement.attach(child);
     replacement.finish(false);
-    active = [child, source];
+    active = [threadListRecord({ id: child.id }), threadListRecord({ id: source.id })];
     const retry = catalog.beginReplacement(source.id, "retry");
     await catalog.refreshActiveThreads();
     expect(catalog.activeThreadsSnapshot()).toEqual([child, source]);
@@ -60,7 +63,7 @@ describe("thread replacement publication", () => {
   });
 
   it("rejects overlap, publishes unrelated facts immediately, and releases a creation that did not start", async () => {
-    const { catalog } = threadCatalogFixture(async () => [thread({ id: "source" }), thread({ id: "other" })]);
+    const { catalog } = threadCatalogFixture(async () => [threadListRecord({ id: "source" }), threadListRecord({ id: "other" })]);
     await catalog.fetchActiveThreads();
     const replacement = catalog.beginReplacement("source");
     expect(() => catalog.beginReplacement("source")).toThrow("already in progress");
@@ -73,7 +76,7 @@ describe("thread replacement publication", () => {
 
   it("preserves observed source lifecycle order", async () => {
     const published = vi.fn();
-    const { catalog } = threadCatalogFixture(async () => [], published);
+    const { catalog } = threadCatalogFixture(async () => [], { onPublishedFacts: published });
     const replacement = catalog.beginReplacement("source");
     replacement.attach(thread({ id: "replacement" }));
     catalog.facts.apply({ type: "thread-archived", threadId: "source" });
@@ -88,14 +91,14 @@ describe("thread replacement publication", () => {
 
   it("releases only the affected publication when a listener reenters the catalog", async () => {
     const published = vi.fn();
-    let active = [thread({ id: "source" }), thread({ id: "other" })];
-    const { catalog } = threadCatalogFixture(async () => active, published);
+    let active = [threadListRecord({ id: "source" }), threadListRecord({ id: "other" })];
+    const { catalog } = threadCatalogFixture(async () => active, { onPublishedFacts: published });
     await catalog.fetchActiveThreads();
     const first = catalog.beginReplacement("source");
     const second = catalog.beginReplacement("other");
     const replacement = thread({ id: "replacement" });
     const otherChild = thread({ id: "other-child" });
-    active = [replacement, otherChild];
+    active = [threadListRecord({ id: replacement.id }), threadListRecord({ id: otherChild.id })];
     first.attach(replacement);
     second.attach(otherChild);
     published.mockImplementationOnce(() => {
@@ -120,12 +123,11 @@ describe("thread replacement publication", () => {
     "publishes each replacement's rename only after its own release in $order",
     ({ order: schedule }) => {
       const renamed: string[] = [];
-      const { catalog } = threadCatalogFixture(
-        async () => [],
-        (facts) => {
+      const { catalog } = threadCatalogFixture(async () => [], {
+        onPublishedFacts: (facts) => {
           for (const fact of facts) if (fact.type === "thread-renamed") renamed.push(fact.threadId);
         },
-      );
+      });
       const a = catalog.beginReplacement("source-a");
       const b = catalog.beginReplacement("source-b");
       a.attach(thread({ id: "a" }));
@@ -143,7 +145,7 @@ describe("thread replacement publication", () => {
 
   it("retires late facts and completion with its execution scope", () => {
     const published = vi.fn();
-    const { catalog, scope } = threadCatalogFixture(async () => [], published);
+    const { catalog, scope } = threadCatalogFixture(async () => [], { onPublishedFacts: published });
     const replacement = catalog.beginReplacement("source");
     replacement.attach(thread({ id: "replacement" }));
     scope.dispose();

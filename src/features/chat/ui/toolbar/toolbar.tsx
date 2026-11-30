@@ -1,7 +1,6 @@
-import type { ComponentChild as UiNode } from "preact";
+import { Fragment, type ComponentChild as UiNode } from "preact";
 import { ToolbarIconAction, type ToolbarIconActionProps } from "../../../../shared/ui/icon.dom";
 import { NavRow } from "../../../../shared/ui/nav-row.dom";
-import { pinnedThreadGroups } from "../../../threads/list/pinned-groups";
 import { ThreadActionControls, type ThreadRenameControlActions, threadRenameControls } from "../../../threads/ui/thread-controls.dom";
 import type { RateLimitSummary, ToolbarStatusRow, ToolbarStatusSection, ToolbarThreadRow, ToolbarViewModel } from "./model";
 
@@ -299,22 +298,14 @@ function ThreadList({
       </div>
     );
   }
-  const groups = pinnedThreadGroups(threads);
   return (
     <div className="codex-panel__threads">
-      {groups.separated ? (
-        <>
-          {groups.pinned.map((thread) => (
-            <ThreadListRow key={thread.threadId} thread={thread} actions={actions} />
-          ))}
-          <hr className="codex-panel__thread-group-divider" />
-          {groups.unpinned.map((thread) => (
-            <ThreadListRow key={thread.threadId} thread={thread} actions={actions} />
-          ))}
-        </>
-      ) : (
-        threads.map((thread) => <ThreadListRow key={thread.threadId} thread={thread} actions={actions} />)
-      )}
+      {threads.map((thread, index) => (
+        <Fragment key={thread.threadId}>
+          {!thread.isPinned && threads[index - 1]?.isPinned ? <hr className="codex-panel__thread-group-divider" /> : null}
+          <ThreadListRow thread={thread} actions={actions} />
+        </Fragment>
+      ))}
       {error ? (
         <div className="codex-panel__thread-list-status" role="status">
           {error}

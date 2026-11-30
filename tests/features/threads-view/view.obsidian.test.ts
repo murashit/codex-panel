@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
+import { BUILT_IN_PINNED_THREAD_SECTION_ID } from "../../../src/app-server/protocol/thread";
 import type { PanelThreadActivity } from "../../../src/domain/threads/activity";
 import type { Thread } from "../../../src/domain/threads/model";
 import type { ThreadTitleContext } from "../../../src/domain/threads/title";
@@ -14,7 +15,7 @@ import { deferred, waitForAsyncWork } from "../../support/async";
 import { mountAuthoredStyles } from "../../support/authored-styles";
 import { changeInputValue, installObsidianDomShims } from "../../support/dom";
 import { panelThreadFixture } from "../../support/panel-thread";
-import { threadCatalogFixture as realCatalogFixture } from "../../support/thread-catalog";
+import { threadCatalogFixture as realCatalogFixture, type ThreadListReader, threadListRecord } from "../../support/thread-catalog";
 import { observeNoThreadActivity, threadListActivityFixture, threadMutationCommandsMock } from "../../support/thread-mutations";
 
 const openViews: CodexThreadsView[] = [];
@@ -55,9 +56,9 @@ describe("CodexThreadsView", () => {
 
   it("shows an initial list failure and recovers when Refresh is clicked", async () => {
     const read = vi
-      .fn<() => Promise<readonly Thread[]>>()
+      .fn<ThreadListReader>()
       .mockRejectedValueOnce(new Error("Codex app-server stopped."))
-      .mockResolvedValue([threadFixture({ preview: "Recovered thread" })]);
+      .mockResolvedValue([threadListRecord({ id: "recovered", preview: "Recovered thread" })]);
     const { catalog } = realCatalogFixture(read);
     const view = await threadsView(threadsHost({ threadCatalog: catalog }));
 
@@ -82,20 +83,29 @@ describe("CodexThreadsView", () => {
     expect(notices).toContain("Refresh failed.");
   });
 
-  it("shows threads in activity order even when the catalog returns them in another order", async () => {
-    const catalog = catalogFixture(
-      queryResult([
-        threadFixture({ id: "updated-newer", preview: "Updated newer", updatedAt: 20, recencyAt: 10 }),
-        threadFixture({ id: "recent", preview: "Recent activity", updatedAt: 10, recencyAt: 30 }),
-      ]),
+  it("renders fetched pinned and recent threads in catalog order and excludes subagents", async () => {
+    const pinned = threadListRecord({
+      id: "pinned",
+      preview: "Pinned thread",
+      section: { id: BUILT_IN_PINNED_THREAD_SECTION_ID, name: "Pinned", appearance: null },
+    });
+    const { catalog } = realCatalogFixture(
+      async () => [
+        threadListRecord({ id: "updated-newer", preview: "Updated newer", updatedAt: 20, recencyAt: 10 }),
+        threadListRecord({ id: "child", preview: "Child", parentThreadId: "recent" }),
+        threadListRecord({ id: "recent", preview: "Recent activity", updatedAt: 10, recencyAt: 30 }),
+      ],
+      { pinned: [pinned] },
     );
-    const view = await threadsView(threadsHost({ threadCatalog: catalog.catalog }));
+    const view = await threadsView(threadsHost({ threadCatalog: catalog }));
 
     await view.refresh();
 
     expect(
       [...view.containerEl.querySelectorAll<HTMLElement>(".codex-panel-threads__row-title")].map((title) => title.textContent),
-    ).toEqual(["Recent activity", "Updated newer"]);
+    ).toEqual(["Pinned thread", "Recent activity", "Updated newer"]);
+    expect(view.containerEl.querySelector('[aria-label="Unpin thread"]')).not.toBeNull();
+    expect(view.containerEl.querySelectorAll(".codex-panel-threads__group-divider")).toHaveLength(1);
   });
 
   it("keeps archive confirmation through title pointerdown, then clears it before navigation", async () => {
@@ -300,7 +310,7 @@ describe("CodexThreadsView", () => {
   it("keeps replacement panel activity on a visible row while the catalog observer is delayed", async () => {
     const source = threadFixture({ id: "source", preview: "Source" });
     const replacement = threadFixture({ id: "replacement", preview: "Replacement" });
-    let serverThreads: readonly Thread[] = [source];
+    let serverThreads = [threadListRecord({ id: source.id, preview: source.preview })];
     const { catalog } = realCatalogFixture(async (archived) => (archived ? [] : serverThreads));
     await catalog.fetchActiveThreads();
     let activities: readonly PanelThreadActivity[] = [
@@ -338,7 +348,7 @@ describe("CodexThreadsView", () => {
     expectActiveRow("Source");
     expect(view.containerEl.querySelector<HTMLButtonElement>('[aria-label="Archive thread"]')?.disabled).toBe(false);
 
-    serverThreads = [replacement];
+    serverThreads = [threadListRecord({ id: replacement.id, preview: replacement.preview })];
     threadListActivity.publish([], activities);
     pending.finish(true);
     await new Promise<void>((resolve) => window.setTimeout(resolve, 0));

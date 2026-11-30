@@ -1,29 +1,56 @@
 import { onTestFinished } from "vitest";
+import type { ClientRequestParams } from "../../src/app-server/connection/rpc-messages";
 import { BUILT_IN_PINNED_THREAD_SECTION_ID } from "../../src/app-server/protocol/thread";
 import { AppServerQueryScope } from "../../src/app-server/query/query-scope";
 import { ThreadCatalog } from "../../src/app-server/query/thread-catalog-queries";
 import type { ThreadFact } from "../../src/domain/threads/facts";
-import type { Thread } from "../../src/domain/threads/model";
+import type { Thread as AppServerThread } from "../../src/generated/app-server/v2/Thread";
+import type { ThreadListResponse } from "../../src/generated/app-server/v2/ThreadListResponse";
+import { appServerThreadFixture } from "./app-server-records";
+
+export function threadListRecord(input: Pick<AppServerThread, "id"> & Partial<AppServerThread>): AppServerThread {
+  return appServerThreadFixture({
+    sessionId: input.id,
+    preview: "",
+    ephemeral: false,
+    historyMode: "paginated",
+    modelProvider: "openai",
+    createdAt: 1,
+    updatedAt: 1,
+    status: { type: "idle" },
+    cwd: "/vault",
+    cliVersion: "codex-test",
+    source: "cli",
+    turns: [],
+    ...input,
+  });
+}
+
+export type ThreadListReader = (archived: boolean) => Promise<readonly AppServerThread[]>;
 
 export function threadCatalogFixture(
-  read: (archived: boolean) => Promise<readonly Thread[]>,
-  onPublishedFacts?: (facts: readonly ThreadFact[]) => void,
+  read: ThreadListReader,
+  options: { pinned?: readonly AppServerThread[]; onPublishedFacts?: (facts: readonly ThreadFact[]) => void } = {},
 ) {
   const scope = new AppServerQueryScope(
     { codexPath: "codex", vaultPath: "/vault" },
     {
       withClient: async (operation) =>
         operation({
-          request: async (method: string, params: { archived?: boolean; sectionId?: string }) => {
+          request: async (method: string, params: ClientRequestParams<"thread/list">) => {
             if (method !== "thread/list") throw new Error(`Unexpected request: ${method}`);
+            const rows =
+              params.sectionId === BUILT_IN_PINNED_THREAD_SECTION_ID ? (options.pinned ?? []) : await read(params.archived ?? false);
             return {
-              data: params.sectionId === BUILT_IN_PINNED_THREAD_SECTION_ID ? [] : await read(params.archived ?? false),
+              data: [...rows],
+              readStates: null,
+              backwardsCursor: null,
               nextCursor: null,
-            };
+            } satisfies ThreadListResponse;
           },
         } as never),
     },
   );
   onTestFinished(() => scope.dispose());
-  return { scope, catalog: new ThreadCatalog(scope, onPublishedFacts) };
+  return { scope, catalog: new ThreadCatalog(scope, options.onPublishedFacts) };
 }

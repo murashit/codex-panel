@@ -4,6 +4,7 @@ import type { ObservedPaginatedResultListener, ResultObservation } from "../../.
 
 type ActiveThreadListObserver = ObservedPaginatedResultListener<readonly Thread[]>;
 
+/** Active rows are unique and ordered by pin status, then by most recent activity. */
 export interface ThreadCatalogPaginatedActiveReader {
   activeThreadsSnapshot(): readonly Thread[] | null;
   recentActiveThreadsSnapshot(): readonly Thread[] | null;
