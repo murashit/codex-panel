@@ -1,4 +1,5 @@
 import { Fragment, type ComponentChild as UiNode } from "preact";
+import { useMemo } from "preact/hooks";
 import type { ThreadStreamContext } from "./context";
 import { detailNode } from "./detail";
 import { ThreadStreamFlowFrame, type ThreadStreamScrollPortBinding } from "./flow-scroll";
@@ -35,7 +36,7 @@ function streamItemNode(item: ThreadStreamRenderedItemView, context: ThreadStrea
 }
 
 function ThreadStreamBlockContent({ block, context }: { block: ThreadStreamViewBlock; context: ThreadStreamContext }): UiNode {
-  return presentationBlockNode(block, context);
+  return useMemo(() => presentationBlockNode(block, context), [block, context]);
 }
 
 function presentationBlockNode(block: ThreadStreamViewBlock, context: ThreadStreamContext): UiNode {

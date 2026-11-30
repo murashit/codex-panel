@@ -27,12 +27,8 @@ export function threadRenameDraftTitle(thread: Thread): string {
   return threadMeaningfulTitle(thread) ?? "";
 }
 
-export function threadWindowTitle(activeThreadId: string | null, threads: readonly Thread[], fallbackTitle?: string | null): string {
-  if (!activeThreadId) return "Codex";
-
-  const thread = threads.find((item) => item.id === activeThreadId);
-  const restoredTitle = normalizeExplicitThreadName(fallbackTitle);
-  const title = thread ? (threadMeaningfulTitle(thread) ?? shortThreadId(thread.id)) : (restoredTitle ?? shortThreadId(activeThreadId));
+export function threadWindowTitle(threadId: string, threadTitle: string | null): string {
+  const title = normalizeExplicitThreadName(threadTitle) ?? shortThreadId(threadId);
   return title ? `Codex: ${title}` : "Codex";
 }
 

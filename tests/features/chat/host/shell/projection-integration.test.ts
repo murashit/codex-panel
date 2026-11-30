@@ -7,6 +7,7 @@ import type { ThreadGoal } from "../../../../../src/domain/threads/goal";
 import type { Thread } from "../../../../../src/domain/threads/model";
 import { createChatSessionActor } from "../../../../../src/features/chat/application/state/actor";
 import type { ChatSessionSnapshot } from "../../../../../src/features/chat/application/state/model";
+import { threadStreamActiveState } from "../../../../../src/features/chat/application/state/thread-stream";
 import { localUserDialogueItemFromInput } from "../../../../../src/features/chat/application/submission/local-user-dialogue";
 import { createGoalCommands } from "../../../../../src/features/chat/application/threads/goal-commands";
 import { setCollaborationModeIntent } from "../../../../../src/features/chat/domain/runtime/intent";
@@ -21,7 +22,11 @@ import {
   projectChatPanelGoal,
   selectChatPanelGoal,
 } from "../../../../../src/features/chat/host/goal/view-projection";
-import { projectThreadStream, selectChatPanelThreadStream } from "../../../../../src/features/chat/host/thread-stream/view-projection";
+import {
+  projectHistoryDuringTurn,
+  projectThreadStreamBlocks,
+  selectChatPanelThreadStream,
+} from "../../../../../src/features/chat/host/thread-stream/view-projection";
 import {
   type ChatPanelToolbarDependencies,
   type ChatPanelToolbarSharedValues,
@@ -41,7 +46,7 @@ import { assistantDialogueFixture, planDialogueFixture, userDialogueFixture } fr
 import { chatComposerSharedValuesFixture, chatToolbarSharedValuesFixture } from "../../support/shared-display-values";
 import { sessionFixture, transitionSession, withSessionPatch } from "../../support/state";
 import { withStableItems } from "../../support/thread-stream";
-import { threadStreamDependenciesFixture } from "../../support/thread-stream-dependencies";
+import { projectThreadStream, threadStreamDependenciesFixture } from "../../support/thread-stream-dependencies";
 import { toolbarActionsFixture } from "../../support/toolbar-actions";
 
 installObsidianDomShims();
@@ -56,12 +61,34 @@ const EXPECTED_EMPTY_CONTEXT_CELLS = [
 ];
 
 describe("chat panel projection integration", () => {
+  it("reuses completed blocks across deltas and rebuilds actions when the turn settles", () => {
+    const stableItems = [assistantDialogueFixture("old", "Previous answer", { turnId: "previous" })];
+    const base = selectChatPanelThreadStream(withStableItems(sessionFixture({ activeThread: { id: "thread" } }), stableItems));
+    const dependencies = threadStreamDependenciesFixture();
+    const history = projectHistoryDuringTurn(stableItems, "current", true, dependencies.vaultPath, base.threadStream.turnDiffs);
+    expect(history).toHaveLength(1);
+    for (const text of ["x", "xy"]) {
+      const tail = assistantDialogueFixture("live", text, { turnId: "current", dialogueState: "streaming" });
+      const model = {
+        ...base,
+        activeTurn: { ...base.activeTurn, turnId: "current" },
+        turnBusy: true,
+        threadStream: { ...base.threadStream, ...threadStreamActiveState("current", [tail]) },
+      };
+      const blocks = projectThreadStreamBlocks(model, dependencies, null, history);
+      expect(blocks).toEqual(projectThreadStreamBlocks(model, dependencies, null));
+      expect(blocks[0]).toBe(history?.[0]);
+    }
+    expect(projectHistoryDuringTurn(stableItems, "current", false, dependencies.vaultPath, base.threadStream.turnDiffs)).toBeUndefined();
+    expect(projectHistoryDuringTurn(stableItems, "previous", true, dependencies.vaultPath, base.threadStream.turnDiffs)).toBeUndefined();
+  });
+
   it("routes the rendered Implement plan action through the host projection", () => {
     let state = sessionFixture({ activeThread: { id: "thread-plan" } });
     state = withSessionPatch(state, { runtime: { pending: { collaborationMode: setCollaborationModeIntent("plan") } } });
     state = withStableItems(state, [planDialogueFixture("plan-item", "# Plan", { turnId: "plan-turn" })]);
     const dependencies = threadStreamDependenciesFixture();
-    const projection = projectThreadStream(selectChatPanelThreadStream(state), dependencies);
+    const projection = projectThreadStream(state, dependencies);
     const block = projection.blocks.find((item) => item.kind === "text");
     if (block?.kind !== "text") throw new Error("Expected a rendered plan");
     const parent = document.createElement("div");
@@ -221,7 +248,7 @@ describe("chat panel projection integration", () => {
       },
     });
     const dependencies = threadStreamDependenciesFixture();
-    const projection = projectThreadStream(selectChatPanelThreadStream(state), dependencies);
+    const projection = projectThreadStream(state, dependencies);
     expect(projection.context.activeThreadId).toBeNull();
     const targets = projection.blocks.flatMap((block) => (block.kind === "text" ? [block.view.actionTargets] : []));
     expect(targets.some((target) => target.rollback)).toBe(true);
@@ -253,7 +280,7 @@ describe("chat panel projection integration", () => {
       },
     ]);
 
-    const projection = projectThreadStream(selectChatPanelThreadStream(state), threadStreamDependenciesFixture());
+    const projection = projectThreadStream(state, threadStreamDependenciesFixture());
     const textBlocks = projection.blocks.filter((block) => block.kind === "text");
     expect(textBlocks.map((block) => ({ body: block.view.body, rollback: block.view.actionTargets.rollback }))).toEqual([
       { body: "Question", rollback: undefined },
@@ -306,7 +333,7 @@ describe("chat panel projection integration", () => {
       },
     });
 
-    const projection = projectThreadStream(selectChatPanelThreadStream(state), threadStreamDependenciesFixture());
+    const projection = projectThreadStream(state, threadStreamDependenciesFixture());
     const summary = projection.blocks.find((block) => block.kind === "liveAgentSummary");
 
     expect(summary).toMatchObject({
@@ -725,7 +752,7 @@ function optimisticThreadStream() {
   return {
     store,
     prompt,
-    blocks: () => projectThreadStream(selectChatPanelThreadStream(store.getSnapshot()), dependencies).blocks,
+    blocks: () => projectThreadStream(store.getSnapshot(), dependencies).blocks,
   };
 }
 

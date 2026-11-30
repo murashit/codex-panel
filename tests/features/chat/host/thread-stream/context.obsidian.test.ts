@@ -12,11 +12,7 @@ import {
   type ChatThreadStreamScrollBinding,
   createChatThreadStreamScrollBinding,
 } from "../../../../../src/features/chat/host/thread-stream/scroll-binding";
-import {
-  type ChatThreadStreamDependencies,
-  projectThreadStream,
-  selectChatPanelThreadStream,
-} from "../../../../../src/features/chat/host/thread-stream/view-projection";
+import type { ChatThreadStreamDependencies } from "../../../../../src/features/chat/host/thread-stream/view-projection";
 import { ThreadStreamViewport } from "../../../../../src/features/chat/ui/thread-stream/stream-blocks";
 import { renderUiRoot, unmountUiRoot } from "../../../../../src/shared/ui/preact-root.dom";
 import { notices } from "../../../../mocks/obsidian";
@@ -26,6 +22,7 @@ import { assistantDialogueFixture, userDialogueFixture } from "../../support/dia
 import { sessionFixture, transitionSession, withSessionPatch } from "../../support/state";
 import { withStableItems } from "../../support/thread-stream";
 import {
+  projectThreadStream,
   serverRequestActionsFixture,
   threadStreamActionsFixture,
   threadStreamDependenciesFixture,
@@ -44,7 +41,7 @@ function renderThreadStreamSurface(
     unmountUiRoot(parent);
     parent.remove();
   });
-  const projection = projectThreadStream(selectChatPanelThreadStream(state), context);
+  const projection = projectThreadStream(state, context);
   renderUiRoot(
     parent,
     h(ThreadStreamViewport, {
@@ -72,7 +69,7 @@ describe("thread stream surface", () => {
     let state = sessionFixture();
     state = withStableItems(state, [{ id: "system", kind: "system", role: "system", text: "Waiting for approval." }]);
     state = withSessionPatch(state, { requests: { approvals: [pendingApproval()] } });
-    const projection = projectThreadStream(selectChatPanelThreadStream(state), threadStreamDependenciesFixture({ vaultPath: "/vault" }));
+    const projection = projectThreadStream(state, threadStreamDependenciesFixture({ vaultPath: "/vault" }));
 
     const pendingBlock = projection.blocks.find((block) => block.kind === "pendingRequests");
     expect(pendingBlock).toMatchObject({ kind: "pendingRequests", key: "pending-requests" });
@@ -100,10 +97,7 @@ describe("thread stream surface", () => {
       turnItems: [assistantDialogueFixture("assistant", "Previous answer", { turnId: "turn" })],
     });
 
-    const projection = projectThreadStream(
-      selectChatPanelThreadStream(store.getSnapshot()),
-      threadStreamDependenciesFixture({ vaultPath: "/vault" }),
-    );
+    const projection = projectThreadStream(store.getSnapshot(), threadStreamDependenciesFixture({ vaultPath: "/vault" }));
 
     expect(projection.blocks.map((block) => block.key)).toContain(`item:${pending.id}`);
   });
@@ -130,7 +124,7 @@ describe("thread stream surface", () => {
       item: userDialogueFixture("pending-display", "follow up", { clientId: "local-steer", turnId: "turn" }),
     });
 
-    const projection = projectThreadStream(selectChatPanelThreadStream(state), threadStreamDependenciesFixture({ vaultPath: "/vault" }));
+    const projection = projectThreadStream(state, threadStreamDependenciesFixture({ vaultPath: "/vault" }));
 
     expect(projection.blocks.map((block) => block.key)).toEqual(["item:prompt", "item:assistant", "item:turn:local-steer"]);
   });

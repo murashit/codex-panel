@@ -17,7 +17,6 @@ import { threadStreamRollbackCandidate } from "../../../../../src/features/chat/
 import { localUserDialogueItemFromInput } from "../../../../../src/features/chat/application/submission/local-user-dialogue";
 import { captureForkDisplaySnapshot } from "../../../../../src/features/chat/application/threads/fork-display-snapshot";
 import { panelThreadSubscriptions } from "../../../../../src/features/chat/application/threads/thread-subscriptions";
-import { projectThreadStream, selectChatPanelThreadStream } from "../../../../../src/features/chat/host/thread-stream/view-projection";
 import {
   appServerAgentMessageFixture,
   appServerThreadFixture,
@@ -32,7 +31,7 @@ import {
 import { userDialogueFixture } from "../../support/dialogue";
 import { sessionFixture, transitionSession, withSessionPatch } from "../../support/state";
 import { sessionStreamItems, withStableItems } from "../../support/thread-stream";
-import { threadStreamDependenciesFixture } from "../../support/thread-stream-dependencies";
+import { projectThreadStream, threadStreamDependenciesFixture } from "../../support/thread-stream-dependencies";
 
 type ThreadStartedNotification = Extract<ServerNotification, { method: "thread/started" }>;
 
@@ -97,8 +96,8 @@ function activeRunningState(): ChatSessionSnapshot {
 }
 
 function projectedTextViews(handler: TestChatInboundHandler) {
-  return projectThreadStream(selectChatPanelThreadStream(handler.currentState()), threadStreamDependenciesFixture()).blocks.flatMap(
-    (block) => (block.kind === "text" ? [block.view] : []),
+  return projectThreadStream(handler.currentState(), threadStreamDependenciesFixture()).blocks.flatMap((block) =>
+    block.kind === "text" ? [block.view] : [],
   );
 }
 

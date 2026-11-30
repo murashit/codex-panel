@@ -10,7 +10,6 @@ import { runtimeSettingsForSession } from "../../../../../src/features/chat/appl
 import { createChatSessionActor } from "../../../../../src/features/chat/application/state/actor";
 import { resolveRuntimeControls } from "../../../../../src/features/chat/domain/runtime/resolution";
 import { createSessionSharedResources, type SessionSharedResources } from "../../../../../src/features/chat/host/session/shared-resources";
-import { useModelsResource } from "../../../../../src/features/chat/host/shell/shared-resource-hooks";
 import { createKeyedOperationCoordinator } from "../../../../../src/shared/async/keyed-operation-coordinator";
 import { renderUiRoot, unmountUiRoot } from "../../../../../src/shared/ui/preact-root.dom";
 import { deferred } from "../../../../support/async";
@@ -93,7 +92,7 @@ it("uses the provider catalogue for restored controls and display while isolatin
     createKeyedOperationCoordinator(),
   );
   const skills = vi.fn();
-  onTestFinished(first.resources.observeMetadataResource("skills", skills));
+  onTestFinished(first.resources.display.skills.subscribe(skills));
   await act(async () => {
     renderUiRoot(first.root, <ModelsValue source={first.resources} />);
     renderUiRoot(second.root, <ModelsValue source={second.resources} />);
@@ -165,6 +164,6 @@ it("uses the provider catalogue for restored controls and display while isolatin
 });
 
 function ModelsValue({ source }: { source: SessionSharedResources }) {
-  const models = useModelsResource(source);
+  const models = source.display.models.value;
   return `${models.value.map((model) => model.model).join(",")}|${models.probe.status}`;
 }

@@ -16,18 +16,18 @@ describe("ThreadRenameEditorActions", () => {
     const { actions } = actionsFixture({ threads: [{ ...threadFixture("thread"), preview: "" }] });
 
     actions.start("thread");
-    expect(actions.read("thread")).toMatchObject({
+    expect(actions.drafts.value.get("thread")).toMatchObject({
       draft: "",
       kind: "editing",
     });
     actions.updateDraft("thread", "New name");
 
-    expect(actions.read("thread")).toMatchObject({
+    expect(actions.drafts.value.get("thread")).toMatchObject({
       draft: "New name",
       kind: "editing",
     });
     actions.cancel("thread");
-    expect(actions.exclusiveSnapshot()).toBeUndefined();
+    expect(actions.drafts.value.size).toBe(0);
   });
 
   it("aborts auto-name when rename moves to another thread", async () => {
@@ -43,13 +43,13 @@ describe("ThreadRenameEditorActions", () => {
     actions.start("other");
 
     expect(generationSignal()?.aborted).toBe(true);
-    expect(actions.read("other")).toMatchObject({
+    expect(actions.drafts.value.get("other")).toMatchObject({
       draft: "Other preview",
       kind: "editing",
     });
     generatedTitle.resolve("Stale generated title");
     await autoName;
-    expect(actions.read("other")).toMatchObject({
+    expect(actions.drafts.value.get("other")).toMatchObject({
       draft: "Other preview",
       kind: "editing",
     });
@@ -71,7 +71,7 @@ describe("ThreadRenameEditorActions", () => {
     await autoName;
 
     expect(generateThreadTitle).not.toHaveBeenCalled();
-    expect(actions.exclusiveSnapshot()).toBeUndefined();
+    expect(actions.drafts.value.size).toBe(0);
   });
 
   it("blocks cancellation while a rename save is pending", async () => {
@@ -85,7 +85,7 @@ describe("ThreadRenameEditorActions", () => {
     actions.start("thread");
     const save = actions.save("thread", "Saved title");
     actions.cancel("thread");
-    expect(actions.read("thread")).toMatchObject({
+    expect(actions.drafts.value.get("thread")).toMatchObject({
       draft: "Thread preview",
       kind: "saving",
     });
@@ -93,7 +93,7 @@ describe("ThreadRenameEditorActions", () => {
     await save;
 
     expect(renameThreadRequest).toHaveBeenCalledExactlyOnceWith("thread", "Saved title", { shouldStart: expect.any(Function) });
-    expect(actions.exclusiveSnapshot()).toBeUndefined();
+    expect(actions.drafts.value.size).toBe(0);
   });
 
   it.each([
@@ -111,7 +111,7 @@ describe("ThreadRenameEditorActions", () => {
     actions.updateDraft("thread", "Unsaved draft");
     await actions.save("thread", "Unsaved draft");
 
-    expect(actions.read("thread")).toMatchObject({
+    expect(actions.drafts.value.get("thread")).toMatchObject({
       draft: "Unsaved draft",
       kind: "editing",
     });
@@ -140,7 +140,7 @@ describe("ThreadRenameEditorActions", () => {
     actions.updateDraft("thread", "Changed while saving");
     context.resolve(readyContext);
     await nextTurn();
-    expect(actions.read("thread")?.kind).toBe("saving");
+    expect(actions.drafts.value.get("thread")?.kind).toBe("saving");
     saved.reject(new Error("Rename failed."));
     await saving;
     await nextTurn();
@@ -148,7 +148,7 @@ describe("ThreadRenameEditorActions", () => {
 
     await actions.autoNameDraft("thread");
     expect(generateThreadTitle).toHaveBeenCalledWith(readyContext, expect.any(AbortSignal));
-    expect(actions.read("thread")).toMatchObject({
+    expect(actions.drafts.value.get("thread")).toMatchObject({
       draft: "Generated title",
       kind: "editing",
     });
@@ -172,7 +172,7 @@ describe("ThreadRenameEditorActions", () => {
     pending.reject(new Error("Old save failed"));
     await saving;
     await nextTurn();
-    expect(actions.read("thread")?.draft).toBe("Fresh draft");
+    expect(actions.drafts.value.get("thread")?.draft).toBe("Fresh draft");
     expect(addSystemMessage).not.toHaveBeenCalled();
   });
 
@@ -203,7 +203,7 @@ describe("ThreadRenameEditorActions", () => {
         await nextTurn();
       }
       expect(generateThreadTitle.mock.calls[0]?.[1].aborted).toBe(true);
-      expect(actions.read("thread")).toMatchObject({
+      expect(actions.drafts.value.get("thread")).toMatchObject({
         draft: "Thread preview",
         kind: "editing",
       });
@@ -213,13 +213,13 @@ describe("ThreadRenameEditorActions", () => {
       firstTitle.resolve("Cancelled title");
       await first;
 
-      expect(actions.read("thread")).toMatchObject({
+      expect(actions.drafts.value.get("thread")).toMatchObject({
         draft: "Thread preview",
         kind: "generating",
       });
       secondTitle.resolve("Current title");
       await second;
-      expect(actions.read("thread")).toMatchObject({
+      expect(actions.drafts.value.get("thread")).toMatchObject({
         draft: "Current title",
         kind: "editing",
       });

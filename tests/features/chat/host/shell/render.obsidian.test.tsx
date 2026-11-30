@@ -1,3 +1,4 @@
+import { signal } from "@preact/signals";
 // @vitest-environment jsdom
 
 import { act } from "preact/test-utils";
@@ -124,7 +125,7 @@ describe("ChatPanelShell", () => {
     const props = shellProps(store);
     const modelListeners = new Set<(resource: SharedServerMetadataResourceFor<"models">) => void>();
     const limitListeners = new Set<(resource: SharedServerMetadataResourceFor<"rateLimits">) => void>();
-    props.metadata.observeModels = (listener) => {
+    props.metadata.observeModelsResource = (_provider, listener) => {
       modelListeners.add(listener);
       return () => modelListeners.delete(listener);
     };
@@ -148,6 +149,7 @@ describe("ChatPanelShell", () => {
         renderChatPanelShell(container, props);
         await settleShellEffects();
       });
+      expect(modelListeners.size).toBe(1);
       for (const [model, usedPercent, expectedUsed] of [
         ["model-first", 20, "20%"],
         ["model-next", 70, "70%"],
@@ -577,7 +579,7 @@ function shellParts(options: { archiveExportEnabled?: () => boolean } = {}): Cha
   return {
     toolbar: {
       observeThreadListActivity: observeNoThreadActivity,
-      renameEditor: { exclusiveSnapshot: () => undefined, subscribe: () => () => {} },
+      renameEditor: { drafts: signal(new Map()) },
       dependencies: {
         connection: {
           connected: () => false,

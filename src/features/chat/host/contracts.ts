@@ -70,18 +70,12 @@ interface MetadataObservation<Allowed extends SharedServerMetadataResourceId> {
   observeMetadataResource<Id extends Allowed>(id: Id, listener: (resource: SharedServerMetadataResourceFor<Id>) => void): () => void;
 }
 
-export interface ChatMetadataSource extends MetadataObservation<Exclude<SharedServerMetadataResourceId, "models">> {
-  observeModels(listener: (resource: SharedServerMetadataResourceFor<"models">) => void): () => void;
-}
+export type ChatMetadataSource = Pick<ChatAppServerQueries, "observeMetadataResource" | "observeModelsResource">;
 
 interface ChatAppServerQueries extends MetadataObservation<SharedServerMetadataResourceId> {
   fetchModels(modelProvider?: string): Promise<readonly ModelMetadata[]>;
   modelsResourceSnapshot(modelProvider?: string): SharedServerMetadataResourceFor<"models">;
-  observeModelsResource(
-    listener: (resource: SharedServerMetadataResourceFor<"models">) => void,
-    readProvider: () => string | undefined,
-    subscribeProvider: (listener: () => void) => () => void,
-  ): () => void;
+  observeModelsResource(provider: string | undefined, listener: (resource: SharedServerMetadataResourceFor<"models">) => void): () => void;
   metadataSnapshot<Id extends SharedServerMetadataResourceId>(id: Id): SharedServerMetadataSnapshotValues[Id];
   metadataDiagnosticsSnapshot(modelProvider?: string): MetadataResourceDiagnostics;
   ensureAppServerMetadata(): Promise<void>;

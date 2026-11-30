@@ -1,17 +1,19 @@
+import { signal } from "@preact/signals";
 import type { Thread } from "../../../../src/domain/threads/model";
 import type { ChatMetadataSource, ChatThreadGoalQueries, CodexChatHost } from "../../../../src/features/chat/host/contracts";
-import type { ChatToolInventoryDisplayQueries } from "../../../../src/features/chat/host/shell/shared-resource-hooks";
+import { type ChatToolInventoryDisplayQueries, chatResourceSignals } from "../../../../src/features/chat/host/shell/display-resources";
 import { threadCatalogPublicationFixture, toolInventoryQueriesFixture } from "./host-contracts";
 
 export function chatSharedSourcesFixture(threads: readonly Thread[] = []): {
+  resources: ReturnType<typeof chatResourceSignals>;
   metadata: ChatMetadataSource;
   toolInventoryQueries: ChatToolInventoryDisplayQueries;
   threadGoalQueries: ChatThreadGoalQueries;
   threadCatalog: CodexChatHost["threadCatalog"];
 } {
-  return {
+  const sources: Omit<ReturnType<typeof chatSharedSourcesFixture>, "resources"> = {
     metadata: {
-      observeModels: () => () => undefined,
+      observeModelsResource: () => () => undefined,
       observeMetadataResource: () => () => undefined,
     },
     toolInventoryQueries: toolInventoryQueriesFixture(),
@@ -43,4 +45,5 @@ export function chatSharedSourcesFixture(threads: readonly Thread[] = []): {
       },
     },
   };
+  return { ...sources, resources: chatResourceSignals(sources.metadata, sources.threadCatalog, signal(undefined)) };
 }

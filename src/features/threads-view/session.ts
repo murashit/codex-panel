@@ -1,3 +1,4 @@
+import { batch, computed, signal } from "@preact/signals";
 import { Notice } from "obsidian";
 import { errorMessage } from "../../domain/text/error-message";
 import { EMPTY_THREAD_ACTIVITY, type ObserveThreadListActivity } from "../../domain/threads/activity";
@@ -7,10 +8,10 @@ import { DeferredTask } from "../../shared/async/deferred-task";
 import type { ObservedPaginatedResult } from "../../shared/async/observed-result";
 import { OwnerLifetime } from "../../shared/async/owner-lifetime";
 import type { ThreadCatalogPaginatedActiveReader, ThreadCatalogPublication } from "../threads/catalog/thread-catalog";
+import { createThreadRenameEditor, type ThreadRenameEditor } from "../threads/ui/thread-rename-editor";
 import type { ThreadTitlePort } from "../threads/workflows/ports";
 import type { ThreadMutationCommands } from "../threads/workflows/thread-mutation-commands";
-import { createThreadRenameEditor, type ThreadRenameEditor } from "../threads/workflows/thread-rename-editor";
-import { isThreadsArchiveConfirmPointer, renderThreadsViewShell, unmountThreadsViewShell } from "./shell.dom";
+import { isThreadsArchiveConfirmPointer, renderThreadsViewShell, type ThreadsViewShellActions, unmountThreadsViewShell } from "./shell.dom";
 import { threadRows } from "./state";
 export interface ThreadsViewHost {
   readonly observeThreadListActivity: ObserveThreadListActivity;
@@ -38,16 +39,16 @@ export class ThreadsViewSession {
   private readonly lifetime = new OwnerLifetime();
   private readonly mutations: ThreadMutationCommands;
   private readonly renameEditor: ThreadRenameEditor;
-  private readonly renderTask: DeferredTask;
-  private activity = EMPTY_THREAD_ACTIVITY;
+  private readonly catalog = signal<ObservedPaginatedResult<readonly Thread[]> | null>(null);
+  private stopRendering: (() => void) | undefined;
+  private readonly activityPublication = new DeferredTask(() => this.viewWindow(), 0);
+  private readonly archiveExport = signal(false);
+  private readonly activity = signal(EMPTY_THREAD_ACTIVITY);
   private stopObservingActivity: (() => void) | null = null;
   private observation: ReturnType<ThreadsViewThreadCatalog["watchActiveThreads"]> | null = null;
-  private archiveConfirmThreadId: string | null = null;
-  private rendering = false;
-  private renderPending = false;
+  private readonly archiveConfirmThreadId = signal<string | null>(null);
 
   constructor(private readonly environment: ThreadsViewSessionEnvironment) {
-    this.renderTask = new DeferredTask(() => this.viewWindow(), 0);
     this.mutations = this.host.threadMutations;
     this.renameEditor = createThreadRenameEditor({
       initialDraft: (threadId) => {
@@ -61,9 +62,6 @@ export class ThreadsViewSession {
         this.noticeError(error);
       },
     });
-    this.renameEditor.subscribe(() => {
-      this.render();
-    });
   }
 
   open(): void {
@@ -71,23 +69,37 @@ export class ThreadsViewSession {
     this.environment.registerPointerDown((event) => {
       this.cancelArchiveConfirmOnOutsidePointer(event);
     });
+    let latestActivity = EMPTY_THREAD_ACTIVITY;
     this.stopObservingActivity = this.host.observeThreadListActivity((activity) => {
-      this.activity = activity;
-      this.refreshLiveState();
+      latestActivity = activity;
+      if (!this.observation) {
+        this.activity.value = activity;
+        return;
+      }
+      // A replacement can commit its catalog facts after publishing panel activity in the same turn.
+      this.activityPublication.schedule(() => {
+        batch(() => {
+          this.activity.value = latestActivity;
+          this.catalog.value = this.observation?.read() ?? null;
+        });
+      });
     });
     this.observation = this.host.threadCatalog.watchActiveThreads(() => {
-      this.render();
+      this.catalog.value = this.observation?.read() ?? null;
     });
-    this.render();
+    this.catalog.value = this.observation.read();
+    this.refreshSettings();
+    this.mount();
     void this.refresh();
   }
 
   close(): void {
+    this.stopRendering?.();
     this.lifetime.dispose();
     this.renameEditor.invalidate();
+    this.activityPublication.clear();
     this.stopObservingActivity?.();
     this.stopObservingActivity = null;
-    this.renderTask.clear();
     this.observation?.close();
     this.observation = null;
     unmountThreadsViewShell(this.environment.root);
@@ -115,98 +127,73 @@ export class ThreadsViewSession {
     }
   }
 
-  private refreshLiveState(): void {
-    this.renderTask.schedule(() => {
-      this.render();
-    });
-  }
-
   refreshSettings(): void {
-    this.render();
+    this.archiveExport.value = this.host.settings().archiveExportEnabled;
   }
 
   private get host(): ThreadsViewHost {
     return this.environment.host;
   }
 
-  private render(): void {
-    if (!this.lifetime.isActive()) return;
-    // Focusing an input during rendering can synchronously save another row.
-    if (this.rendering) {
-      this.renderPending = true;
-      return;
-    }
-    this.rendering = true;
-    try {
-      do {
-        this.renderPending = false;
-        this.renderCurrentState();
-      } while (this.hasPendingRender() && this.lifetime.isActive());
-    } finally {
-      this.rendering = false;
-    }
-  }
-
-  private hasPendingRender(): boolean {
-    return this.renderPending;
-  }
-
-  private renderCurrentState(): void {
-    const result = this.observation?.read();
-    if (!result) return;
-    const threads = result.value ?? [];
-    const initialError = result.value === null ? result.error : null;
-    renderThreadsViewShell(
-      this.environment.root,
-      {
+  private mount(): void {
+    const model = computed(() => {
+      const drafts = this.renameEditor.drafts.value;
+      const result = this.catalog.value;
+      if (!result) return { status: null, loading: false, rows: [] };
+      const threads = result.value ?? [];
+      const initialError = result.value === null ? result.error : null;
+      return {
         status: initialError
-          ? { kind: "error", message: initialError.message }
+          ? { kind: "error" as const, message: initialError.message }
           : result.value === null && result.isFetching
-            ? { kind: "loading", message: "Loading threads..." }
+            ? { kind: "loading" as const, message: "Loading threads..." }
             : null,
         loading: result.isFetchingNextPage,
         fetching: result.isFetching,
         hasMore: result.hasMore,
         rows: threadRows(
           threads,
-          this.activity,
-          this.renameEditor.read,
-          this.archiveConfirmThreadId,
-          this.host.settings().archiveExportEnabled,
+          this.activity.value,
+          (id) => drafts.get(id),
+          this.archiveConfirmThreadId.value,
+          this.archiveExport.value,
           (id) => this.host.threadCatalog.visibleThreadId(threads, id),
         ),
+      };
+    });
+    const actions: ThreadsViewShellActions = {
+      refresh: () => void this.refresh(),
+      loadMore: () => void this.loadMore(),
+      openNewPanel: () => void this.openNewPanel(),
+      openThread: (threadId) => void this.openThread(threadId),
+      startRename: (threadId) => {
+        this.archiveConfirmThreadId.value = null;
+        this.renameEditor.start(threadId);
       },
-      {
-        refresh: () => void this.refresh(),
-        loadMore: () => void this.loadMore(),
-        openNewPanel: () => void this.openNewPanel(),
-        openThread: (threadId) => void this.openThread(threadId),
-        startRename: (threadId) => {
-          this.archiveConfirmThreadId = null;
-          this.renameEditor.start(threadId);
-        },
-        updateRename: (threadId, value) => {
-          this.renameEditor.updateDraft(threadId, value);
-        },
-        saveRename: (threadId, value) => void this.renameEditor.save(threadId, value),
-        cancelRename: (threadId) => {
-          this.renameEditor.cancel(threadId);
-        },
-        cancelAutoName: (threadId) => {
-          this.renameEditor.cancelAutoName(threadId);
-        },
-        autoNameThread: (threadId) => void this.renameEditor.autoNameDraft(threadId),
-        setThreadPinned: (threadId, isPinned) => void this.setThreadPinned(threadId, isPinned),
-        startArchive: (threadId) => {
-          this.startArchive(threadId);
-        },
-        archiveThread: (threadId, saveMarkdown) => void this.archiveThread(threadId, saveMarkdown),
+      updateRename: (threadId, value) => {
+        this.renameEditor.updateDraft(threadId, value);
       },
-    );
+      saveRename: (threadId, value) => void this.renameEditor.save(threadId, value),
+      cancelRename: (threadId) => {
+        this.renameEditor.cancel(threadId);
+      },
+      cancelAutoName: (threadId) => {
+        this.renameEditor.cancelAutoName(threadId);
+      },
+      autoNameThread: (threadId) => void this.renameEditor.autoNameDraft(threadId),
+      setThreadPinned: (threadId, isPinned) => void this.setThreadPinned(threadId, isPinned),
+      startArchive: (threadId) => {
+        this.startArchive(threadId);
+      },
+      archiveThread: (threadId, saveMarkdown) => void this.archiveThread(threadId, saveMarkdown),
+    };
+    this.stopRendering = model.subscribe((value) => {
+      renderThreadsViewShell(this.environment.root, value, actions);
+    });
   }
 
   private async openThread(threadId: string): Promise<void> {
-    this.archiveConfirmThreadId = null;
+    this.archiveConfirmThreadId.value = null;
     await this.navigate(() => this.host.openThreadInAvailableView(threadId));
   }
 
@@ -225,8 +212,7 @@ export class ThreadsViewSession {
   }
 
   private startArchive(threadId: string): void {
-    this.archiveConfirmThreadId = threadId;
-    this.render();
+    this.archiveConfirmThreadId.value = threadId;
   }
 
   private async setThreadPinned(threadId: string, isPinned: boolean): Promise<void> {
@@ -240,10 +226,9 @@ export class ThreadsViewSession {
   }
 
   private cancelArchiveConfirmOnOutsidePointer(event: PointerEvent): void {
-    if (!this.archiveConfirmThreadId) return;
+    if (!this.archiveConfirmThreadId.value) return;
     if (isThreadsArchiveConfirmPointer(event, this.environment.root, this.viewWindow())) return;
-    this.archiveConfirmThreadId = null;
-    this.render();
+    this.archiveConfirmThreadId.value = null;
   }
 
   private async archiveThread(threadId: string, saveMarkdown: boolean): Promise<void> {
@@ -258,13 +243,11 @@ export class ThreadsViewSession {
         new Notice(result.kind === "blocked" ? "Finish or interrupt the thread before archiving it." : result.message);
         return;
       }
-      if (this.archiveConfirmThreadId === threadId) this.archiveConfirmThreadId = null;
+      if (this.archiveConfirmThreadId.value === threadId) this.archiveConfirmThreadId.value = null;
       this.renameEditor.invalidate(threadId);
     } catch (error) {
       if (!this.lifetime.isCurrent(viewLifetime)) return;
       this.noticeError(error);
-    } finally {
-      if (this.lifetime.isCurrent(viewLifetime)) this.render();
     }
   }
 
