@@ -1,4 +1,5 @@
 import { sanitizeVaultPathSegment, vaultRelativeFolderPath } from "../../../domain/files/vault-write-paths";
+import { localDate, localTime } from "../../../domain/text/local-date-time";
 import { truncateUtf8 } from "../../../domain/text/text";
 import { shortThreadId } from "../../../domain/threads/model";
 import { threadDisplayTitle } from "../../../domain/threads/title";
@@ -50,8 +51,8 @@ function folderPath(value: string, normalizePath: (path: string) => string): str
 
 function filenameFromTemplate(template: string, thread: ThreadTranscript, now: Date, normalizePath: (path: string) => string): string {
   const context: Record<string, string> = {
-    date: `${String(now.getFullYear())}-${pad2(now.getMonth() + 1)}-${pad2(now.getDate())}`,
-    time: `${pad2(now.getHours())}${pad2(now.getMinutes())}${pad2(now.getSeconds())}`,
+    date: localDate(now, "-"),
+    time: localTime(now, "HHmmss"),
     title: sanitizeVaultPathSegment(threadDisplayTitle(thread)),
     id: sanitizeVaultPathSegment(thread.id),
     shortId: sanitizeVaultPathSegment(shortThreadId(thread.id)),
@@ -63,8 +64,4 @@ function filenameFromTemplate(template: string, thread: ThreadTranscript, now: D
   const filename = normalizePath(sanitizeVaultPathSegment(expanded));
   if (!filename || filename === "." || filename === "..") throw new Error("Archive export filename template produced an empty filename.");
   return filename.toLowerCase().endsWith(".md") ? filename : `${truncateUtf8(filename, 252)}.md`;
-}
-
-function pad2(value: number): string {
-  return value.toString().padStart(2, "0");
 }

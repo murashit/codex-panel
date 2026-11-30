@@ -4,6 +4,7 @@ import { toMarkdown } from "mdast-util-to-markdown";
 import { visit } from "unist-util-visit";
 import { isFilesystemAbsolutePath, isVaultConfigPath, vaultRelativePath } from "../../../domain/files/paths";
 import { parseFileHref } from "../../../domain/files/vault-links";
+import { localDate, localTime } from "../../../domain/text/local-date-time";
 import { threadDisplayTitle } from "../../../domain/threads/title";
 import type { ThreadTranscript, ThreadTranscriptEntry } from "../../../domain/threads/transcript";
 
@@ -26,7 +27,7 @@ export function archivedThreadMarkdown(thread: ThreadTranscript, exportedAt: Dat
     "---",
     `title: ${yamlFrontmatterString(title)}`,
     `thread_id: ${yamlFrontmatterString(thread.id)}`,
-    `created: ${yamlFrontmatterString(formatDate(exportedAt))}`,
+    `created: ${yamlFrontmatterString(localDate(exportedAt, "-"))}`,
     ...frontmatterTagsLines(tags),
     "---",
   ].join("\n");
@@ -81,7 +82,7 @@ function formatUnixTimestamp(unixSeconds: number | null): string | null {
   if (!Number.isFinite(unixSeconds) || !unixSeconds || unixSeconds <= 0) return null;
   const date = new Date(unixSeconds * 1000);
   if (!Number.isFinite(date.getTime())) return null;
-  return `${formatDate(date)} ${pad2(date.getHours())}:${pad2(date.getMinutes())}`;
+  return `${localDate(date, "-")} ${localTime(date, "HH:mm")}`;
 }
 
 function frontmatterTagsLines(tags: string[]): string[] {
@@ -138,14 +139,6 @@ function markdownNodeSource(node: Nodes): string {
 
 function archiveExportShouldKeepAbsolute(vaultRelativePath: string, vaultConfigDir: string | null | undefined, vaultPath: string): boolean {
   return typeof vaultConfigDir === "string" && vaultConfigDir.length > 0 && isVaultConfigPath(vaultRelativePath, vaultConfigDir, vaultPath);
-}
-
-function formatDate(date: Date): string {
-  return `${String(date.getFullYear())}-${pad2(date.getMonth() + 1)}-${pad2(date.getDate())}`;
-}
-
-function pad2(value: number): string {
-  return value.toString().padStart(2, "0");
 }
 
 function trimTrailingBlankLines(lines: string[]): string[] {
