@@ -16,7 +16,6 @@ import {
   panelTargetLeaseIsCurrent,
 } from "../../application/state/model";
 import type { ForkDraftPreparation } from "../../application/threads/fork-draft";
-import { sideChatDraft } from "../../application/threads/fork-draft";
 import { applyGoalChange } from "../../application/threads/goal-commands";
 import { createThreadStartCommand } from "../../application/threads/thread-start-command";
 import { collaborationModeIntentValue } from "../../domain/runtime/intent";
@@ -237,6 +236,7 @@ export function createChatPanelSessionRuntime(host: ChatPanelSessionRuntimeHost)
     threadLifecycle: threadFeatures,
     threadCommands: threadCommands.commands,
     navigation: threadCommands.navigation,
+    openSideChat: threadCommands.openSideChat,
     composerInput: composerController.input,
     composerController,
     resolveFileReference: (target) => noteCandidateProvider.resolveFileReference(target),
@@ -262,10 +262,7 @@ export function createChatPanelSessionRuntime(host: ChatPanelSessionRuntimeHost)
       if (activePanelOperationDecision(state, "start-side-chat").kind !== "allowed") return;
       const threadId = activeThreadId(state);
       if (!threadId) return;
-      const thread = environment.plugin.threadCatalog.activeThreadsSnapshot()?.find((item) => item.id === threadId);
-      status.runPanelAction(() =>
-        environment.plugin.workspace.openForkDraft(sideChatDraft(threadId, thread?.name ?? thread?.preview ?? null, state.context.runtime)),
-      );
+      status.runPanelAction(() => threadCommands.openSideChat(threadId));
     },
     debugDetails: {
       sessionActor,
