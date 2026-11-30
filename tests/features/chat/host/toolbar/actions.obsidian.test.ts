@@ -113,8 +113,7 @@ describe("createToolbarPanelActions", () => {
       debugDetails: {
         sessionActor,
         connected: () => true,
-        vaultPath: () => "/vault",
-        configuredCommand: () => "codex",
+        appServerContext: { vaultPath: "/vault", codexPath: "codex" },
         runtimeConfig: () => null,
         rateLimit: () => null,
         availableModels: () => [],

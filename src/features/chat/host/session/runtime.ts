@@ -138,8 +138,7 @@ export function createChatPanelSessionRuntime(host: ChatPanelSessionRuntimeHost)
   const runtimeProjection = createChatPanelRuntimeNotices({
     state: () => sessionActor.getSnapshot(),
     connected: () => connection.isConnected(),
-    configuredCommand: () => environment.plugin.appServerContext.codexPath,
-    vaultPath: () => environment.plugin.appServerContext.vaultPath,
+    appServerContext: resourceContext,
     sharedResources,
   });
   const threadStart = createThreadStartCommand({
@@ -267,8 +266,7 @@ export function createChatPanelSessionRuntime(host: ChatPanelSessionRuntimeHost)
     debugDetails: {
       sessionActor,
       connected: () => connection.isConnected(),
-      vaultPath: () => environment.plugin.appServerContext.vaultPath,
-      configuredCommand: () => environment.plugin.appServerContext.codexPath,
+      appServerContext: resourceContext,
       runtimeConfig: () => sharedResources.runtimeConfigSnapshot(),
       rateLimit: () => sharedResources.rateLimitsSnapshot(),
       availableModels: () => sharedResources.modelsSnapshot() ?? [],
@@ -282,11 +280,8 @@ export function createChatPanelSessionRuntime(host: ChatPanelSessionRuntimeHost)
     },
     visibleThreadId: (threads: readonly Thread[], threadId: string | null) =>
       environment.plugin.threadCatalog.visibleThreadId(threads, threadId),
-    settings: {
-      vaultPath: () => environment.plugin.appServerContext.vaultPath,
-      configuredCommand: () => environment.plugin.appServerContext.codexPath,
-      archiveExportEnabled: () => environment.plugin.settings.archiveExportEnabled(),
-    },
+    appServerContext: resourceContext,
+    archiveExportEnabled: () => environment.plugin.settings.archiveExportEnabled(),
   };
   const goalDependencies = {
     sendShortcut: () => environment.plugin.settings.sendShortcut(),
@@ -297,7 +292,7 @@ export function createChatPanelSessionRuntime(host: ChatPanelSessionRuntimeHost)
     app: environment.obsidian.app,
     owner: environment.obsidian.owner,
     sessionActor,
-    vaultPath: environment.plugin.appServerContext.vaultPath,
+    vaultPath: resourceContext.vaultPath,
     loadOlderTurns: () => void threadFoundation.history.loadOlder(),
     actions: {
       rollbackThread: (threadId) => {

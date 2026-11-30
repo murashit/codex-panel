@@ -1,13 +1,13 @@
 import { type App, Notice } from "obsidian";
 import { codexPanelAppServerInitializeParams } from "./app-server/connection/client-profile";
 import { AppServerContextConnection } from "./app-server/connection/context-connection";
-import type { AppServerExecutionContext } from "./app-server/connection/execution-context";
 import { AppServerMetadataQueries } from "./app-server/query/metadata-queries";
 import { AppServerQueryScope } from "./app-server/query/query-scope";
 import { ThreadCatalog } from "./app-server/query/thread-catalog-queries";
 import { AppServerThreadGoalQueries } from "./app-server/query/thread-goal-queries";
 import { AppServerToolInventoryQueries } from "./app-server/query/tool-inventory-queries";
 import { type EphemeralStructuredTurnRunner, runEphemeralStructuredTurn } from "./app-server/services/ephemeral-structured-turn";
+import type { AppServerExecutionContext } from "./domain/runtime/execution-context";
 import {
   type ObserveThreadListActivity,
   type PanelThreadActivity,

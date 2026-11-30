@@ -1,7 +1,7 @@
 import { Notice } from "obsidian";
 import { StaleConnectionError } from "../../../../app-server/connection/connection-manager";
 import type { AppServerContextConnection, AppServerContextConnectionLease } from "../../../../app-server/connection/context-connection";
-import type { AppServerExecutionContext } from "../../../../app-server/connection/execution-context";
+import type { AppServerExecutionContext } from "../../../../domain/runtime/execution-context";
 import { type ChatInboundHandler, createChatInboundHandler } from "../../app-server/inbound/handler";
 import { type ChatConnectionCoordinator, createChatConnectionCoordinator } from "../../application/connection/connection-coordinator";
 import { executePanelDynamicTool } from "../../application/dynamic-tools";
