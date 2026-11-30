@@ -1,3 +1,4 @@
+import { type ActorRefFrom, createActor, fromPromise, toPromise } from "xstate";
 import type { ServerInitialization } from "../../domain/runtime/metadata";
 import type { InitializeParams } from "../../generated/app-server/InitializeParams";
 import type { ServerNotification } from "../../generated/app-server/ServerNotification";
@@ -13,16 +14,12 @@ export interface ConnectionManagerHandlers {
 
 type AppServerClientFactory = (codexPath: string, cwd: string, handlers: AppServerClientHandlers) => AppServerClient;
 
-type ConnectionLifecycleState =
-  | { kind: "idle"; generation: number }
-  | {
-      kind: "connecting";
-      generation: number;
-      client: AppServerClient;
-      promise: Promise<ServerInitialization>;
-    }
-  | { kind: "connected"; generation: number; client: AppServerClient }
-  | { kind: "disconnected"; generation: number };
+const initialize = fromPromise<ServerInitialization, AppServerClient>(({ input }) => input.connect());
+interface ConnectionAttempt {
+  client: AppServerClient;
+  initialization: ActorRefFrom<typeof initialize>;
+  ready: Promise<ServerInitialization>;
+}
 
 export class StaleConnectionError extends Error {
   constructor() {
@@ -32,7 +29,7 @@ export class StaleConnectionError extends Error {
 }
 
 export class ConnectionManager {
-  private state: ConnectionLifecycleState = { kind: "idle", generation: 0 };
+  private attempt: ConnectionAttempt | undefined;
 
   constructor(
     private readonly codexPath: string,
@@ -43,82 +40,56 @@ export class ConnectionManager {
   ) {}
 
   currentClient(): AppServerClient | null {
-    return this.state.kind === "connected" && this.state.client.isConnected() ? this.state.client : null;
+    const attempt = this.attempt;
+    return attempt?.initialization.getSnapshot().status === "done" && attempt.client.isConnected() ? attempt.client : null;
   }
 
   async connect(handlers: ConnectionManagerHandlers): Promise<ServerInitialization> {
-    const currentClient = this.currentClient();
-    if (currentClient) {
-      return serverInitializationFromResponse(currentClient.initializeResponse);
+    let attempt = this.attempt;
+    if (!attempt || (attempt.initialization.getSnapshot().status !== "active" && !this.currentClient())) {
+      this.disconnect();
+      attempt = this.createAttempt(handlers);
+      this.attempt = attempt;
+      attempt.initialization.start();
     }
-    if (this.state.kind === "connecting") return this.state.promise;
-    if (this.state.kind === "connected") this.disconnect();
+    const response = await attempt.ready.catch((error: unknown) => {
+      if (this.attempt !== attempt) throw new StaleConnectionError();
+      throw error;
+    });
+    if (this.attempt !== attempt) throw new StaleConnectionError();
+    const { userAgent, codexHome, platformFamily, platformOs } = response;
+    return { userAgent, codexHome, platformFamily, platformOs };
+  }
 
-    const generation = this.state.generation + 1;
-    const codexPath = this.codexPath;
-    const cwd = this.cwd;
-    const client = this.clientFactory(codexPath, cwd, {
+  private createAttempt(handlers: ConnectionManagerHandlers): ConnectionAttempt {
+    const isCurrent = () => this.attempt?.client === client;
+    const client = this.clientFactory(this.codexPath, this.cwd, {
       onNotification: (notification) => {
-        if (this.isStale(generation)) return;
+        if (!isCurrent()) return;
         handlers.onNotification(notification);
       },
       onServerRequest: (request, responder) => {
-        if (this.isStale(generation)) return;
+        if (!isCurrent()) return;
         handlers.onServerRequest(request, responder);
       },
       onLog: (message) => {
-        if (this.isStale(generation)) return;
+        if (!isCurrent()) return;
         handlers.onLog(message);
       },
       onExit: () => {
-        if (this.isStale(generation)) return;
-        this.state = { kind: "disconnected", generation };
+        if (!isCurrent()) return;
+        this.disconnect();
         handlers.onExit();
       },
     });
-    const promise = client
-      .connect()
-      .then((response) => {
-        if (this.isStale(generation)) {
-          client.disconnect();
-          throw new StaleConnectionError();
-        }
-        this.state = { kind: "connected", generation, client };
-        return serverInitializationFromResponse(response);
-      })
-      .catch((error: unknown) => {
-        if (this.isStale(generation)) {
-          throw error instanceof StaleConnectionError ? error : new StaleConnectionError();
-        }
-        if (this.state.kind === "connecting" && this.state.client === client) {
-          this.state = { kind: "disconnected", generation };
-          client.disconnect();
-        }
-        throw error;
-      });
-
-    this.state = { kind: "connecting", generation, client, promise };
-    return promise;
+    const initialization = createActor(initialize, { input: client });
+    return { client, initialization, ready: toPromise(initialization) };
   }
 
   disconnect(): void {
-    const previous = this.state;
-    this.state = { kind: "disconnected", generation: previous.generation + 1 };
-    if (previous.kind === "connecting" || previous.kind === "connected") {
-      previous.client.disconnect();
-    }
+    const attempt = this.attempt;
+    this.attempt = undefined;
+    attempt?.initialization.stop();
+    attempt?.client.disconnect();
   }
-
-  private isStale(generation: number): boolean {
-    return generation !== this.state.generation;
-  }
-}
-
-function serverInitializationFromResponse(response: ServerInitialization): ServerInitialization {
-  return {
-    userAgent: response.userAgent,
-    codexHome: response.codexHome,
-    platformFamily: response.platformFamily,
-    platformOs: response.platformOs,
-  };
 }

@@ -2,84 +2,33 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { AppServerClientHandlers, AppServerServerRequestResponder } from "../../../src/app-server/connection/client";
 import { AppServerClient } from "../../../src/app-server/connection/client";
 import type { RpcOutboundMessage } from "../../../src/app-server/connection/rpc-messages";
-import type { AppServerTransport, AppServerTransportHandlers } from "../../../src/app-server/connection/transport";
-import type { InitializeParams } from "../../../src/generated/app-server/InitializeParams";
 import type { InitializeResponse } from "../../../src/generated/app-server/InitializeResponse";
 import type { ServerRequest } from "../../../src/generated/app-server/ServerRequest";
 import { eventOrders } from "../../support/async";
 import { commandApprovalRequestFixture } from "../../support/server-requests";
 
-const TEST_INITIALIZE_PARAMS: InitializeParams = {
-  clientInfo: {
-    name: "test_client",
-    title: "Test Client",
-    version: "0.0.0",
-  },
-  capabilities: {
-    experimentalApi: false,
-    requestAttestation: false,
-  },
-};
+import { FakeTransport, TEST_INITIALIZE_PARAMS } from "./fake-transport";
 
-class FakeTransport implements AppServerTransport {
-  readonly sent: RpcOutboundMessage[] = [];
-  running = false;
-  sendError: Error | null = null;
-
-  constructor(private readonly handlers: AppServerTransportHandlers) {}
-
-  start(): void {
-    this.running = true;
-  }
-
-  send(message: RpcOutboundMessage): void {
-    if (this.sendError) throw this.sendError;
-    this.sent.push(message);
-  }
-
-  stop(): void {
-    this.running = false;
-  }
-
-  isRunning(): boolean {
-    return this.running;
-  }
-
-  emitLine(message: unknown): void {
-    this.handlers.onLine(JSON.stringify(message));
-  }
-
-  emitRawLine(line: string): void {
-    this.handlers.onLine(line);
-  }
-
-  emitLog(message: string): void {
-    this.handlers.onLog(message);
-  }
-
-  emitExit(code: number | null = 0, signal: NodeJS.Signals | null = null): void {
-    this.running = false;
-    this.handlers.onExit(code, signal);
-  }
-
-  emitError(error: Error): void {
-    this.handlers.onError(error);
-  }
-}
-
-function clientFixture(handlerOverrides: Partial<AppServerClientHandlers> = {}) {
-  let transport: FakeTransport | undefined;
-  const client = createTestClient({
-    handlers: handlerOverrides,
-    transportFactory: (handlers) => {
-      transport = new FakeTransport(handlers);
-      return transport;
+function clientFixture(handlers: Partial<AppServerClientHandlers> = {}, initializeParams = TEST_INITIALIZE_PARAMS) {
+  let transport: FakeTransport;
+  const client = new AppServerClient({
+    codexPath: "/bin/codex",
+    cwd: "/vault",
+    initializeParams,
+    requestTimeoutMs: 500,
+    handlers: {
+      onLog: () => undefined,
+      onExit: () => undefined,
+      onNotification: () => undefined,
+      onServerRequest: () => undefined,
+      ...handlers,
     },
+    transportFactory: (callbacks) => (transport = new FakeTransport(callbacks)),
   });
   return {
     client,
     get transport() {
-      return expectTransport(transport);
+      return transport;
     },
   };
 }
@@ -92,33 +41,6 @@ async function connectedClient(
   fixture.transport.emitLine({ id: 1, result: { codexHome: "/tmp/codex" } satisfies Partial<InitializeResponse> });
   await connecting;
   return { client: fixture.client, transport: fixture.transport };
-}
-
-function createTestClient(options: {
-  handlers?: Partial<AppServerClientHandlers>;
-  requestTimeoutMs?: number;
-  transportFactory: (handlers: AppServerTransportHandlers) => AppServerTransport;
-  initializeParams?: InitializeParams;
-}): AppServerClient {
-  return new AppServerClient({
-    codexPath: "/bin/codex",
-    cwd: "/vault",
-    handlers: {
-      onNotification: () => undefined,
-      onServerRequest: () => undefined,
-      onLog: () => undefined,
-      onExit: () => undefined,
-      ...options.handlers,
-    },
-    initializeParams: options.initializeParams ?? TEST_INITIALIZE_PARAMS,
-    requestTimeoutMs: options.requestTimeoutMs ?? 500,
-    transportFactory: options.transportFactory,
-  });
-}
-
-function expectTransport(transport: FakeTransport | undefined): FakeTransport {
-  if (!transport) throw new Error("Expected app-server transport.");
-  return transport;
 }
 
 function latestSent(transport: FakeTransport): RpcOutboundMessage {
@@ -136,6 +58,19 @@ function readFile(client: AppServerClient, path: string, options: { timeoutMs?: 
 }
 
 describe("AppServerClient", () => {
+  it("ignores an initialize response retired before its promise resumes", async () => {
+    const fixture = clientFixture();
+    const first = fixture.client.connect();
+    fixture.transport.emitLine({ id: 1, result: { codexHome: "old" } });
+    fixture.client.disconnect();
+    const second = fixture.client.connect();
+    await expect(first).rejects.toThrow();
+    expect(fixture.transport.sent).toHaveLength(1);
+    expect(fixture.client.isConnected()).toBe(false);
+    fixture.transport.emitLine({ id: 2, result: { codexHome: "new" } });
+    await expect(second).resolves.toMatchObject({ codexHome: "new" });
+  });
+
   beforeEach(() => {
     vi.stubGlobal("window", {
       clearTimeout,
@@ -172,81 +107,41 @@ describe("AppServerClient", () => {
   });
 
   it("routes responses, notifications, and server requests", async () => {
-    let transport: FakeTransport;
-    const getTransport = () => transport;
     const notifications: string[] = [];
     const serverRequests: ServerRequest[] = [];
     const serverRequestResponders: AppServerServerRequestResponder[] = [];
-    const client = createTestClient({
-      initializeParams: {
-        clientInfo: {
-          name: "custom_client",
-          title: "Custom Client",
-          version: "1.2.3",
-        },
-        capabilities: {
-          experimentalApi: true,
-          requestAttestation: false,
-        },
-      },
-      handlers: {
+    const initializeParams = {
+      clientInfo: { name: "custom_client", title: "Custom Client", version: "1.2.3" },
+      capabilities: { experimentalApi: true, requestAttestation: false },
+    };
+    const fixture = clientFixture(
+      {
         onNotification: (notification) => notifications.push(notification.method),
         onServerRequest: (request, responder) => {
           serverRequests.push(request);
           serverRequestResponders.push(responder);
         },
-        onLog: () => undefined,
-        onExit: () => undefined,
       },
-      transportFactory: (handlers) => {
-        transport = new FakeTransport(handlers);
-        return transport;
-      },
-    });
-
-    const connecting = client.connect();
-    expect(getTransport().sent[0]).toMatchObject({
+      initializeParams,
+    );
+    const connecting = fixture.client.connect();
+    const { transport } = fixture;
+    expect(transport.sent[0]).toMatchObject({
       id: 1,
       method: "initialize",
-      params: {
-        clientInfo: {
-          name: "custom_client",
-          title: "Custom Client",
-          version: "1.2.3",
-        },
-        capabilities: {
-          experimentalApi: true,
-          requestAttestation: false,
-        },
-      },
+      params: initializeParams,
     });
-    getTransport().emitLine({ id: 1, result: { codexHome: "/tmp/codex" } satisfies Partial<InitializeResponse> });
+    transport.emitLine({ id: 1, result: { codexHome: "/tmp/codex" } satisfies Partial<InitializeResponse> });
     await expect(connecting).resolves.toMatchObject({ codexHome: "/tmp/codex" });
-    expect(getTransport().sent[1]).toEqual({ method: "initialized" });
+    expect(transport.sent[1]).toEqual({ method: "initialized" });
 
-    getTransport().emitLine({ method: "warning", params: { message: "careful" } });
+    transport.emitLine({ method: "warning", params: { message: "careful" } });
     expect(notifications).toEqual(["warning"]);
 
-    getTransport().emitLine({
-      id: 99,
-      method: "item/commandExecution/requestApproval",
-      params: {
-        kind: "command",
-        command: "npm run build",
-        cwd: "/vault",
-        threadId: "thread",
-        turnId: "turn",
-        itemId: "command",
-        startedAtMs: 1,
-        reason: null,
-        commandActions: [],
-        proposedExecpolicyAmendment: null,
-        proposedNetworkPolicyAmendments: [],
-      },
-    });
+    transport.emitLine(commandApprovalRequestFixture(99));
     expect(serverRequests[0]?.method).toBe("item/commandExecution/requestApproval");
     serverRequestResponders[0]?.reject(-32601, "Request not handled.");
-    expect(latestSent(getTransport())).toEqual({ id: 99, error: { code: -32601, message: "Request not handled." } });
+    expect(latestSent(transport)).toEqual({ id: 99, error: { code: -32601, message: "Request not handled." } });
   });
 
   it("routes valid MCP elicitation form modes and URL requests with nullable turn correlation", async () => {
@@ -454,21 +349,10 @@ describe("AppServerClient", () => {
   it.each(["initializing", "initialized"] as const)(
     "rejects duplicate connect while %s and preserves the original session",
     async (phase) => {
-      let transport!: FakeTransport;
-      const client = createTestClient({
-        handlers: {
-          onNotification: () => undefined,
-          onServerRequest: () => undefined,
-          onLog: () => undefined,
-          onExit: () => undefined,
-        },
-        transportFactory: (handlers) => {
-          transport = new FakeTransport(handlers);
-          return transport;
-        },
-      });
+      const fixture = clientFixture();
+      const { client } = fixture;
       const connecting = client.connect();
-      const originalTransport = transport;
+      const originalTransport = fixture.transport;
       const initialized = { codexHome: "/tmp/codex" } satisfies Partial<InitializeResponse>;
       if (phase === "initialized") {
         originalTransport.emitLine({ id: 1, result: initialized });
@@ -487,12 +371,10 @@ describe("AppServerClient", () => {
       ]);
 
       expect(client.isConnected()).toBe(true);
-      expect(client.initializeResponse).toEqual(initialized);
 
       originalTransport.emitExit(0);
 
       expect(client.isConnected()).toBe(false);
-      expect(() => client.initializeResponse).toThrow("Codex app-server has not initialized.");
     },
   );
 
@@ -503,7 +385,6 @@ describe("AppServerClient", () => {
     client.disconnect();
 
     expect(client.isConnected()).toBe(false);
-    expect(() => client.initializeResponse).toThrow("Codex app-server has not initialized.");
     await expect(listing).rejects.toThrow("Codex app-server disconnected.");
   });
 
@@ -539,19 +420,12 @@ describe("AppServerClient", () => {
     { failure: "rpc", guidance: "Could not connect to Codex" },
     { failure: "permission", guidance: "Check permission to run the Codex executable and access the vault folder" },
   ] as const)("cleans up a startup $failure failure and allows reconnecting", async ({ failure, guidance }) => {
-    const transports: FakeTransport[] = [];
     const onExit = vi.fn();
-    const client = createTestClient({
-      handlers: { onExit },
-      transportFactory: (handlers) => {
-        const transport = new FakeTransport(handlers);
-        transports.push(transport);
-        return transport;
-      },
-    });
+    const fixture = clientFixture({ onExit });
+    const { client } = fixture;
 
     const connecting = client.connect();
-    const firstTransport = expectTransport(transports[0]);
+    const firstTransport = fixture.transport;
     const initialize = latestSent(firstTransport);
     if (!("id" in initialize) || typeof initialize.id !== "number") throw new Error("Expected initialize request.");
 
@@ -567,7 +441,7 @@ describe("AppServerClient", () => {
     expect(onExit).not.toHaveBeenCalled();
 
     const reconnecting = client.connect();
-    const secondTransport = expectTransport(transports[1]);
+    const secondTransport = fixture.transport;
     respondToInitialize(secondTransport);
 
     await expect(reconnecting).resolves.toMatchObject({ codexHome: "/tmp/codex" });
@@ -637,35 +511,31 @@ describe("AppServerClient", () => {
   });
 
   it("delivers active transport logs and ignores stale events across reconnect", async () => {
-    const transports: FakeTransport[] = [];
     const onExit = vi.fn();
     const onNotification = vi.fn();
-    const onServerRequest = vi.fn();
+    const onServerRequest = vi.fn<AppServerClientHandlers["onServerRequest"]>();
     const logs: string[] = [];
-    const client = createTestClient({
-      handlers: {
-        onNotification,
-        onServerRequest,
-        onLog: (message) => logs.push(message),
-        onExit,
-      },
-      transportFactory: (handlers) => {
-        const transport = new FakeTransport(handlers);
-        transports.push(transport);
-        return transport;
-      },
+    const fixture = clientFixture({
+      onNotification,
+      onServerRequest,
+      onLog: (message) => logs.push(message),
+      onExit,
     });
+    const { client } = fixture;
 
     const firstConnect = client.connect();
-    const firstTransport = expectTransport(transports[0]);
+    const firstTransport = fixture.transport;
     firstTransport.emitLog("first startup");
     firstTransport.emitLine({ id: 1, result: { codexHome: "/tmp/codex" } satisfies Partial<InitializeResponse> });
     await firstConnect;
     firstTransport.emitLog("first connected");
+    firstTransport.emitLine(commandApprovalRequestFixture(9));
+    const responder = onServerRequest.mock.calls[0]?.[1];
+    expect(responder).toBeDefined();
     client.disconnect();
     firstTransport.emitLog("disconnected log");
     const secondConnect = client.connect();
-    const secondTransport = expectTransport(transports[1]);
+    const secondTransport = fixture.transport;
     secondTransport.emitLog("second startup");
     respondToInitialize(secondTransport);
     await secondConnect;
@@ -675,11 +545,14 @@ describe("AppServerClient", () => {
     firstTransport.emitLog("stale log");
     firstTransport.emitError(new Error("stale failure"));
     firstTransport.emitExit(1);
+    expect(() => responder?.respond({})).toThrow("disconnected transport");
+    expect(() => responder?.reject(-1, "old")).toThrow("disconnected transport");
+    expect(secondTransport.sent).toHaveLength(2);
     secondTransport.emitLog("second connected");
 
     expect(client.isConnected()).toBe(true);
     expect(onNotification).not.toHaveBeenCalled();
-    expect(onServerRequest).not.toHaveBeenCalled();
+    expect(onServerRequest).toHaveBeenCalledOnce();
     expect(logs).toEqual(["first startup", "first connected", "second startup", "second connected"]);
     expect(onExit).not.toHaveBeenCalled();
   });
