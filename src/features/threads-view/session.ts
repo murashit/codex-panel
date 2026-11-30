@@ -54,9 +54,6 @@ export class ThreadsViewSession {
     this.renderTask = new DeferredTask(() => this.viewWindow(), 0);
     this.mutations = this.host.threadMutations;
     this.renameEditor = createThreadRenameEditor({
-      changed: () => {
-        this.render();
-      },
       initialDraft: (threadId) => {
         const thread = this.observation?.read().value?.find((item) => item.id === threadId);
         return thread ? threadRenameDraftTitle(thread) : null;
@@ -67,6 +64,9 @@ export class ThreadsViewSession {
       reportError: (error) => {
         this.noticeError(error);
       },
+    });
+    this.renameEditor.subscribe(() => {
+      this.render();
     });
   }
 

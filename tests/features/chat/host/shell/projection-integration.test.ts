@@ -152,15 +152,14 @@ describe("chat panel projection integration", () => {
     state = withSessionPatch(state, {
       ui: {
         toolbarPanel: "history",
-        rename: {
-          kind: "saving",
-          threadId: "thread",
-          draft: "Thread",
-          autoName: { kind: "unavailable" },
-        },
       },
     });
-    const parent = renderToolbar(state, shared);
+    const parent = renderToolbar(state, shared, toolbarSurfaceFixture(), toolbarActionsFixture(), new Set(), {
+      kind: "saving",
+      threadId: "thread",
+      draft: "Thread",
+      autoName: { kind: "unavailable" },
+    });
 
     const renameButtons = [...parent.querySelectorAll<HTMLButtonElement>('[aria-label="Rename thread"]')];
     expect(renameButtons).toHaveLength(1);
@@ -402,14 +401,19 @@ describe("chat panel projection integration", () => {
     });
 
     const projection = projectChatPanelToolbar(
-      selectChatPanelToolbar(state, shared),
+      selectChatPanelToolbar(state, shared, { kind: "idle" }),
       toolbarSurfaceFixture(),
       1_799_991_600_000,
       new Set(),
     );
 
     expect(projection.rateLimit?.rows).toEqual([expect.objectContaining({ label: "5h", value: "72%", resetLabel: "reset in 2h 20m" })]);
-    const later = projectChatPanelToolbar(selectChatPanelToolbar(state, shared), toolbarSurfaceFixture(), 1_799_995_200_000, new Set());
+    const later = projectChatPanelToolbar(
+      selectChatPanelToolbar(state, shared, { kind: "idle" }),
+      toolbarSurfaceFixture(),
+      1_799_995_200_000,
+      new Set(),
+    );
     expect(later.rateLimit?.rows).toEqual([expect.objectContaining({ resetLabel: "reset in 1h 20m" })]);
   });
 
@@ -800,9 +804,10 @@ function renderToolbar(
   dependencies: ChatPanelToolbarDependencies = toolbarSurfaceFixture(),
   actions: ToolbarActions = toolbarActionsFixture(),
   archiveBlockedThreadIds: ReadonlySet<string> = new Set(),
+  rename: Parameters<typeof selectChatPanelToolbar>[2] = { kind: "idle" },
 ): HTMLElement {
   const parent = document.createElement("div");
-  const model = projectChatPanelToolbar(selectChatPanelToolbar(state, shared), dependencies, 0, archiveBlockedThreadIds);
+  const model = projectChatPanelToolbar(selectChatPanelToolbar(state, shared, rename), dependencies, 0, archiveBlockedThreadIds);
   renderUiRoot(parent, h(Toolbar, { model, actions }));
   return parent;
 }

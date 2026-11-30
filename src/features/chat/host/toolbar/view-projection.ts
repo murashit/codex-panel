@@ -14,6 +14,8 @@ import { rateLimitSummary } from "../../ui/runtime/status";
 import { toolInventoryDiagnosticSections } from "../../ui/runtime/tool-inventory";
 import type { ToolbarThreadRow, ToolbarViewModel } from "../../ui/toolbar/model";
 
+import type { ChatRenameState } from "../session/rename-editor";
+
 export interface ChatPanelToolbarDependencies {
   connection: {
     connected: () => boolean;
@@ -128,10 +130,14 @@ export interface ChatPanelToolbarModel extends RuntimeSettingsSnapshot {
   readonly toolInventory: ToolInventorySnapshot | null;
   readonly toolbarPanel: ChatSessionSnapshot["context"]["ui"]["toolbarPanel"];
   readonly archiveConfirmThreadId: ChatSessionSnapshot["context"]["ui"]["archiveConfirmThreadId"];
-  readonly rename: ChatSessionSnapshot["context"]["ui"]["rename"];
+  readonly rename: ChatRenameState;
 }
 
-export function selectChatPanelToolbar(state: ChatSessionSnapshot, shared: ChatPanelToolbarSharedValues): ChatPanelToolbarModel {
+export function selectChatPanelToolbar(
+  state: ChatSessionSnapshot,
+  shared: ChatPanelToolbarSharedValues,
+  rename: ChatRenameState,
+): ChatPanelToolbarModel {
   const activeThread = activeThreadState(state);
   const threads = shared.activeThreads;
   return {
@@ -157,6 +163,6 @@ export function selectChatPanelToolbar(state: ChatSessionSnapshot, shared: ChatP
     toolInventory: shared.toolInventory,
     toolbarPanel: state.context.ui.toolbarPanel,
     archiveConfirmThreadId: state.context.ui.archiveConfirmThreadId,
-    rename: state.context.ui.rename,
+    rename,
   };
 }

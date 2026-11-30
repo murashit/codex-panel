@@ -15,6 +15,7 @@ import { type ChatSessionActor, createChatSessionActor } from "../../../../../sr
 import { activeThreadId } from "../../../../../src/features/chat/application/state/model";
 import { selectChatPanelComposer } from "../../../../../src/features/chat/host/composer/view-projection";
 import type { ChatPanelEnvironment, CodexChatHost } from "../../../../../src/features/chat/host/contracts";
+import { chatRenameState } from "../../../../../src/features/chat/host/session/rename-editor";
 import { createChatPanelSessionRuntime } from "../../../../../src/features/chat/host/session/runtime";
 import { createChatThreadStreamScrollBinding } from "../../../../../src/features/chat/host/thread-stream/scroll-binding";
 import type { ArchiveThreadResult } from "../../../../../src/features/threads/workflows/ports";
@@ -216,8 +217,10 @@ describe("chat panel session runtime", () => {
         },
       });
       const rename = runtime.shell.parts.toolbar.actions.threads.rename;
+      const renameState = () => chatRenameState(runtime.shell.parts.toolbar.renameEditor.exclusiveSnapshot());
+      const waitForAutoName = () => waitForAsyncWork(() => expect(renameState()).toMatchObject({ autoName: { kind: "ready" } }));
       rename.start("thread");
-      await waitForAsyncWork(() => expect(sessionActor.getSnapshot().context.ui.rename).toMatchObject({ autoName: { kind: "ready" } }));
+      await waitForAutoName();
       rename.updateDraft("thread", "Keep my draft");
       rename.autoName("thread");
       await waitForAsyncWork(() => expect(generateTitle).toHaveBeenCalledOnce());
@@ -228,21 +231,24 @@ describe("chat panel session runtime", () => {
 
       expect(generateTitle.mock.calls[0]?.[1].aborted).toBe(true);
       // Clearing the active identity also resets its UI; cancellation itself does not.
-      expect(sessionActor.getSnapshot().context.ui.rename).toEqual(
+      expect(renameState()).toEqual(
         scope === "active-thread"
           ? { kind: "idle" }
           : { kind: "editing", threadId: "thread", draft: "Keep my draft", autoName: { kind: "ready", context } },
       );
       if (scope === "active-thread") rename.start("thread");
-      await waitForAsyncWork(() => expect(sessionActor.getSnapshot().context.ui.rename).toMatchObject({ autoName: { kind: "ready" } }));
+      await waitForAutoName();
       rename.autoName("thread");
       await waitForAsyncWork(() =>
-        expect(sessionActor.getSnapshot().context.ui.rename).toMatchObject({ kind: "editing", draft: "Fresh title" }),
+        expect(renameState()).toMatchObject({
+          kind: "editing",
+          draft: "Fresh title",
+        }),
       );
       oldTitle.reject(new Error("Cancelled generation"));
       await Promise.resolve();
       await Promise.resolve();
-      expect(sessionActor.getSnapshot().context.ui.rename).toMatchObject({ draft: "Fresh title" });
+      expect(renameState()).toMatchObject({ draft: "Fresh title" });
       expect(
         sessionActor
           .getSnapshot()
@@ -570,7 +576,7 @@ describe("chat panel session runtime", () => {
   it("invalidates an inline rename before releasing the panel runtime", async () => {
     const renamed = deferred<boolean>();
     const renameThread = vi.fn<ReturnType<typeof threadMutationCommandsMock>["renameThread"]>(() => renamed.promise);
-    const { runtime, sessionActor } = sessionRuntimeFixture({
+    const { runtime } = sessionRuntimeFixture({
       environment: {
         plugin: {
           threadCatalog: { activeThreadsSnapshot: vi.fn(() => [threadFixture({ id: "thread", name: "Current" })]) },
@@ -589,7 +595,7 @@ describe("chat panel session runtime", () => {
     await runtime.dispose(vi.fn());
 
     expect(shouldStart()).toBe(false);
-    expect(sessionActor.getSnapshot().context.ui.rename.kind).toBe("idle");
+    expect(chatRenameState(runtime.shell.parts.toolbar.renameEditor.exclusiveSnapshot()).kind).toBe("idle");
     renamed.resolve(false);
     await Promise.resolve();
   });

@@ -1,9 +1,9 @@
 import { errorMessage } from "../../../../domain/text/error-message";
 import type { Thread } from "../../../../domain/threads/model";
-import type { ThreadTitleContext } from "../../../../domain/threads/title";
+import type { ThreadRenameActiveState, ThreadTitleContext } from "../../../../domain/threads/title";
 import { threadRenameDraftTitle } from "../../../../domain/threads/title";
 import type { ThreadMutationCommands } from "../../../threads/workflows/thread-mutation-commands";
-import { createThreadRenameEditor, type ThreadRenameEditor } from "../../../threads/workflows/thread-rename-editor";
+import { createThreadRenameEditor, renameEditorState, type ThreadRenameEditor } from "../../../threads/workflows/thread-rename-editor";
 import type { ChatSessionActor } from "../../application/state/actor";
 import { activeThreadId, type ChatSessionSnapshot } from "../../application/state/model";
 import { threadStreamItems } from "../../application/state/thread-stream";
@@ -20,19 +20,12 @@ export interface ThreadRenameEditorActionsHost {
 }
 
 export interface ThreadRenameEditorActions extends ThreadRenameEditor {
-  isEditing(): boolean;
+  dispose(): void;
 }
 
 export function createThreadRenameEditorActions(host: ThreadRenameEditorActionsHost): ThreadRenameEditorActions {
   const editor = createThreadRenameEditor({
     exclusive: true,
-    isAttached: (id) => {
-      const state = host.sessionActor.getSnapshot().context.ui.rename;
-      return state.kind !== "idle" && state.threadId === id;
-    },
-    changed: (threadId, state) => {
-      host.sessionActor.send({ type: "ui.rename-set", threadId, state });
-    },
     initialDraft: (threadId) => {
       const thread = host.threadById(threadId);
       if (!thread) return null;
@@ -47,10 +40,24 @@ export function createThreadRenameEditorActions(host: ThreadRenameEditorActionsH
     },
   });
 
+  const reset = host.sessionActor
+    .select((state) => state.context.ui.lifetime)
+    .subscribe(() => {
+      editor.invalidate();
+    });
   return {
     ...editor,
-    isEditing: () => host.sessionActor.getSnapshot().context.ui.rename.kind !== "idle",
+    dispose() {
+      reset.unsubscribe();
+      editor.invalidate();
+    },
   };
+}
+
+export type ChatRenameState = { kind: "idle" } | (ThreadRenameActiveState & { threadId: string });
+export function chatRenameState(snapshot: ReturnType<ThreadRenameEditor["exclusiveSnapshot"]>): ChatRenameState {
+  const state = renameEditorState(snapshot);
+  return state && snapshot ? { ...state, threadId: snapshot.context.threadId } : { kind: "idle" };
 }
 
 export function activeThreadRenameTitleContext(state: ChatSessionSnapshot, threadId: string): ThreadTitleContext | null {

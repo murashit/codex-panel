@@ -16,12 +16,13 @@ import { sessionFixture, withSessionFixture, withSessionPatch } from "../../supp
 
 const composerShared = chatComposerSharedValuesFixture();
 const toolbarShared = chatToolbarSharedValuesFixture();
+const idleRename = { kind: "idle" } as const;
 const composerSelector = (state: ChatSessionSnapshot) => selectChatPanelComposer(state, composerShared);
 
 describe("useChatSelector", () => {
   it.each([
     ["composer", composerSelector],
-    ["toolbar", (state: ChatSessionSnapshot) => selectChatPanelToolbar(state, toolbarShared)],
+    ["toolbar", (state: ChatSessionSnapshot) => selectChatPanelToolbar(state, toolbarShared, idleRename)],
   ] as const)("keeps %s runtime selection stable until displayed values change", async (_area, selector) => {
     const store = controllableStore(sessionFixture());
     const parent = document.createElement("div");

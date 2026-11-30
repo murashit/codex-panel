@@ -390,6 +390,7 @@ describe("ChatPanelShell", () => {
       },
     });
     const parts = shellParts();
+    parts.toolbar.renameEditor = rename;
     parts.toolbar.actions = createToolbarUiActions({
       runPanelAction: (action) => void action(),
       rename,
@@ -576,6 +577,7 @@ function shellParts(options: { archiveExportEnabled?: () => boolean } = {}): Cha
   return {
     toolbar: {
       observeThreadListActivity: observeNoThreadActivity,
+      renameEditor: { exclusiveSnapshot: () => undefined, subscribe: () => () => {} },
       dependencies: {
         connection: {
           connected: () => false,
