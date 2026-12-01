@@ -1,5 +1,5 @@
-import { computed } from "@preact/signals";
-import type { ObserveThreadListActivity } from "../../../../domain/threads/activity";
+import { computed, type ReadonlySignal } from "@preact/signals";
+import type { ThreadListActivity } from "../../../../domain/threads/activity";
 import type { ThreadRenameEditor } from "../../../threads/ui/thread-rename-editor";
 import { activePanelOperationDecision } from "../../application/panel-operation-policy";
 import type { ChatSessionSource } from "../../application/state/actor";
@@ -13,7 +13,6 @@ import { selectChatPanelToolbar } from "../toolbar/view-projection";
 import {
   type ChatToolInventoryDisplayQueries,
   type chatResourceSignals,
-  observeArchiveBlockedThreadIds,
   observeMcpRegistrations,
   observeThreadGoalResource,
   observeToolInventoryResource,
@@ -24,7 +23,7 @@ import { displaySelection, observeSelection } from "./state-selector";
 export function createPanelDisplay(
   actor: ChatSessionSource,
   resources: ReturnType<typeof chatResourceSignals>,
-  observeThreadListActivity: ObserveThreadListActivity,
+  threadActivity: ReadonlySignal<ThreadListActivity>,
   renameEditor: Pick<ThreadRenameEditor, "drafts">,
   inventory: ChatToolInventoryDisplayQueries,
   goals: ChatThreadGoalQueries,
@@ -60,7 +59,7 @@ export function createPanelDisplay(
     rename,
     threads: resources.threads,
     stream,
-    blocked: observeArchiveBlockedThreadIds(observeThreadListActivity),
+    blocked: computed(() => threadActivity.value.archiveBlockedThreadIds),
     registrations: resourceFor(registrationId, (id) => observeMcpRegistrations(inventory, id)),
     goalResource,
     goal: displaySelection(() => selectChatPanelGoal(session.value, goalResource.value.goal)),

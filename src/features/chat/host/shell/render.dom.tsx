@@ -1,7 +1,7 @@
-import { computed } from "@preact/signals";
+import { computed, type ReadonlySignal } from "@preact/signals";
 import type { ComponentChild as UiNode } from "preact";
 import { useMemo } from "preact/hooks";
-import type { ObserveThreadListActivity } from "../../../../domain/threads/activity";
+import type { ThreadListActivity } from "../../../../domain/threads/activity";
 import { listenDomEvent } from "../../../../shared/ui/events.dom";
 import { unmountUiRoot } from "../../../../shared/ui/preact-root.dom";
 import { renderObsidianUiRoot } from "../../../../shared/ui/preact-root.obsidian";
@@ -32,7 +32,7 @@ import { displaySelection } from "./state-selector";
 
 export interface ChatPanelShellParts {
   toolbar: {
-    observeThreadListActivity: ObserveThreadListActivity;
+    threadActivity: ReadonlySignal<ThreadListActivity>;
     renameEditor: Pick<ThreadRenameEditor, "drafts">;
     dependencies: ChatPanelToolbarDependencies;
     actions: ToolbarActions;
@@ -54,7 +54,7 @@ interface ChatPanelShellProps {
   resources: ReturnType<typeof chatResourceSignals>;
   toolInventoryQueries: ChatToolInventoryDisplayQueries;
   threadGoalQueries: ChatThreadGoalQueries;
-  showToolbar: boolean;
+  toolbarVisible: () => boolean;
   parts: ChatPanelShellParts;
 }
 
@@ -68,10 +68,7 @@ export function renderChatPanelShell(container: HTMLElement, props: ChatPanelShe
     shellMounts.set(container, startStatusBarClearanceSync(container));
   }
   syncStatusBarClearance(container);
-  renderObsidianUiRoot(
-    container,
-    <ChatPanelShell {...props} archiveExportEnabled={props.parts.toolbar.dependencies.archiveExportEnabled()} />,
-  );
+  renderObsidianUiRoot(container, <ChatPanelShell {...props} />);
 }
 
 export function unmountChatPanelShell(container: HTMLElement | null): void {
@@ -88,14 +85,15 @@ function ChatPanelShell({
   resources,
   toolInventoryQueries,
   threadGoalQueries,
-  showToolbar,
+  toolbarVisible,
   parts,
-  archiveExportEnabled,
-}: ChatPanelShellProps & { archiveExportEnabled: boolean }): UiNode {
-  const { observeThreadListActivity, renameEditor } = parts.toolbar;
+}: ChatPanelShellProps): UiNode {
+  const showToolbar = useMemo(() => computed(toolbarVisible), [toolbarVisible]).value;
+  const archiveExportEnabled = useMemo(() => computed(parts.toolbar.dependencies.archiveExportEnabled), [parts.toolbar.dependencies]);
+  const { threadActivity, renameEditor } = parts.toolbar;
   const display = useMemo(
-    () => createPanelDisplay(sessionActor, resources, observeThreadListActivity, renameEditor, toolInventoryQueries, threadGoalQueries),
-    [sessionActor, resources, observeThreadListActivity, renameEditor, toolInventoryQueries, threadGoalQueries],
+    () => createPanelDisplay(sessionActor, resources, threadActivity, renameEditor, toolInventoryQueries, threadGoalQueries),
+    [sessionActor, resources, threadActivity, renameEditor, toolInventoryQueries, threadGoalQueries],
   );
   return (
     <>
@@ -137,8 +135,9 @@ function ChatPanelIdentityRegion({
   archiveExportEnabled,
   actions,
   showToolbar,
-}: Pick<ChatPanelShellProps, "setNewConversationEphemeral" | "showToolbar"> & {
-  archiveExportEnabled: boolean;
+}: Pick<ChatPanelShellProps, "setNewConversationEphemeral"> & {
+  showToolbar: boolean;
+  archiveExportEnabled: ReadonlySignal<boolean>;
   display: PanelDisplay;
   actions: ToolbarActions;
 }): UiNode {
@@ -171,7 +170,7 @@ function ChatPanelIdentityRegion({
           {
             selected: true,
             archiveBlockedThreadIds,
-            archiveExportEnabled,
+            archiveExportEnabled: archiveExportEnabled.value,
           },
         )
       : undefined;
@@ -215,7 +214,7 @@ function ChatPanelToolbarRegion({
   actions,
 }: {
   dependencies: ChatPanelToolbarDependencies;
-  archiveExportEnabled: boolean;
+  archiveExportEnabled: ReadonlySignal<boolean>;
   display: PanelDisplay;
   actions: ToolbarActions;
 }): UiNode {
@@ -223,7 +222,7 @@ function ChatPanelToolbarRegion({
   const model = display.toolbar.value;
   return (
     <Toolbar
-      model={projectChatPanelToolbar(model, dependencies, Date.now(), archiveBlockedThreadIds, archiveExportEnabled)}
+      model={projectChatPanelToolbar(model, dependencies, Date.now(), archiveBlockedThreadIds, archiveExportEnabled.value)}
       actions={actions}
     />
   );

@@ -1,3 +1,4 @@
+import { computed } from "@preact/signals";
 import { Notice } from "obsidian";
 import { codexTextInput } from "../../../../domain/input/input";
 import { errorMessage } from "../../../../domain/text/error-message";
@@ -31,6 +32,7 @@ export class ChatPanelSession implements ChatPanelHandle {
   private readonly sessionActor: ChatSessionActor = createChatSessionActor();
   private readonly runtime: ReturnType<typeof createChatPanelSessionRuntime>;
 
+  private readonly stopObservingEphemeralDefault: () => void;
   private readonly appServerWarmup: DeferredTask;
   private readonly threadStreamScrollBinding: ChatThreadStreamScrollBinding = createChatThreadStreamScrollBinding();
   private phase: "created" | "open" | "closed" = "created";
@@ -47,11 +49,13 @@ export class ChatPanelSession implements ChatPanelHandle {
     viewState: Record<string, unknown> | null = null,
   ) {
     this.appServerWarmup = new DeferredTask(() => this.viewWindow(), 0);
-    this.sessionActor.send({ type: "panel.ephemeral-default-set", ephemeral: environment.plugin.settings().newConversationsEphemeral });
     this.runtime = this.createSessionRuntime();
     if (viewState) {
       this.applyViewState(viewState);
     }
+    this.stopObservingEphemeralDefault = computed(() => environment.plugin.settings().newConversationsEphemeral).subscribe((ephemeral) => {
+      this.sessionActor.send({ type: "panel.ephemeral-default-set", ephemeral });
+    });
   }
 
   displayTitle(): string {
@@ -87,14 +91,6 @@ export class ChatPanelSession implements ChatPanelHandle {
     this.sessionActor.send({ type: "panel.view-state-cleared" });
     this.environment.view.refreshTabHeader();
     this.scheduleWarmup();
-  }
-
-  refreshSettings(): void {
-    this.sessionActor.send({
-      type: "panel.ephemeral-default-set",
-      ephemeral: this.environment.plugin.settings().newConversationsEphemeral,
-    });
-    this.mountOrRepairShell();
   }
 
   refreshSharedThreads(): Promise<void> {
@@ -192,10 +188,15 @@ export class ChatPanelSession implements ChatPanelHandle {
   open(): void {
     if (this.phase !== "created") return;
     this.phase = "open";
-    this.activitySubscription = this.sessionActor.select(panelActivity, panelActivityEquals).subscribe(() => {
-      this.notifyPanelActivityChanged();
+    let previous = panelActivity(this.state);
+    this.activitySubscription = this.sessionActor.subscribe((state) => {
+      const next = panelActivity(state);
+      const change = panelActivityChange(previous, next);
+      if (!change) return;
+      previous = next;
+      this.environment.plugin.workspace.notifyPanelActivityChanged(change);
     });
-    this.notifyPanelActivityChanged();
+    this.environment.plugin.workspace.notifyPanelActivityChanged("ownership");
     const activate = () => {
       this.observeForegroundWindow();
       this.runtime.threadReadState.activate();
@@ -214,13 +215,15 @@ export class ChatPanelSession implements ChatPanelHandle {
     this.stopObservingCatalog = this.runtime.sharedResources.display.threads.subscribe(() => {
       this.environment.view.refreshTabHeader();
     });
-    this.mountOrRepairShell();
+    this.mountShell();
     this.scheduleWarmup();
   }
 
   async close(): Promise<void> {
     if (this.closing) return;
     this.phase = "closed";
+    this.stopObservingEphemeralDefault();
+    this.activitySubscription?.unsubscribe();
     this.stopObservingCatalog?.();
     const disposal = this.runtime.dispose(() => {
       unmountChatPanelShell(this.environment.view.panelRoot());
@@ -229,11 +232,7 @@ export class ChatPanelSession implements ChatPanelHandle {
       this.stopObservingForeground?.();
       this.stopObservingForeground = null;
       this.foregroundWindow = null;
-      this.activitySubscription?.unsubscribe();
-      this.notifyPanelActivityChanged();
-      this.viewWindow().setTimeout(() => {
-        this.notifyPanelActivityChanged();
-      }, 0);
+      this.environment.plugin.workspace.notifyPanelActivityChanged("ownership");
     } finally {
       try {
         await disposal;
@@ -259,7 +258,7 @@ export class ChatPanelSession implements ChatPanelHandle {
     return this.sessionActor.getSnapshot();
   }
 
-  private mountOrRepairShell(): void {
+  private mountShell(): void {
     const root = this.environment.view.panelRoot();
     if (!root) return;
     renderChatPanelShell(root, {
@@ -270,7 +269,7 @@ export class ChatPanelSession implements ChatPanelHandle {
       resources: this.runtime.sharedResources.display,
       toolInventoryQueries: this.environment.plugin.toolInventoryQueries,
       threadGoalQueries: this.environment.plugin.threadGoalQueries,
-      showToolbar: this.environment.plugin.settings().showToolbar,
+      toolbarVisible: () => this.environment.plugin.settings().showToolbar,
       parts: this.runtime.shell.parts,
     });
   }
@@ -305,10 +304,6 @@ export class ChatPanelSession implements ChatPanelHandle {
     return this.environment.view.viewWindow() ?? window;
   }
 
-  private notifyPanelActivityChanged(): void {
-    this.environment.plugin.workspace.notifyPanelActivityChanged();
-  }
-
   private threadTitle(threadId: string): string | null {
     const catalogThread = this.environment.plugin.threadCatalog.activeThreadsSnapshot()?.find((thread) => thread.id === threadId);
     const thread = catalogThread ?? activeThreadState(this.state);
@@ -339,8 +334,8 @@ function panelActivity(state: ChatSessionSnapshot) {
   };
 }
 
-function panelActivityEquals(left: ReturnType<typeof panelActivity>, right: ReturnType<typeof panelActivity>): boolean {
-  return (
-    left.threadId === right.threadId && left.turnBusy === right.turnBusy && left.pending === right.pending && left.unread === right.unread
-  );
+function panelActivityChange(previous: ReturnType<typeof panelActivity>, next: ReturnType<typeof panelActivity>) {
+  if (previous.threadId !== next.threadId) return "ownership";
+  if (previous.turnBusy !== next.turnBusy || previous.pending !== next.pending || previous.unread !== next.unread) return "status";
+  return null;
 }

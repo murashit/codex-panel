@@ -254,13 +254,23 @@ describe("CodexPanelPlugin runtime integration", () => {
     expect(setPayload.mock.calls).toEqual(action === "replace" ? [[payload]] : []);
   });
 
-  it("repairs duplicate ownership on panel activity changes without hydrating panels", async () => {
+  it("publishes panel status immediately and repairs duplicates only for ownership changes", async () => {
     const first = leaf({ state: { threadId: "same" } });
     const duplicate = leaf({ state: { threadId: "same" } });
     const plugin = await pluginWithLeaves([first, duplicate]);
     const host = currentChatHost(plugin);
-    host.workspace.notifyPanelActivityChanged();
-    host.workspace.notifyPanelActivityChanged();
+    const activity = vi.fn();
+    const stop = host.threadActivity.subscribe(activity);
+    activity.mockClear();
+    host.workspace.notifyPanelActivityChanged("status");
+    expect(activity).toHaveBeenCalledOnce();
+    await new Promise<void>((resolve) => window.setTimeout(resolve, 0));
+    expect(duplicate.setViewState).not.toHaveBeenCalled();
+    expect(activity).toHaveBeenCalledOnce();
+
+    host.workspace.notifyPanelActivityChanged("ownership");
+    host.workspace.notifyPanelActivityChanged("ownership");
+    stop();
     expect(duplicate.setViewState).not.toHaveBeenCalled();
     await new Promise<void>((resolve) => window.setTimeout(resolve, 0));
     expect(duplicate.setViewState).toHaveBeenCalledOnce();
@@ -451,7 +461,9 @@ describe("CodexPanelPlugin runtime integration", () => {
     const plugin = await pluginWithLeaves([]);
     await publishCodexPath(plugin, "codex-a");
     contextConnectionClientMock.mockImplementation(() =>
-      threadListClient(() => (plugin.settings.codexPath === "codex-a" ? firstThreads.promise : Promise.resolve([thread("second")]))),
+      threadListClient(() =>
+        plugin.preferences.peek().codexPath === "codex-a" ? firstThreads.promise : Promise.resolve([thread("second")]),
+      ),
     );
 
     const first = threadCatalog(plugin).refreshActiveThreads();
@@ -478,38 +490,38 @@ describe("CodexPanelPlugin runtime integration", () => {
     const plugin = await pluginWithLeaves([]);
     const firstContext = currentChatHost(plugin).appServerContext;
     const save = deferred<void>();
-    const saveSettings = vi.spyOn(plugin, "saveSettings").mockReturnValue(save.promise);
+    const saveSettings = vi.spyOn(plugin, "saveData").mockReturnValue(save.promise);
 
-    const publication = plugin.runtime.settingTabHost().publishSettings({ ...plugin.settings, codexPath: "codex-next" });
+    const publication = plugin.runtime.settingTabHost().publishSettings({ ...plugin.preferences.peek(), codexPath: "codex-next" });
     await Promise.resolve();
 
     expect(saveSettings).toHaveBeenCalledWith(expect.objectContaining({ codexPath: "codex-next" }));
-    expect(plugin.settings.codexPath).toBe(firstContext.codexPath);
+    expect(plugin.preferences.peek().codexPath).toBe(firstContext.codexPath);
     expect(currentChatHost(plugin).appServerContext).toBe(firstContext);
 
     save.resolve(undefined);
     await publication;
 
-    expect(plugin.settings.codexPath).toBe("codex-next");
+    expect(plugin.preferences.peek().codexPath).toBe("codex-next");
     expect(currentChatHost(plugin).appServerContext).toEqual({ codexPath: "codex-next", vaultPath: "/vault" });
     expect(currentChatHost(plugin).appServerContext).not.toBe(firstContext);
   });
 
   it("keeps the active settings and runtime when saving fails and allows a later retry", async () => {
     const plugin = await pluginWithLeaves([]);
-    const previousSettings = { ...plugin.settings };
+    const previousSettings = { ...plugin.preferences.peek() };
     const previousContext = currentChatHost(plugin).appServerContext;
     const saveData = vi.spyOn(plugin, "saveData").mockRejectedValueOnce(new Error("disk full")).mockResolvedValue(undefined);
 
     await expect(publishCodexPath(plugin, "codex-next")).rejects.toThrow("disk full");
 
     expect(saveData).toHaveBeenCalledWith(expect.objectContaining({ codexPath: "codex-next" }));
-    expect(plugin.settings).toEqual(previousSettings);
+    expect(plugin.preferences.peek()).toEqual(previousSettings);
     expect(currentChatHost(plugin).appServerContext).toBe(previousContext);
 
     await publishCodexPath(plugin, "codex-next");
 
-    expect(plugin.settings.codexPath).toBe("codex-next");
+    expect(plugin.preferences.peek().codexPath).toBe("codex-next");
     expect(currentChatHost(plugin).appServerContext).toEqual({ codexPath: "codex-next", vaultPath: "/vault" });
     expect(saveData).toHaveBeenCalledTimes(2);
   });
@@ -654,8 +666,8 @@ describe("CodexPanelPlugin runtime integration", () => {
     const plugin = await pluginWithLeaves([]);
     const host = plugin.runtime.settingTabHost();
     const write = deferred<void>();
-    const save = vi.spyOn(plugin, "saveSettings").mockReturnValue(write.promise);
-    const prefs = { ...plugin.settings, showToolbar: false };
+    const save = vi.spyOn(plugin, "saveData").mockReturnValue(write.promise);
+    const prefs = { ...plugin.preferences.peek(), showToolbar: false };
     const pending = host.publishSettings(prefs);
     plugin.runtime.reset();
     plugin.runtime.initialize();
@@ -663,14 +675,14 @@ describe("CodexPanelPlugin runtime integration", () => {
     write.resolve();
     await expect(pending).rejects.toThrow("runtime reset");
     expect(save).toHaveBeenCalledOnce();
-    expect(plugin.runtime.settingTabHost().settings.showToolbar).toBe(true);
+    expect(plugin.runtime.settingTabHost().settings.value.showToolbar).toBe(true);
     plugin.runtime.reset();
   });
 
   it("does not resurrect a replacement after the runtime is reset", async () => {
     const save = deferred<void>();
     const plugin = await pluginWithLeaves([]);
-    vi.spyOn(plugin, "saveSettings").mockReturnValue(save.promise);
+    vi.spyOn(plugin, "saveData").mockReturnValue(save.promise);
 
     const publication = publishCodexPath(plugin, "codex-next");
     await Promise.resolve();
@@ -678,8 +690,8 @@ describe("CodexPanelPlugin runtime integration", () => {
     save.resolve(undefined);
 
     await expect(publication).rejects.toThrow("runtime reset");
-    expect(plugin.settings.codexPath).toBe("codex");
-    expect(plugin.saveSettings).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ codexPath: "codex-next" }));
+    expect(plugin.preferences.peek().codexPath).toBe("codex");
+    expect(plugin.saveData).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ codexPath: "codex-next" }));
   });
 
   it("does not publish a replacement after a synchronous reset during view detachment", async () => {
@@ -704,7 +716,7 @@ describe("CodexPanelPlugin runtime integration", () => {
 
     await expect(publishCodexPath(plugin, "codex-next")).rejects.toThrow("runtime reset");
 
-    expect(plugin.settings.codexPath).toBe("codex");
+    expect(plugin.preferences.peek().codexPath).toBe("codex");
     expect(attachRuntime).not.toHaveBeenCalled();
   });
 
@@ -760,7 +772,7 @@ describe("CodexPanelPlugin runtime integration", () => {
       expect(action === "replace" ? view.surface.openPanelSnapshot() : null).toEqual(replacementSnapshot);
       expect(original.client.request.mock.calls.length).toBe(requestCount);
       expect(original.client.request.mock.calls.some(([method]) => method === "turn/interrupt")).toBe(false);
-      expect(plugin.settings.codexPath).toBe(action === "replace" ? "codex-next" : "codex");
+      expect(plugin.preferences.peek().codexPath).toBe(action === "replace" ? "codex-next" : "codex");
       expect(view.isRuntimeAttached()).toBe(action === "replace" && !removed);
       for (const replacement of contexts.slice(1)) expect(replacement.disconnect).not.toHaveBeenCalled();
     },
@@ -790,7 +802,7 @@ describe("CodexPanelPlugin runtime integration", () => {
     const runner = vi.spyOn(structuredTurn, "runEphemeralStructuredTurn").mockResolvedValue('{"replacementText":"updated"}');
     const pathsAtClose: string[] = [];
     const closeAll = vi.fn(() => {
-      pathsAtClose.push(plugin.settings.codexPath);
+      pathsAtClose.push(plugin.preferences.peek().codexPath);
     });
     plugin.runtime.setSelectionRewriteController({ closeAll });
 
@@ -801,50 +813,37 @@ describe("CodexPanelPlugin runtime integration", () => {
       generate({
         prompt: "Rewrite this",
         onProgress: vi.fn(),
-        runtimeSettings: plugin.settings,
+        runtimeSettings: plugin.preferences.peek(),
         signal: new AbortController().signal,
       }),
     ).resolves.toBe("updated");
     expect(runner).toHaveBeenCalledWith(expect.objectContaining({ codexPath: "codex-next", cwd: "/vault" }));
   });
 
-  it.each(["showToolbar", "newConversationsEphemeral"] as const)("refreshes only chat settings when %s changes", async (key) => {
-    const { plugin, refreshChat, refreshThreads } = await settingsSurfaces();
-
-    await plugin.runtime.settingTabHost().publishSettings({ ...plugin.settings, [key]: !plugin.settings[key] });
-
-    expect(refreshChat).toHaveBeenCalledOnce();
-    expect(refreshThreads).not.toHaveBeenCalled();
-  });
-
-  it("refreshes chat and Threads settings when the archive default changes", async () => {
-    const { plugin, refreshChat, refreshThreads } = await settingsSurfaces();
-
-    await plugin.runtime
-      .settingTabHost()
-      .publishSettings({ ...plugin.settings, archiveExportEnabled: !plugin.settings.archiveExportEnabled });
-
-    expect(refreshChat).toHaveBeenCalledOnce();
-    expect(refreshThreads).toHaveBeenCalledOnce();
+  it("updates open panels from saved preferences while retaining a local conversation choice", async () => {
+    contextConnectionClientMock.mockReturnValue(connectedClient());
+    const target = leaf();
+    const plugin = await pluginWithLeaves([target]);
+    const view = chatView(CodexChatView, target, plugin.runtime);
+    target.view = view;
+    onTestFinished(async () => {
+      await view.onClose();
+      plugin.runtime.reset();
+    });
+    await view.onOpen();
+    const tab = plugin.runtime.settingTabHost();
+    expect(view.containerEl.querySelector(".codex-panel__toolbar")).not.toBeNull();
+    await tab.publishSettings({ ...plugin.preferences.peek(), showToolbar: false, newConversationsEphemeral: true });
+    const toggle = (label: string) => view.containerEl.querySelector<HTMLButtonElement>(`button[aria-label="${label}"]`);
+    await waitForAsyncWork(() => {
+      expect(view.containerEl.querySelector(".codex-panel__toolbar")).toBeNull();
+      expect(toggle("Use regular conversation")).not.toBeNull();
+    });
+    toggle("Use regular conversation")?.click();
+    await tab.publishSettings({ ...plugin.preferences.peek(), archiveExportEnabled: true });
+    await waitForAsyncWork(() => expect(toggle("Use temporary conversation")).not.toBeNull());
   });
 });
-
-async function settingsSurfaces() {
-  const chatLeaf = leaf();
-  const view = chatView(CodexChatView, chatLeaf);
-  chatLeaf.view = view;
-  const refreshChat = vi.spyOn(view.surface, "refreshSettings");
-  const threadsView = Object.create(CodexThreadsView.prototype) as InstanceType<typeof CodexThreadsView>;
-  const refreshThreads = vi.spyOn(threadsView, "refreshSettings");
-  const threadsLeaf = leaf();
-  threadsLeaf.view = threadsView;
-  const plugin = await pluginWithLeaves([chatLeaf], { threadsLeaves: [threadsLeaf] });
-  onTestFinished(async () => {
-    await view.onClose();
-    plugin.runtime.reset();
-  });
-  return { plugin, refreshChat, refreshThreads };
-}
 
 async function twoAvailablePanels() {
   contextConnectionClientMock.mockReturnValue(connectedClient());

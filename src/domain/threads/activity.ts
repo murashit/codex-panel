@@ -11,8 +11,6 @@ export interface ThreadListActivity {
   readonly archiveBlockedThreadIds: ReadonlySet<string>;
 }
 
-export type ObserveThreadListActivity = (changed: (activity: ThreadListActivity) => void) => () => void;
-
 export function panelBlocksArchive(panel: PanelThreadActivity): boolean {
   return panel.pending || panel.turnBusy;
 }

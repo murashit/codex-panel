@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 
+import { type Signal, signal } from "@preact/signals";
 import { afterEach, beforeEach, expect, vi } from "vitest";
 import type { AppServerClient } from "../../../../src/app-server/connection/client";
 import { AppServerContextConnection } from "../../../../src/app-server/connection/context-connection";
@@ -22,11 +23,11 @@ import { chatMetadataCacheFixture, chatVaultFixture, chatWorkspaceFixture } from
 import { installObsidianDomShims } from "../../../support/dom";
 import { panelThreadFixture } from "../../../support/panel-thread";
 import { threadGoalFixture } from "../../../support/thread-goal";
-import { observeNoThreadActivity, threadMutationCommandsMock } from "../../../support/thread-mutations";
+import { noThreadActivity, threadMutationCommandsMock } from "../../../support/thread-mutations";
 import { threadTitlePortFixture, toolInventoryQueriesFixture, workspacePanelsFixture } from "../support/host-contracts";
 
 export interface TestCodexChatHost extends CodexChatHost {
-  readonly settingsSource: CodexPanelSettings;
+  readonly settingsSource: Signal<CodexPanelSettings>;
   receiveActiveThreads(threads: readonly Thread[]): void;
 }
 interface TrackedView {
@@ -410,6 +411,7 @@ export function chatHost(overrides: ChatHostFixtureOverrides = {}): TestCodexCha
     sendShortcut: "enter" as const,
     ...overrides.settings,
   };
+  const preferences = signal<CodexPanelSettings>(settings);
   const vaultPath = overrides.vaultPath ?? "/vault";
   const queryScope = new AppServerQueryScope(
     { codexPath: settings.codexPath, vaultPath },
@@ -440,19 +442,19 @@ export function chatHost(overrides: ChatHostFixtureOverrides = {}): TestCodexCha
     appServerConnection,
     threadGoalQueries,
     appServerContext: { codexPath: settings.codexPath, vaultPath },
-    settingsSource: settings,
+    settingsSource: preferences,
     receiveActiveThreads: (threads) => {
       queryScope.client.setQueryData<ActiveThreadData>(["threads", "active"], {
         pages: [{ threads, nextCursor: null, fetchedSize: threads.length }],
         pageParams: [null],
       });
     },
-    observeThreadListActivity: observeNoThreadActivity,
+    threadActivity: noThreadActivity,
     threadMutations: threadMutationCommandsMock(overrides.threadMutations),
     threadTitlePort: threadTitlePortFixture(),
     threadAutoTitleWork: { submit: vi.fn() },
     runtimeSettingsCommitQueue: createKeyedOperationCoordinator(),
-    settings: () => settings,
+    settings: () => preferences.value,
     workspace: workspacePanelsFixture({
       openThreadInNewView: overrides.openThreadInNewView ?? vi.fn(),
       openThreadInAvailableView: overrides.openThreadInAvailableView ?? vi.fn(),

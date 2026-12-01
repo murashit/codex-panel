@@ -1,3 +1,4 @@
+import type { ReadonlySignal } from "@preact/signals";
 import { type Editor, MarkdownView, Notice, type Plugin } from "obsidian";
 import type { SendShortcut } from "../../domain/input/send-shortcut";
 import { fileReferencePath } from "../../shared/obsidian/file-path.obsidian";
@@ -7,7 +8,7 @@ import type { SelectionRewriteInput } from "./prompt";
 import { createRewriteTargets } from "./target.obsidian";
 
 export interface SelectionRewriteCommandHost extends Plugin {
-  settings: { sendShortcut: SendShortcut } & SelectionRewriteRuntimeSettings;
+  readonly preferences: ReadonlySignal<{ sendShortcut: SendShortcut } & SelectionRewriteRuntimeSettings>;
 }
 
 export interface SelectionRewriteCommandController {
@@ -65,8 +66,8 @@ export function registerSelectionRewriteCommand(
       popover = openSelectionRewritePopover({
         target,
         editor,
-        runtimeSettings: plugin.settings,
-        sendShortcut: () => plugin.settings.sendShortcut,
+        runtimeSettings: () => plugin.preferences.peek(),
+        sendShortcut: () => plugin.preferences.peek().sendShortcut,
         input,
         generateRewrite,
         viewDocument,

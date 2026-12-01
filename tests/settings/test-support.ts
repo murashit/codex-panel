@@ -1,3 +1,4 @@
+import { signal } from "@preact/signals";
 import { expect, vi } from "vitest";
 import type { AppServerClient } from "../../src/app-server/connection/client";
 import type { CatalogHookMetadata, CatalogModel } from "../../src/app-server/protocol/catalog";
@@ -190,6 +191,7 @@ export function settingsTabHost(options: SettingsTabHostOptions = {}): SettingsT
     rewriteSelectionEffort: options.settings?.rewriteSelectionEffort ?? null,
     sendShortcut: options.sendShortcut ?? "enter",
   };
+  const preferences = signal<CodexPanelSettings>(settings);
   const contextKey = settings.codexPath;
   const clientAccess = {
     withClient: async <T>(operation: (client: AppServerClient) => Promise<T>): Promise<T> => {
@@ -234,7 +236,7 @@ export function settingsTabHost(options: SettingsTabHostOptions = {}): SettingsT
   const threadMutations = createThreadMutationCommands({
     port: createThreadMutationAdapter(clientAccess),
     archiveExport: {
-      settings: () => settings,
+      settings: () => preferences.value,
       vaultPath: "/vault",
       vaultConfigDir: ".obsidian",
     },
@@ -248,11 +250,11 @@ export function settingsTabHost(options: SettingsTabHostOptions = {}): SettingsT
     threadIsBusy: () => false,
   });
   return {
-    settings,
+    settings: preferences,
     resources: { queries, threadCatalog, threadMutations },
     publishSettings: async (nextSettings) => {
       await (options.saveSettings ?? (async () => undefined))(nextSettings);
-      Object.assign(settings, nextSettings);
+      preferences.value = nextSettings;
       return { replacementResources: options.replacementResources ?? null };
     },
   };

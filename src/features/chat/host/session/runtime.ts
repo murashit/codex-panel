@@ -317,7 +317,7 @@ export function createChatPanelSessionRuntime(host: ChatPanelSessionRuntimeHost)
   const shell = {
     parts: {
       toolbar: {
-        observeThreadListActivity: environment.plugin.observeThreadListActivity,
+        threadActivity: environment.plugin.threadActivity,
         dependencies: toolbarDependencies,
         renameEditor: threadFeatures.rename,
         actions: toolbarActions,

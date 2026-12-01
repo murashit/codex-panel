@@ -330,7 +330,7 @@ describe("CodexChatView connection lifecycle", () => {
     view.surface.setComposerText("Keep this draft");
 
     const nextHost = chatHost();
-    nextHost.settingsSource.codexPath = "codex-next";
+    nextHost.settingsSource.value = { ...nextHost.settingsSource.value, codexPath: "codex-next" };
     const resumed = deferred<ReturnType<typeof resumedThread>>();
     const nextClient = connectedClient({
       "thread/resume": vi.fn(() => resumed.promise),
@@ -433,7 +433,7 @@ describe("CodexChatView connection lifecycle", () => {
     view.surface.setComposerText("Side draft");
 
     const nextHost = chatHost();
-    nextHost.settingsSource.codexPath = "codex-next";
+    nextHost.settingsSource.value = { ...nextHost.settingsSource.value, codexPath: "codex-next" };
     const nextClient = connectedClient({
       "config/read": vi.fn().mockResolvedValue({ config: { developer_instructions: null } }),
       "thread/fork": vi.fn().mockResolvedValue({ thread: threadFixture("ephemeral-b") }),
@@ -795,7 +795,7 @@ describe("CodexChatView connection lifecycle", () => {
     expect(client.request).toHaveBeenCalledTimes(startedRequestCount);
   });
 
-  it("notifies Threads immediately and after the workspace settles when the panel closes", async () => {
+  it("publishes closure once and ignores late panel activity", async () => {
     const notifyPanelActivityChanged = vi.fn();
     connectionMockState().client = connectedClient();
     const view = await chatView({ host: chatHost({ notifyPanelActivityChanged }) });
@@ -805,9 +805,7 @@ describe("CodexChatView connection lifecycle", () => {
     notifyPanelActivityChanged.mockClear();
     await view.onClose();
 
-    expect(notifyPanelActivityChanged).toHaveBeenCalledOnce();
-    await new Promise((resolve) => window.setTimeout(resolve, 0));
-    expect(notifyPanelActivityChanged).toHaveBeenCalledTimes(2);
+    expect(notifyPanelActivityChanged).toHaveBeenCalledExactlyOnceWith("ownership");
 
     connectionMockState().onNotification?.({
       method: "turn/started",
@@ -822,7 +820,7 @@ describe("CodexChatView connection lifecycle", () => {
         }),
       },
     } satisfies Extract<ServerNotification, { method: "turn/started" }>);
-    expect(notifyPanelActivityChanged).toHaveBeenCalledTimes(2);
+    expect(notifyPanelActivityChanged).toHaveBeenCalledOnce();
   });
 
   it("ignores both pending hydration results after the app-server exits", async () => {

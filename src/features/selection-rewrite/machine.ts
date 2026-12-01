@@ -11,7 +11,7 @@ import { buildSelectionRewritePrompt, type SelectionRewriteInput } from "./promp
 interface RewriteInput {
   generateRewrite: GenerateSelectionRewrite;
   input: SelectionRewriteInput;
-  runtimeSettings: SelectionRewriteRuntimeSettings;
+  runtimeSettings: () => SelectionRewriteRuntimeSettings;
 }
 interface RewriteContext extends RewriteInput {
   instruction: string;
@@ -33,7 +33,7 @@ export const selectionRewriteMachine = setup({
       ({ input: { request, progress }, signal, self }) =>
         request.generateRewrite({
           prompt: buildSelectionRewritePrompt(request.input, request.instruction),
-          runtimeSettings: request.runtimeSettings,
+          runtimeSettings: request.runtimeSettings(),
           signal,
           onProgress: (event) => {
             if (self.getSnapshot().status === "active" && !signal.aborted) progress(event);

@@ -4,7 +4,6 @@ import { createMetadataResourceDiagnostics, type DiagnosticProbeResult } from ".
 import type { RuntimeConfigSnapshot } from "../../../../domain/runtime/settings";
 import type { McpServerRegistration, ToolInventorySnapshot } from "../../../../domain/runtime/tool-inventory";
 import type { RateLimitSnapshot } from "../../../../domain/runtime/usage";
-import { EMPTY_THREAD_ACTIVITY, type ObserveThreadListActivity } from "../../../../domain/threads/activity";
 import type { ThreadGoal } from "../../../../domain/threads/goal";
 import type { Thread } from "../../../../domain/threads/model";
 import type { ObservedPaginatedResult } from "../../../../shared/async/observed-result";
@@ -31,14 +30,6 @@ export function chatResourceSignals(
     profiles: observePermissionProfilesProbe(metadata),
     limits: observeRateLimitsResource(metadata),
   };
-}
-
-export function observeArchiveBlockedThreadIds(observe: ObserveThreadListActivity) {
-  return observedSignal(EMPTY_THREAD_ACTIVITY.archiveBlockedThreadIds, (publish) =>
-    observe(({ archiveBlockedThreadIds }) => {
-      publish(archiveBlockedThreadIds);
-    }),
-  );
 }
 
 export type ChatToolInventoryDisplayQueries = Pick<CodexChatHost["toolInventoryQueries"], "observe" | "observeMcpRegistrations">;
