@@ -10,7 +10,7 @@ import { CodexPanelRuntime } from "./plugin-runtime";
 import { CodexPanelSettingTab } from "./settings/host/tab.obsidian";
 import { DEFAULT_SETTINGS, normalizeSettings, settingsMatchStoredSettings } from "./settings/preferences";
 import { editorSelectionEmphasisExtension } from "./shared/ui/editor-selection-emphasis.obsidian";
-import { disposeTextareaHeightMirrors } from "./shared/ui/textarea-autogrow.measure";
+import { disposeDocumentTextareaHeightMirrors, disposeTextareaHeightMirrors } from "./shared/ui/textarea-autogrow.measure";
 
 export default class CodexPanelPlugin extends Plugin {
   readonly preferences = signal(DEFAULT_SETTINGS);
@@ -46,6 +46,12 @@ export default class CodexPanelPlugin extends Plugin {
     this.registerEvent(
       this.app.workspace.on("layout-change", () => {
         this.runtime.scheduleWorkspacePanelReconcile({ restore: false });
+      }),
+    );
+
+    this.registerEvent(
+      this.app.workspace.on("window-close", (_workspaceWindow, win) => {
+        disposeDocumentTextareaHeightMirrors(win.document);
       }),
     );
 

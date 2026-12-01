@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { ChatRuntimeView } from "../src/features/chat/host/contracts";
 import { CodexChatView } from "../src/features/chat/host/view.obsidian";
+import { syncTextareaHeight } from "../src/shared/ui/textarea-autogrow.measure";
 import { deferred, waitForAsyncWork } from "./support/async";
 import { installObsidianDomShims } from "./support/dom";
 import { chatView, leaf, panelSnapshot, pluginWithLeaves, type TestLeaf } from "./support/plugin-fixtures";
@@ -41,6 +42,32 @@ describe("CodexPanelPlugin lifecycle", () => {
     } finally {
       plugin.onunload();
     }
+  });
+
+  it("releases a closed window's textarea mirror while retaining mirrors in open windows", async () => {
+    const plugin = await pluginWithLeaves([]);
+    const closedDocument = document.implementation.createHTMLDocument("popout");
+    const selector = ".codex-panel-textarea-height-mirror";
+    const closeHandlers: ((leaf: unknown, win: { document: Document }) => void)[] = [];
+    (plugin.app.workspace.on as ReturnType<typeof vi.fn>).mockImplementation(
+      (event: string, handler: (leaf: unknown, win: { document: Document }) => void) => {
+        if (event === "window-close") closeHandlers.push(handler);
+        return {};
+      },
+    );
+    await plugin.onload();
+    try {
+      for (const doc of [document, closedDocument]) {
+        syncTextareaHeight(doc.createElement("textarea"), { minHeightFallback: 32, maxHeightFallback: 120 });
+        expect(doc.querySelector(selector)).toBeTruthy();
+      }
+      for (const handler of closeHandlers) handler(null, { document: closedDocument });
+      expect(closedDocument.querySelector(selector)).toBeNull();
+      expect(document.querySelector(selector)).toBeTruthy();
+    } finally {
+      plugin.onunload();
+    }
+    expect(document.querySelector(selector)).toBeNull();
   });
 
   it("ignores a settings read that completes after plugin unload", async () => {

@@ -232,33 +232,21 @@ describe("selection rewrite positioning", () => {
     const root = document.createElement("div");
     document.body.appendChild(root);
     vi.spyOn(root, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 0, size[0], size[1]));
-    vi.spyOn(window, "getSelection").mockReturnValue(null);
-    const editor = {
-      cm: { coordsAtPos: () => new DOMRect(anchor[0], anchor[1], anchor[2], anchor[3]) },
-      getCursor: () => ({ line: 0, ch: 0 }),
-      posToOffset: () => 0,
-    };
+    const rect = new DOMRect(anchor[0], anchor[1], anchor[2], anchor[3]);
 
-    expect(positionSelectionRewritePopover(root, editor as never, window, 8)).toBe(true);
+    expect(positionSelectionRewritePopover(root, rect, 8)).toBe(true);
     expect(root.style.left).toBe(`${String(expected[0])}px`);
     expect(root.style.top).toBe(`${String(expected[1])}px`);
   });
 
-  it("uses the target view window HTMLElement constructor for editor DOM checks", () => {
-    const viewWindow = popoutWindow();
-    const viewDocument = viewWindow.document;
-    const root = viewDocument.createElement("div");
-    viewDocument.body.appendChild(root);
-    const editorDom = viewDocument.createElement("div");
-    const editor = {
-      cm: {
-        dom: editorDom,
-      },
-      getCursor: () => ({ line: 0, ch: 0 }),
-      posToOffset: () => 0,
-    };
+  it("clamps against the pop-out window that contains the popover", () => {
+    const popout = popoutWindow();
+    Object.defineProperty(popout, "innerWidth", { value: 320, configurable: true });
+    const root = popout.document.body.appendChild(popout.document.createElement("div"));
+    vi.spyOn(root, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 0, 120, 40));
 
-    expect(positionSelectionRewritePopover(root, editor as never, viewWindow, 8)).toBe(false);
+    expect(positionSelectionRewritePopover(root, new DOMRect(300, 10, 10, 10), 8)).toBe(true);
+    expect(root.style.left).toBe("192px");
   });
 });
 
@@ -674,7 +662,11 @@ function popoverOptions(overrides: Partial<SelectionRewritePopoverOptions> = {})
   return {
     editor: editorFixture().editor,
     // Popover-only cases replace the external editor target; command tests exercise real CodeMirror tracking.
-    target: { resolve: () => (overrides.input ?? rewriteInput()).targetRange, release: vi.fn() },
+    target: {
+      anchorRect: () => new DOMRect(100, 100, 20, 20),
+      resolve: () => (overrides.input ?? rewriteInput()).targetRange,
+      release: vi.fn(),
+    },
     runtimeSettings: () => ({ rewriteSelectionModel: null, rewriteSelectionEffort: null }),
     sendShortcut: () => "enter",
     input: rewriteInput(),

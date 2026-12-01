@@ -181,7 +181,7 @@ class SelectionRewritePopover {
 
   private position(): void {
     if (!this.elements) return;
-    if (!positionSelectionRewritePopover(this.elements.root, this.options.editor, this.options.viewWindow, POPOVER_MARGIN)) this.close();
+    if (!positionSelectionRewritePopover(this.elements.root, this.options.target.anchorRect(), POPOVER_MARGIN)) this.close();
   }
 
   private renderView(): void {

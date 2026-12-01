@@ -22,10 +22,12 @@ export function syncTextareaHeight(textarea: HTMLTextAreaElement | null, options
 }
 
 export function disposeTextareaHeightMirrors(): void {
-  for (const doc of textareaHeightMirrors.keys()) {
-    for (const mirror of doc.querySelectorAll(`.${TEXTAREA_HEIGHT_MIRROR_CLASS}`)) mirror.remove();
-  }
-  textareaHeightMirrors.clear();
+  for (const doc of textareaHeightMirrors.keys()) disposeDocumentTextareaHeightMirrors(doc);
+}
+
+export function disposeDocumentTextareaHeightMirrors(doc: Document): void {
+  textareaHeightMirrors.delete(doc);
+  for (const mirror of doc.querySelectorAll(`.${TEXTAREA_HEIGHT_MIRROR_CLASS}`)) mirror.remove();
 }
 
 function measureTextareaNaturalScrollHeight(textarea: HTMLTextAreaElement, style: CSSStyleDeclaration): number {
