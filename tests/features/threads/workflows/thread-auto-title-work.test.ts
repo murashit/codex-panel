@@ -80,26 +80,6 @@ describe("thread auto-title work", () => {
     fixture.work.submit("thread", titleContext());
     await vi.waitFor(() => expect(fixture.renameThread).toHaveBeenLastCalledWith("thread", "Retry title", expect.any(AbortSignal)));
   });
-
-  it("lets the shared rename owner recheck staleness before starting", async () => {
-    const fixture = workFixture(() => Promise.resolve("Generated title"));
-    const rename = deferred<void>();
-    let signal: AbortSignal | undefined;
-    fixture.renameThread.mockImplementationOnce((_threadId, _title, options) => {
-      signal = options;
-      return rename.promise;
-    });
-
-    fixture.work.submit("thread", titleContext());
-    await vi.waitFor(() => expect(fixture.renameThread).toHaveBeenCalledOnce());
-
-    expect(signal?.aborted).toBe(false);
-    fixture.work.applyThreadFact({ type: "thread-renamed", threadId: "thread", name: "Manual title" });
-    expect(signal?.aborted).toBe(true);
-
-    rename.resolve();
-    await nextTurn();
-  });
 });
 
 function workFixture(generate: () => Promise<string | null>) {

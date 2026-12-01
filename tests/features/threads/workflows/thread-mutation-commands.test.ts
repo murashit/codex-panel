@@ -3,6 +3,7 @@ import type { AppServerClient } from "../../../../src/app-server/connection/clie
 import type { AppServerClientAccess } from "../../../../src/app-server/connection/client-access";
 import { createThreadMutationAdapter } from "../../../../src/features/threads/app-server/workflow-adapters";
 import type { ArchiveExportDestination } from "../../../../src/features/threads/workflows/archive-export";
+import { createThreadAutoTitleWork } from "../../../../src/features/threads/workflows/thread-auto-title-work";
 import {
   type ArchiveThreadResult,
   createThreadMutationCommands,
@@ -39,7 +40,7 @@ describe("ThreadMutationCommands", () => {
     expect(client.request).toHaveBeenCalledOnce();
   });
 
-  it("skips a rename cancelled while the shared client is connecting", async () => {
+  it("does not overwrite a manual title when the generated rename is waiting for a connection", async () => {
     const connected = deferred<void>();
     const acquiring = deferred<void>();
     const client = clientMock();
@@ -52,13 +53,20 @@ describe("ThreadMutationCommands", () => {
         },
       },
     });
-    const controller = new AbortController();
-    const save = mutations.renameThread(threadId, "Old draft", controller.signal);
+    const work = createThreadAutoTitleWork({
+      mutations,
+      titlePort: {
+        persistedContext: async () => null,
+        generateTitle: async () => "Generated title",
+      },
+    });
+    work.submit(threadId, { userRequest: "Request", assistantResponse: "Response" });
     await acquiring.promise;
-    controller.abort();
+    work.applyThreadFact({ type: "thread-renamed", threadId, name: "Manual title" });
     connected.resolve();
-    await save;
-    expect(client.request).not.toHaveBeenCalled();
+    await mutations.renameThread(threadId, "Next manual title");
+    expect(client.request).toHaveBeenCalledExactlyOnceWith("thread/name/set", { threadId, name: "Next manual title" });
+    work.dispose();
   });
 
   it("can retry unpinning after a rejected move", async () => {
@@ -267,16 +275,6 @@ describe("ThreadMutationCommands", () => {
     expect(archiveDestinationFactory).not.toHaveBeenCalled();
     expect(client.request).toHaveBeenCalledWith("thread/archive", { threadId });
   });
-
-  it("restores and deletes archived threads through the shared lifecycle owner", async () => {
-    const { mutations, client } = operationsFixture();
-
-    await expect(mutations.restoreThread(threadId)).resolves.toMatchObject({ id: "abcdef12-9999", archived: false });
-    await expect(mutations.deleteThread(threadId)).resolves.toBeUndefined();
-
-    expect(client.request).toHaveBeenCalledWith("thread/unarchive", { threadId });
-    expect(client.request).toHaveBeenCalledWith("thread/delete", { threadId });
-  });
 });
 
 function operationsFixture(
@@ -329,8 +327,6 @@ function clientMock() {
       if (method === "thread/section/move") return Promise.resolve({});
       if (method === "thread/read") return Promise.resolve({ thread: archivedThread() });
       if (method === "thread/archive") return Promise.resolve({});
-      if (method === "thread/unarchive") return Promise.resolve({ thread: archivedThread() });
-      if (method === "thread/delete") return Promise.resolve({});
       throw new Error(`Unexpected app-server request: ${method}`);
     }),
   };

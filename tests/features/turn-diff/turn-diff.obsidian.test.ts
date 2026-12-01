@@ -31,13 +31,10 @@ describe("turn diff view decisions", () => {
     expect(parent.querySelector(".codex-panel-diff__line--file")?.textContent).toBe("src/main.ts");
     expect(parent.textContent).not.toContain("diff --git");
     expect(parent.textContent).not.toContain("+++ b/src/main.ts");
-    expect(parent.textContent).not.toContain("-old");
-    expect(parent.textContent).not.toContain("+new");
-    expect(parent.textContent).toContain("old");
-    expect(parent.textContent).toContain("new");
-    expect(parent.querySelectorAll(".codex-panel-diff__line--hunk")).toHaveLength(1);
-    expect(parent.querySelectorAll(".codex-panel-diff__line--removed")).toHaveLength(1);
-    expect(parent.querySelectorAll(".codex-panel-diff__line--added")).toHaveLength(1);
+    expect(parent.querySelector(".codex-panel-diff__line--removed")?.textContent).toBe("old");
+    expect(parent.querySelector(".codex-panel-diff__line--added")?.textContent).toBe("new");
+    expect(parent.querySelector(".codex-panel-diff__line--context")?.textContent).toContain("context");
+    expect(parent.querySelector(".codex-panel-diff__line--hunk")?.textContent).toBe("@@");
     await view.onClose();
     expect(parent.childElementCount).toBe(0);
   });

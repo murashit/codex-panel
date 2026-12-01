@@ -19,6 +19,8 @@ import {
 import { positionSelectionRewritePopover } from "../../../src/features/selection-rewrite/position.dom";
 import type { SelectionRewriteInput } from "../../../src/features/selection-rewrite/prompt";
 import { buildSelectionRewritePrompt } from "../../../src/features/selection-rewrite/prompt";
+import { structuredTurnServer } from "../../app-server/services/structured-turn-server";
+import { appServerAgentMessageFixture, appServerCompletedTurnFixture } from "../../support/app-server-records";
 import { deferred } from "../../support/async";
 import { changeInputValue, installObsidianDomShims, popoutWindow } from "../../support/dom";
 
@@ -146,29 +148,22 @@ describe("selection rewrite diff", () => {
     expect(buildSelectionDiffLines(original, replacement)).toEqual([row]);
   });
 
-  it("builds selection-scoped display lines", () => {
-    expect(buildSelectionDiffLines("alpha\r\nbeta", "alpha\ngamma")).toEqual([
-      { text: " alpha", kind: "context" },
-      { text: "-beta", kind: "removed" },
-      { text: "+gamma", kind: "added" },
-    ]);
-  });
-
-  it("orders full replacement blocks as removals before additions", () => {
-    const diff = buildSelectionDiffLines(
-      "これはdiffのテストです。\n今日は元気です。\nとても元気です。",
-      "これはdiffのてすとです。\nきょうはげんきです。\nとてもげんきです。",
-    );
-
-    expect(diff.map((line) => line.text).join("\n")).toContain(
-      [
-        "-これはdiffのテストです。",
-        "-今日は元気です。",
-        "-とても元気です。",
-        "+これはdiffのてすとです。",
-        "+きょうはげんきです。",
-        "+とてもげんきです。",
-      ].join("\n"),
+  it("shows a contiguous replacement between unchanged lines, with removals before additions", () => {
+    const context = fc.array(fc.constantFrom("unchanged", "共通", "↵"), { maxLength: 8 });
+    const block = fc.array(fc.constantFrom("alpha", "β", "日本語", "+++", "---"), { minLength: 1, maxLength: 8 });
+    fc.assert(
+      fc.property(context, block, block, context, (before, removed, added, after) => {
+        const oldLines = removed.map((text) => `old ${text}`);
+        const newLines = added.map((text) => `new ${text}`);
+        const original = [...before, ...oldLines, ...after].join("\r\n");
+        const replacement = [...before, ...newLines, ...after].join("\n");
+        expect(buildSelectionDiffLines(original, replacement)).toEqual([
+          ...before.map((text) => ({ kind: "context", text: ` ${text}` })),
+          ...oldLines.map((text) => ({ kind: "removed", text: `-${text}` })),
+          ...newLines.map((text) => ({ kind: "added", text: `+${text}` })),
+          ...after.map((text) => ({ kind: "context", text: ` ${text}` })),
+        ]);
+      }),
     );
   });
 
@@ -227,45 +222,54 @@ describe("selection rewrite positioning", () => {
 });
 
 describe("selection rewrite app-server port", () => {
-  it("maps the rewrite request, progress, and structured output through the runner", async () => {
+  it("streams the matching turn's progress and applies its final structured response", async () => {
+    const server = structuredTurnServer();
     const onProgress = vi.fn<SelectionRewritePortRequest["onProgress"]>();
-    const signal = new AbortController().signal;
-    const runner = vi.fn<EphemeralStructuredTurnRunner>(async (options) => {
-      options.onProgress?.({ type: "reasoning-activity" });
-      options.onProgress?.({ type: "agent-message-delta", delta: '{"replacementText":"stream' });
-      options.onProgress?.({ type: "agent-message-delta", delta: 'ed"}' });
-      return '{"replacementText":"final"}';
+    const result = generateSelectionRewrite(server.run, {
+      ...runOptions(),
+      runtimeSettings: { rewriteSelectionModel: "gpt-5.4-mini", rewriteSelectionEffort: "minimal" },
+      onProgress,
     });
-
-    await expect(
-      generateSelectionRewrite(runner, {
-        ...runOptions(),
-        signal,
-        runtimeSettings: { rewriteSelectionModel: "gpt-5.4-mini", rewriteSelectionEffort: "minimal" },
-        onProgress,
-      }),
-    ).resolves.toEqual("final");
-
-    expect(onProgress.mock.calls.flat()).toEqual([
-      { type: "reasoning" },
-      { type: "preview", text: '{"replacementText":"stream' },
-      { type: "preview", text: '{"replacementText":"streamed"}' },
-    ]);
-    expect(runner).toHaveBeenCalledWith(
+    await server.structuredTurnStarted;
+    expect(server.request).toHaveBeenCalledWith(
+      "thread/start",
+      expect.objectContaining({ serviceName: "codex-panel-rewrite-selection", ephemeral: true }),
+    );
+    expect(server.request).toHaveBeenCalledWith(
+      "turn/start",
       expect.objectContaining({
-        serviceName: "codex-panel-rewrite-selection",
-        prompt: "Rewrite this.",
+        model: "gpt-5.4-mini",
+        effort: "minimal",
+        input: [expect.objectContaining({ type: "text", text: "Rewrite this." })],
         outputSchema: {
           type: "object",
           properties: { replacementText: { type: "string" } },
           required: ["replacementText"],
           additionalProperties: false,
         },
-        timeoutMs: 120_000,
-        signal,
-        runtimeSettings: { model: "gpt-5.4-mini", effort: "minimal" },
       }),
     );
+    server.emit({
+      method: "item/reasoning/textDelta",
+      params: { threadId: "thread", turnId: "turn", itemId: "reasoning", contentIndex: 0, delta: "thinking" },
+    });
+    for (const delta of ['{"replacementText":"stream', 'ed"}']) {
+      server.emit({ method: "item/agentMessage/delta", params: { threadId: "thread", turnId: "turn", itemId: "answer", delta } });
+    }
+    server.emit({
+      method: "turn/completed",
+      params: {
+        threadId: "thread",
+        turn: appServerCompletedTurnFixture([appServerAgentMessageFixture("answer", '{"replacementText":"final"}')]),
+      },
+    });
+
+    await expect(result).resolves.toBe("final");
+    expect(onProgress.mock.calls.flat()).toEqual([
+      { type: "reasoning" },
+      { type: "preview", text: '{"replacementText":"stream' },
+      { type: "preview", text: '{"replacementText":"streamed"}' },
+    ]);
   });
 
   it("accepts an empty replacement for deleting the selection", async () => {

@@ -100,7 +100,7 @@ describe("selection rewrite command", () => {
   );
 
   it("invalidates a moved selection even when an interior insertion is undone", async () => {
-    const { run, cm, editor } = commandHarness();
+    const { run, cm } = commandHarness();
     void act(() => {
       run();
     });
@@ -112,7 +112,6 @@ describe("selection rewrite command", () => {
     expect(document.querySelector(".codex-panel-selection-emphasis")).toBeNull();
     cm.dispatch({ changes: { from: inside, to: inside + 1 } });
     void act(() => button("Apply").click());
-    expect(editor.replaceRange).not.toHaveBeenCalled();
     expect(cm.state.doc.toString()).toBe("😀Revise this sentence.");
   });
 
@@ -124,7 +123,7 @@ describe("selection rewrite command", () => {
         .fn<GenerateSelectionRewrite>()
         .mockImplementationOnce(() => result.promise)
         .mockResolvedValueOnce("Recovered rewrite.");
-      const { run, cm, editor, view } = commandHarness({ generate });
+      const { run, cm, view } = commandHarness({ generate });
       void act(() => {
         run();
       });
@@ -141,7 +140,7 @@ describe("selection rewrite command", () => {
       void act(() => button("Apply").click());
       void act(() => button("Regenerate").click());
 
-      expect(editor.replaceRange).not.toHaveBeenCalled();
+      expect(cm.state.doc.toString()).toBe(change === "changed" ? "Edited this sentence." : "Revise this sentence.");
       expect(document.querySelector(".codex-panel-selection-emphasis")).toBeNull();
       expect(generate).toHaveBeenCalledOnce();
       expect(document.querySelector(".codex-panel-selection-rewrite__status")?.textContent).toMatch(
@@ -308,10 +307,10 @@ describe("selection rewrite command", () => {
   });
 
   it("keeps the command unavailable without a non-empty markdown selection", () => {
-    const { run, editor, view } = commandHarness();
-    editor.getSelection.mockReturnValue("   ");
+    const { run, cm, view } = commandHarness({ noteText: "   Rewrite me", anchor: 0, head: 3 });
     expect(run(true)).toBe(false);
-    editor.getSelection.mockReturnValue("Rewrite me");
+    cm.dispatch({ selection: { anchor: 3, head: cm.state.doc.length } });
+    expect(run(true)).toBe(true);
     expect(run(true, {} as MarkdownView)).toBe(false);
     view.file = null;
     expect(run(true)).toBe(false);
@@ -340,12 +339,12 @@ function commandHarness(options: { noteText?: string; anchor?: number; head?: nu
       const line = cm.state.doc.lineAt(offset);
       return { line: line.number - 1, ch: offset - line.from };
     },
-    getSelection: vi.fn(() => cm.state.sliceDoc(cm.state.selection.main.from, cm.state.selection.main.to)),
+    getSelection: () => cm.state.sliceDoc(cm.state.selection.main.from, cm.state.selection.main.to),
     getValue: () => cm.state.doc.toString(),
     getRange: (from: EditorPosition, to: EditorPosition) => cm.state.sliceDoc(posToOffset(from), posToOffset(to)),
-    replaceRange: vi.fn((replacement: string, from: EditorPosition, to: EditorPosition) => {
+    replaceRange(replacement: string, from: EditorPosition, to: EditorPosition) {
       cm.dispatch({ changes: { from: posToOffset(from), to: posToOffset(to), insert: replacement } });
-    }),
+    },
   };
   const lifetime = new (class extends Plugin {})({} as never, {} as never);
   lifetime.load();
@@ -378,7 +377,6 @@ function commandHarness(options: { noteText?: string; anchor?: number; head?: nu
   });
   return {
     cm,
-    editor,
     view,
     plugin,
     controller,
