@@ -64,7 +64,8 @@ export interface ComposerInputOptions {
   };
 }
 
-interface RetainedComposerSelection extends SelectionContextSnapshot {
+interface RetainedComposerSelection {
+  readonly snapshot: SelectionContextSnapshot;
   readonly emphasis: ComposerSelectionEmphasis | null;
 }
 
@@ -450,7 +451,7 @@ export class ComposerInput {
     this.selectionContexts.get(marker)?.emphasis?.release();
     this.selectionContexts.delete(marker);
     const emphasis = this.options.contextReferenceProvider.retainSelectionEmphasis(selection);
-    this.selectionContexts.set(marker, { ...snapshot, emphasis });
+    this.selectionContexts.set(marker, { snapshot, emphasis });
   }
 
   private pruneSelectionContextSnapshots(text: string): void {
@@ -463,7 +464,7 @@ export class ComposerInput {
   }
 
   private selectionSnapshots(): SelectionContextSnapshot[] {
-    return [...this.selectionContexts.values()].map(({ reference, marker }) => ({ reference, marker }));
+    return [...this.selectionContexts.values()].map(({ snapshot }) => snapshot);
   }
 
   private clearSelectionContexts(): void {

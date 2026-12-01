@@ -22,6 +22,8 @@ export type SelectionContextReference = ActiveNoteContextReference & {
 
 export interface SelectionContextSnapshot {
   readonly reference: SelectionContextReference;
+  readonly noteMarker: string;
+  readonly promptMarker: string;
   readonly marker: string;
 }
 

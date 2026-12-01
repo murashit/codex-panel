@@ -84,6 +84,47 @@ describe("selection quotation labels", () => {
     expect(first.marker).toBe('[[Note]] "x"');
     expect(second.marker).toBe('[[folder-b/Note]] "x"');
     expect(second.reference).toBe(reference);
+    const prepared = preparedUserInputWithWikiLinkReferencesSkillsAndContext(
+      `[[folder-b/Note]] ${second.marker}`,
+      () => ({ path: reference.path, name: reference.name }),
+      [],
+      { activeNote: null, selection: null, selectionSnapshots: [second] },
+      { referenceActiveNoteOnSend: false },
+    );
+    const context = prepared.input.find((item) => item.type === "additionalContext");
+    expect(context?.value.match(/ -> folder-b\/Note\.md/g)).toHaveLength(1);
+  });
+
+  it("sends both external excerpts when their only note link and shortest labels collide", () => {
+    const external = { ...reading('x"tail'), path: "/outside/Note.md", linktext: "file:///outside/Note.md" };
+    const first = captureSelectionContext(external, []);
+    const second = captureSelectionContext({ ...external, text: "x" }, [first]);
+    const draft = `${second.marker}\n${first.marker}`;
+    const result = preparedUserInputWithWikiLinkReferencesSkillsAndContext(
+      draft,
+      () => null,
+      [],
+      { activeNote: null, selection: null, selectionSnapshots: [first, second] },
+      { referenceActiveNoteOnSend: false },
+    );
+    expect(selectionContextMatches(draft, [first, second]).matches.map((match) => match.snapshot)).toEqual([second, first]);
+    const context = result.input.find((item) => item.type === "additionalContext");
+    expect(context?.value).toContain(`${first.marker}:\n${external.text}`);
+    expect(context?.value).toContain(`${second.marker}:\nx`);
+    expect(result.input.filter((item) => item.type === "fileReference")).toEqual([
+      { type: "fileReference", name: "Note", path: external.path },
+    ]);
+  });
+
+  it("does not rebind an edited disambiguator to a different external excerpt", () => {
+    const external = { ...reading("x\n"), path: "/outside/Note.md", linktext: "file:///outside/Note.md" };
+    const first = captureSelectionContext(external, []);
+    const second = captureSelectionContext({ ...external, text: "x\t" }, [first]);
+    const third = captureSelectionContext({ ...external, text: "x " }, [first, second]);
+    const snapshots = [first, second, third];
+    expect(selectionContextMatches(third.marker, snapshots).matches.map((match) => match.snapshot)).toEqual([third]);
+    const edited = third.marker.replace("selection 2", "selection 3");
+    expect(selectionContextMatches(edited, snapshots).matches).toEqual([]);
   });
 
   it("does not split surrogate pairs or confuse a literal terminal ellipsis with truncation", () => {

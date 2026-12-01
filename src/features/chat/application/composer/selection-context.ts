@@ -1,3 +1,4 @@
+import { markdownCodeSpan } from "../../domain/markdown/code";
 import {
   activeNoteContextReferenceMarker,
   formatComposerContextRange,
@@ -8,17 +9,16 @@ import {
 const PREVIEW_LENGTH = 48;
 
 export function selectionContextPreview(selection: SelectionContextReference, length = PREVIEW_LENGTH): string {
-  return previewForNote(selection, selection.text, length);
+  return `${activeNoteContextReferenceMarker(selection)} ${quotation(previewCharacters(selection.text), length)}`;
 }
 
-function previewText(text: string): string {
-  return text.replace(/\r\n|[\r\n\t\u2028\u2029]/g, " ");
+function previewCharacters(text: string): string[] {
+  return Array.from(text.replace(/\r\n|[\r\n\t\u2028\u2029]/g, " "));
 }
 
-function previewForNote(reference: SelectionContextReference, text: string, length: number, coordinates = ""): string {
-  const characters = Array.from(previewText(text));
+function quotation(characters: readonly string[], length: number): string {
   const preview = characters.slice(0, length).join("") + (characters.length > length ? "…" : "");
-  return `${activeNoteContextReferenceMarker(reference)} ${coordinates}"${preview}"`;
+  return `"${preview}"`;
 }
 
 export function captureSelectionContext(
@@ -37,19 +37,31 @@ export function captureSelectionContext(
   const coordinates = reference.range !== null && sameText.length > 0 ? `(${formatComposerContextRange(reference.range)}) ` : "";
   const occupied = reserved.map((snapshot) => snapshot.marker);
   const available = (marker: string): boolean => !occupied.some((other) => marker.startsWith(other) || other.startsWith(marker));
-  const length = Array.from(previewText(reference.text)).length;
-  const first = Math.min(PREVIEW_LENGTH, length);
+  const characters = previewCharacters(reference.text);
+  const first = Math.min(PREVIEW_LENGTH, characters.length);
+  function candidate(noteMarker: string, size: number, label = noteMarker): SelectionContextSnapshot | null {
+    const quote = coordinates + quotation(characters, size);
+    const lead = `${label} `;
+    const marker = lead + quote;
+    return available(marker) ? { reference, noteMarker, marker, promptMarker: lead + markdownCodeSpan(quote) } : null;
+  }
   for (const linktext of selectionLinktexts(reference)) {
-    for (let size = first; size <= length; size += 1) {
-      const marker = previewForNote({ ...reference, linktext }, reference.text, size, coordinates);
-      if (available(marker)) return { reference, marker };
+    const noteMarker = activeNoteContextReferenceMarker({ ...reference, linktext });
+    for (let size = first; size <= characters.length; size += 1) {
+      const snapshot = candidate(noteMarker, size);
+      if (snapshot) return snapshot;
     }
     for (let size = first - 1; size > 0; size -= 1) {
-      const marker = previewForNote({ ...reference, linktext }, reference.text, size, coordinates);
-      if (available(marker)) return { reference, marker };
+      const snapshot = candidate(noteMarker, size);
+      if (snapshot) return snapshot;
     }
   }
-  throw new Error("No distinct selection preview available.");
+  // File URLs have no alternate link spelling. Give colliding excerpts distinct labels.
+  const noteMarker = activeNoteContextReferenceMarker(reference);
+  for (let number = 2; ; number += 1) {
+    const snapshot = candidate(noteMarker, first, `(selection ${String(number)} from ${noteMarker})`);
+    if (snapshot) return snapshot;
+  }
 }
 
 export function selectionContextMatches(text: string, snapshots: readonly SelectionContextSnapshot[]) {
@@ -74,15 +86,6 @@ export function selectionContextMatches(text: string, snapshots: readonly Select
   }
   masked += text.slice(cursor);
   return { matches, masked };
-}
-
-export function selectionContextPrefix(snapshot: SelectionContextSnapshot): string {
-  const { reference, marker } = snapshot;
-  for (const linktext of selectionLinktexts(reference)) {
-    const prefix = activeNoteContextReferenceMarker({ ...reference, linktext });
-    if (marker.startsWith(`${prefix} `)) return prefix;
-  }
-  throw new Error("Invalid selection context marker.");
 }
 
 function selectionLinktexts(reference: SelectionContextReference): Set<string> {

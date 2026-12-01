@@ -351,7 +351,7 @@ describe("ComposerInput", () => {
     expect(input.captureInputSnapshot().selectionSnapshots).toHaveLength(2);
 
     edit(located);
-    expect(input.captureInputSnapshot().selectionSnapshots).toEqual([{ reference: selection, marker: located }]);
+    expect(input.captureInputSnapshot().selectionSnapshots).toMatchObject([{ reference: selection, marker: located }]);
     const context = prepareInput(located).input.find((item) => item.type === "additionalContext");
     expect(context).toMatchObject({ value: expect.stringContaining("source range 20:1-20:10") });
     expect(context).toMatchObject({ value: expect.not.stringContaining("source range 1:1-1:10") });
@@ -375,7 +375,7 @@ describe("ComposerInput", () => {
     expect(input.captureInputSnapshot().selectionSnapshots).toHaveLength(2);
     const damaged = '[[Alpha]] (20:1-20:10 "same text"';
     edit(`${firstMarker}\n${damaged}`);
-    expect(input.captureInputSnapshot().selectionSnapshots).toEqual([{ marker: firstMarker, reference: first }]);
+    expect(input.captureInputSnapshot().selectionSnapshots).toMatchObject([{ marker: firstMarker, reference: first }]);
     edit(damaged);
     expect(input.captureInputSnapshot().selectionSnapshots).toEqual([]);
     expect(prepareInput(damaged).input).not.toContainEqual(
