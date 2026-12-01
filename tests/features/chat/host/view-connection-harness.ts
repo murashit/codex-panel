@@ -12,6 +12,7 @@ import { AppServerMetadataQueries } from "../../../../src/app-server/query/metad
 import { AppServerQueryScope } from "../../../../src/app-server/query/query-scope";
 import { ThreadCatalog } from "../../../../src/app-server/query/thread-catalog-queries";
 import { AppServerThreadGoalQueries } from "../../../../src/app-server/query/thread-goal-queries";
+import { AppServerToolInventoryQueries } from "../../../../src/app-server/query/tool-inventory-queries";
 import type { Thread } from "../../../../src/domain/threads/model";
 import type { ChatRuntimeView, ChatViewRuntimeOwner, CodexChatHost } from "../../../../src/features/chat/host/contracts";
 import { type CodexPanelSettings, DEFAULT_SETTINGS } from "../../../../src/settings/preferences";
@@ -24,9 +25,10 @@ import { installObsidianDomShims } from "../../../support/dom";
 import { panelThreadFixture } from "../../../support/panel-thread";
 import { threadGoalFixture } from "../../../support/thread-goal";
 import { noThreadActivity, threadMutationCommandsMock } from "../../../support/thread-mutations";
-import { threadTitlePortFixture, toolInventoryQueriesFixture, workspacePanelsFixture } from "../support/host-contracts";
+import { threadTitlePortFixture, workspacePanelsFixture } from "../support/host-contracts";
 
 export interface TestCodexChatHost extends CodexChatHost {
+  readonly toolInventoryQueries: AppServerToolInventoryQueries;
   readonly settingsSource: Signal<CodexPanelSettings>;
   receiveActiveThreads(threads: readonly Thread[]): void;
 }
@@ -160,6 +162,8 @@ function baseClientHandlers(): RequestHandlers {
     "configRequirements/read": vi.fn().mockResolvedValue({ requirements: null }),
     "model/list": vi.fn().mockResolvedValue({ data: [] }),
     "skills/list": vi.fn().mockResolvedValue({ data: [] }),
+    "plugin/installed": vi.fn().mockResolvedValue({ marketplaces: [], marketplaceLoadErrors: [] }),
+    "mcpServerStatus/list": vi.fn().mockResolvedValue({ data: [], nextCursor: null }),
     "permissionProfile/list": vi.fn().mockResolvedValue({ data: [], nextCursor: null }),
     "account/rateLimits/read": vi.fn().mockResolvedValue({ rateLimits: null }),
     "thread/list": vi.fn().mockResolvedValue({ data: [] }),
@@ -400,7 +404,6 @@ export interface ChatHostFixtureOverrides {
   openThreadFromPanel?: CodexChatHost["workspace"]["openThreadFromPanel"];
   openTurnDiff?: CodexChatHost["workspace"]["openTurnDiff"];
   notifyPanelActivityChanged?: CodexChatHost["workspace"]["notifyPanelActivityChanged"];
-  toolInventoryQueries?: CodexChatHost["toolInventoryQueries"];
   threadMutations?: Partial<CodexChatHost["threadMutations"]>;
 }
 
@@ -463,7 +466,7 @@ export function chatHost(overrides: ChatHostFixtureOverrides = {}): TestCodexCha
       notifyPanelActivityChanged: overrides.notifyPanelActivityChanged ?? vi.fn(),
     }),
     appServerQueries,
-    toolInventoryQueries: overrides.toolInventoryQueries ?? toolInventoryQueriesFixture(),
+    toolInventoryQueries: new AppServerToolInventoryQueries(queryScope),
     threadCatalog,
     threadFacts: threadCatalog.facts,
   };
