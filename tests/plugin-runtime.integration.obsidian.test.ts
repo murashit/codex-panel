@@ -24,7 +24,7 @@ import {
 import { notices } from "./mocks/obsidian";
 import { installAppServerTransport } from "./support/app-server-transport";
 import { deferred, waitForAsyncWork } from "./support/async";
-import { installObsidianDomShims } from "./support/dom";
+import { installObsidianDomShims, textContents } from "./support/dom";
 import { attachChatHost, chatView, leaf, pluginWithLeaves, publishCodexPath, type TestLeaf } from "./support/plugin-fixtures";
 import { threadListClient, threadListRecord } from "./support/thread-catalog";
 
@@ -66,6 +66,128 @@ describe("CodexPanelPlugin runtime integration", () => {
   afterEach(() => {
     vi.restoreAllMocks();
     vi.useRealTimers();
+  });
+
+  it("restores the foreground conversation on startup and the background conversation when its leaf becomes active", async () => {
+    const resume = resumeRequestedThread();
+    const client = connectedClient({
+      "thread/resume": resume,
+      "thread/turns/list": vi.fn().mockResolvedValue({ data: [completedTurn("saved-turn")], nextCursor: null }),
+    });
+    connectServer.mockReturnValue(client);
+    const front = leaf({ state: { threadId: "front" } });
+    const back = leaf({ state: { threadId: "back" } });
+    const plugin = await pluginWithLeaves([front, back]);
+    vi.spyOn(plugin, "loadData").mockResolvedValue({ showToolbar: false, sendShortcut: "mod-enter" });
+    let activate: ((target: TestLeaf) => void) | undefined;
+    (plugin.app.workspace.on as ReturnType<typeof vi.fn>).mockImplementation((event: string, handler: (target: TestLeaf) => void) => {
+      if (event === "active-leaf-change") activate = handler;
+      return {} as never;
+    });
+    vi.mocked(plugin.app.workspace.getMostRecentLeaf).mockReturnValue(front as never);
+    for (const target of [front, back]) {
+      target.loadIfDeferred.mockImplementation(async () => {
+        const view = chatView(CodexChatView, target, plugin.runtime);
+        target.view = view;
+        await view.setState(target.getViewState().state, { history: false });
+        await view.onOpen();
+      });
+    }
+    try {
+      await plugin.onload();
+      expect(plugin.preferences.peek()).toMatchObject({ showToolbar: false, sendShortcut: "mod-enter" });
+      expect(front.view).toBeNull();
+      expect(back.view).toBeNull();
+      await vi.waitFor(() => expect(conversationRoles(front)).toEqual(["You", "Codex"]));
+      expect(resume.mock.calls.map(([params]) => resumeThreadId(params))).toEqual(["front"]);
+      expect(conversationRoles(back)).toEqual([]);
+      if (!activate) throw new Error("Missing Obsidian active-leaf-change handler");
+      activate(back);
+      await vi.waitFor(() => expect(conversationRoles(back)).toEqual(["You", "Codex"]));
+      expect(resume.mock.calls.map(([params]) => resumeThreadId(params))).toEqual(["front", "back"]);
+    } finally {
+      for (const target of [front, back]) await (target.view as CodexChatView | null)?.onClose();
+      plugin.onunload();
+    }
+  });
+
+  it("restores one copy of a conversation when two attached leaves claim it on startup", async () => {
+    const client = connectedClient({
+      "thread/turns/list": vi.fn().mockResolvedValue({ data: [completedTurn("saved-turn")], nextCursor: null }),
+    });
+    connectServer.mockReturnValue(client);
+    const owner = leaf();
+    const duplicate = leaf();
+    const leaves = [owner, duplicate];
+    const plugin = await pluginWithLeaves(leaves);
+    const first = attachTestPanel(plugin, owner);
+    const second = attachTestPanel(plugin, duplicate);
+    for (const view of [first, second]) await view.setState({ threadId: "thread-1" }, { history: false });
+    duplicate.detach.mockImplementation(() => leaves.splice(leaves.indexOf(duplicate), 1));
+    vi.mocked(plugin.app.workspace.getMostRecentLeaf).mockReturnValue(owner as never);
+    try {
+      await plugin.onload();
+      await first.onOpen();
+      await vi.waitFor(() => expect(conversationRoles(owner)).toEqual(["You", "Codex"]));
+      expect(leaves).toEqual([owner]);
+      expect(client.request.mock.calls.filter(([method]) => method === "thread/resume")).toEqual([
+        ["thread/resume", expect.objectContaining({ threadId: "thread-1" })],
+      ]);
+    } finally {
+      plugin.onunload();
+    }
+  });
+
+  it("keeps the second panel on its conversation when both panels select the same thread during resume", async () => {
+    const pending = deferred<ReturnType<typeof resumedThread>>();
+    const resume = resumeRequestedThread((threadId) =>
+      threadId === "target" ? pending.promise : Promise.resolve(resumedThread(threadId)),
+    );
+    connectServer.mockReturnValue(connectedClient({ "thread/resume": resume }));
+    const { first, second, workspace } = await twoAvailablePanels();
+    await first.surface.activateThread("one");
+    await second.surface.activateThread("two");
+    const firstSelection = workspace.openThreadFromPanel("target", first.surface.openPanelSnapshot().viewId, true);
+    await vi.waitFor(() => expect(resume.mock.calls.map(([params]) => resumeThreadId(params))).toContain("target"));
+    const secondSelection = workspace.openThreadFromPanel("target", second.surface.openPanelSnapshot().viewId, true);
+    pending.resolve(resumedThread("target"));
+    await Promise.all([firstSelection, secondSelection]);
+    expect(first.getState()).toMatchObject({ threadId: "target" });
+    expect(second.getState()).toMatchObject({ threadId: "two" });
+    expect(resume.mock.calls.filter(([params]) => resumeThreadId(params) === "target")).toHaveLength(1);
+  });
+
+  it("sends the initial /btw question literally in a separate ephemeral fork", async () => {
+    const client = connectedClient();
+    connectServer.mockReturnValue(client);
+    const origin = leaf();
+    const side = leaf();
+    const leaves = [origin];
+    const plugin = await pluginWithLeaves(leaves);
+    const source = attachTestPanel(plugin, origin);
+    vi.mocked(plugin.app.workspace.getRightLeaf).mockReturnValue(side as never);
+    side.setViewState.mockImplementation(async () => {
+      const view = attachTestPanel(plugin, side);
+      leaves.push(side);
+      await view.onOpen();
+    });
+    await source.onOpen();
+    await source.surface.activateThread("thread-1");
+    const prompt = "/clear [[Note]] @active";
+    source.surface.setComposerText(`/btw ${prompt}`);
+    await submitComposerByEnter(source);
+    await vi.waitFor(() =>
+      expect(client.request).toHaveBeenCalledWith(
+        "turn/start",
+        expect.objectContaining({
+          threadId: "thread-forked",
+          input: [expect.objectContaining({ type: "text", text: prompt })],
+        }),
+      ),
+    );
+    expect(client.request).toHaveBeenCalledWith("thread/fork", expect.objectContaining({ threadId: "thread-1", ephemeral: true }));
+    expect(source.getState()).toMatchObject({ threadId: "thread-1" });
+    expect((side.view as CodexChatView).getState()).toEqual({ version: 1 });
   });
 
   it("drops old pending and queued selections while accepting navigation from the replacement", async () => {
@@ -170,22 +292,25 @@ describe("CodexPanelPlugin runtime integration", () => {
   });
 
   it("keeps scoped navigation usable after a failed save and revokes it across A-to-B-to-A replacement", async () => {
+    const resume = resumeRequestedThread();
+    connectServer.mockReturnValue(connectedClient({ "thread/resume": resume }));
     const target = leaf();
     const plugin = await pluginWithLeaves([target]);
     const view = attachTestPanel(plugin, target);
     const original = currentChatHost(plugin).workspace;
-    const firstActivation = vi.spyOn(view.surface, "activateThread").mockResolvedValue(true);
     vi.spyOn(plugin, "saveData").mockRejectedValueOnce(new Error("disk full")).mockResolvedValue(undefined);
     await expect(publishCodexPath(plugin, "codex-next")).rejects.toThrow("disk full");
-    await original.openThreadInAvailableView("first");
-    expect(firstActivation).toHaveBeenCalledOnce();
+    expect(plugin.preferences.peek().codexPath).toBe("codex");
+    const { viewId } = view.surface.openPanelSnapshot();
+    await original.openThreadFromPanel("first", viewId, true);
+    expect(view.getState()).toMatchObject({ threadId: "first" });
     await publishCodexPath(plugin, "codex-next");
+    expect(plugin.preferences.peek().codexPath).toBe("codex-next");
     await publishCodexPath(plugin, "codex");
-    const currentActivation = vi.spyOn(view.surface, "activateThread").mockResolvedValue(true);
-    await original.openThreadInAvailableView("stale");
-    expect(currentActivation).not.toHaveBeenCalled();
-    await currentChatHost(plugin).workspace.openThreadInAvailableView("fresh");
-    expect(currentActivation).toHaveBeenCalledWith("fresh", { focus: false });
+    await original.openThreadFromPanel("stale", viewId, true);
+    expect(resume.mock.calls.map(([params]) => resumeThreadId(params))).not.toContain("stale");
+    await currentChatHost(plugin).workspace.openThreadFromPanel("fresh", viewId, true);
+    expect(view.getState()).toMatchObject({ threadId: "fresh" });
   });
 
   it.each(["replace", "reset"])("keeps static diff presentation workspace-owned during %s", async (action) => {
@@ -333,7 +458,7 @@ describe("CodexPanelPlugin runtime integration", () => {
     const client = connectedClient({
       "thread/list": vi.fn((params: unknown) => listClient.request("thread/list", params as ClientRequestParams<"thread/list">)),
       "thread/section/move": move,
-      "thread/resume": vi.fn((params: unknown) => Promise.resolve(resumedThread((params as { threadId: string }).threadId))),
+      "thread/resume": resumeRequestedThread(),
     });
     connectServer.mockReturnValue(client);
     const firstLeaf = leaf();
@@ -433,33 +558,13 @@ describe("CodexPanelPlugin runtime integration", () => {
 
     expect(saveSettings).toHaveBeenCalledWith(expect.objectContaining({ codexPath: "codex-next" }));
     expect(plugin.preferences.peek().codexPath).toBe(firstContext.codexPath);
-    expect(currentChatHost(plugin).appServerContext).toBe(firstContext);
+    expect(currentChatHost(plugin).appServerContext).toEqual(firstContext);
 
     save.resolve(undefined);
     await publication;
 
     expect(plugin.preferences.peek().codexPath).toBe("codex-next");
     expect(currentChatHost(plugin).appServerContext).toEqual({ codexPath: "codex-next", vaultPath: "/vault" });
-    expect(currentChatHost(plugin).appServerContext).not.toBe(firstContext);
-  });
-
-  it("keeps the active settings and runtime when saving fails and allows a later retry", async () => {
-    const plugin = await pluginWithLeaves([]);
-    const previousSettings = { ...plugin.preferences.peek() };
-    const previousContext = currentChatHost(plugin).appServerContext;
-    const saveData = vi.spyOn(plugin, "saveData").mockRejectedValueOnce(new Error("disk full")).mockResolvedValue(undefined);
-
-    await expect(publishCodexPath(plugin, "codex-next")).rejects.toThrow("disk full");
-
-    expect(saveData).toHaveBeenCalledWith(expect.objectContaining({ codexPath: "codex-next" }));
-    expect(plugin.preferences.peek()).toEqual(previousSettings);
-    expect(currentChatHost(plugin).appServerContext).toBe(previousContext);
-
-    await publishCodexPath(plugin, "codex-next");
-
-    expect(plugin.preferences.peek().codexPath).toBe("codex-next");
-    expect(currentChatHost(plugin).appServerContext).toEqual({ codexPath: "codex-next", vaultPath: "/vault" });
-    expect(saveData).toHaveBeenCalledTimes(2);
   });
 
   it("automatically connects an empty panel after correcting an executable that failed on startup", async () => {
@@ -489,7 +594,7 @@ describe("CodexPanelPlugin runtime integration", () => {
   it("automatically resumes the foreground restored thread after correcting a failed executable", async () => {
     notices.length = 0;
     const client = connectedClient({
-      "thread/resume": vi.fn((params: unknown) => Promise.resolve(resumedThread((params as { threadId: string }).threadId))),
+      "thread/resume": resumeRequestedThread(),
       "thread/turns/list": vi.fn().mockResolvedValue({ data: [completedTurn("saved-turn")], nextCursor: null }),
     });
     failInitialExecutable(client);
@@ -571,37 +676,28 @@ describe("CodexPanelPlugin runtime integration", () => {
     },
   );
 
-  it("retires both pending and queued preference writes when the workspace is reset", async () => {
-    const plugin = await pluginWithLeaves([]);
-    const host = plugin.runtime.settingTabHost();
-    const write = deferred<void>();
-    const save = vi.spyOn(plugin, "saveData").mockReturnValue(write.promise);
-    const prefs = { ...plugin.preferences.peek(), showToolbar: false };
-    const pending = host.publishSettings(prefs);
-    plugin.runtime.reset();
-    plugin.runtime.initialize();
-    await expect(host.publishSettings(prefs)).rejects.toThrow("runtime reset");
-    write.resolve();
-    await expect(pending).rejects.toThrow("runtime reset");
-    expect(save).toHaveBeenCalledOnce();
-    expect(plugin.runtime.settingTabHost().settings.value.showToolbar).toBe(true);
-    plugin.runtime.reset();
-  });
-
-  it("does not resurrect a replacement after the runtime is reset", async () => {
-    const save = deferred<void>();
-    const plugin = await pluginWithLeaves([]);
-    vi.spyOn(plugin, "saveData").mockReturnValue(save.promise);
-
-    const publication = publishCodexPath(plugin, "codex-next");
-    await Promise.resolve();
-    plugin.runtime.reset();
-    save.resolve(undefined);
-
-    await expect(publication).rejects.toThrow("runtime reset");
-    expect(plugin.preferences.peek().codexPath).toBe("codex");
-    expect(plugin.saveData).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ codexPath: "codex-next" }));
-  });
+  it.each([{ showToolbar: false }, { codexPath: "codex-next" }])(
+    "rejects late completion and new saves from a retired settings tab (%j)",
+    async (changes) => {
+      const plugin = await pluginWithLeaves([]);
+      const host = plugin.runtime.settingTabHost();
+      const original = { ...plugin.preferences.peek() };
+      const candidate = { ...original, ...changes };
+      const write = deferred<void>();
+      const save = vi.spyOn(plugin, "saveData").mockReturnValue(write.promise);
+      const pending = host.publishSettings(candidate);
+      expect(save).toHaveBeenCalledExactlyOnceWith(candidate);
+      plugin.runtime.reset();
+      plugin.runtime.initialize();
+      await expect(host.publishSettings(candidate)).rejects.toThrow("runtime reset");
+      write.resolve();
+      await expect(pending).rejects.toThrow("runtime reset");
+      expect(save).toHaveBeenCalledOnce();
+      expect(plugin.preferences.peek()).toEqual(original);
+      expect(currentChatHost(plugin).appServerContext.codexPath).toBe(original.codexPath);
+      plugin.runtime.reset();
+    },
+  );
 
   it("does not publish a replacement after a synchronous reset during view detachment", async () => {
     let plugin!: CodexPanelPlugin;
@@ -741,8 +837,19 @@ describe("CodexPanelPlugin runtime integration", () => {
   });
 });
 
+function resumeThreadId(params: unknown): string {
+  return (params as ClientRequestParams<"thread/resume">).threadId;
+}
+
+function resumeRequestedThread(respond = (id: string) => Promise.resolve(resumedThread(id))) {
+  return vi.fn((params: unknown) => respond(resumeThreadId(params)));
+}
+
+function conversationRoles(target: TestLeaf) {
+  return target.view instanceof CodexChatView ? textContents(target.view.contentEl, ".codex-panel__stream-item-role") : [];
+}
+
 async function twoAvailablePanels() {
-  connectServer.mockReturnValue(connectedClient());
   const firstLeaf = leaf();
   const secondLeaf = leaf();
   const plugin = await pluginWithLeaves([firstLeaf, secondLeaf]);
