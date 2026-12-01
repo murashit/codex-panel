@@ -649,7 +649,7 @@ export function scrollComposerSuggestionIntoView(container: HTMLElement, option:
   }
 }
 
-export function syncComposerHeight(composer: HTMLTextAreaElement | null): boolean {
+function syncComposerHeight(composer: HTMLTextAreaElement | null): boolean {
   const previousHeight = composer?.style.height ?? "";
   const previousOverflowY = composer?.style.overflowY ?? "";
   syncTextareaHeight(composer, {

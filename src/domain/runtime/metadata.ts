@@ -43,5 +43,3 @@ export const EMPTY_METADATA_SNAPSHOT_VALUES = {
 export type SharedServerMetadataSnapshotValues = {
   readonly [Id in SharedServerMetadataResourceId]: MetadataValues[Id] | (typeof EMPTY_METADATA_SNAPSHOT_VALUES)[Id];
 };
-
-export type SkillsMetadataResource = SharedServerMetadataResourceFor<"skills">;

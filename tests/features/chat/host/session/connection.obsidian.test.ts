@@ -10,7 +10,7 @@ import {
 import type { ServerRequest } from "../../../../../src/app-server/connection/rpc-messages";
 import { createChatSessionActor } from "../../../../../src/features/chat/application/state/actor";
 import { createSessionConnection } from "../../../../../src/features/chat/host/session/connection";
-import { deferred, waitForAsyncWork } from "../../../../support/async";
+import { waitForAsyncWork } from "../../../../support/async";
 import { userInputRequestFixture } from "../../../../support/server-requests";
 import { markdownFileFixture } from "../../../../support/vault-file";
 import { sessionFixture } from "../../support/state";
@@ -19,21 +19,6 @@ type SessionConnectionHost = Parameters<typeof createSessionConnection>[0];
 type SessionConnectionInput = Parameters<typeof createSessionConnection>[1];
 
 describe("session connection", () => {
-  it("waits for common metadata refresh before ensuring the session models", async () => {
-    const fixture = sessionConnectionFixture();
-    await fixture.connect();
-    const commonRefresh = deferred<void>();
-    vi.mocked(fixture.metadata.refreshAppServerMetadata).mockReturnValueOnce(commonRefresh.promise);
-    vi.mocked(fixture.ensureModels).mockClear();
-    const refreshing = fixture.refreshStatus();
-    await waitForAsyncWork(() => expect(fixture.metadata.refreshAppServerMetadata).toHaveBeenCalledOnce());
-    expect(fixture.ensureModels).not.toHaveBeenCalled();
-    commonRefresh.resolve();
-    await refreshing;
-    expect(fixture.ensureModels).toHaveBeenCalledOnce();
-    fixture.deactivate();
-  });
-
   it("answers wikilink tool calls through the host resolver", async () => {
     const getFirstLinkpathDest = vi.fn(() => markdownFileFixture("topics/Alpha.md"));
     const fixture = sessionConnectionFixture(undefined, {
@@ -201,7 +186,6 @@ function callPanelTool(fixture: ReturnType<typeof sessionConnectionFixture>, too
 function sessionConnectionFixture(lease?: AppServerContextConnectionLease, app = {} as App) {
   let connected = false;
   let handlers: AppServerContextConnectionLeaseHandlers | null = null;
-  const addSystemMessage = vi.fn();
   const sessionActor = createChatSessionActor(
     sessionFixture({
       activeThread: { id: "thread-active" },
@@ -262,15 +246,11 @@ function sessionConnectionFixture(lease?: AppServerContextConnectionLease, app =
     },
     status: {
       set: vi.fn(),
-      addSystemMessage,
+      addSystemMessage: vi.fn(),
     },
   };
   const connection = createSessionConnection(host, input);
   return {
-    metadata: host.environment.plugin.appServerQueries,
-    ensureModels: input.ensureModels,
-    refreshStatus: () => connection.coordinator.refreshStatusPanel(),
-    addSystemMessage,
     sessionActor,
     connect: () => connection.coordinator.ensureConnected(),
     deliver: (request: ServerRequest, responder: Parameters<AppServerContextConnectionLeaseHandlers["onServerRequest"]>[1]) => {

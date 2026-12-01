@@ -7,7 +7,8 @@ import type { ThreadGoal } from "../../../../src/generated/app-server/v2/ThreadG
 import { notices } from "../../../mocks/obsidian";
 import { appServerAgentMessageFixture, appServerTurnFixture } from "../../../support/app-server-records";
 import { deferred, waitForAsyncWork } from "../../../support/async";
-import { popoutWindow } from "../../../support/dom";
+import { changeInputValue, popoutWindow } from "../../../support/dom";
+import { modelMetadataFixture } from "../../../support/model-metadata";
 import { commandApprovalRequestFixture } from "../../../support/server-requests";
 import { threadGoalFixture } from "../../../support/thread-goal";
 import {
@@ -16,6 +17,7 @@ import {
   chatViewForClient,
   chatViewRuntimeOwner,
   completedTurn,
+  composerElement,
   connectedClient,
   connectionMockState,
   editToolbarGoal,
@@ -194,7 +196,7 @@ describe("CodexChatView connection lifecycle", () => {
     const snapshot = {
       ...resumedThread("thread-1"),
       collaborationMode: { mode: "plan", settings: { model: "gpt-test", reasoning_effort: null, developer_instructions: null } },
-      initialTurnsPage: { data: [turn], nextCursor: null, backwardsCursor: null },
+      initialTurnsPage: { data: [turn, completedTurn("previous")], nextCursor: null, backwardsCursor: null },
     };
     receiveResponse(snapshot);
     response.resolve(snapshot);
@@ -226,6 +228,16 @@ describe("CodexChatView connection lifecycle", () => {
       expect(view.containerEl.querySelector(".codex-panel__composer-meta-summary")?.textContent).toContain("plan on");
       expect(view.containerEl.querySelector('[aria-label="Interrupt"]')).not.toBeNull();
     });
+    const previousAnswer = () => view.containerEl.querySelector('[data-codex-panel-block-key="item:agent-1"]');
+    const history = previousAnswer();
+    expect(history?.textContent).toContain("done");
+    expect(history?.querySelector('[aria-label="Fork from here"]')).toBeNull();
+    connectionMockState().onNotification?.({
+      method: "item/agentMessage/delta",
+      params: { threadId: "thread-1", turnId: "running", itemId: "answer", delta: " update" },
+    });
+    await waitForAsyncWork(() => expect(view.containerEl.textContent).toContain("Snapshot plus live update"));
+    expect(previousAnswer()).toBe(history);
     expect(responder.reject).not.toHaveBeenCalled();
     expectRequestTimes(client, "thread/turns/list", 0);
     connectionMockState().onNotification?.({ method: "serverRequest/resolved", params: { threadId: "thread-1", requestId: 901 } });
@@ -248,6 +260,7 @@ describe("CodexChatView connection lifecycle", () => {
     await waitForAsyncWork(() => {
       expect(view.surface.openPanelSnapshot().turnBusy).toBe(false);
       expect(view.containerEl.textContent).toContain("Final result");
+      expect(previousAnswer()?.querySelector('[aria-label="Fork from here"]')).toBeInstanceOf(HTMLButtonElement);
       expect(view.containerEl.textContent).not.toContain("Snapshot plus live");
     });
     view.surface.setComposerText("Continue in Plan");
@@ -304,6 +317,54 @@ describe("CodexChatView connection lifecycle", () => {
     await fullyConnected;
 
     expectRequestTimes(client, "config/read", 1);
+  });
+
+  it("refreshes the resumed provider's model choices and keeps cached suggestions when a skill refresh fails", async () => {
+    let model = "provider-first";
+    const skill = { name: "writer", description: "Edit notes", scope: "repo", enabled: true, path: "/vault/skills/writer", pluginId: null };
+    const skills = vi.fn().mockResolvedValue({ data: [{ skills: [skill] }] });
+    const client = connectedClient({
+      "skills/list": skills,
+      "thread/resume": vi.fn().mockResolvedValue({ ...resumedThread("thread-1"), modelProvider: "custom" }),
+      "model/list": vi.fn(async (params) => ({
+        data: [modelMetadataFixture((params as { modelProvider?: string }).modelProvider === "custom" ? model : "default-model")],
+        nextCursor: null,
+      })),
+    });
+    const view = await openedChatView(client);
+    await view.surface.activateThread("thread-1");
+    const toggleModels = () => {
+      requiredButton(view.containerEl, ".codex-panel__composer-meta-model").dispatchEvent(new MouseEvent("mousedown", { bubbles: true }));
+    };
+    const models = () => view.containerEl.querySelector(".codex-panel__composer-meta-popover")?.textContent;
+    toggleModels();
+    await waitForAsyncWork(() => expect(models()).toContain("provider-first"));
+    toggleModels();
+
+    model = "provider-refreshed";
+    skills.mockRejectedValue(new Error("skills offline"));
+    requiredButton(view.containerEl, ".codex-panel__status-menu-toggle").click();
+    const refresh = await vi.waitFor(() => {
+      const button = [...view.containerEl.querySelectorAll<HTMLElement>(".codex-panel__status-panel-item")].find(
+        (row) => row.textContent === "Refresh",
+      );
+      if (!button) throw new Error("Expected status refresh");
+      return button;
+    });
+    refresh.click();
+    await waitForAsyncWork(() => expect(view.containerEl.textContent).toContain("skills offline"));
+    toggleModels();
+    await waitForAsyncWork(() => {
+      expect(models()).toContain("provider-refreshed");
+      expect(models()).not.toContain("provider-first");
+      expect(models()).not.toContain("default-model");
+    });
+    toggleModels();
+    composerElement(view).focus();
+    changeInputValue(composerElement(view), "$wri");
+    await waitForAsyncWork(() =>
+      expect(view.containerEl.querySelector(".codex-panel__composer-suggestion")?.textContent).toContain("writer"),
+    );
   });
 
   it("reconnects the current thread from the toolbar and reloads its history", async () => {
@@ -614,24 +675,6 @@ describe("CodexChatView connection lifecycle", () => {
     fork.reject(new Error("Codex app-server disconnected."));
 
     await expect(opening).resolves.toBe(false);
-  });
-
-  it.each(["Explain this briefly", "/clear [[Note]] @active"])("sends literal side-chat input: %s", async (initialMessage) => {
-    const client = connectedClient({
-      "config/read": vi.fn().mockResolvedValue({ config: { developer_instructions: null } }),
-      "thread/fork": vi.fn().mockResolvedValue({ thread: threadFixture("side") }),
-    });
-    const view = await openedChatView(client);
-
-    await view.surface.applyForkDraft(sideChatDraft("source", "Source"), initialMessage);
-
-    expect(client.request).toHaveBeenCalledWith(
-      "turn/start",
-      expect.objectContaining({
-        threadId: "side",
-        input: [expect.objectContaining({ type: "text", text: initialMessage })],
-      }),
-    );
   });
 
   it.each(["", "Next draft"])("restores failed side-chat input alongside the next draft %j", async (nextDraft) => {

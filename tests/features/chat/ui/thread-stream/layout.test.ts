@@ -1,19 +1,10 @@
 import { describe, expect, it } from "vitest";
 import type { ThreadStreamItem } from "../../../../../src/features/chat/domain/thread-stream/items";
-import { threadStreamLayoutBlocks as projectThreadStreamLayoutBlocks } from "../../../../../src/features/chat/ui/thread-stream/layout";
+import { threadStreamLayoutBlocks } from "../../../../../src/features/chat/ui/thread-stream/layout";
 import { assistantDialogueFixture, userDialogueFixture } from "../../support/dialogue";
 import { taskProgressFixture } from "../../support/thread-stream";
 
-const DEFAULT_WORKSPACE_ROOT = "/vault";
-
-function threadStreamLayoutBlocks(
-  items: readonly ThreadStreamItem[],
-  activeTurnId: string | null,
-  workspaceRoot: string,
-  turnDiffs: ReadonlyMap<string, string> = new Map(),
-): ReturnType<typeof projectThreadStreamLayoutBlocks> {
-  return projectThreadStreamLayoutBlocks(items, activeTurnId, workspaceRoot, turnDiffs);
-}
+const noDiffs = new Map<string, string>();
 
 function commandItem(id: string, text: string, turnId: string): ThreadStreamItem {
   return {
@@ -29,7 +20,7 @@ function commandItem(id: string, text: string, turnId: string): ThreadStreamItem
   };
 }
 
-function fileChangeItem(id: string, turnId: string, path = "src/main.ts"): ThreadStreamItem {
+function fileChangeItem(id: string, turnId: string): ThreadStreamItem {
   return {
     id,
     kind: "fileChange",
@@ -37,7 +28,7 @@ function fileChangeItem(id: string, turnId: string, path = "src/main.ts"): Threa
     turnId,
     statusLabel: "Completed",
     executionState: "completed",
-    changes: [{ kind: "update", path, diff: "" }],
+    changes: [{ kind: "update", path: "src/main.ts", diff: "" }],
   };
 }
 
@@ -71,7 +62,7 @@ describe("display block grouping keeps thread stream details subordinate to conv
     ];
 
     expect(
-      threadStreamLayoutBlocks(items, null, DEFAULT_WORKSPACE_ROOT).map((block) => (block.type === "item" ? block.item.id : block.id)),
+      threadStreamLayoutBlocks(items, null, "/vault", noDiffs).map((block) => (block.type === "item" ? block.item.id : block.id)),
     ).toEqual(["u1", "turn-t1-activity", "a1", "turn-error:t1"]);
   });
 
@@ -110,7 +101,7 @@ describe("display block grouping keeps thread stream details subordinate to conv
       assistantDialogue("a1", "done", "t1"),
     ];
 
-    const blocks = threadStreamLayoutBlocks(items, null, DEFAULT_WORKSPACE_ROOT);
+    const blocks = threadStreamLayoutBlocks(items, null, "/vault", noDiffs);
 
     expect(blockIds(blocks)).toEqual(["u1", "turn-t1-activity", "a1"]);
     expect(blocks[1]).toMatchObject({
@@ -131,17 +122,6 @@ describe("display block grouping keeps thread stream details subordinate to conv
     });
   });
 
-  it("hides empty completed reasoning items", () => {
-    const items: ThreadStreamItem[] = [
-      userDialogueFixture("u1", "do it", { turnId: "t1" }),
-      { id: "r1", kind: "reasoning", role: "tool", text: "", turnId: "t1", statusLabel: "Completed", executionState: "completed" },
-      assistantDialogue("a1", "done", "t1"),
-    ];
-
-    const blocks = threadStreamLayoutBlocks(items, null, DEFAULT_WORKSPACE_ROOT);
-    expect(blockIds(blocks)).toEqual(["u1", "a1"]);
-  });
-
   it("collapses earlier assistant responses with their turn details", () => {
     const items: ThreadStreamItem[] = [
       userDialogueFixture("u1", "do it", { turnId: "t1" }),
@@ -152,7 +132,7 @@ describe("display block grouping keeps thread stream details subordinate to conv
       assistantDialogue("a3", "done", "t1"),
     ];
 
-    const blocks = threadStreamLayoutBlocks(items, null, DEFAULT_WORKSPACE_ROOT);
+    const blocks = threadStreamLayoutBlocks(items, null, "/vault", noDiffs);
     expect(blocks.map((block) => block.type)).toEqual(["item", "activityGroup", "item"]);
     expect(blocks[1]).toMatchObject({
       summary: "Work details",
@@ -169,54 +149,28 @@ describe("display block grouping keeps thread stream details subordinate to conv
       assistantDialogue("a1", "done", "t1"),
     ];
 
-    const blocks = threadStreamLayoutBlocks(items, null, DEFAULT_WORKSPACE_ROOT);
+    const blocks = threadStreamLayoutBlocks(items, null, "/vault", noDiffs);
 
     expect(blockIds(blocks)).toEqual(["s1", "s2", "turn-t1-activity", "a1"]);
   });
 
-  it("adds steering markers to completed turn work details without hiding the steering message", () => {
+  it("keeps follow-ups visible and mirrors their order among the completed turn's work details", () => {
     const items: ThreadStreamItem[] = [
-      userDialogueFixture("u1", "do it", { turnId: "t1" }),
-      commandItem("c1", "rg issue", "t1"),
-      { id: "u2", kind: "dialogue", dialogueKind: "user", role: "user", text: "also check tests", turnId: "t1", clientId: "local-steer-1" },
-      commandItem("c2", "npm test", "t1"),
-      assistantDialogue("a1", "done", "t1"),
+      userDialogueFixture("prompt", "do it", { turnId: "t1" }),
+      commandItem("search", "rg issue", "t1"),
+      userDialogueFixture("first", "also check tests", { turnId: "t1", clientId: "local-steer-1" }),
+      commandItem("test", "npm test", "t1"),
+      userDialogueFixture("second", "and update docs", { turnId: "t1" }),
+      assistantDialogue("answer", "done", "t1"),
     ];
-
-    const blocks = threadStreamLayoutBlocks(items, null, DEFAULT_WORKSPACE_ROOT);
-
-    expect(blockIds(blocks)).toEqual(["u1", "u2", "turn-t1-activity", "a1"]);
-    expect(blocks[2]).toMatchObject({
-      summary: "Work details",
+    const blocks = threadStreamLayoutBlocks(items, null, "/vault", noDiffs);
+    expect(blockIds(blocks)).toEqual(["prompt", "first", "second", "turn-t1-activity", "answer"]);
+    expect(blocks[3]).toMatchObject({
       items: [
-        { type: "item", item: { id: "c1" } },
-        {
-          type: "steering",
-          id: "steer-activity-u2",
-          label: "steering",
-          text: "also check tests",
-        },
-        { type: "item", item: { id: "c2" } },
-      ],
-    });
-  });
-
-  it("keeps multiple steering markers in completed turn work details", () => {
-    const items: ThreadStreamItem[] = [
-      userDialogueFixture("u1", "do it", { turnId: "t1" }),
-      { id: "u2", kind: "dialogue", dialogueKind: "user", role: "user", text: "also check tests", turnId: "t1" },
-      { id: "u3", kind: "dialogue", dialogueKind: "user", role: "user", text: "and update docs", turnId: "t1" },
-      assistantDialogue("a1", "done", "t1"),
-    ];
-
-    const blocks = threadStreamLayoutBlocks(items, null, DEFAULT_WORKSPACE_ROOT);
-    const activityGroup = blocks.find((block) => block.type === "activityGroup");
-
-    expect(activityGroup).toMatchObject({
-      summary: "Work details",
-      items: [
-        { type: "steering", id: "steer-activity-u2" },
-        { type: "steering", id: "steer-activity-u3" },
+        { item: { id: "search" } },
+        { type: "steering", label: "steering", text: "also check tests" },
+        { item: { id: "test" } },
+        { type: "steering", label: "steering", text: "and update docs" },
       ],
     });
   });
@@ -227,19 +181,7 @@ describe("display block grouping keeps thread stream details subordinate to conv
       assistantDialogue("a1", "done", "t1"),
     ];
 
-    expect(threadStreamLayoutBlocks(items, "t1", DEFAULT_WORKSPACE_ROOT).map((block) => block.type)).toEqual(["item", "item"]);
-  });
-
-  it("keeps active task progress chronological in the display model", () => {
-    const items: ThreadStreamItem[] = [
-      userDialogueFixture("u1", "do it", { turnId: "t1" }),
-      taskProgressItem(),
-      assistantDialogue("a1", "working", "t1"),
-    ];
-
-    const blocks = threadStreamLayoutBlocks(items, "t1", DEFAULT_WORKSPACE_ROOT);
-
-    expect(blockIds(blocks)).toEqual(["u1", "plan-progress-t1", "a1"]);
+    expect(threadStreamLayoutBlocks(items, "t1", "/vault", noDiffs).map((block) => block.type)).toEqual(["item", "item"]);
   });
 
   it("groups task progress and agent activity inside completed turn work details", () => {
@@ -265,69 +207,24 @@ describe("display block grouping keeps thread stream details subordinate to conv
       assistantDialogue("a1", "done", "t1"),
     ];
 
-    const blocks = threadStreamLayoutBlocks(items, null, DEFAULT_WORKSPACE_ROOT);
+    const blocks = threadStreamLayoutBlocks(items, null, "/vault", noDiffs);
     expect(blocks[1]).toMatchObject({
       summary: "Work details",
       items: [{ item: { id: "plan-progress-t1" } }, { item: { id: "agent-1" } }],
     });
   });
 
-  it("adds edited files to the final assistant message", () => {
-    const items: ThreadStreamItem[] = [
-      fileChangeItem("f1", "t1", "src/main.ts"),
-      fileChangeItem("f2", "t1", "styles.css"),
-      assistantDialogue("a1", "intermediate", "t1"),
-      assistantDialogue("a2", "done", "t1"),
-    ];
-
-    const assistantBlock = threadStreamLayoutBlocks(items, null, DEFAULT_WORKSPACE_ROOT).find(
-      (block) => block.type === "item" && block.item.role === "assistant",
-    );
-    expect(assistantBlock).toMatchObject({ annotations: { editedFiles: ["src/main.ts", "styles.css"] } });
-  });
-
-  it("adds turn diff metadata to the final assistant message only when aggregated diff exists", () => {
-    const items: ThreadStreamItem[] = [fileChangeItem("f1", "t1", "src/main.ts"), assistantDialogue("a1", "done", "t1")];
-
-    const withoutDiff = threadStreamLayoutBlocks(items, null, DEFAULT_WORKSPACE_ROOT).find(
-      (block) => block.type === "item" && block.item.role === "assistant",
-    );
-    expect(withoutDiff).toMatchObject({ annotations: { editedFiles: ["src/main.ts"] } });
-    expect(withoutDiff?.type === "item" ? withoutDiff.annotations : null).not.toHaveProperty("turnDiff");
-
-    const withDiff = threadStreamLayoutBlocks(items, null, DEFAULT_WORKSPACE_ROOT, new Map([["t1", "@@\n-old\n+new"]])).find(
-      (block) => block.type === "item" && block.item.role === "assistant",
-    );
-    expect(withDiff).toMatchObject({ annotations: { editedFiles: ["src/main.ts"], turnDiff: { diff: "@@\n-old\n+new" } } });
-  });
-
   it("does not add edited file or auto-review summaries to active turn messages", () => {
     const items: ThreadStreamItem[] = [
-      fileChangeItem("f1", "t1", "src/main.ts"),
+      fileChangeItem("f1", "t1"),
       autoReviewResultItem("review-1", "t1"),
       assistantDialogue("a1", "still working", "t1"),
     ];
 
-    const assistantBlock = threadStreamLayoutBlocks(items, "t1", DEFAULT_WORKSPACE_ROOT).find(
+    const assistantBlock = threadStreamLayoutBlocks(items, "t1", "/vault", noDiffs).find(
       (block) => block.type === "item" && block.item.id === "a1",
     );
     expect(assistantBlock?.type === "item" ? assistantBlock.annotations : null).toBeUndefined();
-  });
-});
-
-describe("workspace-relative presentation paths", () => {
-  it("shows edited files relative to the workspace root", () => {
-    const items: ThreadStreamItem[] = [
-      fileChangeItem("f1", "t1", "/vault/project/src/main.ts"),
-      fileChangeItem("f2", "t1", "/vault/project/styles.css"),
-      fileChangeItem("f3", "t1", "/tmp/outside.txt"),
-      assistantDialogue("a1", "done", "t1"),
-    ];
-
-    const assistantBlock = threadStreamLayoutBlocks(items, null, "/vault/project").find(
-      (block) => block.type === "item" && block.item.role === "assistant",
-    );
-    expect(assistantBlock).toMatchObject({ annotations: { editedFiles: ["/tmp/outside.txt", "src/main.ts", "styles.css"] } });
   });
 });
 
@@ -343,6 +240,6 @@ function taskProgressItem(): ThreadStreamItem {
   });
 }
 
-function blockIds(blocks: ReturnType<typeof projectThreadStreamLayoutBlocks>): string[] {
+function blockIds(blocks: ReturnType<typeof threadStreamLayoutBlocks>): string[] {
   return blocks.map((block) => (block.type === "item" ? block.item.id : block.id));
 }

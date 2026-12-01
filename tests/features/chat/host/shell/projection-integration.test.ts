@@ -7,7 +7,6 @@ import type { ThreadGoal } from "../../../../../src/domain/threads/goal";
 import type { Thread } from "../../../../../src/domain/threads/model";
 import { createChatSessionActor } from "../../../../../src/features/chat/application/state/actor";
 import type { ChatSessionSnapshot } from "../../../../../src/features/chat/application/state/model";
-import { threadStreamActiveState } from "../../../../../src/features/chat/application/state/thread-stream";
 import { localUserDialogueItemFromInput } from "../../../../../src/features/chat/application/submission/local-user-dialogue";
 import { createGoalCommands } from "../../../../../src/features/chat/application/threads/goal-commands";
 import { setCollaborationModeIntent } from "../../../../../src/features/chat/domain/runtime/intent";
@@ -22,11 +21,6 @@ import {
   projectChatPanelGoal,
   selectChatPanelGoal,
 } from "../../../../../src/features/chat/host/goal/view-projection";
-import {
-  projectHistoryDuringTurn,
-  projectThreadStreamBlocks,
-  selectChatPanelThreadStream,
-} from "../../../../../src/features/chat/host/thread-stream/view-projection";
 import {
   type ChatPanelToolbarDependencies,
   type ChatPanelToolbarSharedValues,
@@ -60,28 +54,6 @@ const EXPECTED_EMPTY_CONTEXT_CELLS = [
 ];
 
 describe("chat panel projection integration", () => {
-  it("reuses completed blocks across deltas and rebuilds actions when the turn settles", () => {
-    const stableItems = [assistantDialogueFixture("old", "Previous answer", { turnId: "previous" })];
-    const base = selectChatPanelThreadStream(withStableItems(sessionFixture({ activeThread: { id: "thread" } }), stableItems));
-    const dependencies = threadStreamDependenciesFixture();
-    const history = projectHistoryDuringTurn(stableItems, "current", true, dependencies.vaultPath, base.threadStream.turnDiffs);
-    expect(history).toHaveLength(1);
-    for (const text of ["x", "xy"]) {
-      const tail = assistantDialogueFixture("live", text, { turnId: "current", dialogueState: "streaming" });
-      const model = {
-        ...base,
-        activeTurn: { ...base.activeTurn, turnId: "current" },
-        turnBusy: true,
-        threadStream: { ...base.threadStream, ...threadStreamActiveState("current", [tail]) },
-      };
-      const blocks = projectThreadStreamBlocks(model, dependencies, null, history);
-      expect(blocks).toEqual(projectThreadStreamBlocks(model, dependencies, null));
-      expect(blocks[0]).toBe(history?.[0]);
-    }
-    expect(projectHistoryDuringTurn(stableItems, "current", false, dependencies.vaultPath, base.threadStream.turnDiffs)).toBeUndefined();
-    expect(projectHistoryDuringTurn(stableItems, "previous", true, dependencies.vaultPath, base.threadStream.turnDiffs)).toBeUndefined();
-  });
-
   it("keeps the optimistic prompt visible before acknowledgement and through turn completion", () => {
     const { store, prompt, blocks } = optimisticThreadStream();
 

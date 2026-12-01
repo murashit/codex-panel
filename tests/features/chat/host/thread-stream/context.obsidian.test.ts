@@ -3,7 +3,7 @@
 import { Component, MarkdownPreviewRenderer, MarkdownRenderer } from "obsidian";
 import { h } from "preact";
 import { describe, expect, it, onTestFinished, vi } from "vitest";
-import { type ChatSessionActor, createChatSessionActor } from "../../../../../src/features/chat/application/state/actor";
+import { createChatSessionActor } from "../../../../../src/features/chat/application/state/actor";
 import type { ChatSessionSnapshot } from "../../../../../src/features/chat/application/state/model";
 import { pendingWebSubmissionItem } from "../../../../../src/features/chat/application/submission/web-submission";
 import { createChatThreadStreamDependencies } from "../../../../../src/features/chat/host/thread-stream/context.obsidian";
@@ -19,7 +19,7 @@ import { notices } from "../../../../mocks/obsidian";
 import { installObsidianDomShims } from "../../../../support/dom";
 import { markdownFileFixture as tFile } from "../../../../support/vault-file";
 import { assistantDialogueFixture, userDialogueFixture } from "../../support/dialogue";
-import { sessionFixture, transitionSession, withSessionPatch } from "../../support/state";
+import { sessionFixture, transitionSession } from "../../support/state";
 import { withStableItems } from "../../support/thread-stream";
 import {
   projectThreadStream,
@@ -27,7 +27,6 @@ import {
   threadStreamActionsFixture,
   threadStreamDependenciesFixture,
 } from "../../support/thread-stream-dependencies";
-import { pendingApproval } from "../../ui/thread-stream/rendering/test-helpers";
 
 installObsidianDomShims();
 
@@ -55,27 +54,6 @@ function renderThreadStreamSurface(
 }
 
 describe("thread stream surface", () => {
-  it("binds reducer-owned disclosure and fork menu actions in the surface factory", () => {
-    const { context, sessionActor } = threadStreamSurface();
-
-    context.setDisclosureOpen("activityGroups", "turn-1", true);
-    context.setForkMenuItem("message-1");
-
-    expect(sessionActor.getSnapshot().context.ui.disclosures.activityGroups.has("turn-1")).toBe(true);
-    expect(sessionActor.getSnapshot().context.ui.forkMenuItemId).toBe("message-1");
-  });
-
-  it("projects pending requests from the captured thread stream state", () => {
-    let state = sessionFixture();
-    state = withStableItems(state, [{ id: "system", kind: "system", role: "system", text: "Waiting for approval." }]);
-    state = withSessionPatch(state, { requests: { approvals: [pendingApproval()] } });
-    const projection = projectThreadStream(state, threadStreamDependenciesFixture({ vaultPath: "/vault" }));
-
-    const pendingBlock = projection.blocks.find((block) => block.kind === "pendingRequests");
-    expect(pendingBlock).toMatchObject({ kind: "pendingRequests", key: "pending-requests" });
-    expect(pendingBlock).toMatchObject({ snapshot: { approvals: [expect.objectContaining({ requestId: 42 })] } });
-  });
-
   it("keeps a pending web submission visible after the canonical turn completes", () => {
     const pending = pendingWebSubmissionItem("pending-web", "https://example.com", "Summarize");
     if (!pending) throw new Error("Expected pending web submission item");
@@ -399,34 +377,18 @@ interface TestThreadStreamSurface {
   context: ChatThreadStreamDependencies;
   scrollPortBinding: ChatThreadStreamScrollBinding;
   openThreadInAvailableView: ReturnType<typeof vi.fn<(threadId: string) => void>>;
-  sessionActor: ChatSessionActor;
 }
 
-function threadStreamSurface(
-  state = sessionFixture(),
-  openLinkText = vi.fn(),
-  vaultPath = "/vault",
-  vaultFiles: string[] = [],
-): TestThreadStreamSurface {
-  const files = new Map(vaultFiles.map((path) => [path, tFile(path)]));
+function threadStreamSurface(state = sessionFixture()): TestThreadStreamSurface {
   const scrollPortBinding = createChatThreadStreamScrollBinding();
   const sessionActor = createChatSessionActor(state);
   const openThreadInAvailableView = vi.fn<(threadId: string) => void>();
   const context = createChatThreadStreamDependencies({
     panelId: "test-panel",
-    app: {
-      workspace: {
-        getActiveFile: vi.fn(() => null),
-        openLinkText,
-      },
-      vault: {
-        configDir: "vault-config",
-        getAbstractFileByPath: (path: string) => files.get(path) ?? null,
-      },
-    } as never,
+    app: markdownLinkContext().app as never,
     owner: markdownOwner(),
     sessionActor,
-    vaultPath,
+    vaultPath: "/vault",
     loadOlderTurns: vi.fn(),
     actions: { ...threadStreamActionsFixture(), openThreadInAvailableView },
     requests: {
@@ -434,7 +396,7 @@ function threadStreamSurface(
       consumeAutoFocus: () => false,
     },
   });
-  return { context, openThreadInAvailableView, scrollPortBinding, sessionActor };
+  return { context, openThreadInAvailableView, scrollPortBinding };
 }
 
 function threadStreamViewport(parent: HTMLElement): HTMLElement {

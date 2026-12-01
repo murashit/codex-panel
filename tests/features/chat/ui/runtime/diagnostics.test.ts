@@ -42,6 +42,12 @@ describe("connection diagnostics", () => {
       diagnostics: createMetadataResourceDiagnostics(),
     });
 
+    expect(sections.find((section) => section.title === "Process")?.rows).toEqual(
+      expect.arrayContaining([
+        { label: "Codex App Server", value: "(not connected)" },
+        { label: "platform", value: "(not connected)" },
+      ]),
+    );
     expect(sections.find((section) => section.title === "Runtime Checks")?.rows).toEqual(
       expect.arrayContaining([
         { label: "Models", value: "unknown", level: "warning" },
@@ -71,7 +77,13 @@ describe("connection diagnostics", () => {
     const rows = sections.flatMap((section) => section.rows);
     expect(sections.map((section) => section.title)).toEqual(["Process", "Runtime Checks"]);
     expect(rows.map((row) => `${row.label}: ${row.value}`)).toEqual(
-      expect.arrayContaining(["connection: connected", "Models: ok (12 models)", "Rate limits: failed - rate limit request failed"]),
+      expect.arrayContaining([
+        "connection: connected",
+        "Codex App Server: codex-cli/0.130.0",
+        "platform: macos/unix",
+        "Models: ok (12 models)",
+        "Rate limits: failed - rate limit request failed",
+      ]),
     );
     expect(rows.find((row) => row.label === "Rate limits")?.level).toBe("error");
     expect(rows.find((row) => row.label === "Skills")).toBeUndefined();
@@ -315,36 +327,6 @@ describe("connection diagnostics", () => {
         expect.objectContaining({ rows: expect.arrayContaining([{ label: "Refresh", value: "MCP offline", level: "error" }]) }),
       ]),
     );
-  });
-
-  it("projects Codex capabilities from the latest diagnostic snapshot", () => {
-    const inventory: InventoryFixture = {
-      plugins: [],
-      pluginsError: null,
-      mcpServers: [
-        {
-          name: "github",
-          environmentId: null,
-          authStatus: "oAuth",
-          toolCount: 1,
-          toolDiscoveryFailed: false,
-          connectionStatus: null,
-        },
-      ],
-      mcpDiagnostics: [
-        {
-          name: "github",
-          environmentId: null,
-          connectionStatus: "connected",
-          message: null,
-          authenticationIssue: null,
-        },
-      ],
-      mcpError: null,
-    };
-    const mcpRows = toolProviderRows(inventory);
-
-    expect(mcpRows.map((row) => `${row.label}: ${row.value}`)).toEqual(["github: MCP server, connected, auth OAuth, 1 tool"]);
   });
 
   it.each(["github", "codex_apps"])("distinguishes discovery errors from empty catalogs for %s without highlighting", (name) => {

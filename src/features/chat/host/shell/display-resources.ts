@@ -34,7 +34,7 @@ export function chatResourceSignals(
 
 export type ChatToolInventoryDisplayQueries = Pick<CodexChatHost["toolInventoryQueries"], "observe" | "observeMcpRegistrations">;
 
-export interface ActiveThreadsDisplayResource {
+interface ActiveThreadsDisplayResource {
   readonly threads: readonly Thread[];
   readonly hasMore: boolean;
   readonly isFetching: boolean;
@@ -65,7 +65,7 @@ const INITIAL_RATE_LIMITS: MetadataDisplayResource<RateLimitSnapshot | null> = {
   probe: INITIAL_METADATA_DIAGNOSTICS.probes.rateLimits,
 };
 
-export function observeActiveThreadsResource(threadCatalog: ThreadCatalogPaginatedActiveReader) {
+function observeActiveThreadsResource(threadCatalog: ThreadCatalogPaginatedActiveReader) {
   return observedSignal(INITIAL_ACTIVE_THREADS, (publish, current) =>
     threadCatalog.observeActiveThreadsResult((result) => {
       publish(activeThreadsDisplayResource(result, current()));
@@ -91,7 +91,7 @@ function observeModelsResource(source: ChatMetadataSource, provider: string | un
   );
 }
 
-export function observeSkillsResource(queries: ChatMetadataSource) {
+function observeSkillsResource(queries: ChatMetadataSource) {
   return observedSignal(INITIAL_SKILLS, (publish, current) =>
     queries.observeMetadataResource("skills", (resource) => {
       publish({

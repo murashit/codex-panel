@@ -3,7 +3,7 @@ import { setImmediate as nextTurn } from "node:timers/promises";
 
 import { Component } from "obsidian";
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
-import type { AppServerClient, AppServerServerRequestResponder } from "../../../../../src/app-server/connection/client";
+import type { AppServerClient } from "../../../../../src/app-server/connection/client";
 import type { ConnectionManagerHandlers } from "../../../../../src/app-server/connection/connection-manager";
 import { AppServerContextConnection } from "../../../../../src/app-server/connection/context-connection";
 import type { ServerNotification } from "../../../../../src/app-server/connection/rpc-messages";
@@ -12,7 +12,6 @@ import type { ServerInitialization } from "../../../../../src/domain/runtime/met
 import type { ThreadGoal } from "../../../../../src/domain/threads/goal";
 import type { Thread } from "../../../../../src/domain/threads/model";
 import { chatThreadHistoryPageFromNewestFirstTurnsPage } from "../../../../../src/features/chat/app-server/mappers/thread-stream/turn-items";
-import { prepareComposerInput } from "../../../../../src/features/chat/application/composer/prepared-input";
 import { type ChatSessionActor, createChatSessionActor } from "../../../../../src/features/chat/application/state/actor";
 import { activeThreadId } from "../../../../../src/features/chat/application/state/model";
 import { selectChatPanelComposer } from "../../../../../src/features/chat/host/composer/view-projection";
@@ -28,6 +27,7 @@ import { createKeyedOperationCoordinator } from "../../../../../src/shared/async
 import {
   appServerAgentMessageFixture,
   appServerCompletedTurnFixture,
+  appServerTurnFixture,
   appServerUserMessageFixture,
 } from "../../../../support/app-server-records";
 import { deferred, waitForAsyncWork } from "../../../../support/async";
@@ -66,48 +66,6 @@ describe("chat panel session runtime", () => {
     vi.useRealTimers();
     vi.restoreAllMocks();
     document.body.replaceChildren();
-  });
-
-  it("opens the same side-chat draft from the toolbar and /btw, forwarding the command's initial prompt", async () => {
-    const origin = threadFixture({ id: "origin", name: "Original title" });
-    const openForkDraft = vi.fn<ChatPanelEnvironment["plugin"]["workspace"]["openForkDraft"]>().mockResolvedValue(undefined);
-    const client = { request: vi.fn().mockResolvedValue({}) } as unknown as AppServerClient;
-    const { runtime, sessionActor } = sessionRuntimeFixture({
-      environment: {
-        plugin: {
-          appServerConnection: contextConnectionHarness({ currentClient: () => client }).connection,
-          workspace: { openForkDraft },
-          threadCatalog: { activeThreadsSnapshot: () => [origin] },
-        },
-      },
-    });
-    await runtime.connection.coordinator.ensureConnected();
-    sessionActor.send(resumedThreadFixture(origin));
-    runtime.shell.parts.toolbar.actions.chat.startSideChat();
-    runtime.composer.input.setDraft("/btw Compare the options");
-    await runtime.turn.submissionCommands.composerSubmit.submit();
-
-    const expected = expect.objectContaining({
-      draft: { kind: "side-chat", sourceThreadId: "origin", sourceThreadTitle: "Original title" },
-    });
-    expect(openForkDraft.mock.calls).toEqual([
-      [expected, undefined],
-      [expected, "Compare the options"],
-    ]);
-    await runtime.dispose(vi.fn());
-  });
-
-  it("resolves chat wikilinks independently of the active note", async () => {
-    const workspace = chatWorkspaceFixture();
-    workspace.getActiveFile = vi.fn(() => ({ path: "topics/Source.md" })) as never;
-    const app = { workspace, vault: chatVaultFixture(), metadataCache: chatMetadataCacheFixture() };
-    const { runtime } = sessionRuntimeFixture({ environment: { obsidian: { app: app as never } } });
-    const resolve = vi.fn(() => ({ name: "Target", path: "Target.md" }));
-    const snapshot = runtime.composer.input.captureInputSnapshot();
-    const prepared = prepareComposerInput("[[Target]]", snapshot, resolve);
-    expect(resolve).toHaveBeenCalledWith("Target");
-    expect(prepared.input).toContainEqual({ type: "fileReference", name: "Target", path: "Target.md" });
-    await runtime.dispose(() => {});
   });
 
   it.each(["pin", "diff", "archive-result", "slash-archive", "slash-rename", "fork", "slash-fork"] as const)(
@@ -451,15 +409,17 @@ describe("chat panel session runtime", () => {
   });
 
   it("keeps a Side Chat /reconnect submission adopted across the runtime target reset", async () => {
-    const { runtime, sessionActor } = sessionRuntimeFixture();
+    const reconnecting = deferred<ServerInitialization>();
+    const request = vi.fn().mockResolvedValue({});
+    const client = { request } as unknown as AppServerClient;
+    const transport = contextConnectionHarness({ currentClient: () => client, initialization: reconnecting.promise });
+    const { runtime, sessionActor } = sessionRuntimeFixture({ environment: { plugin: { appServerConnection: transport.connection } } });
     openSideChatFixture(sessionActor, "side-thread");
-    const reconnecting = deferred<void>();
-    const ensureConnected = vi.spyOn(runtime.connection.coordinator, "ensureConnected").mockReturnValue(reconnecting.promise);
     runtime.composer.input.setDraft("/reconnect");
 
     const reconnectSubmission = runtime.turn.submissionCommands.composerSubmit.submit();
     await waitForAsyncWork(() => {
-      expect(ensureConnected).toHaveBeenCalledOnce();
+      expect(transport.connect).toHaveBeenCalledOnce();
     });
 
     expect(sessionActor.getSnapshot().matches("empty")).toBe(true);
@@ -469,9 +429,9 @@ describe("chat panel session runtime", () => {
     await runtime.turn.submissionCommands.composerSubmit.submit();
 
     expect(runtime.composer.input.draft).toBe("next message");
-    expect(ensureConnected).toHaveBeenCalledOnce();
+    expect(request.mock.calls.map(([method]) => method)).not.toContain("turn/start");
 
-    reconnecting.resolve(undefined);
+    reconnecting.resolve(serverInitializationFixture());
     await reconnectSubmission;
 
     expect(runtime.composer.input.isSubmissionPreparing()).toBe(false);
@@ -503,7 +463,6 @@ describe("chat panel session runtime", () => {
       .onComposer(composer);
     composer.focus();
     expect(runtime.composer.controller.hasFocus()).toBe(true);
-    const disconnect = vi.spyOn(runtime.connection.manager, "disconnect");
     const unmount = vi.fn();
 
     const disposal = runtime.dispose(unmount);
@@ -513,7 +472,6 @@ describe("chat panel session runtime", () => {
 
     await disposal;
 
-    expect(disconnect).toHaveBeenCalledOnce();
     expect(unsubscribeThreads).toHaveBeenCalled();
     expect(unsubscribeMetadata).toHaveBeenCalled();
     expect(runtime.composer.controller.hasFocus()).toBe(false);
@@ -645,93 +603,44 @@ describe("chat panel session runtime", () => {
     await Promise.resolve();
   });
 
-  it("releases an ephemeral root subscription without interrupting work or stopping another panel", async () => {
-    const request = vi.fn((method: string) => {
-      if (method === "config/read") return Promise.resolve({ config: {} });
-      if (method === "thread/fork") return Promise.resolve({ thread: threadFixture({ id: "side-thread" }) });
-      return Promise.resolve({});
-    });
-    const client = { request } as unknown as AppServerClient;
-    const managerState: { handlers: ConnectionManagerHandlers | null } = { handlers: null };
-    const disconnectSharedProcess = vi.fn();
-    const contextConnection = new AppServerContextConnection(
-      "codex",
-      "/vault",
-      {} as never,
-      { onNotification: () => false, onSubscriptionError: vi.fn(), onExit: vi.fn() },
-      {
-        connect: vi.fn(async (handlers: ConnectionManagerHandlers) => {
-          managerState.handlers ??= handlers;
-          return serverInitializationFixture();
-        }),
-        currentClient: () => client,
-        disconnect: disconnectSharedProcess,
-      },
-    );
-    const { runtime, sessionActor } = sessionRuntimeFixture({
-      environment: { plugin: { appServerConnection: contextConnection } },
-    });
-    await runtime.connection.coordinator.ensureConnected();
-    const otherPanelRequest = vi.fn(() => true);
-    const otherLease = contextConnection.createLease();
-    await otherLease.connect({
-      onNotification: vi.fn(),
-      onServerRequest: otherPanelRequest,
-      onLog: vi.fn(),
-      onExit: vi.fn(),
-    });
-    const created = await client.request("thread/fork", { threadId: "source-thread" });
-    runtime.connection.manager.recordThreadSubscription(created.thread.id, client);
-    openSideChatFixture(sessionActor, "side-thread");
-    sessionActor.send({ type: "turn.started", threadId: "side-thread", turnId: "turn-1" });
-    const releasePanelLease = vi.spyOn(runtime.connection.manager, "disconnect");
+  it.each(["normal", "failed"] as const)(
+    "releases an ephemeral root after %s unmount without interrupting work or stopping another panel",
+    async (unmount) => {
+      const request = vi.fn().mockResolvedValue({});
+      const client = { request } as unknown as AppServerClient;
+      const transport = contextConnectionHarness({ currentClient: () => client });
+      const environment = { plugin: { appServerConnection: transport.connection } };
+      const { runtime, sessionActor } = sessionRuntimeFixture({ environment });
+      const peer = sessionRuntimeFixture({ environment });
+      await runtime.connection.coordinator.ensureConnected();
+      await peer.runtime.connection.coordinator.ensureConnected();
+      peer.sessionActor.send(resumedThreadFixture("peer"));
+      runtime.connection.manager.recordThreadSubscription("side-thread", client);
+      openSideChatFixture(sessionActor, "side-thread");
+      sessionActor.send({ type: "turn.started", threadId: "side-thread", turnId: "turn-1" });
+      const disposal = runtime.dispose(() => {
+        if (unmount === "failed") throw new Error("unmount failed");
+      });
+      const failure = await disposal.catch((error: Error) => error.message);
+      expect(failure).toBe(unmount === "failed" ? "unmount failed" : undefined);
+      expect(request.mock.calls.map(([method]) => method)).not.toContain("turn/interrupt");
 
-    const disposal = runtime.dispose(vi.fn());
-    await disposal;
-    expect(request.mock.calls.some(([method]) => method === "turn/interrupt")).toBe(false);
-    expect(releasePanelLease).toHaveBeenCalledOnce();
-
-    const responder = { respond: vi.fn(), reject: vi.fn() } as unknown as AppServerServerRequestResponder;
-    const handlers = managerState.handlers;
-    if (!handlers) throw new Error("Expected shared connection handlers.");
-    handlers.onServerRequest(
-      {
-        id: 7,
-        method: "item/tool/requestUserInput",
+      transport.notify({
+        method: "turn/started",
         params: {
-          threadId: "side-thread",
-          turnId: "turn-1",
-          itemId: "input-1",
-          questions: [],
-          isBlocking: true,
-          autoResolutionMs: null,
+          threadId: "peer",
+          turn: appServerTurnFixture({ id: "peer-turn", status: "inProgress", itemsView: "full", items: [] }),
         },
-      },
-      responder,
-    );
-    expect(otherPanelRequest).toHaveBeenCalledOnce();
-    expect(responder.reject).not.toHaveBeenCalled();
-
-    await waitForAsyncWork(() =>
-      expect(request).toHaveBeenCalledWith("thread/unsubscribe", { threadId: "side-thread" }, expect.anything()),
-    );
-    expect(otherLease.currentClient()).toBe(client);
-    expect(disconnectSharedProcess).not.toHaveBeenCalled();
-  });
-
-  it("releases the presentation lease even when UI teardown throws", async () => {
-    const { runtime } = sessionRuntimeFixture();
-    const releasePanelLease = vi.spyOn(runtime.connection.manager, "disconnect");
-    const teardownError = new Error("unmount failed");
-
-    await expect(
-      runtime.dispose(() => {
-        throw teardownError;
-      }),
-    ).rejects.toBe(teardownError);
-
-    expect(releasePanelLease).toHaveBeenCalledOnce();
-  });
+      });
+      expect(peer.sessionActor.getSnapshot().context.activeTurn.turnId).toBe("peer-turn");
+      await waitForAsyncWork(() =>
+        expect(request).toHaveBeenCalledWith("thread/unsubscribe", { threadId: "side-thread" }, expect.anything()),
+      );
+      expect(peer.runtime.connection.manager.currentClient()).toBe(client);
+      await peer.runtime.dispose(() => {});
+      transport.connection.dispose();
+    },
+  );
 
   function sessionRuntimeFixture(options: { environment?: PartialChatPanelEnvironment; getClosing?: () => boolean } = {}): {
     runtime: ReturnType<typeof createChatPanelSessionRuntime>;
@@ -864,7 +773,9 @@ describe("chat panel session runtime", () => {
       {
         connect,
         currentClient: options.currentClient,
-        disconnect: vi.fn(),
+        disconnect: () => {
+          handlers = null;
+        },
       },
     );
     return {

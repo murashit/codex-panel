@@ -1,21 +1,18 @@
 import type { App, TFile } from "obsidian";
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it } from "vitest";
 import { resolveObsidianWikilinks } from "../../../../../src/features/chat/host/obsidian/wikilink-resolution.obsidian";
 import { TExternalFile } from "../../../../mocks/obsidian";
 
 describe("Obsidian wikilink resolution", () => {
   it("resolves aliases and subpaths relative to the supplied source note", () => {
     const destination = { path: "Projects/Target.md" } as TFile;
-    const getFirstLinkpathDest = vi.fn((linkpath: string) => (linkpath === "Missing" ? null : destination));
-    const app = appWithResolver(getFirstLinkpathDest);
+    const app = appWithResolver((target, source) => (target === "../Projects/Target" && source === "Daily/Today.md" ? destination : null));
 
     const result = resolveObsidianWikilinks(app, {
       sourcePath: "Daily/Today.md",
       wikilinks: ["[[../Projects/Target#Milestone|project status]]", "[[Missing#^block]]"],
     });
 
-    expect(getFirstLinkpathDest).toHaveBeenNthCalledWith(1, "../Projects/Target", "Daily/Today.md");
-    expect(getFirstLinkpathDest).toHaveBeenNthCalledWith(2, "Missing", "Daily/Today.md");
     expect(result).toEqual({
       schemaVersion: 1,
       sourcePath: "Daily/Today.md",
@@ -43,9 +40,8 @@ describe("Obsidian wikilink resolution", () => {
 
   it("resolves relative links from an external note and returns real paths", () => {
     const destination = new TExternalFile("file:/outside/Target.md") as unknown as TFile;
-    const resolver = vi.fn(() => destination);
-    const result = resolveObsidianWikilinks(appWithResolver(resolver), { sourcePath: "/outside/Source.md", wikilinks: ["[[Target]]"] });
-    expect(resolver).toHaveBeenCalledWith("Target", "file:/outside/Source.md");
+    const app = appWithResolver((target, source) => (target === "Target" && source === "file:/outside/Source.md" ? destination : null));
+    const result = resolveObsidianWikilinks(app, { sourcePath: "/outside/Source.md", wikilinks: ["[[Target]]"] });
     expect(result.results[0]?.resolvedPath).toBe("/outside/Target.md");
     expect(result.sourcePath).toBe("/outside/Source.md");
   });
@@ -60,21 +56,12 @@ describe("Obsidian wikilink resolution", () => {
     expect(result.results.map((item) => item.resolvedPath)).toEqual([null, null]);
   });
 
-  it("resolves without note context when sourcePath is omitted", () => {
-    const getFirstLinkpathDest = vi.fn(() => null);
-
-    const result = resolveObsidianWikilinks(appWithResolver(getFirstLinkpathDest), {
-      wikilinks: ["[[Unique Note]]"],
-    });
-
-    expect(getFirstLinkpathDest).toHaveBeenCalledWith("Unique Note", "");
+  it("resolves a full batch in input order without note context", () => {
+    const files = Array.from({ length: 16 }, (_, index) => `Note ${index}`);
+    const app = appWithResolver((target, source) => (source === "" ? ({ path: `${target}.md` } as TFile) : null));
+    const result = resolveObsidianWikilinks(app, { wikilinks: files.map((name) => `[[${name}]]`) });
     expect(result.sourcePath).toBeNull();
-  });
-
-  it("accepts a batch at the 16-link limit", () => {
-    const resolver = vi.fn(() => null);
-    expect(resolveObsidianWikilinks(appWithResolver(resolver), { wikilinks: Array(16).fill("[[Note]]") }).results).toHaveLength(16);
-    expect(resolver).toHaveBeenCalledTimes(16);
+    expect(result.results.map(({ resolvedPath }) => resolvedPath)).toEqual(files.map((name) => `${name}.md`));
   });
 
   it.each([
