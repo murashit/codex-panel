@@ -29,7 +29,7 @@ For occasional local runs on Linux with GNU `timeout`, `node scripts/mutation/ru
 
 ## Codex CLI Update Automation
 
-The Codex CLI update workflow checks upstream stable releases every four hours and can be dispatched on main. It proposes only a newer major/minor series, using the latest stable patch, with the marker `<!-- codex-cli-update: X.Y -->` and branch `automation/codex-cli-X.Y`. Generated bindings and metadata are a starting point for compatibility review, not runtime verification; follow the [App-Server Update skill](../.agents/skills/codex-panel-app-server-update/SKILL.md). Existing PRs and branches are never overwritten. If a run pushed a branch but could not create its PR, inspect the branch and create the PR manually or remove the branch before retrying. Acquisition or generation failures leave no branch and can be retried.
+The Codex CLI update workflow checks upstream stable releases every four hours and can be dispatched on main. The update PR advances the upstream source gitlink to the selected release tag alongside the compatibility metadata and bindings. It proposes only a newer major/minor series, using the latest stable patch, with the marker `<!-- codex-cli-update: X.Y -->` and branch `automation/codex-cli-X.Y`. Generated bindings and metadata are a starting point for compatibility review, not runtime verification; follow the [App-Server Update skill](../.agents/skills/codex-panel-app-server-update/SKILL.md). Existing PRs and branches are never overwritten. If a run pushed a branch but could not create its PR, inspect the branch and create the PR manually or remove the branch before retrying. Acquisition or generation failures leave no branch and can be retried.
 
 ## GitHub App Setup
 

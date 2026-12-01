@@ -140,6 +140,7 @@
       "scripts/smoke/*.{mts,ts}",
       "src/**/*.{css,ts,tsx}",
       "tests/**/*.{mjs,ts,tsx}",
+      "!!upstream/codex",
       "!src/generated"
     ]
   },

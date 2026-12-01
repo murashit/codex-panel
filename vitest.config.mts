@@ -6,7 +6,10 @@ export default defineConfig({
     projects: [
       {
         extends: true,
-        test: { name: "unit", exclude: [...configDefaults.exclude, "**/.stryker-tmp/**", "**/*.obsidian.test.{ts,tsx}"] },
+        test: {
+          name: "unit",
+          exclude: [...configDefaults.exclude, "upstream/codex/**", "**/.stryker-tmp/**", "**/*.obsidian.test.{ts,tsx}"],
+        },
       },
       {
         extends: true,

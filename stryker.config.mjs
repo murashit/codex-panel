@@ -3,7 +3,7 @@ export default {
   vitest: { configFile: "vitest.mutation.config.mts" },
   disableBail: true,
   coverageAnalysis: "perTest",
-  ignorePatterns: ["/.jj", "/coverage"],
+  ignorePatterns: ["/.jj", "/upstream/codex", "/coverage"],
   mutate: [
     "src/domain/**/*.ts",
     "src/app-server/**/*.ts",
