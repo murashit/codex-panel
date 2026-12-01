@@ -32,9 +32,9 @@ As a rule, omit dedicated permanent tests for development scripts and source pol
 
 ### Focused test runs
 
-Run `npm test -- <test-file>` for a single pass. Both Vitest projects work offline with installed dependencies. Use the `.obsidian.test.ts` or `.obsidian.test.tsx` suffix for suites that load the simulated Obsidian runtime. Other suites resolve their regular dependencies.
+Run `npm test -- <test-file>` for a single pass. Both Vitest projects work offline with installed dependencies. They run without a Codex executable, the upstream source checkout, or an Obsidian installation. Use the `.obsidian.test.ts` or `.obsidian.test.tsx` suffix for suites that load the simulated Obsidian runtime. Other suites resolve their regular dependencies.
 
-Set `PANEL_CODEX_BINARY` to the absolute path of the native executable for the version in `src/app-server/compatibility.json` and run `npm run test:cli`. The suite uses temporary profiles. A loopback Responses provider supplies deterministic model output for dynamic tool calls, chat history, forks, archive operations, interruption, and ephemeral structured turns. Catalog tests exercise skill discovery and persisted hook settings. The Native CLI workflow runs these contracts on Linux for PRs affecting the integration, its dependencies, or its test harness, and on manual dispatch. Linux, macOS, and Windows also exercise process startup and shutdown, including Windows command scripts in a path containing spaces.
+Set `PANEL_CODEX_BINARY` to the absolute path of the native executable for the version in `src/app-server/compatibility.json` and run `npm run test:cli`. The suite runs in Node with temporary profiles. A loopback Responses provider supplies deterministic model output for dynamic tool calls, chat history, forks, archive operations, interruption, and ephemeral structured turns. Catalog tests exercise skill discovery and persisted hook settings. The Native CLI workflow runs these contracts on Linux on every PR and on manual dispatch. Linux, macOS, and Windows also exercise process startup and shutdown, including Windows command scripts in a path containing spaces.
 
 ## Review and simplify a change
 
@@ -79,7 +79,7 @@ The [Check workflow](../.github/workflows/check.yml) runs the ordinary checks an
 
 Use a deterministic test when it reproduces the cause of a defect. Exercise the plugin in Obsidian when material integration behavior depends on the real desktop, DOM, or vault. Build the current source with `npm run build` if `check` has not already built it. Follow the [Obsidian Dev skill](../.agents/skills/codex-panel-obsidian-dev/SKILL.md) for artifact checks, CLI commands, and interaction inspection.
 
-The Obsidian smoke workflow is manually dispatchable and runs on PRs that change its harness. It resolves the latest stable Linux AppImage, verifies its release digest and opens the plugin in a disposable vault. The desktop container runs without external networking. Failed desktop runs upload the app log and, when the renderer is reachable, a screenshot.
+The Obsidian smoke workflow runs on every PR and on manual dispatch. It verifies the release digest of the latest stable Linux AppImage, opens the right sidebar from the command and ribbon in a disposable vault, and checks the connected status with the supported native CLI. To reproduce on Linux with Docker, gh, curl and jq, build the checkout, export the same `PANEL_CODEX_BINARY` used for `test:cli`, and run `bash scripts/smoke/desktop.sh`. The desktop container runs without external networking. Its runner starts Obsidian in a fresh vault and runs the probe in `scripts/smoke/desktop.mjs`. Failed desktop runs upload the app log and, when the renderer is reachable, a screenshot.
 
 ## Update API compatibility
 
@@ -91,7 +91,7 @@ Keep compatibility declarations and the README Compatibility table aligned. Meta
 
 ### Codex App-Server
 
-For upstream investigation, run `git submodule update --init --depth 1 upstream/codex` from the repository root. Repeat after switching Panel revisions. The gitlink pins the official release source for the tested CLI patch. Ordinary builds and tests work with the submodule uninitialized.
+For upstream investigation, run `git submodule update --init --depth 1 upstream/codex` from the repository root. Repeat after switching Panel revisions. The gitlink pins the official release source for the tested CLI patch. The checkout is for reading upstream source. Builds, ordinary tests and native smoke tests work with the submodule uninitialized.
 
 Manage compatibility by CLI minor version and verify generated bindings against an exact patch. `src/app-server/compatibility.json` records the tested version, generation arguments, and capabilities. Follow the [App-Server Update skill](../.agents/skills/codex-panel-app-server-update/SKILL.md) to align versions, regenerate bindings, and review affected runtime paths. Generate binding changes through that procedure. [Automation](automation.md#codex-cli-update-automation) describes scheduled updates and GitHub App setup.
 

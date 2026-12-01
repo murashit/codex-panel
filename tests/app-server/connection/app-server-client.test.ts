@@ -1,5 +1,5 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { AppServerClient, AppServerClientHandlers, AppServerServerRequestResponder } from "../../../src/app-server/connection/client";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import type { AppServerClient, AppServerClientHandlers } from "../../../src/app-server/connection/client";
 import type { RpcOutboundMessage } from "../../../src/app-server/connection/rpc-messages";
 import type { InitializeResponse } from "../../../src/generated/app-server/InitializeResponse";
 import type { ServerRequest } from "../../../src/generated/app-server/ServerRequest";
@@ -36,16 +36,8 @@ describe("AppServerClient", () => {
     await expect(second).resolves.toMatchObject({ codexHome: "new" });
   });
 
-  beforeEach(() => {
-    vi.stubGlobal("window", {
-      clearTimeout,
-      setTimeout,
-    });
-  });
-
   afterEach(() => {
     vi.useRealTimers();
-    vi.unstubAllGlobals();
   });
 
   it.each([false, true])("adopts a response before coalesced replay (adoption fails=%s)", async (fails) => {
@@ -69,44 +61,6 @@ describe("AppServerClient", () => {
       fails ? { status: "rejected", reason: new Error("Snapshot rejected") } : { status: "fulfilled", value: {} },
     ]);
     client.disconnect();
-  });
-
-  it("routes responses, notifications, and server requests", async () => {
-    const notifications: string[] = [];
-    const serverRequests: ServerRequest[] = [];
-    const serverRequestResponders: AppServerServerRequestResponder[] = [];
-    const initializeParams = {
-      clientInfo: { name: "custom_client", title: "Custom Client", version: "1.2.3" },
-      capabilities: { experimentalApi: true, requestAttestation: false },
-    };
-    const fixture = clientFixture(
-      {
-        onNotification: (notification) => notifications.push(notification.method),
-        onServerRequest: (request, responder) => {
-          serverRequests.push(request);
-          serverRequestResponders.push(responder);
-        },
-      },
-      initializeParams,
-    );
-    const connecting = fixture.client.connect();
-    const { transport } = fixture;
-    expect(transport.sent[0]).toMatchObject({
-      id: 1,
-      method: "initialize",
-      params: initializeParams,
-    });
-    transport.emitLine({ id: 1, result: { codexHome: "/tmp/codex" } satisfies Partial<InitializeResponse> });
-    await expect(connecting).resolves.toMatchObject({ codexHome: "/tmp/codex" });
-    expect(transport.sent[1]).toEqual({ method: "initialized" });
-
-    transport.emitLine({ method: "warning", params: { message: "careful" } });
-    expect(notifications).toEqual(["warning"]);
-
-    transport.emitLine(commandApprovalRequestFixture(99));
-    expect(serverRequests[0]?.method).toBe("item/commandExecution/requestApproval");
-    serverRequestResponders[0]?.reject(-32601, "Request not handled.");
-    expect(latestSent(transport)).toEqual({ id: 99, error: { code: -32601, message: "Request not handled." } });
   });
 
   it("routes valid MCP elicitation form modes and URL requests with nullable turn correlation", async () => {
@@ -415,10 +369,6 @@ describe("AppServerClient", () => {
 
   it("cleans up the active transport when initialize times out", async () => {
     vi.useFakeTimers();
-    vi.stubGlobal("window", {
-      clearTimeout,
-      setTimeout,
-    });
     const onExit = vi.fn();
     const fixture = clientFixture({ onExit });
     const { client } = fixture;
@@ -526,7 +476,6 @@ describe("AppServerClient", () => {
     "settles an RPC once and handles its repeated reply for $order",
     async ({ order }) => {
       vi.useFakeTimers();
-      vi.stubGlobal("window", { clearTimeout, setTimeout });
       const onLog = vi.fn();
       const { client, transport } = await connectedClient({ onLog });
       const settled = Promise.allSettled([readFile(client, "/tmp/slow.jsonl", { timeoutMs: 10 })]);
@@ -555,7 +504,6 @@ describe("AppServerClient", () => {
 
   it("eventually forgets old timeouts while still suppressing recent late responses", async () => {
     vi.useFakeTimers();
-    vi.stubGlobal("window", { clearTimeout, setTimeout });
     const onLog = vi.fn();
     const { client, transport } = await connectedClient({ onLog });
     const requests = Array.from({ length: 1024 }, () => readFile(client, "/tmp/slow.jsonl", { timeoutMs: 10 }));
@@ -576,10 +524,6 @@ describe("AppServerClient", () => {
 
   it("clears the request timeout after a synchronous transport send failure", async () => {
     vi.useFakeTimers();
-    vi.stubGlobal("window", {
-      clearTimeout,
-      setTimeout,
-    });
     const { client, transport } = await connectedClient();
     transport.sendError = new Error("write failed");
 

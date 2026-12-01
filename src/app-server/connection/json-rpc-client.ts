@@ -1,3 +1,4 @@
+/* eslint-disable obsidianmd/prefer-window-timers -- RPC deadlines belong to the shared connection, which also runs in Node. */
 import { errorMessage } from "../../domain/text/error-message";
 import type { RequestId } from "../../generated/app-server/RequestId";
 import type {
@@ -65,7 +66,7 @@ export class JsonRpcClient {
   ): Promise<R> {
     const id = this.nextId++;
     const promise = new Promise<R>((resolve, reject) => {
-      const timeout = window.setTimeout(() => {
+      const timeout = setTimeout(() => {
         this.pending.delete(id);
         this.suppressOrphanResponse(id);
         reject(new AppServerRequestTimeoutError(method));
@@ -94,7 +95,7 @@ export class JsonRpcClient {
     } catch (error) {
       const pending = this.pending.get(id);
       if (pending) {
-        window.clearTimeout(pending.timeout);
+        clearTimeout(pending.timeout);
         this.pending.delete(id);
       }
       throw error;
@@ -165,7 +166,7 @@ export class JsonRpcClient {
 
   rejectAll(error: Error): void {
     for (const pending of this.pending.values()) {
-      window.clearTimeout(pending.timeout);
+      clearTimeout(pending.timeout);
       pending.reject(error);
     }
     this.pending.clear();
@@ -179,7 +180,7 @@ export class JsonRpcClient {
       this.options.onLog(`Orphan app-server response: ${JSON.stringify(message)}`);
       return;
     }
-    window.clearTimeout(pending.timeout);
+    clearTimeout(pending.timeout);
     this.pending.delete(message.id);
     if ("error" in message) {
       if (!isRpcError(message.error)) {
@@ -287,3 +288,5 @@ function requiredStringFields(method: string): readonly string[] | null {
 function isRpcError(value: unknown): value is RpcError {
   return value !== null && typeof value === "object" && "message" in value && typeof value.message === "string";
 }
+
+/* eslint-enable obsidianmd/prefer-window-timers -- End of the window-independent RPC client. */

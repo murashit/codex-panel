@@ -24,7 +24,7 @@ curl -fLsS --retry 3 "$(jq -r .browser_download_url <<< "$asset")" -o "$stage/im
   rm image
 )
 chmod -R a+rX "$stage/squashfs-root"
-cp scripts/smoke/{Dockerfile,desktop.mjs} main.js manifest.json styles.css "$stage/"
+cp scripts/smoke/{Dockerfile,desktop.mjs,run-desktop.mjs} main.js manifest.json styles.css "$stage/"
 cp "$PANEL_CODEX_BINARY" "$stage/codex"
 cp "$(node -p 'process.execPath')" "$stage/node"
 chmod a+rx "$stage/codex" "$stage/node"

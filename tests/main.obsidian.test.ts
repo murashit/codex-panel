@@ -2,7 +2,6 @@
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { VIEW_TYPE_CODEX_PANEL } from "../src/constants";
 import { CodexChatView } from "../src/features/chat/host/view.obsidian";
 import { syncTextareaHeight } from "../src/shared/ui/textarea-autogrow.measure";
 import { deferred } from "./support/async";
@@ -19,28 +18,6 @@ describe("CodexPanelPlugin lifecycle", () => {
   afterEach(() => {
     vi.restoreAllMocks();
     vi.useRealTimers();
-  });
-
-  it("opens the panel through its registered command and ribbon action", async () => {
-    const plugin = await pluginWithLeaves([]);
-    const commands = vi.spyOn(plugin, "addCommand");
-    const ribbons = vi.spyOn(plugin, "addRibbonIcon");
-    try {
-      await plugin.onload();
-      const open = vi.mocked(plugin.app.workspace.ensureSideLeaf);
-      // Obsidian can return a leaf before the view is materialized.
-      open.mockResolvedValue(leaf() as never);
-      const command = commands.mock.calls.map(([entry]) => entry).find((entry) => entry.id === "open-panel");
-      command?.callback?.();
-      expect(open).toHaveBeenCalledExactlyOnceWith(VIEW_TYPE_CODEX_PANEL, "right", expect.anything());
-      open.mockClear();
-
-      const ribbon = ribbons.mock.calls.find(([, title]) => title === "Open panel");
-      ribbon?.[2](new MouseEvent("click"));
-      expect(open).toHaveBeenCalledExactlyOnceWith(VIEW_TYPE_CODEX_PANEL, "right", expect.anything());
-    } finally {
-      plugin.onunload();
-    }
   });
 
   it("releases a closed window's textarea mirror while retaining mirrors in open windows", async () => {

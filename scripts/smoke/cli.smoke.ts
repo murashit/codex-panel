@@ -3,7 +3,7 @@ import { realpathSync } from "node:fs";
 import { copyFile, mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { basename, join, resolve } from "node:path";
-import { expect, it } from "vitest";
+import { expect, it, vi } from "vitest";
 import compatibility from "../../src/app-server/compatibility.json";
 import { AppServerClient } from "../../src/app-server/connection/client";
 import { codexPanelAppServerInitializeParams } from "../../src/app-server/connection/client-profile";
@@ -24,6 +24,11 @@ it.each(windows ? ["exe", "cmd", "bat"] : ["native"])("starts and stops the %s l
     expect(execFileSync(binary, ["--version"], { encoding: "utf8" }).trim()).toBe(
       `codex-cli ${compatibility.codexAppServer.testedCliVersion}`,
     );
+    if (kind === "bat") {
+      for (const key of Object.keys(process.env)) {
+        if (key.toLowerCase() === "comspec") vi.stubEnv(key, " ");
+      }
+    }
     if (command !== binary) await writeFile(command, `@echo off\r\n"%~dp0${basename(binary)}" %*\r\n`);
     client = new AppServerClient({
       codexPath: command,
@@ -32,11 +37,13 @@ it.each(windows ? ["exe", "cmd", "bat"] : ["native"])("starts and stops the %s l
       handlers: { onNotification() {}, onExit() {}, onLog() {}, onServerRequest() {} },
       requestTimeoutMs: 8000,
     });
-    await client.connect();
+    const initialized = await client.connect();
+    expect(realpathSync.native(initialized.codexHome)).toBe(realpathSync.native(process.env["CODEX_HOME"]));
     expect(findServers(binary)).toHaveLength(1);
     client.disconnect();
     await expect.poll(() => findServers(binary), { timeout: 8000 }).toEqual([]);
   } finally {
+    vi.unstubAllEnvs();
     client?.disconnect();
     if (previousHome === undefined) delete process.env["CODEX_HOME"];
     else process.env["CODEX_HOME"] = previousHome;

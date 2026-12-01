@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import type { AppServerClient } from "../../../../src/app-server/connection/client";
 import { ThreadSubscriptions } from "../../../../src/app-server/connection/thread-subscriptions";
 import { createChatAppServerGateway } from "../../../../src/features/chat/app-server/session-gateway";
@@ -12,9 +12,6 @@ import {
 
 import { panelThreadFixture } from "../../../support/panel-thread";
 import { emptyComposerInputSnapshot } from "../support/composer-input";
-
-beforeEach(() => vi.stubGlobal("window", { clearTimeout, setTimeout }));
-afterEach(() => vi.unstubAllGlobals());
 
 describe("steering through the app-server client", () => {
   it("classifies input preparation failure before dispatch as definitive", async () => {

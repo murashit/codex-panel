@@ -5,8 +5,8 @@ RUN apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-ins
 COPY squashfs-root /opt/obsidian
 COPY codex node /usr/local/bin/
 COPY main.js manifest.json styles.css /opt/panel/
-COPY desktop.mjs /opt/
+COPY desktop.mjs run-desktop.mjs /opt/
 USER 1000:1000
 ENV HOME=/tmp/home XDG_RUNTIME_DIR=/tmp/runtime LANG=C.UTF-8
 WORKDIR /tmp
-ENTRYPOINT ["xvfb-run", "-a", "node", "/opt/desktop.mjs"]
+ENTRYPOINT ["xvfb-run", "-a", "node", "/opt/run-desktop.mjs"]

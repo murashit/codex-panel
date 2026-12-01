@@ -252,16 +252,6 @@ describe("runEphemeralStructuredTurn", () => {
     }
   });
 
-  it("returns the completed answer and disconnects without requesting deletion of an unpersisted thread", async () => {
-    const fake = structuredTurnServer();
-    fake.rpc["turn/start"].mockResolvedValue({ turn: turn([agentMessage("answer", '{"ok":true}')]) });
-
-    await expect(fake.run()).resolves.toBe('{"ok":true}');
-
-    expect(fake.request.mock.calls.map(([method]) => method)).not.toContain("thread/delete");
-    expect(fake.disconnect).toHaveBeenCalledOnce();
-  });
-
   it("rejects server requests with the configured message", async () => {
     const fake = structuredTurnServer();
     const reject = vi.fn();

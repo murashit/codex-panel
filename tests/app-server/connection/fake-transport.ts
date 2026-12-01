@@ -71,12 +71,12 @@ export class FakeTransport implements AppServerTransport {
   }
 }
 
-export function clientFixture(handlers: Partial<AppServerClientHandlers> = {}, initializeParams = TEST_INITIALIZE_PARAMS) {
+export function clientFixture(handlers: Partial<AppServerClientHandlers> = {}) {
   let transport: FakeTransport;
   const client = new AppServerClient({
     codexPath: "/bin/codex",
     cwd: "/vault",
-    initializeParams,
+    initializeParams: TEST_INITIALIZE_PARAMS,
     requestTimeoutMs: 500,
     handlers: {
       onLog: () => undefined,
