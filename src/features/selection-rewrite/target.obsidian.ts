@@ -1,8 +1,9 @@
 import { type ChangeDesc, type Extension, StateEffect } from "@codemirror/state";
-import { Decoration, type DecorationSet, EditorView, ViewPlugin, type ViewUpdate } from "@codemirror/view";
+import { Decoration, type DecorationSet, EditorView, type Rect, ViewPlugin, type ViewUpdate } from "@codemirror/view";
 import { type Editor, type EditorPosition, editorInfoField, type MarkdownView, type TFile } from "obsidian";
 
 export interface RewriteTarget {
+  anchorRect(): Rect | null;
   resolve(): { from: EditorPosition; to: EditorPosition } | null;
   release(): void;
 }
@@ -56,6 +57,15 @@ export function createRewriteTargets(): {
       this.target = target;
       this.view.dispatch({ effects: changed.of(null) });
       return {
+        anchorRect: () => {
+          const view = this.view;
+          if (!view.dom.isConnected) return null;
+          if (this.target === target && target.isCurrent()) {
+            const rect = selectedRangeRect(view, target) ?? view.coordsAtPos(target.to, 1) ?? view.coordsAtPos(target.to, -1);
+            if (rect) return rect;
+          }
+          return view.dom.ownerDocument.body.getBoundingClientRect();
+        },
         resolve: () => {
           if (!target.isCurrent()) this.release(target);
           return this.target === target ? { from: editor.offsetToPos(target.from), to: editor.offsetToPos(target.to) } : null;
@@ -85,6 +95,20 @@ export function createRewriteTargets(): {
       return source.file && view ? (view.plugin(extension)?.capture(editor, source.file, range) ?? null) : null;
     },
   };
+}
+
+function selectedRangeRect(view: EditorView, target: TargetRecord): DOMRect | null {
+  const selection = view.dom.ownerDocument.getSelection();
+  if (!selection?.rangeCount || selection.isCollapsed) return null;
+  const range = selection.getRangeAt(0);
+  if (
+    !view.contentDOM.contains(range.commonAncestorContainer) ||
+    view.posAtDOM(range.startContainer, range.startOffset) !== target.from ||
+    view.posAtDOM(range.endContainer, range.endOffset) !== target.to
+  )
+    return null;
+  const rect = range.getBoundingClientRect();
+  return rect.width > 0 || rect.height > 0 ? rect : null;
 }
 
 function changesTouchTarget(changes: ChangeDesc, target: { from: number; to: number }): boolean {

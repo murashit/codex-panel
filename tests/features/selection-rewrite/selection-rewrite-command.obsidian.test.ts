@@ -286,6 +286,20 @@ describe("selection rewrite command", () => {
     expect(cm.state.doc.toString()).toBe(expected);
   });
 
+  it("repositions on scroll at the mapped rewrite target after the editor cursor moves", () => {
+    const { run, cm } = commandHarness({ noteText: "before TARGET after", anchor: 7, head: 13 });
+    vi.mocked(cm.coordsAtPos).mockImplementation((offset) => new DOMRect(offset * 10, 100, 0, 20));
+    void act(() => {
+      run();
+    });
+    const root = document.querySelector<HTMLElement>('[role="dialog"]');
+    expect(root?.style.left).toBe("130px");
+
+    cm.dispatch({ changes: { from: 0, insert: "++" }, selection: { anchor: 0 } });
+    window.dispatchEvent(new Event("scroll"));
+    expect(root?.style.left).toBe("150px");
+  });
+
   it("refuses capture without a public editor association", () => {
     const { run, view } = commandHarness();
     Object.assign(view, { editor: undefined });
@@ -316,7 +330,6 @@ function commandHarness(options: { noteText?: string; anchor?: number; head?: nu
   vi.spyOn(cm, "coordsAtPos").mockReturnValue(new DOMRect(100, 100, 20, 20));
   const posToOffset = (position: EditorPosition): number => cm.state.doc.line(position.line + 1).from + position.ch;
   const editor = {
-    cm,
     posToOffset,
     offsetToPos: (offset: number) => {
       const line = cm.state.doc.lineAt(offset);
