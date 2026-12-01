@@ -66,11 +66,10 @@ export function captureSelectionContext(
 
 export function selectionContextMatches(text: string, snapshots: readonly SelectionContextSnapshot[]) {
   const matches: { snapshot: SelectionContextSnapshot; start: number; end: number }[] = [];
-  const ordered = [...snapshots].sort((a, b) => b.marker.length - a.marker.length);
   let cursor = 0;
   while (cursor < text.length) {
     let next: (typeof matches)[number] | null = null;
-    for (const snapshot of ordered) {
+    for (const snapshot of snapshots) {
       const start = text.indexOf(snapshot.marker, cursor);
       if (start >= 0 && (!next || start < next.start)) next = { snapshot, start, end: start + snapshot.marker.length };
     }
@@ -78,14 +77,7 @@ export function selectionContextMatches(text: string, snapshots: readonly Select
     matches.push(next);
     cursor = next.end;
   }
-  let masked = "";
-  cursor = 0;
-  for (const match of matches) {
-    masked += text.slice(cursor, match.start) + "x".repeat(match.end - match.start);
-    cursor = match.end;
-  }
-  masked += text.slice(cursor);
-  return { matches, masked };
+  return matches;
 }
 
 function selectionLinktexts(reference: SelectionContextReference): Set<string> {

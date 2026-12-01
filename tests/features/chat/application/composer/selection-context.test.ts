@@ -3,12 +3,13 @@ import { fromMarkdown } from "mdast-util-from-markdown";
 import { visit } from "unist-util-visit";
 import { describe, expect, it } from "vitest";
 import type { SelectionContextReference } from "../../../../../src/features/chat/application/composer/context-references";
+import { prepareComposerInput } from "../../../../../src/features/chat/application/composer/prepared-input";
 import {
   captureSelectionContext,
   selectionContextMatches,
   selectionContextPreview,
 } from "../../../../../src/features/chat/application/composer/selection-context";
-import { preparedUserInputWithWikiLinkReferencesSkillsAndContext } from "../../../../../src/features/chat/application/composer/wikilink-context";
+import { emptyComposerInputSnapshot } from "../../support/composer-input";
 
 const note = { name: "Note", path: "Note.md", linktext: "Note" };
 function reading(text: string, selectionId = "capture"): SelectionContextReference {
@@ -66,8 +67,8 @@ describe("selection quotation labels", () => {
     expect(second.marker.startsWith(first.marker)).toBe(false);
     expect(first.marker.startsWith(second.marker)).toBe(false);
     const damaged = second.marker.slice(0, -1);
-    expect(selectionContextMatches(`${first.marker}\n${damaged}`, [first, second]).matches.map((match) => match.snapshot)).toEqual([first]);
-    expect(selectionContextMatches(damaged, [first, second]).matches).toEqual([]);
+    expect(selectionContextMatches(`${first.marker}\n${damaged}`, [first, second]).map((match) => match.snapshot)).toEqual([first]);
+    expect(selectionContextMatches(damaged, [first, second])).toEqual([]);
   });
 
   it("keeps a one-character excerpt readable when another label starts with its entire short form", () => {
@@ -84,12 +85,10 @@ describe("selection quotation labels", () => {
     expect(first.marker).toBe('[[Note]] "x"');
     expect(second.marker).toBe('[[folder-b/Note]] "x"');
     expect(second.reference).toBe(reference);
-    const prepared = preparedUserInputWithWikiLinkReferencesSkillsAndContext(
+    const prepared = prepareComposerInput(
       `[[folder-b/Note]] ${second.marker}`,
+      { ...emptyComposerInputSnapshot(), selectionSnapshots: [second] },
       () => ({ path: reference.path, name: reference.name }),
-      [],
-      { activeNote: null, selection: null, selectionSnapshots: [second] },
-      { referenceActiveNoteOnSend: false },
     );
     const context = prepared.input.find((item) => item.type === "additionalContext");
     expect(context?.value.match(/ -> folder-b\/Note\.md/g)).toHaveLength(1);
@@ -100,14 +99,8 @@ describe("selection quotation labels", () => {
     const first = captureSelectionContext(external, []);
     const second = captureSelectionContext({ ...external, text: "x" }, [first]);
     const draft = `${second.marker}\n${first.marker}`;
-    const result = preparedUserInputWithWikiLinkReferencesSkillsAndContext(
-      draft,
-      () => null,
-      [],
-      { activeNote: null, selection: null, selectionSnapshots: [first, second] },
-      { referenceActiveNoteOnSend: false },
-    );
-    expect(selectionContextMatches(draft, [first, second]).matches.map((match) => match.snapshot)).toEqual([second, first]);
+    const result = prepareComposerInput(draft, { ...emptyComposerInputSnapshot(), selectionSnapshots: [first, second] }, () => null);
+    expect(selectionContextMatches(draft, [first, second]).map((match) => match.snapshot)).toEqual([second, first]);
     const context = result.input.find((item) => item.type === "additionalContext");
     expect(context?.value).toContain(`${first.marker}:\n${external.text}`);
     expect(context?.value).toContain(`${second.marker}:\nx`);
@@ -122,9 +115,9 @@ describe("selection quotation labels", () => {
     const second = captureSelectionContext({ ...external, text: "x\t" }, [first]);
     const third = captureSelectionContext({ ...external, text: "x " }, [first, second]);
     const snapshots = [first, second, third];
-    expect(selectionContextMatches(third.marker, snapshots).matches.map((match) => match.snapshot)).toEqual([third]);
+    expect(selectionContextMatches(third.marker, snapshots).map((match) => match.snapshot)).toEqual([third]);
     const edited = third.marker.replace("selection 2", "selection 3");
-    expect(selectionContextMatches(edited, snapshots).matches).toEqual([]);
+    expect(selectionContextMatches(edited, snapshots)).toEqual([]);
   });
 
   it("does not split surrogate pairs or confuse a literal terminal ellipsis with truncation", () => {
@@ -138,15 +131,17 @@ describe("selection quotation labels", () => {
   it("does not parse preview text as new references, skills, or code syntax", () => {
     const snapshot = captureSelectionContext(reading("[[Hidden]] $hidden ` ``` <tag>"), []);
     const text = `Unclosed \` before ${snapshot.marker}\nUse [[Visible]] $visible`;
-    const prepared = preparedUserInputWithWikiLinkReferencesSkillsAndContext(
+    const prepared = prepareComposerInput(
       text,
+      {
+        ...emptyComposerInputSnapshot(),
+        availableSkills: [
+          { name: "hidden", path: "/hidden", description: "hidden", enabled: true, scope: "user", pluginId: null },
+          { name: "visible", path: "/visible", description: "visible", enabled: true, scope: "user", pluginId: null },
+        ],
+        selectionSnapshots: [snapshot],
+      },
       (target) => ({ name: target, path: `${target}.md` }),
-      [
-        { name: "hidden", path: "/hidden", description: "hidden", enabled: true, scope: "user", pluginId: null },
-        { name: "visible", path: "/visible", description: "visible", enabled: true, scope: "user", pluginId: null },
-      ],
-      { activeNote: null, selection: null, selectionSnapshots: [snapshot] },
-      { referenceActiveNoteOnSend: false },
     );
     expect(prepared.input.filter((item) => item.type === "fileReference")).toEqual([
       { type: "fileReference", name: "Visible", path: "Visible.md" },
@@ -174,25 +169,17 @@ describe("selection quotation labels", () => {
     { input: "Use \\\\`literal and ", expected: "Use \\\\\\`literal and " },
   ])("preserves existing code and literal backticks around quotations ($input)", ({ input, expected }) => {
     const snapshot = captureSelectionContext(reading("selected"), []);
-    const prepared = preparedUserInputWithWikiLinkReferencesSkillsAndContext(
+    const prepared = prepareComposerInput(
       input + snapshot.marker,
+      { ...emptyComposerInputSnapshot(), selectionSnapshots: [snapshot] },
       () => null,
-      [],
-      { activeNote: null, selection: null, selectionSnapshots: [snapshot] },
-      { referenceActiveNoteOnSend: false },
     );
     expect(prepared.text).toBe(`${expected}[[Note]] \`"selected"\``);
   });
 
   it("does not repair ordinary user Markdown when no quotation is attached", () => {
     const text = "Unclosed ` before <tag> $value";
-    const prepared = preparedUserInputWithWikiLinkReferencesSkillsAndContext(
-      text,
-      () => null,
-      [],
-      { activeNote: null, selection: null },
-      { referenceActiveNoteOnSend: false },
-    );
+    const prepared = prepareComposerInput(text, emptyComposerInputSnapshot(), () => null);
     expect(prepared.text).toBe(text);
   });
 
@@ -200,13 +187,7 @@ describe("selection quotation labels", () => {
     const snapshot = captureSelectionContext(reading("selected"), []);
     const suffix = prefix === "`" ? "`" : prefix.startsWith("```") ? "\n```" : "";
     const text = prefix + snapshot.marker + suffix;
-    const prepared = preparedUserInputWithWikiLinkReferencesSkillsAndContext(
-      text,
-      () => null,
-      [],
-      { activeNote: null, selection: null, selectionSnapshots: [snapshot] },
-      { referenceActiveNoteOnSend: false },
-    );
+    const prepared = prepareComposerInput(text, { ...emptyComposerInputSnapshot(), selectionSnapshots: [snapshot] }, () => null);
     expect(prepared.input).toEqual([{ type: "text", text }]);
   });
 
@@ -219,12 +200,10 @@ describe("selection quotation labels", () => {
           visible,
         ]);
         const fencedBlock = `\`\`\`text\n${hidden.marker}\n\`\`\``;
-        const prepared = preparedUserInputWithWikiLinkReferencesSkillsAndContext(
+        const prepared = prepareComposerInput(
           `${prefix}${visible.marker}\n\n${fencedBlock}`,
+          { ...emptyComposerInputSnapshot(), selectionSnapshots: [visible, hidden] },
           () => null,
-          [],
-          { activeNote: null, selection: null, selectionSnapshots: [visible, hidden] },
-          { referenceActiveNoteOnSend: false },
         );
         expect(prepared.input.find((item) => item.type === "text")?.text).toContain(fencedBlock);
         expect(prepared.input.filter((item) => item.type === "fileReference")).toEqual([

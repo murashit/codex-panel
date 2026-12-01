@@ -30,8 +30,6 @@ export interface SelectionContextSnapshot {
 export interface ComposerContextReferences {
   activeNote: ActiveNoteContextReference | null;
   selection: SelectionContextReference | null;
-  activeNoteSnapshots?: readonly ActiveNoteContextReference[];
-  selectionSnapshots?: readonly SelectionContextSnapshot[];
 }
 
 export interface ComposerSelectionEmphasis {

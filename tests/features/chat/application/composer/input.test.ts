@@ -218,6 +218,15 @@ describe("ComposerInput", () => {
     expect(dailyNoteReferences).toHaveBeenCalledWith();
   });
 
+  it("sends bare @active and @selection as text even with a selection in the current note", () => {
+    const selection = editorReference("selected text", 0);
+    const { prepareInput } = createInput({
+      contextReferenceProvider: contextProvider(() => ({ activeNote: selection, selection })),
+    });
+    const text = "Organize this @active and @selection";
+    expect(prepareInput(text)).toEqual({ text, input: [{ type: "text", text }] });
+  });
+
   it("completes external @active as a Markdown file URI and drops the captured file when its link is edited", () => {
     const activeNote = { name: "A", path: "/outside/A#B.md", linktext: "file:///outside/A%23B.md" };
     const { input, edit, insertFirstSuggestion, prepareInput } = createInput({

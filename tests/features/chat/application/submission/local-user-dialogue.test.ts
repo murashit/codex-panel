@@ -1,9 +1,10 @@
 import { describe, expect, it } from "vitest";
 import { appServerTurnInputFromCodexInput } from "../../../../../src/app-server/protocol/request-input";
 import { threadStreamItemFromTurnItem } from "../../../../../src/features/chat/app-server/mappers/thread-stream/turn-items";
+import { prepareComposerInput } from "../../../../../src/features/chat/application/composer/prepared-input";
 import { captureSelectionContext } from "../../../../../src/features/chat/application/composer/selection-context";
-import { preparedUserInputWithWikiLinkReferencesSkillsAndContext } from "../../../../../src/features/chat/application/composer/wikilink-context";
 import { localUserDialogueItemFromInput } from "../../../../../src/features/chat/application/submission/local-user-dialogue";
+import { emptyComposerInputSnapshot } from "../../support/composer-input";
 
 describe("optimistic user messages", () => {
   it("keeps readable quotation previews consistent in optimistic items and server history", () => {
@@ -17,12 +18,14 @@ describe("optimistic user messages", () => {
     } as const;
     const snapshot = captureSelectionContext(reference, []);
     const draft = `Review ${snapshot.marker} and $real and $missing.`;
-    const prepared = preparedUserInputWithWikiLinkReferencesSkillsAndContext(
+    const prepared = prepareComposerInput(
       draft,
+      {
+        ...emptyComposerInputSnapshot(),
+        availableSkills: [{ name: "real", path: "/real", description: "real", enabled: true, scope: "user", pluginId: null }],
+        selectionSnapshots: [snapshot],
+      },
       () => null,
-      [{ name: "real", path: "/real", description: "real", enabled: true, scope: "user", pluginId: null }],
-      { activeNote: null, selection: null, selectionSnapshots: [snapshot] },
-      { referenceActiveNoteOnSend: false },
     );
     expect(draft).toBe('Review [[Note]] "Use $real and `tick` then continue" and $real and $missing.');
     expect(prepared.text).toBe('Review [[Note]] `` "Use $real and `tick` then continue" `` and $real and $missing.');

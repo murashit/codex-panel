@@ -1,15 +1,10 @@
 import { describe, expect, it } from "vitest";
 import type { CodexInput } from "../../../../../src/domain/input/input";
 import type { SkillMetadata } from "../../../../../src/domain/runtime/catalog";
-import {
-  activeNoteContextReferenceMarker,
-  type ComposerContextReferences,
-} from "../../../../../src/features/chat/application/composer/context-references";
+import { activeNoteContextReferenceMarker } from "../../../../../src/features/chat/application/composer/context-references";
+import { prepareComposerInput } from "../../../../../src/features/chat/application/composer/prepared-input";
 import { captureSelectionContext } from "../../../../../src/features/chat/application/composer/selection-context";
-import {
-  preparedUserInputWithWikiLinkReferencesSkillsAndContext,
-  type WikiLinkFileReferenceResolver,
-} from "../../../../../src/features/chat/application/composer/wikilink-context";
+import { emptyComposerInputSnapshot } from "../../support/composer-input";
 
 const obsidianContext = (...sections: string[]) => ({
   type: "additionalContext" as const,
@@ -20,18 +15,12 @@ const obsidianContext = (...sections: string[]) => ({
 
 const wikilinkContext = (...mappings: string[]) => obsidianContext(...mappings);
 
-function emptyComposerContextReferences(): ComposerContextReferences {
-  return { activeNote: null, selection: null, activeNoteSnapshots: [], selectionSnapshots: [] };
-}
-
 function userInputWithWikiLinkReferencesAndSkills(
   text: string,
-  resolveFileReference: WikiLinkFileReferenceResolver,
+  resolveFileReference: Parameters<typeof prepareComposerInput>[2],
   skills: readonly SkillMetadata[],
 ): CodexInput {
-  return preparedUserInputWithWikiLinkReferencesSkillsAndContext(text, resolveFileReference, skills, emptyComposerContextReferences(), {
-    referenceActiveNoteOnSend: false,
-  }).input;
+  return prepareComposerInput(text, { ...emptyComposerInputSnapshot(), availableSkills: skills }, resolveFileReference).input;
 }
 
 describe("wikilink context", () => {
@@ -39,17 +28,7 @@ describe("wikilink context", () => {
     const reference = { name: "A#B|C", path: "/outside/A#B|C.md", linktext: "file:///outside/A%23B%7CC.md" };
     const text = activeNoteContextReferenceMarker(reference);
     expect(text).toBe("[A#B|C](file:///outside/A%23B%7CC.md)");
-    const input = preparedUserInputWithWikiLinkReferencesSkillsAndContext(
-      text,
-      () => null,
-      [],
-      {
-        activeNote: null,
-        selection: null,
-        activeNoteSnapshots: [reference],
-      },
-      { referenceActiveNoteOnSend: false },
-    ).input;
+    const input = prepareComposerInput(text, { ...emptyComposerInputSnapshot(), activeNoteSnapshots: [reference] }, () => null).input;
     expect(input).toContainEqual({ type: "fileReference", name: reference.name, path: reference.path });
     expect(input).toContainEqual(wikilinkContext(`- ${text} -> ${reference.path}`));
   });
@@ -64,17 +43,7 @@ describe("wikilink context", () => {
     };
     const snapshot = captureSelectionContext(reference, []);
     expect(snapshot.marker).toBe('[A](file:///outside/A.md) "selected text"');
-    const result = preparedUserInputWithWikiLinkReferencesSkillsAndContext(
-      snapshot.marker,
-      () => null,
-      [],
-      {
-        activeNote: null,
-        selection: null,
-        selectionSnapshots: [snapshot],
-      },
-      { referenceActiveNoteOnSend: false },
-    );
+    const result = prepareComposerInput(snapshot.marker, { ...emptyComposerInputSnapshot(), selectionSnapshots: [snapshot] }, () => null);
     expect(result.text).toBe('[A](file:///outside/A.md) `"selected text"`');
     expect(result.input).toContainEqual({ type: "fileReference", name: "A", path: "/outside/A.md" });
     expect(result.input).toContainEqual(
@@ -92,17 +61,10 @@ describe("wikilink context", () => {
     };
     const marker = activeNoteContextReferenceMarker(reference);
     const selection = captureSelectionContext(reference, []);
-    const result = preparedUserInputWithWikiLinkReferencesSkillsAndContext(
+    const result = prepareComposerInput(
       `${marker} ${selection.marker}`,
+      { ...emptyComposerInputSnapshot(), activeNoteSnapshots: [reference], selectionSnapshots: [selection] },
       () => null,
-      [],
-      {
-        activeNote: null,
-        selection: null,
-        activeNoteSnapshots: [reference],
-        selectionSnapshots: [selection],
-      },
-      { referenceActiveNoteOnSend: false },
     );
     expect(result.input.filter((item) => item.type === "fileReference")).toHaveLength(1);
     const context = result.input.find((item) => item.type === "additionalContext");
@@ -112,16 +74,10 @@ describe("wikilink context", () => {
   it("does not attach an external marker inside a fenced code block", () => {
     const reference = { name: "A", path: "/outside/A.md", linktext: "file:///outside/A.md" };
     const marker = activeNoteContextReferenceMarker(reference);
-    const result = preparedUserInputWithWikiLinkReferencesSkillsAndContext(
+    const result = prepareComposerInput(
       `\`\`\`text\n${marker}\n\`\`\``,
+      { ...emptyComposerInputSnapshot(), activeNoteSnapshots: [reference] },
       () => null,
-      [],
-      {
-        activeNote: null,
-        selection: null,
-        activeNoteSnapshots: [reference],
-      },
-      { referenceActiveNoteOnSend: false },
     );
     expect(result.input.some((item) => item.type === "fileReference")).toBe(false);
   });
@@ -325,40 +281,12 @@ describe("wikilink context", () => {
     ]);
   });
 
-  it("leaves bare context references as raw text", () => {
-    const text = "Organize this @active and @selection";
-    const prepared = preparedUserInputWithWikiLinkReferencesSkillsAndContext(
-      text,
-      (target) => (target === "notes/Alpha" ? { name: "Alpha", path: "notes/Alpha.md" } : null),
-      [],
-      {
-        activeNote: { name: "Alpha", path: "notes/Alpha.md", linktext: "notes/Alpha" },
-        selection: {
-          name: "Alpha",
-          path: "notes/Alpha.md",
-          linktext: "notes/Alpha",
-          range: { from: { line: 41, ch: 4 }, to: { line: 46, ch: 0 } },
-          text: "selected text",
-        },
-      },
-      { referenceActiveNoteOnSend: false },
-    );
-
-    expect(prepared.text).toBe(text);
-    expect(prepared.input).toEqual([{ type: "text", text }]);
-  });
-
   it("references the active file on send when enabled without changing visible text", () => {
     const text = "Rewrite the introduction.";
-    const prepared = preparedUserInputWithWikiLinkReferencesSkillsAndContext(
+    const prepared = prepareComposerInput(
       text,
+      { ...emptyComposerInputSnapshot(), attachedActiveNote: { name: "Alpha", path: "notes/Alpha.md", linktext: "Alpha" } },
       () => null,
-      [],
-      {
-        activeNote: { name: "Alpha", path: "notes/Alpha.md", linktext: "Alpha" },
-        selection: null,
-      },
-      { referenceActiveNoteOnSend: true },
     );
 
     expect(prepared.text).toBe(text);
@@ -376,17 +304,11 @@ describe("wikilink context", () => {
 
   it("keeps wikilinks, selections, and active file in one Obsidian context", () => {
     const text = 'Compare [[Beta]] with [[Gamma]] "selected gamma".';
-    const prepared = preparedUserInputWithWikiLinkReferencesSkillsAndContext(
+    const prepared = prepareComposerInput(
       text,
-      (target) => {
-        if (target === "Beta") return { name: "Beta", path: "notes/Beta.md" };
-        if (target === "Gamma") return { name: "Gamma", path: "notes/Gamma.md" };
-        return null;
-      },
-      [],
       {
-        activeNote: { name: "Alpha", path: "notes/Alpha.md", linktext: "Alpha" },
-        selection: null,
+        ...emptyComposerInputSnapshot(),
+        attachedActiveNote: { name: "Alpha", path: "notes/Alpha.md", linktext: "Alpha" },
         selectionSnapshots: [
           captureSelectionContext(
             {
@@ -400,7 +322,11 @@ describe("wikilink context", () => {
           ),
         ],
       },
-      { referenceActiveNoteOnSend: true },
+      (target) => {
+        if (target === "Beta") return { name: "Beta", path: "notes/Beta.md" };
+        if (target === "Gamma") return { name: "Gamma", path: "notes/Gamma.md" };
+        return null;
+      },
     );
 
     expect(prepared.input).toEqual([
