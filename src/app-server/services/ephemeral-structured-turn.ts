@@ -8,7 +8,7 @@ import type { AppServerRequestClient } from "./request-client";
 import { type RuntimeOverride, type RuntimeOverrideSettings, validatedRuntimeOverrideForClient } from "./runtime-overrides";
 import { startEphemeralThread } from "./threads";
 
-export type StructuredTurnOutputSchema = NonNullable<ClientRequestParams<"turn/start">["outputSchema"]>;
+type StructuredTurnOutputSchema = NonNullable<ClientRequestParams<"turn/start">["outputSchema"]>;
 
 type StructuredTurnProgressEvent = { type: "agent-message-delta"; delta: string } | { type: "reasoning-activity" };
 
@@ -24,7 +24,7 @@ type EphemeralStructuredTurnClientFactory = (
   handlers: AppServerClientHandlers,
 ) => EphemeralStructuredTurnClient;
 
-export interface RunEphemeralStructuredTurnOptions {
+interface RunEphemeralStructuredTurnOptions {
   codexPath: string;
   cwd: string;
   serviceName: string;
@@ -41,7 +41,9 @@ export interface RunEphemeralStructuredTurnOptions {
   onProgress?: (event: StructuredTurnProgressEvent) => void;
 }
 
-export type EphemeralStructuredTurnRunner = (options: RunEphemeralStructuredTurnOptions) => Promise<string | null>;
+export type EphemeralStructuredTurnRunner = (
+  options: Omit<RunEphemeralStructuredTurnOptions, "codexPath" | "cwd">,
+) => Promise<string | null>;
 
 export async function runEphemeralStructuredTurn(
   options: RunEphemeralStructuredTurnOptions,
@@ -208,14 +210,24 @@ function structuredTurnMachine(options: RunEphemeralStructuredTurnOptions, clien
   });
 }
 
-export function structuredTurnStringField(text: string | null, field: string): string | null {
-  if (!text) return null;
-  try {
-    const result: unknown = JSON.parse(text);
-    return isObjectValue(result) && typeof result[field] === "string" ? result[field] : null;
-  } catch {
-    return null;
-  }
+export function structuredStringOutput(field: string, length: { minLength?: number; maxLength?: number } = {}) {
+  return {
+    schema: {
+      type: "object",
+      properties: { [field]: { type: "string", ...length } },
+      required: [field],
+      additionalProperties: false,
+    } satisfies StructuredTurnOutputSchema,
+    read(text: string | null): string | null {
+      if (!text) return null;
+      try {
+        const output: unknown = JSON.parse(text);
+        return isObjectValue(output) && typeof output[field] === "string" ? output[field] : null;
+      } catch {
+        return null;
+      }
+    },
+  };
 }
 
 function completedAnswer(turn: TurnRecord, lastAnswer: string | null): string | null {

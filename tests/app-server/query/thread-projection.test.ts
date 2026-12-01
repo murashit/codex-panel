@@ -25,9 +25,12 @@ describe("thread projection", () => {
     expect(archived).toEqual([]);
   });
 
-  it("does not project subagent facts into the thread catalog", () => {
-    expect(projectThreadFacts({ active: [], archived: [] }, [{ type: "thread-upserted", thread: subagent("child") }])).toEqual([]);
-  });
+  it.each([subagent("child"), { ...thread("temporary"), ephemeral: true }])(
+    "keeps $id out of the catalog when a thread is published",
+    (hidden) => {
+      expect(projectThreadFacts({ active: [], archived: [] }, [{ type: "thread-upserted", thread: hidden }])).toEqual([]);
+    },
+  );
 
   it("requests revalidation when a fact needs a record absent from the snapshot", () => {
     expect(projectThreadFacts({ active: null, archived: null }, [{ type: "thread-archived", threadId: "unknown" }])).toEqual([

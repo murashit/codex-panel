@@ -101,7 +101,7 @@ describe("createSessionTurn", () => {
 
     await fixture.submit();
 
-    expect(referThread).toHaveBeenCalledWith(thread, "summarize", expect.objectContaining({ contextReferences: expect.anything() }));
+    expect(referThread).toHaveBeenCalledWith(thread, "summarize", expect.anything());
     expect(fixture.status.addSystemMessage).toHaveBeenCalledExactlyOnceWith("history unavailable");
   });
 });

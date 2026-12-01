@@ -22,8 +22,8 @@ export interface Thread {
 
 export type ThreadProvenance = { readonly kind: "interactive" } | { readonly kind: "subagent"; readonly parentThreadId: string | null };
 
-export function isThreadVisibleInCatalog(thread: Pick<Thread, "provenance">): boolean {
-  return thread.provenance.kind === "interactive";
+export function isThreadVisibleInCatalog(thread: Pick<Thread, "ephemeral" | "provenance">): boolean {
+  return !thread.ephemeral && thread.provenance.kind === "interactive";
 }
 
 export function normalizeExplicitThreadName(value: string | null | undefined): string | null {

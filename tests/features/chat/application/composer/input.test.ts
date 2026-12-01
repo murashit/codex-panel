@@ -218,6 +218,15 @@ describe("ComposerInput", () => {
     expect(dailyNoteReferences).toHaveBeenCalledWith();
   });
 
+  it("sends bare @active and @selection as text even with a selection in the current note", () => {
+    const selection = editorReference("selected text", 0);
+    const { prepareInput } = createInput({
+      contextReferenceProvider: contextProvider(() => ({ activeNote: selection, selection })),
+    });
+    const text = "Organize this @active and @selection";
+    expect(prepareInput(text)).toEqual({ text, input: [{ type: "text", text }] });
+  });
+
   it("completes external @active as a Markdown file URI and drops the captured file when its link is edited", () => {
     const activeNote = { name: "A", path: "/outside/A#B.md", linktext: "file:///outside/A%23B.md" };
     const { input, edit, insertFirstSuggestion, prepareInput } = createInput({
@@ -351,7 +360,7 @@ describe("ComposerInput", () => {
     expect(input.captureInputSnapshot().selectionSnapshots).toHaveLength(2);
 
     edit(located);
-    expect(input.captureInputSnapshot().selectionSnapshots).toEqual([{ reference: selection, marker: located }]);
+    expect(input.captureInputSnapshot().selectionSnapshots).toMatchObject([{ reference: selection, marker: located }]);
     const context = prepareInput(located).input.find((item) => item.type === "additionalContext");
     expect(context).toMatchObject({ value: expect.stringContaining("source range 20:1-20:10") });
     expect(context).toMatchObject({ value: expect.not.stringContaining("source range 1:1-1:10") });
@@ -375,7 +384,7 @@ describe("ComposerInput", () => {
     expect(input.captureInputSnapshot().selectionSnapshots).toHaveLength(2);
     const damaged = '[[Alpha]] (20:1-20:10 "same text"';
     edit(`${firstMarker}\n${damaged}`);
-    expect(input.captureInputSnapshot().selectionSnapshots).toEqual([{ marker: firstMarker, reference: first }]);
+    expect(input.captureInputSnapshot().selectionSnapshots).toMatchObject([{ marker: firstMarker, reference: first }]);
     edit(damaged);
     expect(input.captureInputSnapshot().selectionSnapshots).toEqual([]);
     expect(prepareInput(damaged).input).not.toContainEqual(

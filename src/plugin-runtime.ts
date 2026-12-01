@@ -10,7 +10,7 @@ import type {
 } from "./features/chat/host/contracts";
 import { CodexChatView } from "./features/chat/host/view.obsidian";
 import type { SelectionRewriteCommandController } from "./features/selection-rewrite/command.obsidian";
-import type { SelectionRewritePort } from "./features/selection-rewrite/port";
+import type { GenerateSelectionRewrite } from "./features/selection-rewrite/port";
 import { CodexThreadsView, type ThreadsRuntimeView, type ThreadsViewRuntimeOwner } from "./features/threads-view/view.obsidian";
 import type { TurnDiffViewState } from "./features/turn-diff/model";
 import { CodexTurnDiffView } from "./features/turn-diff/view.obsidian";
@@ -123,11 +123,8 @@ export class CodexPanelRuntime implements ChatViewRuntimeOwner, ThreadsViewRunti
     this.selectionRewriteController = controller;
   }
 
-  selectionRewritePort(): SelectionRewritePort {
-    return {
-      generate: (request) => this.currentExecutionRuntime().selectionRewritePort().generate(request),
-    };
-  }
+  readonly generateSelectionRewrite: GenerateSelectionRewrite = (request) =>
+    this.currentExecutionRuntime().generateSelectionRewrite(request);
 
   settingTabHost(): SettingsTabHost {
     const workspace = this.workspaceLifetime.signal();

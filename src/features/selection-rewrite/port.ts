@@ -5,11 +5,7 @@ export interface SelectionRewriteRuntimeSettings {
   rewriteSelectionEffort: ReasoningEffort | null;
 }
 
-type SelectionRewriteActivity = "reasoning" | "writing";
-
-interface SelectionRewriteOutput {
-  replacementText: string;
-}
+export type SelectionRewriteProgress = { type: "reasoning" } | { type: "preview"; text: string };
 
 export class SelectionRewriteOutputError extends Error {
   constructor(
@@ -24,11 +20,8 @@ export class SelectionRewriteOutputError extends Error {
 export interface SelectionRewritePortRequest {
   prompt: string;
   runtimeSettings: SelectionRewriteRuntimeSettings;
-  onActivity(activity: SelectionRewriteActivity): void;
-  onPreview(text: string): void;
+  onProgress(event: SelectionRewriteProgress): void;
   signal: AbortSignal;
 }
 
-export interface SelectionRewritePort {
-  generate(request: SelectionRewritePortRequest): Promise<SelectionRewriteOutput>;
-}
+export type GenerateSelectionRewrite = (request: SelectionRewritePortRequest) => Promise<string>;

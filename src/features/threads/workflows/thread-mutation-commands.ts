@@ -1,8 +1,14 @@
+import { errorMessage } from "../../../domain/text/error-message";
 import { normalizeExplicitThreadName } from "../../../domain/threads/model";
 import type { ThreadTranscript } from "../../../domain/threads/transcript";
 import { createKeyedOperationCoordinator } from "../../../shared/async/keyed-operation-coordinator";
 import { type ArchiveExportDestination, type ArchiveExportSettings, exportArchivedThreadMarkdown } from "./archive-export";
-import type { ArchiveThreadResult, ThreadMutationPort } from "./ports";
+import type { ThreadMutationPort } from "./ports";
+
+export type ArchiveThreadResult =
+  | { readonly kind: "archived"; readonly exportedPath: string | null }
+  | { readonly kind: "blocked"; readonly reason: "thread-busy"; readonly exportedPath: string | null }
+  | { readonly kind: "failed"; readonly message: string; readonly exportedPath: string | null };
 
 export interface ThreadMutationCommandsHost {
   port: ThreadMutationPort;
@@ -36,7 +42,9 @@ export function createThreadMutationCommands(
   const nameMutations = createKeyedOperationCoordinator<string>();
   const archivingThreadIds = new Set<string>();
   return {
-    ...host.port,
+    setThreadPinned: (threadId, isPinned) => host.port.setThreadPinned(threadId, isPinned),
+    restoreThread: (threadId) => host.port.restoreThread(threadId),
+    deleteThread: (threadId) => host.port.deleteThread(threadId),
     archivingThreadIds,
     async renameThread(threadId, value, options = {}) {
       const name = normalizeExplicitThreadName(value);
@@ -55,9 +63,19 @@ export function createThreadMutationCommands(
       queueMicrotask(host.archiveActivityChanged);
       try {
         const saveMarkdown = options.saveMarkdown ?? host.archiveExport.settings().archiveExportEnabled;
-        const result = await host.port.archiveThread(threadId, {
-          canArchive,
-          prepare: saveMarkdown ? (thread) => saveArchiveMarkdown(host, thread) : undefined,
+        const result = await host.port.withArchiveSession<ArchiveThreadResult>(threadId, async (session) => {
+          let exportedPath: string | null = null;
+          if (saveMarkdown) {
+            if (!canArchive()) return { kind: "blocked", reason: "thread-busy", exportedPath };
+            exportedPath = await saveArchiveMarkdown(host, await session.readTranscript());
+          }
+          if (!canArchive()) return { kind: "blocked", reason: "thread-busy", exportedPath };
+          try {
+            await session.archive();
+          } catch (error) {
+            return { kind: "failed", message: errorMessage(error), exportedPath };
+          }
+          return { kind: "archived", exportedPath };
         });
         if (result.kind === "archived") options.afterArchive?.();
         return result;

@@ -1,41 +1,21 @@
-import {
-  type EphemeralStructuredTurnRunner,
-  type StructuredTurnOutputSchema,
-  structuredTurnStringField,
-} from "../../app-server/services/ephemeral-structured-turn";
-import { SelectionRewriteOutputError, type SelectionRewritePort, type SelectionRewritePortRequest } from "./port";
+import { type EphemeralStructuredTurnRunner, structuredStringOutput } from "../../app-server/services/ephemeral-structured-turn";
+import { SelectionRewriteOutputError, type SelectionRewritePortRequest } from "./port";
 import { SELECTION_REWRITE_DEVELOPER_INSTRUCTIONS, SELECTION_REWRITE_SERVICE_NAME } from "./prompt";
 
 const SELECTION_REWRITE_TIMEOUT_MS = 120_000;
 
-const SELECTION_REWRITE_OUTPUT_SCHEMA: StructuredTurnOutputSchema = {
-  type: "object",
-  properties: { replacementText: { type: "string" } },
-  required: ["replacementText"],
-  additionalProperties: false,
-};
+const REWRITE_OUTPUT = structuredStringOutput("replacementText");
 
-export interface AppServerSelectionRewriteAdapterOptions {
-  codexPath: string;
-  cwd: string;
-  runner: EphemeralStructuredTurnRunner;
-}
-
-export function createAppServerSelectionRewriteAdapter(options: AppServerSelectionRewriteAdapterOptions): SelectionRewritePort {
-  return {
-    generate: (request) => runAppServerSelectionRewrite(options, request),
-  };
-}
-
-async function runAppServerSelectionRewrite(options: AppServerSelectionRewriteAdapterOptions, request: SelectionRewritePortRequest) {
+export async function generateSelectionRewrite(
+  runner: EphemeralStructuredTurnRunner,
+  request: SelectionRewritePortRequest,
+): Promise<string> {
   let preview = "";
-  const lastAgentText = await options.runner({
-    codexPath: options.codexPath,
-    cwd: options.cwd,
+  const lastAgentText = await runner({
     serviceName: SELECTION_REWRITE_SERVICE_NAME,
     developerInstructions: SELECTION_REWRITE_DEVELOPER_INSTRUCTIONS,
     prompt: request.prompt,
-    outputSchema: SELECTION_REWRITE_OUTPUT_SCHEMA,
+    outputSchema: REWRITE_OUTPUT.schema,
     timeoutMs: SELECTION_REWRITE_TIMEOUT_MS,
     serverRequestRejectionMessage: "Selection rewrite does not handle server requests.",
     exitedMessage: "Selection rewrite app-server exited.",
@@ -48,16 +28,15 @@ async function runAppServerSelectionRewrite(options: AppServerSelectionRewriteAd
     },
     onProgress: (event) => {
       if (event.type === "reasoning-activity") {
-        request.onActivity("reasoning");
+        request.onProgress({ type: "reasoning" });
         return;
       }
       preview = `${preview}${event.delta}`;
-      request.onActivity("writing");
-      request.onPreview(preview);
+      request.onProgress({ type: "preview", text: preview });
     },
   });
-  const replacementText = structuredTurnStringField(lastAgentText, "replacementText");
+  const replacementText = REWRITE_OUTPUT.read(lastAgentText);
   if (replacementText === null)
     throw new SelectionRewriteOutputError("Codex did not return a valid selection rewrite response.", lastAgentText);
-  return { replacementText };
+  return replacementText;
 }

@@ -187,12 +187,7 @@ describe("submitComposer", () => {
   it("accepts a slash command with surrounding composer whitespace", async () => {
     const { host, input, execute, startTurn } = createHost("  /status  ");
     await submitComposer(host);
-    expect(execute).toHaveBeenCalledWith(
-      "status",
-      "",
-      expect.objectContaining({ contextReferences: expect.anything() }),
-      expect.anything(),
-    );
+    expect(execute).toHaveBeenCalledWith("status", "", expect.anything(), expect.anything());
     expect(startTurn).not.toHaveBeenCalled();
     expect(input.draft).toBe("");
   });
@@ -233,7 +228,7 @@ describe("submitComposer", () => {
       "plan",
       "Summarize",
       expect.objectContaining({
-        contextReferences: { activeNote: { name: "Alpha", path: "notes/Alpha.md", linktext: "Alpha" }, selection: null },
+        attachedActiveNote: { name: "Alpha", path: "notes/Alpha.md", linktext: "Alpha" },
       }),
       { isCurrent: expect.any(Function), adoptPanelTarget: expect.any(Function) },
     );

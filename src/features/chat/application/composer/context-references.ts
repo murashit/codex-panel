@@ -22,14 +22,14 @@ export type SelectionContextReference = ActiveNoteContextReference & {
 
 export interface SelectionContextSnapshot {
   readonly reference: SelectionContextReference;
+  readonly noteMarker: string;
+  readonly promptMarker: string;
   readonly marker: string;
 }
 
 export interface ComposerContextReferences {
   activeNote: ActiveNoteContextReference | null;
   selection: SelectionContextReference | null;
-  activeNoteSnapshots?: readonly ActiveNoteContextReference[];
-  selectionSnapshots?: readonly SelectionContextSnapshot[];
 }
 
 export interface ComposerSelectionEmphasis {

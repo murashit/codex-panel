@@ -372,16 +372,14 @@ describe("CodexExecutionRuntime", () => {
       });
       const disconnect = vi.spyOn(AppServerClient.prototype, "disconnect").mockImplementation(() => undefined);
       const runtime = executionRuntime();
-      const port = runtime.selectionRewritePort();
       const controller = new AbortController();
       const options = {
         prompt: "Rewrite this.",
         runtimeSettings: { rewriteSelectionModel: null, rewriteSelectionEffort: null },
-        onActivity: vi.fn(),
-        onPreview: vi.fn(),
+        onProgress: vi.fn(),
         signal: controller.signal,
       };
-      const request = port.generate(options);
+      const request = runtime.generateSelectionRewrite(options);
       await vi.waitFor(() => expect(reached).toHaveBeenCalledOnce());
 
       if (cancellation === "caller") controller.abort();
@@ -390,7 +388,7 @@ describe("CodexExecutionRuntime", () => {
       await expect(request).rejects.toThrow("Selection rewrite cancelled.");
       expect(disconnect).toHaveBeenCalledOnce();
       runtime.dispose();
-      await expect(port.generate(options)).rejects.toThrow("Codex execution runtime is no longer active.");
+      await expect(runtime.generateSelectionRewrite(options)).rejects.toThrow("Codex execution runtime is no longer active.");
       expect(disconnect).toHaveBeenCalledOnce();
     },
   );

@@ -1,7 +1,7 @@
 import * as fc from "fast-check";
 import { describe, expect, it, vi } from "vitest";
-import type { SkillMetadata } from "../../../../../src/domain/runtime/catalog";
 import type { ComposerContextReferences } from "../../../../../src/features/chat/application/composer/context-references";
+import { prepareComposerInput } from "../../../../../src/features/chat/application/composer/prepared-input";
 import {
   applyComposerSuggestionInsertion,
   composerSuggestionNavigationDirection,
@@ -9,10 +9,7 @@ import {
   nextComposerSuggestionIndex,
 } from "../../../../../src/features/chat/application/composer/suggestion";
 import { activeComposerSuggestions as activeComposerSuggestionsWithMatcher } from "../../../../../src/features/chat/application/composer/suggestions";
-import {
-  preparedUserInputWithWikiLinkReferencesSkillsAndContext,
-  type WikiLinkFileReferenceResolver,
-} from "../../../../../src/features/chat/application/composer/wikilink-context";
+import { emptyComposerInputSnapshot } from "../../support/composer-input";
 import { substringMatcher } from "./fuzzy-matcher.test-support";
 
 type ActiveComposerSuggestionsArguments = Parameters<typeof activeComposerSuggestionsWithMatcher>;
@@ -42,17 +39,7 @@ function wikiLinkSuggestions(query: string, notes: Parameters<typeof activeCompo
 }
 
 function emptyComposerContextReferences(): ComposerContextReferences {
-  return { activeNote: null, selection: null, activeNoteSnapshots: [], selectionSnapshots: [] };
-}
-
-function userInputWithWikiLinkReferencesAndSkills(
-  text: string,
-  resolveFileReference: WikiLinkFileReferenceResolver,
-  skills: readonly SkillMetadata[],
-) {
-  return preparedUserInputWithWikiLinkReferencesSkillsAndContext(text, resolveFileReference, skills, emptyComposerContextReferences(), {
-    referenceActiveNoteOnSend: false,
-  }).input;
+  return { activeNote: null, selection: null };
 }
 
 describe("composer suggestions", () => {
@@ -212,10 +199,8 @@ describe("composer suggestions", () => {
   it("keeps non-markdown wikilink completions compatible with file-reference parsing", () => {
     const suggestion = expectPresent(wikiLinkSuggestions("diagram", notes)[0]);
     const text = `Please inspect ${suggestion.replacement}`;
-    const input = userInputWithWikiLinkReferencesAndSkills(
-      text,
-      (target) => (target === "Assets/Diagram.png" ? { name: "Diagram", path: "Assets/Diagram.png" } : null),
-      [],
+    const { input } = prepareComposerInput(text, emptyComposerInputSnapshot(), (target) =>
+      target === "Assets/Diagram.png" ? { name: "Diagram", path: "Assets/Diagram.png" } : null,
     );
 
     expect(suggestion).toMatchObject({

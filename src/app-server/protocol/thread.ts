@@ -1,5 +1,5 @@
 import { isObjectValue } from "../../domain/objects/object-value";
-import type { Thread, ThreadProvenance } from "../../domain/threads/model";
+import { isThreadVisibleInCatalog, type Thread, type ThreadProvenance } from "../../domain/threads/model";
 import type { Thread as GeneratedThread } from "../../generated/app-server/v2/Thread";
 
 type RequiredThreadRecordFields = "id" | "preview" | "name" | "createdAt" | "updatedAt";
@@ -57,11 +57,7 @@ function stringOrNull(value: unknown): string | null {
 }
 
 export function threadsFromThreadRecords(threads: readonly ThreadRecord[], options: { archived?: boolean } = {}): Thread[] {
-  return threads.flatMap((thread) => {
-    if (thread.ephemeral) return [];
-    const item = threadFromThreadRecord(thread, options);
-    return item.provenance.kind === "interactive" ? [item] : [];
-  });
+  return threads.map((thread) => threadFromThreadRecord(thread, options)).filter(isThreadVisibleInCatalog);
 }
 
 function normalizeString(value: string): string {

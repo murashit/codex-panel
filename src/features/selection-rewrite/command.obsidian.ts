@@ -2,7 +2,7 @@ import { type Editor, MarkdownView, Notice, type Plugin } from "obsidian";
 import type { SendShortcut } from "../../domain/input/send-shortcut";
 import { fileReferencePath } from "../../shared/obsidian/file-path.obsidian";
 import { openSelectionRewritePopover, type SelectionRewritePopoverHandle } from "./popover.dom";
-import type { SelectionRewritePort, SelectionRewriteRuntimeSettings } from "./port";
+import type { GenerateSelectionRewrite, SelectionRewriteRuntimeSettings } from "./port";
 import type { SelectionRewriteInput } from "./prompt";
 import { createRewriteTargets } from "./target.obsidian";
 
@@ -16,7 +16,7 @@ export interface SelectionRewriteCommandController {
 
 export function registerSelectionRewriteCommand(
   plugin: SelectionRewriteCommandHost,
-  port: SelectionRewritePort,
+  generateRewrite: GenerateSelectionRewrite,
 ): SelectionRewriteCommandController {
   const targets = createRewriteTargets();
   plugin.registerEditorExtension(targets.extension);
@@ -68,7 +68,7 @@ export function registerSelectionRewriteCommand(
         runtimeSettings: plugin.settings,
         sendShortcut: () => plugin.settings.sendShortcut,
         input,
-        port,
+        generateRewrite,
         viewDocument,
         viewWindow,
       });

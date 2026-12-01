@@ -4,23 +4,25 @@ import * as fc from "fast-check";
 import { act } from "preact/test-utils";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { EphemeralStructuredTurnRunner } from "../../../src/app-server/services/ephemeral-structured-turn";
-import { createAppServerSelectionRewriteAdapter } from "../../../src/features/selection-rewrite/app-server-adapter";
+import { generateSelectionRewrite } from "../../../src/features/selection-rewrite/app-server-adapter";
 import { buildSelectionDiffLines } from "../../../src/features/selection-rewrite/diff";
 import {
   openSelectionRewritePopover,
   type SelectionRewritePopoverHandle,
   type SelectionRewritePopoverOptions,
 } from "../../../src/features/selection-rewrite/popover.dom";
-import { SelectionRewriteOutputError, type SelectionRewritePortRequest } from "../../../src/features/selection-rewrite/port";
+import {
+  type GenerateSelectionRewrite,
+  SelectionRewriteOutputError,
+  type SelectionRewritePortRequest,
+} from "../../../src/features/selection-rewrite/port";
 import { positionSelectionRewritePopover } from "../../../src/features/selection-rewrite/position.dom";
 import type { SelectionRewriteInput } from "../../../src/features/selection-rewrite/prompt";
 import { buildSelectionRewritePrompt } from "../../../src/features/selection-rewrite/prompt";
 import { deferred } from "../../support/async";
 import { changeInputValue, installObsidianDomShims, popoutWindow } from "../../support/dom";
 
-type SelectionRewriteTestRunOptions = SelectionRewritePortRequest & { runner: EphemeralStructuredTurnRunner };
-
-const selectionRewriteGenerate = vi.fn();
+const selectionRewriteGenerate = vi.fn<GenerateSelectionRewrite>();
 
 installObsidianDomShims();
 
@@ -262,8 +264,7 @@ describe("selection rewrite positioning", () => {
 
 describe("selection rewrite app-server port", () => {
   it("maps the rewrite request, progress, and structured output through the runner", async () => {
-    const activities: string[] = [];
-    const previews: string[] = [];
+    const onProgress = vi.fn<SelectionRewritePortRequest["onProgress"]>();
     const signal = new AbortController().signal;
     const runner = vi.fn<EphemeralStructuredTurnRunner>(async (options) => {
       options.onProgress?.({ type: "reasoning-activity" });
@@ -273,21 +274,21 @@ describe("selection rewrite app-server port", () => {
     });
 
     await expect(
-      runSelectionRewrite({
-        ...runOptions(runner),
+      generateSelectionRewrite(runner, {
+        ...runOptions(),
         signal,
         runtimeSettings: { rewriteSelectionModel: "gpt-5.4-mini", rewriteSelectionEffort: "minimal" },
-        onActivity: (activity) => activities.push(activity),
-        onPreview: (text) => previews.push(text),
+        onProgress,
       }),
-    ).resolves.toEqual({ replacementText: "final" });
+    ).resolves.toEqual("final");
 
-    expect(activities).toEqual(["reasoning", "writing", "writing"]);
-    expect(previews).toEqual(['{"replacementText":"stream', '{"replacementText":"streamed"}']);
+    expect(onProgress.mock.calls.flat()).toEqual([
+      { type: "reasoning" },
+      { type: "preview", text: '{"replacementText":"stream' },
+      { type: "preview", text: '{"replacementText":"streamed"}' },
+    ]);
     expect(runner).toHaveBeenCalledWith(
       expect.objectContaining({
-        codexPath: "/bin/codex",
-        cwd: "/vault",
         serviceName: "codex-panel-rewrite-selection",
         prompt: "Rewrite this.",
         outputSchema: {
@@ -303,12 +304,17 @@ describe("selection rewrite app-server port", () => {
     );
   });
 
+  it("accepts an empty replacement for deleting the selection", async () => {
+    const runner: EphemeralStructuredTurnRunner = async () => '{"replacementText":""}';
+    await expect(generateSelectionRewrite(runner, runOptions())).resolves.toEqual("");
+  });
+
   it.each(["invalid raw output", '{"replacementText":42}'])(
     "reports invalid structured output with the raw assistant text: %s",
     async (rawText) => {
       const runner = vi.fn<EphemeralStructuredTurnRunner>(async () => rawText);
 
-      await expect(runSelectionRewrite(runOptions(runner))).rejects.toMatchObject({ rawText });
+      await expect(generateSelectionRewrite(runner, runOptions())).rejects.toMatchObject({ rawText });
     },
   );
 });
@@ -316,7 +322,7 @@ describe("selection rewrite app-server port", () => {
 describe("selection rewrite popover", () => {
   it("renders header-like selection content as edits and applies the original replacement", async () => {
     const editor = editorFixture("---");
-    selectionRewriteGenerate.mockResolvedValue({ replacementText: "++ frontmatter\n" });
+    selectionRewriteGenerate.mockResolvedValue("++ frontmatter\n");
     openPopover(
       popoverOptions({
         editor: editor.editor,
@@ -344,9 +350,9 @@ describe("selection rewrite popover", () => {
 
   it("generates from the Enter shortcut, renders a preview diff, and applies from the action shortcut", async () => {
     const editor = editorFixture();
-    const rewrite = deferred<{ replacementText: string }>();
+    const rewrite = deferred<string>();
     selectionRewriteGenerate.mockImplementation((options: SelectionRewritePortRequest) => {
-      options.onPreview("Partial rewrite");
+      options.onProgress({ type: "preview", text: "Partial rewrite" });
       return rewrite.promise;
     });
     openPopover(popoverOptions({ editor: editor.editor }), "");
@@ -373,7 +379,7 @@ describe("selection rewrite popover", () => {
     expect(document.querySelector(".codex-panel-selection-rewrite__stream-preview")?.textContent).toBe("Partial rewrite");
     void act(() => generate.click());
     expect(selectionRewriteGenerate).toHaveBeenCalledOnce();
-    await act(async () => rewrite.resolve({ replacementText: "Rewritten sentence." }));
+    await act(async () => rewrite.resolve("Rewritten sentence."));
     expect(document.querySelector(".codex-panel-selection-rewrite__diff")?.textContent).toContain("Rewritten sentence.");
     const apply = expectPresent(document.querySelector<HTMLButtonElement>('button[aria-label="Apply"]'));
     expect(apply.disabled).toBe(false);
@@ -405,13 +411,13 @@ describe("selection rewrite popover", () => {
   });
 
   it.each(["resolve", "reject"])("aborts on Escape and ignores late progress and %s", async (outcome) => {
-    const rewrite = deferred<{ replacementText: string }>();
+    const rewrite = deferred<string>();
     let signal: AbortSignal | undefined;
     selectionRewriteGenerate.mockImplementation((options: SelectionRewritePortRequest) => {
       signal = options.signal;
       return rewrite.promise.finally(() => {
-        options.onActivity("reasoning");
-        options.onPreview("Late preview");
+        options.onProgress({ type: "reasoning" });
+        options.onProgress({ type: "preview", text: "Late preview" });
       });
     });
     openPopover(popoverOptions());
@@ -426,7 +432,7 @@ describe("selection rewrite popover", () => {
     expect(signal?.aborted).toBe(true);
     expect(document.querySelector(".codex-panel-selection-rewrite")).toBeNull();
 
-    if (outcome === "resolve") rewrite.resolve({ replacementText: "Late rewrite" });
+    if (outcome === "resolve") rewrite.resolve("Late rewrite");
     else rewrite.reject(new Error("Late failure"));
     await act(async () => {
       await flushPromises();
@@ -442,7 +448,7 @@ describe("selection rewrite popover", () => {
     { keyName: "letter", event: { key: "a" } },
   ])("does not regenerate the preview on $keyName", async ({ event }) => {
     const editor = editorFixture();
-    selectionRewriteGenerate.mockResolvedValue({ replacementText: "Replacement." });
+    selectionRewriteGenerate.mockResolvedValue("Replacement.");
     const popover = openPopover(popoverOptions({ editor: editor.editor }));
     try {
       await act(async () => {
@@ -466,8 +472,8 @@ describe("selection rewrite popover", () => {
   });
 
   it("uses mod-enter initially and plain Enter to regenerate a preview with a new instruction", async () => {
-    const second = deferred<{ replacementText: string }>();
-    selectionRewriteGenerate.mockResolvedValueOnce({ replacementText: "First rewrite." }).mockReturnValueOnce(second.promise);
+    const second = deferred<string>();
+    selectionRewriteGenerate.mockResolvedValueOnce("First rewrite.").mockReturnValueOnce(second.promise);
     const popover = openPopover(popoverOptions({ sendShortcut: () => "mod-enter" }));
     const instruction = expectPresent(document.querySelector<HTMLTextAreaElement>(".codex-panel-selection-rewrite__instruction"));
     await act(async () => {
@@ -488,11 +494,11 @@ describe("selection rewrite popover", () => {
     });
 
     void act(() => {
-      selectionRewriteGenerate.mock.calls[0]?.[0].onPreview("Stale progress");
+      selectionRewriteGenerate.mock.calls[0]?.[0].onProgress({ type: "preview", text: "Stale progress" });
     });
     expect(document.querySelector(".codex-panel-selection-rewrite__stream-preview")?.textContent).toBe("");
     await act(async () => {
-      second.resolve({ replacementText: "Second rewrite." });
+      second.resolve("Second rewrite.");
       await flushPromises();
     });
     expect(selectionRewriteGenerate).toHaveBeenCalledTimes(2);
@@ -505,10 +511,10 @@ describe("selection rewrite popover", () => {
     const editor = editorFixture();
     selectionRewriteGenerate
       .mockImplementationOnce(async (request) => {
-        request.onPreview("Unfinished replacement");
+        request.onProgress({ type: "preview", text: "Unfinished replacement" });
         throw new SelectionRewriteOutputError("Invalid rewrite response.", "raw invalid output");
       })
-      .mockResolvedValueOnce({ replacementText: "Recovered rewrite." });
+      .mockResolvedValueOnce("Recovered rewrite.");
     openPopover(popoverOptions({ editor: editor.editor }));
     await act(async () => {
       expectPresent(document.querySelector<HTMLButtonElement>('button[aria-label="Generate"]')).click();
@@ -590,7 +596,7 @@ describe("selection rewrite popover", () => {
   });
 
   it("records edited history items as new entries only when generated", async () => {
-    selectionRewriteGenerate.mockResolvedValue({ replacementText: "Rewritten." });
+    selectionRewriteGenerate.mockResolvedValue("Rewritten.");
 
     await generateInstructionHistoryItem("Rewrite as bullets.");
 
@@ -672,9 +678,7 @@ function popoverOptions(overrides: Partial<SelectionRewritePopoverOptions> = {})
     runtimeSettings: { rewriteSelectionModel: null, rewriteSelectionEffort: null },
     sendShortcut: () => "enter",
     input: rewriteInput(),
-    port: {
-      generate: (request) => selectionRewriteGenerate(request),
-    },
+    generateRewrite: selectionRewriteGenerate,
     viewDocument: document,
     viewWindow: window,
     ...overrides,
@@ -702,28 +706,17 @@ async function flushPromises(): Promise<void> {
   await Promise.resolve();
 }
 
-function runSelectionRewrite(options: SelectionRewriteTestRunOptions) {
-  const { runner, ...request } = options;
-  return createAppServerSelectionRewriteAdapter({
-    codexPath: "/bin/codex",
-    cwd: "/vault",
-    runner,
-  }).generate(request);
-}
-
-function runOptions(runner: EphemeralStructuredTurnRunner): SelectionRewriteTestRunOptions {
+function runOptions(): SelectionRewritePortRequest {
   return {
     prompt: "Rewrite this.",
     runtimeSettings: { rewriteSelectionModel: null, rewriteSelectionEffort: null },
-    onActivity: () => undefined,
-    onPreview: () => undefined,
+    onProgress: () => undefined,
     signal: new AbortController().signal,
-    runner,
   };
 }
 
 async function instructionHistoryPopover() {
-  selectionRewriteGenerate.mockResolvedValue({ replacementText: "Rewritten." });
+  selectionRewriteGenerate.mockResolvedValue("Rewritten.");
 
   await generateInstructionHistoryItem("History item one.");
   await generateInstructionHistoryItem("History item two.");
