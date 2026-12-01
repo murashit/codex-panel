@@ -34,7 +34,6 @@ import {
   selectChatPanelToolbar,
 } from "../../../../../src/features/chat/host/toolbar/view-projection";
 import { GoalPanel } from "../../../../../src/features/chat/ui/goal/goal";
-import { textNode } from "../../../../../src/features/chat/ui/thread-stream/text.dom";
 import { Toolbar, type ToolbarActions } from "../../../../../src/features/chat/ui/toolbar/toolbar";
 import { renderUiRoot, unmountUiRoot } from "../../../../../src/shared/ui/preact-root.dom";
 import { changeInputValue, installObsidianDomShims } from "../../../../support/dom";
@@ -42,7 +41,7 @@ import { modelMetadataFixture } from "../../../../support/model-metadata";
 import { panelThreadFixture } from "../../../../support/panel-thread";
 import { runtimeConfigFromAppServerFixture } from "../../../../support/runtime-config";
 import { threadGoalFixture } from "../../../../support/thread-goal";
-import { assistantDialogueFixture, planDialogueFixture, userDialogueFixture } from "../../support/dialogue";
+import { assistantDialogueFixture, userDialogueFixture } from "../../support/dialogue";
 import { chatComposerSharedValuesFixture, chatToolbarSharedValuesFixture } from "../../support/shared-display-values";
 import { sessionFixture, transitionSession, withSessionPatch } from "../../support/state";
 import { withStableItems } from "../../support/thread-stream";
@@ -83,20 +82,6 @@ describe("chat panel projection integration", () => {
     expect(projectHistoryDuringTurn(stableItems, "previous", true, dependencies.vaultPath, base.threadStream.turnDiffs)).toBeUndefined();
   });
 
-  it("routes the rendered Implement plan action through the host projection", () => {
-    let state = sessionFixture({ activeThread: { id: "thread-plan" } });
-    state = withSessionPatch(state, { runtime: { pending: { collaborationMode: setCollaborationModeIntent("plan") } } });
-    state = withStableItems(state, [planDialogueFixture("plan-item", "# Plan", { turnId: "plan-turn" })]);
-    const dependencies = threadStreamDependenciesFixture();
-    const projection = projectThreadStream(state, dependencies);
-    const block = projection.blocks.find((item) => item.kind === "text");
-    if (block?.kind !== "text") throw new Error("Expected a rendered plan");
-    const parent = document.createElement("div");
-    renderUiRoot(parent, textNode(block.view, projection.context));
-    clickLabeledButton(parent, "Implement plan");
-    expect(dependencies.actions.implementPlan).toHaveBeenCalledExactlyOnceWith("plan-item");
-    unmountUiRoot(parent);
-  });
   it("keeps the optimistic prompt visible before acknowledgement and through turn completion", () => {
     const { store, prompt, blocks } = optimisticThreadStream();
 

@@ -180,16 +180,6 @@ describe("Toolbar decisions", () => {
     expect(parent.querySelector(".codex-panel__status-diagnostics-row--error")).toBeNull();
   });
 
-  it("requests debug detail copying from the status menu", () => {
-    const parent = document.createElement("div");
-    const actions = toolbarActionsFixture();
-
-    mountToolbar(parent, toolbarModel({ openPanel: "status" }), actions);
-
-    toolbarItem(parent, "Copy debug details").click();
-    expect(actions.status.copyDebugDetails).toHaveBeenCalledOnce();
-  });
-
   it("adapts thread row controls and the inline editor to toolbar actions", () => {
     const parent = document.createElement("div");
     const actions = toolbarActionsFixture();

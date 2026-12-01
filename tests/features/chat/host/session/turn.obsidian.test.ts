@@ -1,254 +1,162 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
-import { createMetadataResourceDiagnostics } from "../../../../../src/domain/runtime/diagnostics";
-import type { ToolInventorySnapshot } from "../../../../../src/domain/runtime/tool-inventory";
-import type { Thread } from "../../../../../src/domain/threads/model";
-import { createChatSessionActor } from "../../../../../src/features/chat/application/state/actor";
-import type { ThreadStreamItem } from "../../../../../src/features/chat/domain/thread-stream/items";
-import { createChatPanelRuntimeNotices } from "../../../../../src/features/chat/host/runtime/notices";
-import { createSessionTurn } from "../../../../../src/features/chat/host/session/turn";
-import { deferred } from "../../../../support/async";
-import { panelThreadFixture } from "../../../../support/panel-thread";
-import { resumedThreadFixture } from "../../support/activation-event";
-import { contextProvider, createInput } from "../../support/composer-input-fixture";
+// @vitest-environment jsdom
+
+import { FileView } from "obsidian";
+import { describe, expect, it, vi } from "vitest";
+import { notices } from "../../../../mocks/obsidian";
+import { appServerCompletedTurnFixture } from "../../../../support/app-server-records";
+import { deferred, waitForAsyncWork } from "../../../../support/async";
+import { changeInputValue } from "../../../../support/dom";
+import { markdownFileFixture } from "../../../../support/vault-file";
 import { planDialogueFixture } from "../../support/dialogue";
+import { sessionFixture } from "../../support/state";
+import {
+  chatHost,
+  composerElement,
+  connectedClient,
+  connectionMockState,
+  expectRequestTimes,
+  openedChatView,
+  type RequestHandlers,
+  requiredButton,
+  resumedThread,
+  setupViewConnectionHarness,
+  submitComposerByEnter,
+  threadFixture,
+} from "../view-connection-harness";
 
-afterEach(() => vi.restoreAllMocks());
+describe("chat submissions", () => {
+  setupViewConnectionHarness();
 
-describe("createSessionTurn", () => {
-  it("sends only plan text and prevents a direct send from overtaking it while connecting", async () => {
-    const sessionActor = createChatSessionActor();
-    resumeThread(sessionActor, [planDialogueFixture("plan", "Plan")]);
-    const connection = deferred<boolean>();
-    const ensureConnected = vi
-      .fn()
-      .mockResolvedValueOnce(true)
-      .mockImplementation(() => connection.promise);
-    const fixture = sessionTurnFixture({ sessionActor, ensureConnected });
-    const plan = fixture.turn.submissionCommands.planImplementation.implement("plan");
-    await vi.waitFor(() => expect(ensureConnected).toHaveBeenCalledTimes(2));
-    fixture.composer.setDraft("Another send");
-    await fixture.submit();
-    expect(fixture.composer.draft).toBe("Another send");
-    connection.resolve(true);
-    await plan;
-    expect(fixture.startTurn).toHaveBeenCalledExactlyOnceWith({
-      threadId: "thread",
-      input: [{ type: "text", text: "Please implement this plan." }],
-      clientUserMessageId: expect.any(String),
+  async function implementPlanWithConcurrentDraft(start: RequestHandlers[string]) {
+    const settings = deferred<unknown>();
+    const turn = appServerCompletedTurnFixture([{ type: "plan", id: "plan", text: "A plan" }]);
+    const client = connectedClient({
+      "thread/resume": vi.fn().mockResolvedValue({
+        ...resumedThread("thread-1"),
+        model: "gpt-test",
+        collaborationMode: { mode: "plan", settings: { model: "gpt-test", reasoning_effort: null, developer_instructions: null } },
+        initialTurnsPage: { data: [turn], nextCursor: null, backwardsCursor: null },
+      }),
+      "thread/settings/update": vi.fn(() => settings.promise),
+      "turn/start": start,
     });
-  });
+    const view = await openedChatView(client, { host: chatHost({ settings: { referenceActiveNoteOnSend: true } }) });
+    const note = markdownFileFixture("Alpha.md");
+    const noteView = Object.assign(Object.create(FileView.prototype) as FileView, { file: note });
+    vi.mocked(view.app.workspace.getActiveFile).mockReturnValue(note);
+    vi.mocked(view.app.vault.getAbstractFileByPath).mockImplementation((path) => (path === note.path ? note : null));
+    view.app.workspace.iterateAllLeaves = (visit) => {
+      visit(Object.assign(Object.create(view.leaf) as typeof view.leaf, { view: noteView }));
+    };
+    await view.surface.activateThread("thread-1", { focus: false });
+    view.surface.setComposerText("Another message");
+    requiredButton(view.containerEl, '[aria-label="Implement plan"]').click();
+    await waitForAsyncWork(() => expectRequestTimes(client, "thread/settings/update", 1));
 
-  it.each(["connection", "turn"])("preserves the editable draft when implementing a plan fails at %s", async (failure) => {
-    const sessionActor = createChatSessionActor();
-    resumeThread(sessionActor, [planDialogueFixture("plan", "Plan")]);
-    const fixture = sessionTurnFixture({
-      sessionActor,
-      draft: "existing draft",
-      ...(failure === "connection" ? { ensureConnected: vi.fn().mockResolvedValue(false) } : {}),
-    });
-    fixture.startTurn.mockRejectedValueOnce(new Error("turn failed"));
-    await fixture.turn.submissionCommands.planImplementation.implement("plan");
-    expect(fixture.composer.draft).toBe("existing draft");
-    expect(fixture.composer.isSubmissionPreparing()).toBe(false);
-    expect(fixture.status.addSystemMessage.mock.calls).toEqual(failure === "turn" ? [["turn failed"]] : []);
-    expect(fixture.startTurn).toHaveBeenCalledTimes(failure === "turn" ? 1 : 0);
-  });
-
-  it("lets the query owner settle cached tool inventory before rendering /tools", async () => {
-    const inventory = deferred<ToolInventorySnapshot>();
-    const ensureToolInventory = vi.fn(() => inventory.promise);
-    const fixture = sessionTurnFixture({ toolInventory: toolInventory(), ensureToolInventory });
-
-    const submission = fixture.submit();
-    await vi.waitFor(() => expect(ensureToolInventory).toHaveBeenCalledOnce());
-    expect(fixture.runtimeProjection.toolInventoryDetails).not.toHaveBeenCalled();
-    expect(fixture.status.addStructuredSystemMessage).not.toHaveBeenCalled();
-
-    inventory.resolve({
-      ...toolInventory(),
-      mcpServers: [
-        {
-          name: "codex_apps",
-          environmentId: null,
-          authStatus: "oAuth",
-          toolCount: 2,
-          toolDiscoveryFailed: false,
-          connectionStatus: "connected",
-          codexAppIds: ["github", "gmail"],
+    await submitComposerByEnter(view);
+    expect(start).not.toHaveBeenCalled();
+    expect(composerElement(view).value).toBe("Another message");
+    settings.resolve({});
+    connectionMockState().onNotification?.({
+      method: "thread/settings/updated",
+      params: {
+        threadId: "thread-1",
+        threadSettings: {
+          disabledPluginIds: [],
+          environments: null,
+          cwd: "/vault",
+          approvalsReviewer: "user",
+          sandboxPolicy: { type: "readOnly", networkAccess: false },
+          model: "gpt-test",
+          modelProvider: "openai",
+          serviceTier: null,
+          approvalPolicy: "on-request",
+          effort: null,
+          summary: null,
+          collaborationMode: { mode: "default", settings: { model: "gpt-test", reasoning_effort: null, developer_instructions: null } },
+          activePermissionProfile: null,
+          multiAgentMode: "explicitRequestOnly",
+          personality: null,
         },
-      ],
+      },
     });
-    await submission;
+    await vi.waitFor(() => expect(start).toHaveBeenCalledOnce());
+    expect(start.mock.calls[0]?.[0]).toMatchObject({
+      threadId: "thread-1",
+      input: [{ type: "text", text: "Please implement this plan." }],
+    });
+    expect(start.mock.calls[0]?.[0]).not.toHaveProperty("additionalContext");
+    return view;
+  }
 
-    expect(fixture.ensureToolInventory).toHaveBeenCalledOnce();
-    expect(fixture.runtimeProjection.toolInventoryDetails).toHaveBeenCalledOnce();
-    expect(fixture.status.addStructuredSystemMessage).toHaveBeenCalledWith(
-      "Codex capabilities",
-      expect.arrayContaining([{ title: "Tool providers", auditFacts: [{ key: "codex_apps", value: "github, gmail" }] }]),
-    );
+  it("sends the displayed plan without the competing draft or active note", async () => {
+    const start = vi.fn().mockResolvedValue({ turn: { id: "next-turn" } });
+    const view = await implementPlanWithConcurrentDraft(start);
+    await waitForAsyncWork(() => expect(view.surface.openPanelSnapshot().turnBusy).toBe(true));
+    expect(composerElement(view).value).toBe("Another message");
   });
 
-  it("routes reference preparation failures through the session turn", async () => {
-    const sessionActor = createChatSessionActor();
-    const thread = panelThreadFixture({ id: "thread-1", preview: "Other", name: "Other" });
-    const referThread = vi.fn().mockRejectedValue(new Error("history unavailable"));
-    const fixture = sessionTurnFixture({
-      sessionActor,
-      draft: "/refer Other summarize",
-      referThread,
-      threads: [thread],
+  it("can submit the draft with its active note after the plan turn fails", async () => {
+    const start = vi
+      .fn()
+      .mockRejectedValueOnce(new Error("turn rejected"))
+      .mockResolvedValue({ turn: { id: "retry" } });
+    const view = await implementPlanWithConcurrentDraft(start);
+    await vi.waitFor(() => expect(view.containerEl.textContent).toContain("turn rejected"));
+    await submitComposerByEnter(view);
+    await waitForAsyncWork(() => expect(start).toHaveBeenCalledTimes(2));
+    expect(start.mock.calls[1]?.[0]).toMatchObject({ input: [{ type: "text", text: "Another message" }] });
+    expect(JSON.stringify(start.mock.calls[1]?.[0]?.additionalContext)).toContain("Alpha.md");
+  });
+
+  it("keeps a fork's plan and edited draft available when reconnecting fails", async () => {
+    const client = connectedClient();
+    const view = await openedChatView(client);
+    await view.surface.connect();
+    await view.surface.applyForkDraft({
+      draft: { kind: "persistent", sourceThreadId: "source", boundary: { kind: "through-turn", turnId: "turn" } },
+      runtime: sessionFixture({ runtime: { active: { collaborationMode: "plan" } } }).context.runtime,
+      display: { items: [planDialogueFixture("p1", "Forked plan", { turnId: "turn" })], turnDiffs: new Map() },
     });
+    view.surface.setComposerText("My draft");
+    connectionMockState().onExit?.();
+    connectionMockState().client = null;
 
-    await fixture.submit();
+    const implement = () => requiredButton(view.containerEl, '[aria-label="Implement plan"]');
+    implement().click();
+    await vi.waitFor(() => expect(notices).toContain("Codex app-server connection failed."));
+    expect(composerElement(view).value).toBe("My draft");
+    expect(composerElement(view).readOnly).toBe(false);
+    changeInputValue(composerElement(view), "Revised draft");
+    expect(implement().disabled).toBe(false);
+    expectRequestTimes(client, "thread/fork", 0);
+    expectRequestTimes(client, "thread/settings/update", 0);
+    expectRequestTimes(client, "turn/start", 0);
 
-    expect(referThread).toHaveBeenCalledWith(thread, "summarize", expect.anything());
-    expect(fixture.status.addSystemMessage).toHaveBeenCalledExactlyOnceWith("history unavailable");
+    connectionMockState().client = client;
+    implement().click();
+    await vi.waitFor(() => expectRequestTimes(client, "turn/start", 1));
+    expect(client.request).toHaveBeenCalledWith(
+      "turn/start",
+      expect.objectContaining({
+        threadId: "thread-forked",
+        input: [expect.objectContaining({ text: "Please implement this plan." })],
+      }),
+    );
+    expect(composerElement(view).value).toBe("Revised draft");
+  });
+
+  it("shows a referenced thread's history error without starting a turn", async () => {
+    const client = connectedClient({
+      "thread/list": vi.fn().mockResolvedValue({ data: [{ ...threadFixture("thread-2"), name: "Other" }], nextCursor: null }),
+      "thread/turns/list": vi.fn().mockRejectedValue(new Error("history unavailable")),
+    });
+    const view = await openedChatView(client);
+    await view.surface.connect();
+    view.surface.setComposerText("/refer Other summarize");
+    await submitComposerByEnter(view);
+    await vi.waitFor(() => expect(view.containerEl.textContent).toContain("history unavailable"));
+    expect(client.request).toHaveBeenCalledWith("thread/turns/list", expect.objectContaining({ threadId: "thread-2" }));
+    expectRequestTimes(client, "turn/start", 0);
   });
 });
-
-function sessionTurnFixture(
-  options: {
-    sessionActor?: ReturnType<typeof createChatSessionActor>;
-    draft?: string;
-    ensureConnected?: ReturnType<typeof vi.fn>;
-    referThread?: ReturnType<typeof vi.fn>;
-    threads?: readonly import("../../../../../src/domain/threads/model").Thread[];
-    toolInventory?: ToolInventorySnapshot | null;
-    ensureToolInventory?: () => Promise<ToolInventorySnapshot>;
-  } = {},
-) {
-  const sessionActor = options.sessionActor ?? createChatSessionActor();
-  const draft = options.draft ?? "/tools";
-  const referThread = options.referThread ?? vi.fn();
-  const status = {
-    set: vi.fn(),
-    addSystemMessage: vi.fn(),
-    addStructuredSystemMessage: vi.fn(),
-  };
-  const ensureToolInventory = options.ensureToolInventory ?? vi.fn().mockResolvedValue(toolInventory());
-  let inventorySnapshot = options.toolInventory ?? null;
-  const startTurn = vi.fn().mockResolvedValue({ kind: "completed", value: { turnId: "turn" } });
-  const sharedResources = {
-    runtimeConfigSnapshot: () => null,
-    rateLimitsSnapshot: () => undefined,
-    modelsSnapshot: () => null,
-    skillsSnapshot: () => [],
-    permissionProfilesSnapshot: () => [],
-    metadataDiagnosticsSnapshot: createMetadataResourceDiagnostics,
-    activeThreadsSnapshot: () => options.threads ?? null,
-    subscribe: () => () => {},
-    toolInventorySnapshot: () => inventorySnapshot,
-    ensureToolInventory: async () => {
-      inventorySnapshot = await ensureToolInventory();
-      return inventorySnapshot;
-    },
-  };
-  const runtimeProjection = createChatPanelRuntimeNotices({
-    state: () => sessionActor.getSnapshot(),
-    connected: () => true,
-    appServerContext: { vaultPath: "/vault", codexPath: "codex" },
-    sharedResources,
-  });
-  vi.spyOn(runtimeProjection, "toolInventoryDetails");
-  const { input: composer } = createInput({
-    sessionActor,
-    sharedResources,
-    contextReferenceProvider: contextProvider(() => ({
-      activeNote: { name: "Alpha", path: "notes/Alpha.md", linktext: "Alpha" },
-      selection: null,
-    })),
-    referenceActiveNoteOnSend: () => true,
-  });
-  composer.setDraft(draft);
-  const turn = createSessionTurn(
-    {
-      environment: {
-        plugin: {
-          appServerQueries: {
-            runtimeConfigSnapshot: () => null,
-            rateLimitsSnapshot: () => undefined,
-            modelsSnapshot: () => null,
-          },
-          threadCatalog: {
-            activeThreadsSnapshot: () => options.threads ?? null,
-          },
-        },
-      },
-      sessionActor,
-      threadStreamScrollBinding: {
-        showLatest: vi.fn(),
-      },
-    } as never,
-    {
-      localItemIds: { next: vi.fn(() => "local-id") },
-      appServer: {
-        connectionAvailable: vi.fn(() => true),
-        threadReferences: vi.fn(() => referThread),
-        turn: { startTurn },
-      },
-      ensureConnected: options.ensureConnected ?? vi.fn().mockResolvedValue(true),
-      status,
-      pendingRequests: {},
-      threadLifecycle: {
-        ensureRestoredThreadLoaded: vi.fn().mockResolvedValue(true),
-      },
-      threadCommands: {},
-      navigation: {
-        startNewThread: vi.fn(),
-        selectThread: vi.fn(),
-      },
-      composerInput: composer,
-      composerController: { hasFocus: () => false, focusComposer: () => {} },
-      resolveFileReference: () => ({ name: "unexpected", path: "notes/Alpha.md" }),
-      runtimeSettings: {
-        applyPendingThreadSettings: vi.fn().mockResolvedValue(true),
-        toggleCollaborationMode: vi.fn().mockResolvedValue(undefined),
-        requestDefaultCollaborationModeForNextTurn: () =>
-          sessionActor.send({
-            type: "runtime.pending-intent-patched",
-            patch: { collaborationMode: { kind: "set", value: "default" } },
-          }),
-      },
-      startThread: vi.fn(),
-      goals: {},
-      reconnect: vi.fn(),
-      runtimeProjection,
-      sharedResources,
-    } as never,
-  );
-  return {
-    turn,
-    composer,
-    startTurn,
-    submit: () => turn.submissionCommands.composerSubmit.submit(),
-    ensureToolInventory,
-    runtimeProjection,
-    status,
-  };
-}
-
-function toolInventory(): ToolInventorySnapshot {
-  return {
-    plugins: [],
-    pluginsError: null,
-    mcpServers: [],
-    mcpDiagnostics: [],
-    mcpError: null,
-  };
-}
-
-function thread(id: string): Thread {
-  return panelThreadFixture({
-    id,
-    createdAt: 0,
-    updatedAt: 0,
-  });
-}
-
-function resumeThread(sessionActor: ReturnType<typeof createChatSessionActor>, items: readonly ThreadStreamItem[]): void {
-  sessionActor.send(resumedThreadFixture(thread("thread"), { items }));
-  sessionActor.send({
-    type: "runtime.pending-intent-patched",
-    patch: { collaborationMode: { kind: "set", value: "plan" } },
-  });
-}

@@ -2,8 +2,6 @@
 
 import { describe, expect, it, vi } from "vitest";
 import type { ServerNotification } from "../../../../src/app-server/connection/rpc-messages";
-import { AppServerQueryScope } from "../../../../src/app-server/query/query-scope";
-import { AppServerToolInventoryQueries } from "../../../../src/app-server/query/tool-inventory-queries";
 import { sideChatDraft } from "../../../../src/features/chat/application/threads/fork-draft";
 import type { ThreadGoal } from "../../../../src/generated/app-server/v2/ThreadGoal";
 import { notices } from "../../../mocks/obsidian";
@@ -563,15 +561,8 @@ describe("CodexChatView connection lifecycle", () => {
       "mcpServerStatus/list": mcpServers,
     });
     connectionMockState().client = client;
-    const toolInventoryQueries = new AppServerToolInventoryQueries(
-      new AppServerQueryScope(
-        { codexPath: "codex", vaultPath: "/vault" },
-        {
-          withClient: async (operation) => operation(client as never),
-        },
-      ),
-    );
-    const view = await chatView({ host: chatHost({ toolInventoryQueries }) });
+    const host = chatHost();
+    const view = await chatView({ host });
     await view.onOpen();
     await view.surface.activateThread("thread-a", { focus: false });
     requiredButton(view.containerEl, '[aria-label="Show status"]').click();
@@ -586,7 +577,7 @@ describe("CodexChatView connection lifecycle", () => {
     await waitForAsyncWork(() => expect(view.containerEl.textContent).toContain("thread-b-server"));
 
     threadA.resolve({ data: [mcpStatus("thread-a-server")], nextCursor: null });
-    await Promise.resolve();
+    await host.toolInventoryQueries.ensure("thread-a");
     expect(view.containerEl.textContent).not.toContain("thread-a-server");
   });
 

@@ -1,172 +1,142 @@
 // @vitest-environment jsdom
 
+import { act } from "preact/test-utils";
 import { describe, expect, it, vi } from "vitest";
-import { createMetadataResourceDiagnostics } from "../../../../../src/domain/runtime/diagnostics";
-import { createChatSessionActor } from "../../../../../src/features/chat/application/state/actor";
-import type { ThreadCommands } from "../../../../../src/features/chat/application/threads/thread-commands";
-import { createToolbarPanelActions, createToolbarUiActions } from "../../../../../src/features/chat/host/toolbar/actions";
+import { waitForAsyncWork } from "../../../../support/async";
+import {
+  chatHost,
+  connectedClient,
+  openedChatView,
+  requiredButton,
+  setupViewConnectionHarness,
+  threadFixture,
+} from "../view-connection-harness";
 
-describe("createToolbarPanelActions", () => {
-  it.each([
-    { method: "toggleChatActions", panel: "chat-actions" },
-    { method: "toggleStatus", panel: "status-panel" },
-  ] as const)("closes $panel when the same toolbar action is repeated", ({ method, panel }) => {
-    const { sessionActor, actions } = toolbarPanelActionsFixture();
-    actions[method]();
-    expect(sessionActor.getSnapshot().context.ui.toolbarPanel).toBe(panel);
-    actions[method]();
-    expect(sessionActor.getSnapshot().context.ui.toolbarPanel).toBeNull();
+describe("chat toolbar", () => {
+  setupViewConnectionHarness();
+
+  it.each(["chat actions", "status"])("opens and closes %s from its toolbar button", async (menu) => {
+    const { containerEl } = await openedChatView(connectedClient());
+    const toggle = (verb: string) => requiredButton(containerEl, `[aria-label="${verb} ${menu}"]`);
+    toggle("Show").click();
+    await waitForAsyncWork(() => expect(containerEl.querySelector("[data-codex-panel-toolbar-panel]")).not.toBeNull());
+    toggle("Hide").click();
+    await waitForAsyncWork(() => expect(containerEl.querySelector("[data-codex-panel-toolbar-panel]")).toBeNull());
   });
 
-  it("tracks archive confirmation and delegates archive actions", async () => {
-    const sessionActor = createChatSessionActor();
-    const archiveThread = vi.fn().mockResolvedValue(undefined);
-    const actions = createToolbarPanelActions({
-      sessionActor,
-      threadCommands: { archiveThread } as unknown as ThreadCommands,
+  it("dismisses archive confirmation inside history and closes history on a pointer in another panel", async () => {
+    const client = connectedClient({
+      "thread/list": vi.fn().mockResolvedValue({ data: [threadFixture("listed")], nextCursor: null }),
     });
+    const { containerEl, surface } = await openedChatView(client);
+    const secondPanel = await openedChatView(client);
+    await surface.connect();
+    requiredButton(containerEl, '[aria-label="Show thread list"]').click();
+    const archive = () => requiredButton(containerEl, '[aria-label="Archive thread"]');
+    await vi.waitFor(() => expect(archive().disabled).toBe(false));
+    archive().click();
+    const confirm = () => requiredButton(containerEl, '[aria-label="Archive thread without saving"]');
+    await waitForAsyncWork(() => expect(confirm().disabled).toBe(false));
+    await pointerDown(confirm());
+    expect(confirm().isConnected).toBe(true);
 
-    actions.startArchive("thread");
-    expect(sessionActor.getSnapshot().context.ui.archiveConfirmThreadId).toBe("thread");
+    requiredButton(containerEl, '[aria-label="Hide thread list"]').dispatchEvent(new Event("pointerdown", { bubbles: true }));
+    await waitForAsyncWork(() => expect(containerEl.querySelector(".codex-panel__archive-confirm")).toBeNull());
+    expect(archive().isConnected).toBe(true);
 
-    await actions.archiveThread("thread", true);
-
-    expect(archiveThread).toHaveBeenCalledWith("thread", true);
-    expect(sessionActor.getSnapshot().context.ui.archiveConfirmThreadId).toBeNull();
+    await pointerDown(requiredButton(secondPanel.containerEl, '[aria-label="Show thread list"]'));
+    expect(containerEl.querySelector("[data-codex-panel-toolbar-panel]")).toBeNull();
   });
 
-  it("closes mutually exclusive toolbar panels on outside pointers", () => {
-    const { sessionActor, actions } = toolbarPanelActionsFixture();
-    actions.toggleHistory();
-    expect(sessionActor.getSnapshot().context.ui.toolbarPanel).toBe("history");
-
-    actions.closeOnOutsidePointer({
-      hit: { insideToolbarPanel: false, insideArchiveConfirm: false },
-      renameEditing: false,
-    });
-
-    expect(sessionActor.getSnapshot().context.ui.toolbarPanel).toBeNull();
+  it("keeps history open during inline rename when the pointer leaves the toolbar", async () => {
+    const { containerEl, surface } = await openedChatView(
+      connectedClient({
+        "thread/list": vi.fn().mockResolvedValue({ data: [threadFixture("listed")], nextCursor: null }),
+      }),
+    );
+    await surface.connect();
+    requiredButton(containerEl, '[aria-label="Show thread list"]').click();
+    const rename = () => requiredButton(containerEl, '[aria-label="Rename thread"]');
+    await vi.waitFor(() => expect(rename().disabled).toBe(false));
+    rename().click();
+    const editor = () => containerEl.querySelector(".codex-panel__thread-rename-input");
+    await waitForAsyncWork(() => expect(editor()).not.toBeNull());
+    await pointerDown(document.body);
+    expect(editor()).not.toBeNull();
   });
 
-  it("keeps the panel open during rename while clearing archive confirmation on an outside pointer", () => {
-    const { sessionActor, actions } = toolbarPanelActionsFixture();
-    actions.toggleHistory();
-    actions.startArchive("thread");
+  it("keeps header archive confirmation on its buttons, including while history is open", async () => {
+    const view = await openedChatView(
+      connectedClient({
+        "thread/list": vi.fn().mockResolvedValue({ data: [threadFixture("thread-1")], nextCursor: null }),
+      }),
+    );
+    await view.surface.activateThread("thread-1", { focus: false });
+    await vi.waitFor(() => expect(view.containerEl.querySelector('[aria-label="Archive thread"]')).not.toBeNull());
+    const header = view.containerEl.querySelector(".codex-panel__conversation-header");
+    if (!header) throw new Error("Missing conversation header");
+    for (const showHistory of [false, true]) {
+      if (showHistory) requiredButton(view.containerEl, '[aria-label="Show thread list"]').click();
+      requiredButton(header, '[aria-label="Archive thread"]').click();
+      const confirm = () => requiredButton(header, '[aria-label="Archive thread without saving"]');
+      await waitForAsyncWork(() => expect(confirm().disabled).toBe(false));
+      await pointerDown(confirm());
+      expect(confirm().isConnected).toBe(true);
+      expect(!!view.containerEl.querySelector('[aria-label="Hide thread list"]')).toBe(showHistory);
 
-    actions.closeOnOutsidePointer({
-      hit: { insideToolbarPanel: false, insideArchiveConfirm: false },
-      renameEditing: true,
-    });
-
-    expect(sessionActor.getSnapshot().context.ui.toolbarPanel).toBe("history");
-    expect(sessionActor.getSnapshot().context.ui.archiveConfirmThreadId).toBeNull();
-  });
-
-  it("keeps archive confirmation only for pointers inside its confirmation row", () => {
-    const { sessionActor, actions } = toolbarPanelActionsFixture();
-    actions.toggleHistory();
-    actions.startArchive("thread");
-
-    actions.closeOnOutsidePointer({
-      hit: { insideToolbarPanel: true, insideArchiveConfirm: true },
-      renameEditing: false,
-    });
-
-    expect(sessionActor.getSnapshot().context.ui.toolbarPanel).toBe("history");
-    expect(sessionActor.getSnapshot().context.ui.archiveConfirmThreadId).toBe("thread");
-
-    actions.closeOnOutsidePointer({
-      hit: { insideToolbarPanel: true, insideArchiveConfirm: false },
-      renameEditing: false,
-    });
-
-    expect(sessionActor.getSnapshot().context.ui.toolbarPanel).toBe("history");
-    expect(sessionActor.getSnapshot().context.ui.archiveConfirmThreadId).toBeNull();
-  });
-
-  it("keeps header archive confirmation on its buttons and dismisses it outside even without a panel", () => {
-    const { sessionActor, actions } = toolbarPanelActionsFixture();
-    actions.startArchive("thread");
-    actions.closeOnOutsidePointer({ hit: { insideToolbarPanel: false, insideArchiveConfirm: true }, renameEditing: false });
-    expect(sessionActor.getSnapshot().context.ui.archiveConfirmThreadId).toBe("thread");
-    actions.closeOnOutsidePointer({ hit: { insideToolbarPanel: false, insideArchiveConfirm: false }, renameEditing: false });
-    expect(sessionActor.getSnapshot().context.ui.archiveConfirmThreadId).toBeNull();
-    actions.toggleHistory();
-    actions.startArchive("thread");
-    actions.closeOnOutsidePointer({ hit: { insideToolbarPanel: false, insideArchiveConfirm: true }, renameEditing: false });
-    expect(sessionActor.getSnapshot().context.ui.archiveConfirmThreadId).toBe("thread");
-  });
-
-  it("copies debug details from the latest state at invocation time", () => {
-    const sessionActor = createChatSessionActor();
-    const actions = createToolbarUiActions({
-      runPanelAction: (action) => void action(),
-      connectionCoordinator: {} as never,
-      reconnectCommand: vi.fn(),
-      threadCommands: {} as never,
-      goals: {} as never,
-      toolbarPanel: {} as never,
-      rename: {} as never,
-      navigation: {} as never,
-      loadMoreThreads: async () => undefined,
-      openSideChat: vi.fn(),
-      debugDetails: {
-        sessionActor,
-        connected: () => true,
-        appServerContext: { vaultPath: "/vault", codexPath: "codex" },
-        runtimeConfig: () => null,
-        rateLimit: () => null,
-        availableModels: () => [],
-        metadataDiagnostics: () => createMetadataResourceDiagnostics(),
-        toolInventory: () => ({
-          plugins: null,
-          pluginsError: null,
-          mcpServers: null,
-          mcpError: null,
-          mcpDiagnostics: [
-            { name: "notes", environmentId: "work", connectionStatus: "failed", message: "offline", authenticationIssue: null },
-          ],
-        }),
-      },
-    });
-    sessionActor.send({
-      type: "runtime.pending-intent-patched",
-      patch: { model: { kind: "set", value: "gpt-live" } },
-    });
-
-    const writeText = vi.fn().mockResolvedValue(undefined);
-    const clipboardDescriptor = Object.getOwnPropertyDescriptor(navigator, "clipboard");
-    Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText } });
-    try {
-      actions.status.copyDebugDetails();
-    } finally {
-      if (clipboardDescriptor) Object.defineProperty(navigator, "clipboard", clipboardDescriptor);
-      else Reflect.deleteProperty(navigator, "clipboard");
+      document.body.dispatchEvent(new Event("pointerdown", { bubbles: true }));
+      await waitForAsyncWork(() => expect(header.querySelector('[aria-label="Archive thread without saving"]')).toBeNull());
     }
+  });
 
-    const debugContent = writeText.mock.calls.at(-1)?.[0];
-    if (typeof debugContent !== "string") throw new Error("Expected copied debug details.");
-    expect(JSON.parse(debugContent)).toMatchObject({
-      vaultPath: "/vault",
-      configuredCommand: "codex",
-      connection: {
-        connected: true,
-        serverDiagnostics: {
-          mcpServers: [
-            { name: "notes", environmentId: "work", connectionStatus: "failed", authStatus: null, toolCount: null, message: "offline" },
-          ],
-        },
-      },
-      runtime: { pending: { model: { kind: "set", value: "gpt-live" } } },
+  it("copies the current thread and latest server diagnostics from the open status menu", async () => {
+    const host = chatHost();
+    const view = await openedChatView(connectedClient(), { host });
+    await view.surface.activateThread("thread-1", { focus: false });
+    requiredButton(view.containerEl, '[aria-label="Show status"]').click();
+    const copy = await vi.waitFor(() => {
+      const item = [...view.containerEl.querySelectorAll<HTMLElement>(".codex-panel__status-panel-item")].find(
+        (element) => element.textContent === "Copy debug details",
+      );
+      if (!item) throw new Error("Missing Copy debug details");
+      return item;
     });
+    await host.toolInventoryQueries.ensure("thread-1");
+    host.toolInventoryQueries.handleMcpStartupStatusUpdated({
+      name: "notes",
+      threadId: "thread-1",
+      environmentId: "work",
+      status: "failed",
+      error: "offline",
+      failureReason: null,
+    });
+    const writeText = vi.fn<(value: string) => Promise<void>>().mockResolvedValue(undefined);
+    vi.stubGlobal("navigator", Object.create(navigator, { clipboard: { value: { writeText } } }));
+    try {
+      copy.click();
+      const details = writeText.mock.calls[0]?.[0];
+      if (!details) throw new Error("Expected copied debug details");
+      expect(JSON.parse(details)).toMatchObject({
+        vaultPath: "/vault",
+        configuredCommand: "codex",
+        activeThreadId: "thread-1",
+        connection: {
+          connected: true,
+          serverDiagnostics: {
+            mcpServers: [
+              { name: "notes", environmentId: "work", connectionStatus: "failed", authStatus: null, toolCount: null, message: "offline" },
+            ],
+          },
+        },
+      });
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 });
 
-function toolbarPanelActionsFixture() {
-  const sessionActor = createChatSessionActor();
-  const actions = createToolbarPanelActions({
-    sessionActor,
-    threadCommands: { archiveThread: vi.fn() } as unknown as ThreadCommands,
+async function pointerDown(target: EventTarget): Promise<void> {
+  await act(async () => {
+    target.dispatchEvent(new Event("pointerdown", { bubbles: true }));
   });
-  return { sessionActor, actions };
 }

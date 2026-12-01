@@ -166,30 +166,40 @@ describe("CodexChatView workspace restoration", () => {
     expect(requestMethods(nextClient)).not.toContain("thread/fork");
   });
 
-  it("restores workspace thread state without hydrating it automatically", async () => {
+  it.each(["before open", "after warmup"])("defers thread history until activation when workspace state arrives %s", async (when) => {
     vi.useFakeTimers();
-    const client = connectedClient({
-      "thread/resume": vi.fn().mockResolvedValue(resumedThread("thread-1")),
-    });
+    const client = connectedClient();
     const view = await chatViewForClient(client);
+    const restore = () => view.setState({ threadId: "thread-1", threadTitle: "Restored thread" }, {} as never);
 
-    await view.setState({ threadId: "thread-1", threadTitle: "Restored thread" }, {} as never);
+    if (when === "before open") await restore();
     await view.onOpen();
+    expect(connectionMockState().connectCalls).toBe(0);
+    await vi.advanceTimersByTimeAsync(0);
+    expectRequestTimes(client, "config/read", 1);
+    expectRequestTimes(client, "thread/list", 2);
+    if (when === "after warmup") await restore();
 
     expect(view.getDisplayText()).toBe("Codex: Restored thread");
     expect(view.getState()).toEqual({ version: 1, threadId: "thread-1", threadTitle: "Restored thread" });
-    expect(view.surface.openPanelSnapshot()).toMatchObject({ threadId: "thread-1" });
-    expect(connectionMockState().connectCalls).toBe(0);
-    expect(requestMethods(client)).not.toContain("thread/resume");
-
-    await vi.advanceTimersByTimeAsync(0);
-
-    expect(connectionMockState().connectCalls).toBe(1);
-    expectRequestTimes(client, "config/read", 1);
-    expectRequestTimes(client, "thread/list", 2);
-    expect(requestMethods(client)).not.toContain("thread/resume");
-    expect(requestMethods(client)).not.toContain("thread/turns/list");
+    expect(view.surface.openPanelSnapshot().threadId).toBe("thread-1");
+    expectRequestTimes(client, "thread/resume", 0);
+    expectRequestTimes(client, "thread/turns/list", 0);
+    await view.surface.activateThread("thread-1");
+    expectRestoredThreadHydration(client);
   });
+
+  it.each([null, { threadId: " " }, { threadId: "side-chat", ephemeralSource: { threadId: "source" } }])(
+    "opens an empty panel for unusable or legacy temporary workspace state %j",
+    async (savedState) => {
+      const client = connectedClient();
+      const view = await chatViewForClient(client);
+      await view.setState(savedState, {} as never);
+      await view.onOpen();
+      expect(view.surface.openPanelSnapshot()).toMatchObject({ threadId: null, availableForReuse: true });
+      expect(view.getState()).toEqual({ version: 1 });
+    },
+  );
 
   it("keeps workspace state readable while detached from an execution runtime", async () => {
     const view = await chatView();
@@ -245,31 +255,6 @@ describe("CodexChatView workspace restoration", () => {
     await view.setState({ threadId: "019e061e-0000-7000-8000-000000000001" }, {} as never);
     host.receiveActiveThreads([]);
     expect(view.getDisplayText()).toBe("Codex: 019e061e");
-  });
-
-  it("keeps late workspace thread state restored until explicit focus", async () => {
-    vi.useFakeTimers();
-    const client = connectedClient();
-    const view = await chatViewForClient(client);
-
-    await view.onOpen();
-    await vi.advanceTimersByTimeAsync(0);
-    expect(connectionMockState().connectCalls).toBe(1);
-    expectRequestTimes(client, "config/read", 1);
-    expectRequestTimes(client, "thread/list", 2);
-    expect(requestMethods(client)).not.toContain("thread/resume");
-
-    await view.setState({ threadId: "thread-1", threadTitle: "Restored thread" }, {} as never);
-
-    expect(view.getDisplayText()).toBe("Codex: Restored thread");
-    expect(view.getState()).toEqual({ version: 1, threadId: "thread-1", threadTitle: "Restored thread" });
-    expect(view.surface.openPanelSnapshot()).toMatchObject({ threadId: "thread-1" });
-    expect(requestMethods(client)).not.toContain("thread/resume");
-    expect(requestMethods(client)).not.toContain("thread/turns/list");
-
-    await view.surface.activateThread("thread-1");
-
-    expectRestoredThreadHydration(client);
   });
 
   it("replaces active thread-scoped state when late workspace state restores another thread", async () => {

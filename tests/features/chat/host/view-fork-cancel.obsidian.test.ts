@@ -1,9 +1,8 @@
 // @vitest-environment jsdom
 
-import { type App, Modal } from "obsidian";
+import { Modal } from "obsidian";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { sideChatDraft } from "../../../../src/features/chat/application/threads/fork-draft";
-import * as confirmation from "../../../../src/features/chat/host/composer/confirm-fork-discard.obsidian";
 import { deferred, waitForAsyncWork } from "../../../support/async";
 import { sessionFixture } from "../support/state";
 import {
@@ -20,24 +19,6 @@ import {
 describe("fork cancellation", () => {
   setupViewConnectionHarness();
   afterEach(() => vi.restoreAllMocks());
-
-  it.each([false, true])("requires explicit discard in the confirmation dialog (discard=%s)", async (discard) => {
-    let dialog: Modal | null = null;
-    vi.spyOn(Modal.prototype, "open").mockImplementation(function (this: Modal) {
-      dialog = this;
-      document.body.append(this.contentEl);
-      this.onOpen();
-    });
-    const result = confirmation.confirmForkDiscard({} as App);
-    const opened = dialog as Modal | null;
-    if (!opened) throw new Error("Expected discard dialog");
-    expect(document.activeElement?.textContent).toBe("Keep editing");
-    const buttons = opened.contentEl.querySelectorAll("button");
-    if (discard) buttons[1]?.click();
-    else opened.close();
-    await expect(result).resolves.toBe(discard);
-    opened.contentEl.remove();
-  });
 
   async function setup(text = "original prompt", client = connectedClient(), sideChat = false) {
     const host = chatHost({ settings: { showToolbar: false } });
@@ -64,7 +45,7 @@ describe("fork cancellation", () => {
   }
 
   it.each([false, true])("returns an unedited draft without creating a child (side chat=%s)", async (sideChat) => {
-    const confirm = vi.spyOn(confirmation, "confirmForkDiscard");
+    const open = vi.spyOn(Modal.prototype, "open");
     const client = connectedClient();
     const { host, view, button } = await setup(sideChat ? "" : "original prompt", client, sideChat);
     expect(button.dataset["icon"]).toBe("arrow-left");
@@ -74,23 +55,24 @@ describe("fork cancellation", () => {
     await waitForAsyncWork(() =>
       expect(host.workspace.returnFromForkDraft).toHaveBeenCalledWith("source", expect.any(String), expect.any(Function)),
     );
-    expect(confirm).not.toHaveBeenCalled();
+    expect(open).not.toHaveBeenCalled();
     expect(client.request.mock.calls.some(([method]) => method === "thread/fork")).toBe(false);
     await view.onClose();
   });
 
-  it.each([false, true])("protects edited input while discard confirmation is pending (discard=%s)", async (discard) => {
-    const pending = deferred<boolean>();
-    vi.spyOn(confirmation, "confirmForkDiscard").mockReturnValue(pending.promise);
+  it.each(["Keep editing", "Discard and return", "dismiss"])("protects edited input until the user chooses %s", async (choice) => {
+    const dialog = mountedDiscardDialog();
     const { host, view, button } = await setup("edited prompt");
     button.click();
     await waitForAsyncWork(() => expect(button.disabled).toBe(true));
     expect(composerElement(view).readOnly).toBe(true);
     await submitComposerByEnter(view);
     expect(host.workspace.returnFromForkDraft).not.toHaveBeenCalled();
-    pending.resolve(discard);
+    expect(document.activeElement?.textContent).toBe("Keep editing");
+    if (choice === "dismiss") dialog().close();
+    else dialogButton(dialog(), choice).click();
     await waitForAsyncWork(() => expect(button.disabled).toBe(false));
-    expect(host.workspace.returnFromForkDraft).toHaveBeenCalledTimes(discard ? 1 : 0);
+    expect(host.workspace.returnFromForkDraft).toHaveBeenCalledTimes(choice === "Discard and return" ? 1 : 0);
     expect(composerElement(view).value).toBe("edited prompt");
     await view.onClose();
   });
@@ -111,15 +93,19 @@ describe("fork cancellation", () => {
   });
 
   it("enables Cancel after a slash command completes with the draft still empty", async () => {
-    const { host, view, button } = await setup("/tools");
-    const inventory = await host.toolInventoryQueries.ensure(null);
-    const pending = deferred<typeof inventory>();
-    vi.mocked(host.toolInventoryQueries.ensure).mockReturnValue(pending.promise);
+    const pending = deferred<unknown>();
+    const client = connectedClient({ "mcpServerStatus/list": vi.fn(() => pending.promise) });
+    const { view, button } = await setup("/tools", client);
     await submitComposerByEnter(view);
     await waitForAsyncWork(() => expect(button.disabled).toBe(true));
     expect(composerElement(view).value).toBe("");
-    pending.resolve(inventory);
+    expect(view.containerEl.textContent).not.toContain("Codex capabilities");
+    pending.resolve({
+      data: [{ name: "codex_apps", tools: { "github.search": {}, "gmail.read": {} }, runtimeStatus: "connected", authStatus: "oAuth" }],
+      nextCursor: null,
+    });
     await waitForAsyncWork(() => expect(button.disabled).toBe(false));
+    expect(view.containerEl.textContent).toContain("github, gmail");
     expect(composerElement(view).value).toBe("");
     await view.onClose();
   });
@@ -140,13 +126,34 @@ describe("fork cancellation", () => {
   });
 
   it("does not return after the panel closes during confirmation", async () => {
-    const pending = deferred<boolean>();
-    vi.spyOn(confirmation, "confirmForkDiscard").mockReturnValue(pending.promise);
+    const dialog = mountedDiscardDialog();
     const { host, view, button } = await setup("edited prompt");
     button.click();
+    const modal = await vi.waitFor(dialog);
     await view.onClose();
-    pending.resolve(true);
+    dialogButton(modal, "Discard and return").click();
     await Promise.resolve();
     expect(host.workspace.returnFromForkDraft).not.toHaveBeenCalled();
   });
 });
+
+// Obsidian mounts Modal.contentEl before onOpen focuses its first button.
+function mountedDiscardDialog(): () => Modal {
+  const open = Modal.prototype.open;
+  let modal: Modal | undefined;
+  vi.spyOn(Modal.prototype, "open").mockImplementation(function (this: Modal) {
+    modal = this;
+    document.body.append(this.contentEl);
+    open.call(this);
+  });
+  return () => {
+    if (!modal) throw new Error("Missing discard dialog");
+    return modal;
+  };
+}
+
+function dialogButton(dialog: Modal, label: string): HTMLButtonElement {
+  const button = [...dialog.contentEl.querySelectorAll("button")].find((entry) => entry.textContent === label);
+  if (!button) throw new Error(`Missing ${label} button`);
+  return button;
+}
