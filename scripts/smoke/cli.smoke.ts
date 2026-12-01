@@ -1,12 +1,13 @@
-import { execFileSync } from "node:child_process";
+import { type ChildProcess, execFileSync, spawn } from "node:child_process";
 import { realpathSync } from "node:fs";
 import { copyFile, mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { basename, join, resolve } from "node:path";
-import { expect, it } from "vitest";
+import { expect, it, onTestFinished } from "vitest";
 import compatibility from "../../src/app-server/compatibility.json";
 import { AppServerClient } from "../../src/app-server/connection/client";
 import { codexPanelAppServerInitializeParams } from "../../src/app-server/connection/client-profile";
+import { StdioAppServerTransport } from "../../src/app-server/connection/transport";
 
 const windows = process.platform === "win32";
 it.each(windows ? ["exe", "cmd", "bat"] : ["native"])("starts and stops the %s launch", async (kind) => {
@@ -17,31 +18,54 @@ it.each(windows ? ["exe", "cmd", "bat"] : ["native"])("starts and stops the %s l
   const command = kind === "cmd" || kind === "bat" ? join(directory, `launch.${kind}`) : binary;
   const previousHome = process.env["CODEX_HOME"];
   let client: AppServerClient | undefined;
-  try {
-    process.env["CODEX_HOME"] = join(directory, "profile");
-    await mkdir(process.env["CODEX_HOME"]);
-    await copyFile(resolve(source), binary);
-    expect(execFileSync(binary, ["--version"], { encoding: "utf8" }).trim()).toBe(
-      `codex-cli ${compatibility.codexAppServer.testedCliVersion}`,
-    );
-    if (command !== binary) await writeFile(command, `@echo off\r\n"%~dp0${basename(binary)}" %*\r\n`);
-    client = new AppServerClient({
-      codexPath: command,
-      cwd: directory,
-      initializeParams: codexPanelAppServerInitializeParams(),
-      handlers: { onNotification() {}, onExit() {}, onLog() {}, onServerRequest() {} },
-      requestTimeoutMs: 8000,
-    });
-    await client.connect();
-    expect(findServers(binary)).toHaveLength(1);
-    client.disconnect();
-    await expect.poll(() => findServers(binary), { timeout: 8000 }).toEqual([]);
-  } finally {
+  let launcher: ChildProcess | undefined;
+  let launcherExited = false;
+  onTestFinished(() => rm(directory, { recursive: true, force: true, maxRetries: 5 }));
+  onTestFinished(() => {
     client?.disconnect();
     if (previousHome === undefined) delete process.env["CODEX_HOME"];
     else process.env["CODEX_HOME"] = previousHome;
+    if (launcher && !launcherExited) launcher.kill();
     for (const pid of findServers(binary)) process.kill(pid, "SIGKILL");
-    await rm(directory, { recursive: true, force: true, maxRetries: 5 });
+  });
+  process.env["CODEX_HOME"] = join(directory, "profile");
+  await mkdir(process.env["CODEX_HOME"]);
+  await copyFile(resolve(source), binary);
+  expect(execFileSync(binary, ["--version"], { encoding: "utf8" }).trim()).toBe(
+    `codex-cli ${compatibility.codexAppServer.testedCliVersion}`,
+  );
+  if (command !== binary) await writeFile(command, `@echo off\r\n"%~dp0${basename(binary)}" %*\r\n`);
+  const spawnProcess = new Proxy(spawn, {
+    apply(target, _receiver, args: Parameters<typeof spawn>) {
+      const child = target(...args);
+      // start() spawns the launcher first. stop() later spawns taskkill.
+      if (!launcher) {
+        launcher = child;
+        child.once("exit", () => {
+          launcherExited = true;
+        });
+      }
+      return child;
+    },
+  });
+  client = new AppServerClient({
+    codexPath: command,
+    cwd: directory,
+    initializeParams: codexPanelAppServerInitializeParams(),
+    handlers: { onNotification() {}, onExit() {}, onLog() {}, onServerRequest() {} },
+    requestTimeoutMs: 8000,
+    ...(command !== binary && {
+      transportFactory: (handlers) => new StdioAppServerTransport(command, directory, handlers, spawnProcess),
+    }),
+  });
+  await client.connect();
+  expect(findServers(binary)).toHaveLength(1);
+  client.disconnect();
+  await expect.poll(() => findServers(binary), { timeout: 8000 }).toEqual([]);
+  if (command !== binary) {
+    await expect
+      .poll(() => launcherExited, { timeout: 8000, message: `Waiting for ${command} launcher PID ${launcher?.pid} to exit` })
+      .toBe(true);
   }
 });
 
@@ -55,7 +79,7 @@ function findServers(binary: string): number[] {
         "-Command",
         "Get-CimInstance Win32_Process | Where-Object ExecutablePath -eq $env:PANEL_SMOKE_EXE | Select-Object -ExpandProperty ProcessId",
       ],
-      { encoding: "utf8", env: { ...process.env, PANEL_SMOKE_EXE: binary } },
+      { encoding: "utf8", timeout: 8000, env: { ...process.env, PANEL_SMOKE_EXE: binary } },
     ).trim();
     return ids ? ids.split(/\s+/).map(Number) : [];
   }
