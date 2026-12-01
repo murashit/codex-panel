@@ -223,6 +223,7 @@ describe("thread rename editor", () => {
     if (outcome === "success") old.resolve();
     else old.reject(new Error("Old save failed"));
     await nextTurn();
+    expect(editor.drafts.value.get("thread")?.kind).toBe("saving");
     expect(renameThread.mock.calls[1]?.[2]?.aborted).toBe(false);
     expect(reportError).not.toHaveBeenCalled();
     current.resolve();

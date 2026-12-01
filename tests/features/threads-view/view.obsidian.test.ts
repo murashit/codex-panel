@@ -114,7 +114,10 @@ describe("CodexThreadsView", () => {
     const archiveExportEnabled = signal(false);
     const view = await threadsView(threadsHost({ settings: () => ({ archiveExportEnabled: archiveExportEnabled.value }) }));
     await view.refresh();
+    document.body.append(view.containerEl);
+    view.containerEl.querySelector<HTMLButtonElement>('[aria-label="Archive thread"]')?.focus();
     openArchiveConfirmation(view);
+    expect(document.activeElement).not.toBe(view.containerEl.querySelector(".codex-panel-threads__archive-default"));
     const primary = () => view.containerEl.querySelector(".codex-panel-threads__archive-default")?.getAttribute("aria-label");
     expect(primary()).toBe("Archive thread without saving");
     act(() => {
@@ -448,9 +451,13 @@ describe("CodexThreadsView", () => {
       removeSpy.mockRestore();
     }
     const firstInput = renameInput(view);
+    expect(document.activeElement).toBe(firstInput);
+    expect([firstInput.selectionStart, firstInput.selectionEnd]).toEqual([0, firstInput.value.length]);
     firstInput.click();
     expect(host.openThreadInAvailableView).not.toHaveBeenCalled();
     changeInputValue(firstInput, "  Saved   title  ");
+    firstInput.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", isComposing: true, bubbles: true }));
+    expect(renameThreadRequest).not.toHaveBeenCalled();
     firstInput.blur();
     await waitForAsyncWork(() =>
       expect(renameThreadRequest).toHaveBeenCalledExactlyOnceWith("thread", "  Saved   title  ", expect.any(AbortSignal)),
@@ -467,7 +474,7 @@ describe("CodexThreadsView", () => {
     expect(view.containerEl.querySelector<HTMLInputElement>(".codex-panel-threads__rename-input")?.disabled).toBe(false);
     expect(view.containerEl.querySelector(".codex-panel-threads__status")).toBeNull();
 
-    renameInput(view).blur();
+    renameInput(view).dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
     await waitForAsyncWork(() => expect(renameThreadRequest).toHaveBeenCalledTimes(2));
     expect(renameThreadRequest).toHaveBeenLastCalledWith("thread", "  Saved   title  ", expect.any(AbortSignal));
     await waitForAsyncWork(() => expect(view.containerEl.querySelector(".codex-panel-threads__rename-input")).toBeNull());
@@ -528,24 +535,6 @@ describe("CodexThreadsView", () => {
     );
   });
 
-  it("disables auto-name while completed history is loading", async () => {
-    const history = deferred<ThreadTitleContext | null>();
-    const titlePort = titlePortFixture();
-    titlePort.persistedContext.mockReturnValue(history.promise);
-    const view = await threadsView(threadsHost({ threadTitlePort: titlePort }));
-
-    await openRenameEditor(view);
-    await waitForAsyncWork(() => {
-      expect(titlePort.persistedContext).toHaveBeenCalledOnce();
-    });
-
-    expect(view.containerEl.querySelector<HTMLButtonElement>('[aria-label="Auto-name thread"]')?.disabled).toBe(true);
-    expect(view.containerEl.querySelector(".codex-panel-threads__status")).toBeNull();
-    expect(titlePort.generateTitle).not.toHaveBeenCalled();
-    await view.onClose();
-    history.resolve(null);
-  });
-
   it("keeps loading auto-name history while a rename save is in flight", async () => {
     const history = deferred<ThreadTitleContext | null>();
     const saved = deferred<void>();
@@ -562,6 +551,7 @@ describe("CodexThreadsView", () => {
 
     await openRenameEditor(view);
     await waitForAsyncWork(() => expect(titlePort.persistedContext).toHaveBeenCalledOnce());
+    expect(view.containerEl.querySelector<HTMLButtonElement>('[aria-label="Auto-name thread"]')?.disabled).toBe(true);
     const input = renameInput(view);
     input.blur();
     changeInputValue(input, "Changed while saving");
@@ -629,6 +619,11 @@ describe("CodexThreadsView", () => {
     expectExposedThreadActions(view);
     const cancel = view.containerEl.querySelector<HTMLButtonElement>('[aria-label="Cancel auto-name"]');
     expect(cancel?.disabled).toBe(false);
+    cancel?.focus();
+    cancel?.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+    cancel?.blur();
+    expect(renameInput(view).disabled).toBe(true);
+    expect(host.threadMutations.renameThread).not.toHaveBeenCalled();
     const generationSignal = titlePort.generateTitle.mock.calls[0]?.[1];
     expect(generationSignal?.aborted).toBe(false);
     act(() => {
@@ -661,30 +656,45 @@ describe("CodexThreadsView", () => {
     expect(host.threadMutations.renameThread).not.toHaveBeenCalled();
   });
 
-  it("accepts a replacement runtime after an observer fails during detachment", async () => {
-    const original = threadCatalogFixture(async () => [threadListRecord({ id: "old", name: "Old runtime" })]);
-    const watch = original.catalog.watchActiveThreads.bind(original.catalog);
-    vi.spyOn(original.catalog, "watchActiveThreads").mockImplementationOnce((changed) => {
-      const observation = watch(changed);
-      return {
-        read: observation.read,
-        close() {
-          observation.close();
-          throw new Error("observer cleanup failed");
-        },
-      };
-    });
-    const view = await threadsView(threadsHost({ threadCatalog: original.catalog }));
-    await vi.waitFor(() => expect(view.containerEl.textContent).toContain("Old runtime"));
-    view.detachRuntime();
+  it("keeps accessible rename labels and save targets distinct in two open views", async () => {
+    const views = [];
+    for (const id of ["first", "second"]) {
+      const { catalog } = threadCatalogFixture(async () => [threadListRecord({ id, name: id })]);
+      const host = threadsHost({ threadCatalog: catalog });
+      const view = await threadsView(host);
+      await openRenameEditor(view);
+      views.push({ id, host, view, input: renameInput(view) });
+    }
+    document.body.append(...views.map(({ view }) => view.containerEl));
+    for (const { view, input } of views) {
+      const label = document.getElementById(input.getAttribute("aria-labelledby") ?? "");
+      expect(label?.textContent).toBe("Thread name");
+      expect(view.containerEl.contains(label)).toBe(true);
+    }
+    for (const { id, host, input } of views) {
+      changeInputValue(input, `New ${id}`);
+      input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+      await waitForAsyncWork(() =>
+        expect(host.threadMutations.renameThread).toHaveBeenCalledExactlyOnceWith(id, `New ${id}`, expect.any(AbortSignal)),
+      );
+    }
+  });
 
-    const oldRefresh = vi.spyOn(original.catalog, "refreshActiveThreads");
-    await view.refresh();
-    expect(oldRefresh).not.toHaveBeenCalled();
+  it("keeps replacement rows when a detached runtime's refresh finishes late", async () => {
+    const oldRows = deferred<ReturnType<typeof threadListRecord>[]>();
+    const original = threadCatalogFixture(() => oldRows.promise);
+    const view = await threadsView(threadsHost({ threadCatalog: original.catalog }));
+    const refreshing = view.refresh();
+    await waitForAsyncWork(() => expect(view.containerEl.textContent).toContain("Loading threads..."));
+    view.detachRuntime();
     const { catalog } = threadCatalogFixture(async () => [threadListRecord({ id: "new", name: "New runtime" })]);
     view.attachRuntime(threadsHost({ threadCatalog: catalog }));
-    await vi.waitFor(() => expect(view.containerEl.textContent).toContain("New runtime"));
-    expect(view.containerEl.textContent).not.toContain("Old runtime");
+    await waitForAsyncWork(() => expect(view.containerEl.textContent).toContain("New runtime"));
+    oldRows.resolve([threadListRecord({ id: "old", name: "Old runtime" })]);
+    await refreshing;
+    expect(Array.from(view.containerEl.querySelectorAll(".codex-panel-threads__row-title"), (row) => row.textContent)).toEqual([
+      "New runtime",
+    ]);
   });
 });
 

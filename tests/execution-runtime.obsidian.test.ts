@@ -5,6 +5,7 @@ import { Modal } from "obsidian";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import manifest from "../manifest.json";
 import compatibility from "../src/app-server/compatibility.json";
+import { BUILT_IN_PINNED_THREAD_SECTION_ID } from "../src/app-server/protocol/thread";
 import type { PanelThreadActivity } from "../src/domain/threads/activity";
 import { CodexExecutionRuntime } from "../src/execution-runtime";
 import type { ThreadsViewHost } from "../src/features/threads-view/session";
@@ -13,6 +14,7 @@ import type { ServerNotification } from "../src/generated/app-server/ServerNotif
 import type { RateLimitSnapshot } from "../src/generated/app-server/v2/RateLimitSnapshot";
 import { DEFAULT_SETTINGS } from "../src/settings/preferences";
 import type { FakeTransport } from "./app-server/connection/fake-transport";
+import { model } from "./settings/test-support";
 import { installAppServerTransport } from "./support/app-server-transport";
 import { deferred } from "./support/async";
 import { panelThreadFixture } from "./support/panel-thread";
@@ -104,24 +106,24 @@ describe("CodexExecutionRuntime", () => {
     expect(onThreadFacts).toHaveBeenCalledExactlyOnceWith([{ type: "thread-archived", threadId: "before-dispose" }]);
   });
 
-  it("routes read-only queries and archive through the panel context client", async () => {
+  it("shares one initialized connection for settings reads and chat mutations", async () => {
     vi.when(rpcRequest, { onUnmatched: "throw" })
-      .calledWith("model/list", { cursor: null, includeHidden: false, limit: 100 })
-      .thenResolve({ data: [] })
+      .calledWith("model/list", expect.anything())
+      .thenResolve({ data: [model("available-model")], nextCursor: null })
       .calledWith("thread/archive", { threadId: "thread" })
       .thenResolve({});
     const runtime = executionRuntime();
     const chat = attachChatHost(runtime);
 
-    await runtime.settingsResources.queries.fetchModels();
-    await chat.threadMutations.archiveThread("thread", { saveMarkdown: false });
+    await expect(runtime.settingsResources.queries.fetchModels()).resolves.toMatchObject([{ model: "available-model" }]);
+    await expect(chat.threadMutations.archiveThread("thread", { saveMarkdown: false })).resolves.toMatchObject({ kind: "archived" });
 
-    expect(rpcRequest).toHaveBeenCalledWith("model/list", { cursor: null, includeHidden: false, limit: 100 });
     expect(rpcRequest).toHaveBeenCalledWith("thread/archive", { threadId: "thread" });
     expect(initialize).toHaveBeenCalledExactlyOnceWith({
       clientInfo: { name: "obsidian_codex_panel", title: "Codex Panel", version: manifest.version },
       capabilities: { ...compatibility.codexAppServer.initialize.capabilities, requiredHumanApproval: true },
     });
+    runtime.dispose();
   });
 
   it("blocks archive for matching pending or running panels while allowing unrelated activity", async () => {
@@ -165,12 +167,44 @@ describe("CodexExecutionRuntime", () => {
     const onThreadFacts = vi.fn();
     await executionRuntime(onThreadFacts).appServerConnection.withClient(async () => undefined);
 
+    notify({ method: "skills/changed", params: {} });
     notify({
       method: "thread/archived",
       params: { threadId: "descendant" },
     });
 
     expect(onThreadFacts).toHaveBeenCalledExactlyOnceWith([{ type: "thread-archived", threadId: "descendant" }]);
+  });
+
+  it("updates the Chat and Settings catalogs as thread lifecycle notifications arrive", async () => {
+    const threadId = "thread";
+    const thread = threadListRecord({ id: threadId, name: "Original title" });
+    rpcRequest.mockImplementation(threadListClient(async (archived) => (archived ? [] : [thread])).request);
+    const runtime = executionRuntime();
+    const chat = attachChatHost(runtime).threadCatalog;
+    const settings = runtime.settingsResources.threadCatalog;
+    await Promise.all([chat.fetchActiveThreads(), settings.refreshArchivedThreads()]);
+
+    notify({ method: "thread/name/updated", params: { threadId, threadName: "  New   title  " } });
+    expect(chat.activeThreadsSnapshot()).toMatchObject([{ id: threadId, name: "New title" }]);
+    for (const unpinnedSection of [null, "custom-section"]) {
+      notify({ method: "thread/section/changed", params: { threadId, sectionId: BUILT_IN_PINNED_THREAD_SECTION_ID } });
+      expect(chat.activeThreadsSnapshot()?.[0]?.isPinned).toBe(true);
+      notify({ method: "thread/section/changed", params: { threadId, sectionId: unpinnedSection } });
+      expect(chat.activeThreadsSnapshot()?.[0]?.isPinned).toBeFalsy();
+    }
+
+    notify({ method: "thread/archived", params: { threadId } });
+    expect(chat.activeThreadsSnapshot()).toEqual([]);
+    expect(settings.archivedThreadsSnapshot()).toMatchObject([{ id: threadId, archived: true, name: "New title" }]);
+    notify({ method: "thread/unarchived", params: { threadId } });
+    expect(chat.activeThreadsSnapshot()).toMatchObject([{ id: threadId, archived: false, name: "New title" }]);
+    expect(settings.archivedThreadsSnapshot()).toEqual([]);
+    notify({ method: "thread/archived", params: { threadId } });
+    notify({ method: "thread/deleted", params: { threadId } });
+    expect(chat.activeThreadsSnapshot()).toEqual([]);
+    expect(settings.archivedThreadsSnapshot()).toEqual([]);
+    runtime.dispose();
   });
 
   it("reuses hydrated metadata across chat panels in one execution context", async () => {

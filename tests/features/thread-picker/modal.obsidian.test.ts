@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 
+import { Modal } from "obsidian";
 import { describe, expect, it, onTestFinished, vi } from "vitest";
 import { openThreadPicker } from "../../../src/features/thread-picker/modal.obsidian";
 import type { Thread as AppServerThread } from "../../../src/generated/app-server/v2/Thread";
@@ -79,10 +80,11 @@ describe("Open thread picker", () => {
     expect(modal.emptyStateText).toBe("Searching older Codex threads…");
     if (action === "clear") type("");
     else modal.close();
-    const lastDisplay = display.mock.lastCall;
+    if (action === "clear") await shows(["recent"]);
+    const displaysBeforeCompletion = display.mock.calls.length;
     scan.resolve([recent, older]);
     await new Promise((resolve) => setTimeout(resolve, 0));
-    expect(display.mock.lastCall).toBe(lastDisplay);
+    expect(display).toHaveBeenCalledTimes(displaysBeforeCompletion);
   });
 
   it.each(["", "target"])("reflects a published replacement without editing query %j", async (query) => {
@@ -127,12 +129,13 @@ describe("Open thread picker", () => {
   });
 
   it("closes once when attaching the native picker fails", async () => {
-    const { catalog, modal, onClosed } = picker();
-    vi.spyOn(catalog, "observeActiveThreadsResult").mockImplementationOnce(() => {
-      throw new Error("Cannot observe threads");
+    const open = vi.spyOn(Modal.prototype, "open").mockImplementationOnce(() => {
+      throw new Error("Cannot open picker");
     });
+    onTestFinished(() => open.mockRestore());
+    const { modal, onClosed } = picker();
     await waitForAsyncWork(() => expect(onClosed).toHaveBeenCalledOnce());
-    expect(notices.at(-1)).toBe("Cannot observe threads");
+    expect(notices.at(-1)).toBe("Cannot open picker");
     modal.close();
     expect(onClosed).toHaveBeenCalledOnce();
   });
