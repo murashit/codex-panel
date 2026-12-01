@@ -117,10 +117,7 @@ describe("ThreadNavigationCommands", () => {
                 draft: { kind: "persistent", sourceThreadId: "source", boundary: { kind: "through-turn", turnId: "turn" } },
               },
       });
-      sessionActor.send({
-        type: "panel.creation-started",
-        revision: sessionActor.getSnapshot().context.panelTargetRevision,
-      });
+      sessionActor.send({ type: "creation.requested", revision: sessionActor.getSnapshot().context.panelTargetRevision });
     }
     sessionActor.send({ type: "ui.panel-set", panel: "history" });
 

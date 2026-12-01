@@ -14,7 +14,7 @@ import { createGoalCommands, type GoalCommands } from "../../application/threads
 import { HistoryController } from "../../application/threads/history-controller";
 import { createThreadCommands, type ThreadCommands, type ThreadCommandsHost } from "../../application/threads/thread-commands";
 import { createThreadNavigationCommands, type ThreadNavigationCommands } from "../../application/threads/thread-navigation-commands";
-import type { ThreadStartCommand } from "../../application/threads/thread-start-command";
+import type { StartThread } from "../../application/threads/thread-start-command";
 import { completedTurnTitleContext } from "../../application/threads/title-context";
 import type { ChatComposerController } from "../composer/controller";
 import type { ChatPanelEnvironment } from "../contracts";
@@ -56,7 +56,7 @@ interface SessionThreadFeaturesInput {
   appServer: ChatAppServerGateway;
   ensureConnected: () => Promise<void>;
   status: SessionThreadStatus;
-  threadStart: ThreadStartCommand;
+  startThread: StartThread;
   withThreadActivation: <T>(threadId: string, operation: () => Promise<T>) => Promise<T>;
   foundation: SessionThreadFoundation;
   notifyActiveThreadIdentityChanged: () => void;
@@ -118,7 +118,7 @@ export function createSessionThreadFoundation(host: SessionThreadHost, input: Se
 }
 
 export function createSessionThreadFeatures(host: SessionThreadHost, input: SessionThreadFeaturesInput): SessionThreadFeatures {
-  const { appServer, ensureConnected, status, threadStart, foundation, notifyActiveThreadIdentityChanged } = input;
+  const { appServer, ensureConnected, status, startThread, foundation, notifyActiveThreadIdentityChanged } = input;
   const rename = createThreadRenameEditorActions(host.sessionActor, {
     ...host.environment.plugin.threadTitlePort,
     threadById: (id) => host.environment.plugin.threadCatalog.activeThreadsSnapshot()?.find((thread) => thread.id === id),
@@ -150,7 +150,7 @@ export function createSessionThreadFeatures(host: SessionThreadHost, input: Sess
       await ensureConnected();
       return appServer.connectionAvailable();
     },
-    startThread: threadStart.startThread,
+    startThread,
     ensureRestoredThreadLoaded: lifecycle.ensureRestoredThreadLoaded,
     addSystemMessage: (text) => {
       status.addSystemMessage(text);

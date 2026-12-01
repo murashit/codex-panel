@@ -75,7 +75,9 @@ export function chatThreadHistoryPageFromNewestFirstTurnsPage(page: {
   readonly data: readonly TurnRecord[];
   readonly nextCursor: string | null;
 }): ThreadHistoryPage {
+  const activeTurn = page.data.find((turn) => turn.status === "inProgress");
   return {
+    ...(activeTurn && { activeTurnId: activeTurn.id }),
     turns: [...page.data].reverse().map((turn) => ({ id: turn.id, items: threadStreamItemsFromTurn(turn) })),
     nextCursor: page.nextCursor,
   };

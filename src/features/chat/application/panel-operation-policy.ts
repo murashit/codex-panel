@@ -75,7 +75,7 @@ export function activePanelOperationDecision(state: ChatSessionSnapshot, operati
       if (sideChat && operation === "fork") return ALLOWED;
     }
     if (sideChat) return permission(rule.requiresSavedConversation);
-    return rule.requiresSavedConversation && thread.lifetime?.kind === "ephemeral" ? permission(savedConversation) : ALLOWED;
+    return rule.requiresSavedConversation && thread.lifetime.kind === "ephemeral" ? permission(savedConversation) : ALLOWED;
   }
   return rule.requiresSavedConversation && emptyPanelEphemeral(state.context) ? permission(savedConversation) : ALLOWED;
 }

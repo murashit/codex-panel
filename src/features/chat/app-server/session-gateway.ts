@@ -167,7 +167,6 @@ function createChatThreadResumeAdapter(host: ChatAppServerGatewayHost): ThreadRe
         adopt({
           activation: threadActivationSnapshotFromAppServerResponse(response),
           rolloutPath: response.thread.path,
-          activeTurnId: response.initialTurnsPage?.data.find((turn) => turn.status === "inProgress")?.id ?? null,
           initialHistoryPage: response.initialTurnsPage ? chatThreadHistoryPageFromNewestFirstTurnsPage(response.initialTurnsPage) : null,
         });
       });

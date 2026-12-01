@@ -86,7 +86,7 @@ function activeThreadWithPatch(
     name: patch.name === undefined ? (current?.name ?? null) : patch.name,
     preview: patch.preview === undefined ? (current?.preview ?? "") : patch.preview,
     tokenUsage: patch.tokenUsage === undefined ? (current?.tokenUsage ?? null) : patch.tokenUsage,
-    lifetime: patch.lifetime === undefined ? (current?.lifetime ?? null) : patch.lifetime,
+    lifetime: patch.lifetime ?? current?.lifetime ?? { kind: "persistent" },
     canAcceptDirectInput: patch.canAcceptDirectInput === undefined ? (current?.canAcceptDirectInput ?? null) : patch.canAcceptDirectInput,
     provenance: patch.provenance === undefined ? (current?.provenance ?? null) : patch.provenance,
   };

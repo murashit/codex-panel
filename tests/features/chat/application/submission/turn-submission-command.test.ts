@@ -21,7 +21,7 @@ import { deferred } from "../../../../support/async";
 import { panelThreadFixture } from "../../../../support/panel-thread";
 import { threadActivationFixture } from "../../../../support/thread-activation";
 import { createThreadActivationFixture } from "../../support/activation";
-import { resumedThreadFixture } from "../../support/activation-event";
+import { openSideChatFixture, resumedThreadFixture } from "../../support/activation-event";
 import { emptyComposerInputSnapshot } from "../../support/composer-input";
 import { createInput } from "../../support/composer-input-fixture";
 import { userDialogueFixture } from "../../support/dialogue";
@@ -80,10 +80,7 @@ function createHost(overrides: TurnSubmissionHostOverrides = {}) {
     ensureRestoredThreadLoaded: vi.fn().mockResolvedValue(true),
     startThread: vi.fn().mockImplementation(async () => {
       resumeThread(sessionActor, true);
-      return {
-        kind: "created-activated",
-        target: { threadId: "thread", revision: sessionActor.getSnapshot().context.panelTargetRevision },
-      };
+      return { threadId: "thread", revision: sessionActor.getSnapshot().context.panelTargetRevision };
     }),
     applyPendingThreadSettings: vi.fn().mockResolvedValue(true),
     setStatus: vi.fn(),
@@ -110,14 +107,6 @@ function resumeSubagentThread(sessionActor: ReturnType<typeof createChatSessionA
     },
   };
   sessionActor.send(resumedThreadFixture(child, { canAcceptDirectInput }));
-}
-
-function resumeSideChat(sessionActor: ReturnType<typeof createChatSessionActor>) {
-  sessionActor.send(
-    resumedThreadFixture(thread("side"), {
-      lifetime: { kind: "ephemeral", mode: "side-chat", sourceThreadId: "source", sourceThreadTitle: "Source" },
-    }),
-  );
 }
 
 describe("TurnSubmissionCommand", () => {
@@ -214,7 +203,7 @@ describe("TurnSubmissionCommand", () => {
 
   it("starts a side-chat turn when no pending runtime setting needs port", async () => {
     const { host, startTurn, sessionActor } = createHost();
-    resumeSideChat(sessionActor);
+    openSideChatFixture(sessionActor, "side");
     const commands = claimedCommand(host);
 
     await expect(commands.sendTurnText({ preparedInput: preparedText("hello") })).resolves.toBe(true);
@@ -348,10 +337,7 @@ describe("TurnSubmissionCommand", () => {
     host.startThread = vi.fn().mockImplementation(async () => {
       await threadStarting.promise;
       resumeThread(sessionActor, true);
-      return {
-        kind: "created-activated",
-        target: { threadId: "thread", revision: sessionActor.getSnapshot().context.panelTargetRevision },
-      };
+      return { threadId: "thread", revision: sessionActor.getSnapshot().context.panelTargetRevision };
     });
     const pending = queuePendingWebSubmission(sessionActor, null);
     const commands = claimedCommand(host);
@@ -500,7 +486,7 @@ describe("TurnSubmissionCommand", () => {
 
   it("does not report a sent turn after thread creation loses its panel target", async () => {
     const { host, startTurn } = createHost({
-      startThread: vi.fn().mockResolvedValue({ kind: "created-not-activated" }),
+      startThread: vi.fn().mockResolvedValue(null),
     });
     const commands = claimedCommand(host);
 
@@ -786,7 +772,7 @@ describe("deferred fork submission", () => {
           modelsSnapshot: () => [],
         }),
     });
-    host.startThread = starter.startThread;
+    host.startThread = starter;
     host.forkReplacement = { beginPublication: () => publication, latestTurnId, archiveSource, notify };
     sessionActor.send({
       type: "panel.fork-draft-applied",

@@ -70,35 +70,37 @@ describe("active panel operation policy", () => {
     expectAllowedOperations(state, allowed);
   });
 
-  it.each(["panel.creation-started", "panel.cancellation-started"] as const)(
-    "blocks a fork draft during %s and restores its policy on finish",
-    (type) => {
-      const ready = transitionSession(sessionFixture(), { type: "panel.fork-draft-applied", preparation: sideChatDraft("source", null) });
-      const revision = ready.context.panelTargetRevision;
-      const busy = transitionSession(ready, { type, revision });
-      for (const operation of operations) {
-        expect(activePanelOperationDecision(busy, operation)).toEqual({
-          kind: "blocked",
-          message: "Wait for the current fork operation to finish.",
-        });
-      }
-      const finished = transitionSession(busy, { type: "panel.operation-finished", revision });
-      expect(activePanelOperationDecision(finished, "submit").kind).toBe("allowed");
-      expect(activePanelOperationDecision(finished, "compact")).toEqual({
+  it.each(["creation", "cancellation"] as const)("blocks a fork draft during %s and restores its policy on finish", (type) => {
+    const ready = transitionSession(sessionFixture(), { type: "panel.fork-draft-applied", preparation: sideChatDraft("source", null) });
+    const revision = ready.context.panelTargetRevision;
+    const request = { type: "creation.requested", revision } as const;
+    const busy = transitionSession(ready, type === "creation" ? request : { type: "panel.cancellation-started", revision });
+    for (const operation of operations) {
+      expect(activePanelOperationDecision(busy, operation)).toEqual({
         kind: "blocked",
-        message: "Send a message to create this side chat before using this action.",
+        message: "Wait for the current fork operation to finish.",
       });
-    },
-  );
+    }
+    const finished = transitionSession(
+      busy,
+      type === "creation" ? { type: "creation.finished", revision } : { type: "panel.cancellation-finished", revision },
+    );
+    expect(activePanelOperationDecision(finished, "submit").kind).toBe("allowed");
+    expect(activePanelOperationDecision(finished, "compact")).toEqual({
+      kind: "blocked",
+      message: "Send a message to create this side chat before using this action.",
+    });
+  });
 
   it.each([false, true])("blocks all operations during creation and restores the conversation choice (temporary=%s)", (ephemeral) => {
     const ready = transitionSession(sessionFixture(), { type: "panel.ephemeral-default-set", ephemeral });
     const revision = ready.context.panelTargetRevision;
     const allowed = ephemeral ? temporaryControls : operations;
     expectAllowedOperations(ready, allowed);
-    const creating = transitionSession(ready, { type: "panel.creation-started", revision });
+    const request = { type: "creation.requested", revision } as const;
+    const creating = transitionSession(ready, request);
     expectAllowedOperations(creating, []);
-    const finished = transitionSession(creating, { type: "panel.operation-finished", revision });
+    const finished = transitionSession(creating, { type: "creation.finished", revision });
     expectAllowedOperations(finished, allowed);
   });
 

@@ -18,7 +18,7 @@ import { createTurnSubmissionCommand, type TurnSubmissionRequest } from "../../a
 import type { GoalCommands } from "../../application/threads/goal-commands";
 import type { ThreadCommands } from "../../application/threads/thread-commands";
 import type { ThreadNavigationCommands } from "../../application/threads/thread-navigation-commands";
-import type { ThreadStartCommand } from "../../application/threads/thread-start-command";
+import type { StartThread } from "../../application/threads/thread-start-command";
 import type { ThreadStreamNoticeSection } from "../../domain/thread-stream/items";
 import type { ChatComposerController } from "../composer/controller";
 import type { ChatPanelEnvironment } from "../contracts";
@@ -64,7 +64,7 @@ interface SessionTurnInput {
   composerController: Pick<ChatComposerController, "hasFocus" | "focusComposer">;
   resolveFileReference: NoteCandidateProvider["resolveFileReference"];
   runtimeSettings: ChatRuntimeSettingsCommands;
-  threadStart: ThreadStartCommand;
+  startThread: StartThread;
   goals: GoalCommands;
   reconnect: (options?: ReconnectPanelOptions) => Promise<void>;
   runtimeProjection: ChatPanelRuntimeNotices;
@@ -87,7 +87,7 @@ export function createSessionTurn(host: SessionTurnHost, input: SessionTurnInput
     composerController,
     resolveFileReference,
     runtimeSettings,
-    threadStart,
+    startThread,
     goals,
     reconnect,
     runtimeProjection,
@@ -123,7 +123,7 @@ export function createSessionTurn(host: SessionTurnHost, input: SessionTurnInput
     turnPort: appServer.turn,
     ensureConnected,
     ensureRestoredThreadLoaded: threadLifecycle.ensureRestoredThreadLoaded,
-    startThread: threadStart.startThread,
+    startThread,
     applyPendingThreadSettings: () => runtimeSettings.applyPendingThreadSettings(),
     setStatus: status.set,
     addSystemMessage: status.addSystemMessage,

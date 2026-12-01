@@ -7,7 +7,7 @@ import { type ActivePanelOperationDecision, activePanelOperationDecision } from 
 import type { ChatSessionActor } from "../state/actor";
 import { activeThreadId, capturePanelTargetLease, panelTargetLeaseIsCurrent } from "../state/model";
 import type { ComposerSubmissionAdoption } from "../submission/input-claim";
-import type { ThreadStartCommand } from "./thread-start-command";
+import type { StartThread } from "./thread-start-command";
 
 export interface ThreadGoalEffects {
   setThreadGoal(threadId: string, params: ThreadGoalUpdate): Promise<EffectOutcome<void>>;
@@ -22,7 +22,7 @@ export interface GoalCommandsHost {
     snapshot(threadId: string): ThreadGoal | null | undefined;
   };
   ensureConnected: () => Promise<boolean>;
-  startThread: ThreadStartCommand["startThread"];
+  startThread: StartThread;
   ensureRestoredThreadLoaded: () => Promise<boolean>;
 }
 
@@ -141,9 +141,9 @@ async function startThreadAndSaveObjective(
     if (!(await host.ensureConnected())) return false;
     if (!panelTargetLeaseIsCurrent(host.sessionActor.getSnapshot(), panelTarget) || !emptyPanelCanStartGoalThread(host)) return false;
     if (submission && !submission.isCurrent()) return false;
-    const outcome = await host.startThread(objective);
-    if (outcome.kind !== "created-activated" || !panelTargetLeaseIsCurrent(host.sessionActor.getSnapshot(), outcome.target)) return false;
-    return await setGoal(host, outcome.target.threadId, { objective });
+    const target = await host.startThread(objective);
+    if (!target || !panelTargetLeaseIsCurrent(host.sessionActor.getSnapshot(), target)) return false;
+    return await setGoal(host, target.threadId, { objective });
   } catch (error) {
     if (panelTargetLeaseIsCurrent(host.sessionActor.getSnapshot(), panelTarget)) host.addSystemMessage(errorMessage(error));
     return false;

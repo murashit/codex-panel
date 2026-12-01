@@ -1,6 +1,6 @@
 import { normalizeReasoningEffort } from "../../../../domain/runtime/catalog";
 import type { ServerInitialization } from "../../../../domain/runtime/metadata";
-import { type RuntimePermissionState, runtimePermissionStateOrDefault } from "../../../../domain/runtime/permissions";
+import type { RuntimePermissionState } from "../../../../domain/runtime/permissions";
 import { parseServiceTier } from "../../../../domain/runtime/settings";
 import type { ThreadTokenUsage } from "../../../../domain/runtime/usage";
 import type { ThreadActivationSnapshot, ThreadReadReceipt } from "../../../../domain/threads/model";
@@ -14,7 +14,7 @@ import type { RequestAction } from "../pending-requests/state";
 import type { SubmissionInput } from "../submission/input-claim";
 import type { ForkDraftPreparation } from "../threads/fork-draft";
 import type { ComposerAction } from "./composer";
-import type { ActiveThreadLifetime, ActiveThreadTarget, ChatConnectionPhase, LoadingResume } from "./model";
+import type { ActiveThreadTarget, ChatConnectionPhase, LoadingResume } from "./model";
 import type { PendingWebSubmission } from "./pending-submission";
 import type { LoadedHistoryPage } from "./thread-stream";
 import type { TurnScopeAction } from "./turn-scope";
@@ -26,14 +26,11 @@ interface ThreadActivationOptions {
   items?: readonly ThreadStreamItem[];
   initialHistoryPage?: ThreadHistoryPage | null;
   activeTurnId?: string | null;
-  preserveRequestedRuntimeSettings?: boolean;
-  preserveGoalEditor?: boolean;
   expectedPanelTargetRevision?: number;
 }
 
 export interface ActiveThreadResumedAction extends ThreadActivationSnapshot, ThreadActivationOptions {
   type: "active-thread.resumed";
-  lifetime?: ActiveThreadLifetime;
 }
 
 export type ActiveThreadCreatedAction = Omit<ActiveThreadResumedAction, "type"> & { type: "active-thread.created" };
@@ -75,16 +72,17 @@ export type ChatTransitionAction =
       type: "resume.requested";
       attempt: LoadingResume;
       revision: number;
-      intent: "select" | "restore" | "focus";
+      intent: "select" | "focus";
       reply: (owner: LoadingResume | "current") => void;
     }
   | { type: "resume.finished"; id: symbol }
   | { type: "resume.invalidated" }
   | { type: "input.claimed"; claim: SubmissionInput; revision: number; draft?: string; onAccepted?: () => void }
   | { type: "input.released"; claim: SubmissionInput }
-  | { type: "panel.creation-started"; revision: number; onAccepted?: (accepted: true) => void }
+  | { type: "creation.requested"; revision: number; onAccepted?: (accepted: true) => void }
+  | { type: "creation.finished"; revision: number }
   | { type: "panel.cancellation-started"; revision: number; onAccepted?: (accepted: true) => void }
-  | { type: "panel.operation-finished"; revision: number }
+  | { type: "panel.cancellation-finished"; revision: number }
   | { type: "panel.ephemeral-default-set"; ephemeral: boolean }
   | { type: "panel.ephemeral-choice-set"; ephemeral: boolean }
   | { type: "panel.thread-renamed"; threadId: string; name: string | null }
@@ -106,22 +104,7 @@ export type ChatTransitionAction =
   | { type: "request.resolved"; requestId: PendingRequestId; resultItem?: ThreadStreamItem }
   | PendingSubmissionAction;
 
-export function resumedThreadAction({
-  response,
-  ...options
-}: ThreadActivationOptions & { response: ThreadActivationSnapshot }): ActiveThreadResumedAction {
-  const permissions = runtimePermissionStateOrDefault(response);
-  return {
-    ...response,
-    type: "active-thread.resumed",
-    ...permissions,
-    lifetime: response.thread.ephemeral ? { kind: "ephemeral", mode: "ordinary" } : { kind: "persistent" },
-    ...options,
-  };
-}
-
 export function activeThreadSettingsAppliedAction(settings: ActiveThreadSettingsAppliedActionSettings): ActiveThreadSettingsAppliedAction {
-  const permissions = runtimePermissionStateOrDefault(settings);
   return {
     type: "active-thread.settings-applied",
     model: settings.model,
@@ -133,7 +116,9 @@ export function activeThreadSettingsAppliedAction(settings: ActiveThreadSettings
     approvalPolicyKnown: true,
     sandboxPolicyKnown: true,
     permissionProfileKnown: true,
-    ...permissions,
+    approvalPolicy: settings.approvalPolicy,
+    sandboxPolicy: settings.sandboxPolicy,
+    activePermissionProfile: settings.activePermissionProfile,
   };
 }
 

@@ -39,7 +39,7 @@ import { runtimeConfigFixture } from "../../../../support/runtime-config";
 import { threadActivationFixture } from "../../../../support/thread-activation";
 import { threadGoalFixture } from "../../../../support/thread-goal";
 import { noThreadActivity, threadMutationCommandsMock } from "../../../../support/thread-mutations";
-import { resumedThreadFixture } from "../../support/activation-event";
+import { openSideChatFixture, resumedThreadFixture } from "../../support/activation-event";
 import { userDialogueFixture } from "../../support/dialogue";
 import {
   appServerQueriesFixture,
@@ -439,11 +439,7 @@ describe("chat panel session runtime", () => {
 
   it("keeps a Side Chat /reconnect submission adopted across the runtime target reset", async () => {
     const { runtime, sessionActor } = sessionRuntimeFixture();
-    sessionActor.send(
-      resumedThreadFixture(threadFixture({ id: "side-thread", preview: "Side chat" }), {
-        lifetime: { kind: "ephemeral", mode: "side-chat", sourceThreadId: "source-thread", sourceThreadTitle: "Source" },
-      }),
-    );
+    openSideChatFixture(sessionActor, "side-thread");
     const reconnecting = deferred<void>();
     const ensureConnected = vi.spyOn(runtime.connection.coordinator, "ensureConnected").mockReturnValue(reconnecting.promise);
     runtime.composer.input.setDraft("/reconnect");
@@ -673,11 +669,7 @@ describe("chat panel session runtime", () => {
     });
     const created = await client.request("thread/fork", { threadId: "source-thread" });
     runtime.connection.manager.recordThreadSubscription(created.thread.id, client);
-    sessionActor.send(
-      resumedThreadFixture(threadFixture({ id: "side-thread", preview: "Side chat" }), {
-        lifetime: { kind: "ephemeral", mode: "side-chat", sourceThreadId: "source-thread", sourceThreadTitle: "Source" },
-      }),
-    );
+    openSideChatFixture(sessionActor, "side-thread");
     sessionActor.send({ type: "turn.started", threadId: "side-thread", turnId: "turn-1" });
     const releasePanelLease = vi.spyOn(runtime.connection.manager, "disconnect");
 

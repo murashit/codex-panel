@@ -67,7 +67,7 @@ export class ChatPanelSession implements ChatPanelHandle {
   }
 
   persistedState(): Record<string, unknown> {
-    if (activeThreadState(this.state)?.lifetime?.kind === "ephemeral") return chatPanelViewState();
+    if (activeThreadState(this.state)?.lifetime.kind === "ephemeral") return chatPanelViewState();
     if (panelThreadProvenance(this.state)?.kind === "subagent") return chatPanelViewState();
     const threadId = panelThreadId(this.state);
     if (!threadId) return chatPanelViewState();
@@ -160,7 +160,7 @@ export class ChatPanelSession implements ChatPanelHandle {
       if (isCurrent()) new Notice(`Could not return to the source thread: ${errorMessage(error)}`);
     } finally {
       if (isCurrent()) {
-        this.sessionActor.send({ type: "panel.operation-finished", revision: target.revision });
+        this.sessionActor.send({ type: "panel.cancellation-finished", revision: target.revision });
         this.focusComposer();
       }
     }

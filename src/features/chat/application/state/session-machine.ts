@@ -44,9 +44,6 @@ function sameThread({ context, event }: Args<{ threadId: string }>) {
 function settledTarget({ context, event }: Args<EventOf<"active-thread.fork-replacement-settled">>) {
   return context.panelTargetRevision === event.target.revision && dataThreadId(context) === event.target.threadId;
 }
-function acceptPanelOperation({ event }: Args<EventOf<"panel.creation-started" | "panel.cancellation-started">>) {
-  event.onAccepted?.(true);
-}
 function resumeRequest(creatingFork: boolean) {
   return {
     guard: ({ context, event }: Args<EventOf<"resume.requested">>) =>
@@ -60,7 +57,7 @@ function resumeRequest(creatingFork: boolean) {
           owner = current;
         } else if (current?.phase === "loading" && event.intent === "focus") {
           owner = "current";
-        } else if (event.intent !== "restore" && "thread" in context.panel && context.panel.thread.id === requested.threadId) {
+        } else if ("thread" in context.panel && context.panel.thread.id === requested.threadId) {
           enqueue.assign({ resumeAttempt: null });
           owner = "current";
         } else {
@@ -73,8 +70,12 @@ function resumeRequest(creatingFork: boolean) {
     ),
   };
 }
-const beginCreation = { target: "creating", guard: currentOperation, actions: acceptPanelOperation };
-const finishOperation = { "panel.operation-finished": { target: "ready", guard: currentOperation } };
+const beginCreation = {
+  target: "creating",
+  guard: currentOperation,
+  actions: ({ event }: Args<EventOf<"creation.requested">>) => event.onAccepted?.(true),
+};
+const finishCreation = { target: "ready", guard: currentOperation };
 export const sessionMachine = setup<SessionContext, ChatSessionEvent>({}).createMachine({
   id: "session",
   initial: "empty",
@@ -148,7 +149,9 @@ export const sessionMachine = setup<SessionContext, ChatSessionEvent>({}).create
       }),
     },
 
-    "panel.disposed": { actions: assign({ resumeAttempt: null, panelTargetRevision: ({ context }) => context.panelTargetRevision + 1 }) },
+    "panel.disposed": {
+      actions: assign({ resumeAttempt: null, panelTargetRevision: ({ context }) => context.panelTargetRevision + 1 }),
+    },
     "panel.ephemeral-default-set": {
       guard: ({ context, event }) => context.newConversationEphemeralDefault !== event.ephemeral,
       actions: assign({ newConversationEphemeralDefault: ({ event }) => event.ephemeral }),
@@ -189,13 +192,13 @@ export const sessionMachine = setup<SessionContext, ChatSessionEvent>({}).create
         ready: {
           on: {
             "panel.ephemeral-choice-set": { actions: assign({ panel: ({ event }) => ({ ephemeral: event.ephemeral }) }) },
-            "panel.creation-started": beginCreation,
+            "creation.requested": beginCreation,
           },
         },
         creating: {
           tags: "creating-conversation",
           entry: assign({ panel: ({ context }) => ({ ephemeral: emptyPanelEphemeral(context) }) }),
-          on: finishOperation,
+          on: { "creation.finished": finishCreation },
         },
       },
     },
@@ -204,10 +207,10 @@ export const sessionMachine = setup<SessionContext, ChatSessionEvent>({}).create
       states: {
         ready: {
           on: {
-            "panel.creation-started": beginCreation,
+            "creation.requested": beginCreation,
             "panel.cancellation-started": {
               target: "cancelling",
-              actions: acceptPanelOperation,
+              actions: ({ event }) => event.onAccepted?.(true),
               guard: ({ context, event }) =>
                 currentOperation({ context, event }) &&
                 !context.inputClaim &&
@@ -218,9 +221,12 @@ export const sessionMachine = setup<SessionContext, ChatSessionEvent>({}).create
         },
         creating: {
           tags: "fork-busy",
-          on: { ...finishOperation, "resume.requested": resumeRequest(true) },
+          on: { "creation.finished": finishCreation, "resume.requested": resumeRequest(true) },
         },
-        cancelling: { tags: "fork-busy", on: { ...finishOperation, "input.claimed": {} } },
+        cancelling: {
+          tags: "fork-busy",
+          on: { "panel.cancellation-finished": { target: "ready", guard: currentOperation }, "input.claimed": {} },
+        },
       },
     },
     "awaiting-resume": {
@@ -297,7 +303,7 @@ export const sessionMachine = setup<SessionContext, ChatSessionEvent>({}).create
         "connection.scoped-cleared": [
           {
             target: "#session.empty",
-            guard: ({ context: { panel: details } }) => "thread" in details && details.thread.lifetime?.kind === "ephemeral",
+            guard: ({ context: { panel: details } }) => "thread" in details && details.thread.lifetime.kind === "ephemeral",
             ...onEvent((context) => clearConnectionScopedState(context, {}, true)),
           },
           {

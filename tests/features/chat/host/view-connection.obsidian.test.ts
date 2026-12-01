@@ -10,6 +10,7 @@ import { notices } from "../../../mocks/obsidian";
 import { appServerAgentMessageFixture, appServerTurnFixture } from "../../../support/app-server-records";
 import { deferred, waitForAsyncWork } from "../../../support/async";
 import { popoutWindow } from "../../../support/dom";
+import { commandApprovalRequestFixture } from "../../../support/server-requests";
 import { threadGoalFixture } from "../../../support/thread-goal";
 import {
   chatHost,
@@ -143,6 +144,28 @@ describe("CodexChatView connection lifecycle", () => {
     const surface = view.surface;
     await view.onClose();
     expect(surface.openPanelSnapshot().threadId).toBeNull();
+  });
+
+  it("can answer a replayed human approval before history loads", async () => {
+    const history = deferred<unknown>();
+    const client = connectedClient({ "thread/turns/list": vi.fn(() => history.promise) });
+    const view = await openedChatView(client);
+    const opening = view.surface.activateThread("thread-1", { focus: false });
+    await waitForAsyncWork(() => expectRequestTimes(client, "thread/turns/list", 1));
+    const responder = { respond: vi.fn(), reject: vi.fn() };
+    connectionMockState().onServerRequest?.(
+      commandApprovalRequestFixture(901, { threadId: "thread-1", kind: "humanCommand", availableDecisions: ["accept"] }),
+      responder,
+    );
+    try {
+      await waitForAsyncWork(() => expect(view.containerEl.querySelector(".codex-panel__pending-request-button")).not.toBeNull());
+      requiredButton(view.containerEl, ".codex-panel__pending-request-button").click();
+      expect(responder.respond).toHaveBeenCalledExactlyOnceWith({ decision: "accept" });
+    } finally {
+      history.resolve({ data: [], nextCursor: null });
+      await opening;
+      await view.onClose();
+    }
   });
 
   it("restores a warm running Plan turn before coalesced replay and keeps its live result", async () => {
@@ -283,6 +306,29 @@ describe("CodexChatView connection lifecycle", () => {
     await fullyConnected;
 
     expectRequestTimes(client, "config/read", 1);
+  });
+
+  it("reconnects the current thread from the toolbar and reloads its history", async () => {
+    const client = connectedClient({
+      "thread/turns/list": vi
+        .fn()
+        .mockResolvedValueOnce({ data: [], nextCursor: null })
+        .mockResolvedValue({ data: [completedTurn("turn-1")], nextCursor: null }),
+    });
+    const view = await openedChatView(client);
+    await view.surface.activateThread("thread-1");
+    requiredButton(view.containerEl, ".codex-panel__status-menu-toggle").click();
+    const reconnect = await vi.waitFor(() => {
+      const item = [...view.containerEl.querySelectorAll<HTMLElement>(".codex-panel__status-panel-item")].find(
+        (row) => row.textContent === "Reconnect",
+      );
+      if (!item) throw new Error("Reconnect action is missing");
+      return item;
+    });
+    reconnect.click();
+    await waitForAsyncWork(() => expect(view.containerEl.textContent).toContain("hello"));
+    expectRequestTimes(client, "thread/turns/list", 2);
+    expect(view.getState()).toMatchObject({ threadId: "thread-1" });
   });
 
   it("reserves an empty panel while opening a thread and releases it on failure", async () => {
@@ -682,7 +728,7 @@ describe("CodexChatView connection lifecycle", () => {
     await waitForAsyncWork(() => expect(view.surface.openPanelSnapshot()).toMatchObject({ threadId: "side" }));
   });
 
-  it("starts an empty thread when saving a toolbar goal from a blank panel", async () => {
+  it("creates one thread for a toolbar goal and keeps a concurrent message for retry", async () => {
     vi.useFakeTimers();
     const goal = { ...threadGoalFixture({ threadId: "thread-new", objective: "Ship the feature" }), createdAt: 1, updatedAt: 1 };
     const start = deferred<{ thread: ReturnType<typeof threadFixture> }>();
@@ -702,8 +748,10 @@ describe("CodexChatView connection lifecycle", () => {
     save.click();
     await waitForAsyncWork(() => expectRequestTimes(client, "thread/start", 1));
     save.click();
+    await submitComposerByEnter(view);
     await vi.advanceTimersByTimeAsync(0);
     expectRequestTimes(client, "thread/start", 1);
+    expectRequestTimes(client, "turn/start", 0);
     start.resolve({ thread: threadFixture("thread-new") });
 
     await waitForAsyncWork(() => {
@@ -731,6 +779,15 @@ describe("CodexChatView connection lifecycle", () => {
       expect(view.containerEl.textContent).toContain("Ship the feature");
       expect(view.containerEl.querySelector(".codex-panel__stream-summary")?.textContent).toBe("set: Ship the feature");
     });
+    expectRequestTimes(client, "turn/start", 0);
+    await submitComposerByEnter(view);
+    await waitForAsyncWork(() =>
+      expect(client.request).toHaveBeenCalledWith(
+        "turn/start",
+        expect.objectContaining({ threadId: "thread-new", input: [expect.objectContaining({ text: "Keep my unsent prompt" })] }),
+      ),
+    );
+    expectRequestTimes(client, "thread/start", 1);
   });
 
   it("keeps the active thread visible when its initial goal read fails", async () => {

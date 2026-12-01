@@ -209,7 +209,7 @@ function sessionTurnFixture(
             patch: { collaborationMode: { kind: "set", value: "default" } },
           }),
       },
-      threadStart: {},
+      startThread: vi.fn(),
       goals: {},
       reconnect: vi.fn(),
       runtimeProjection,

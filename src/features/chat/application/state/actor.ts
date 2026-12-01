@@ -18,9 +18,6 @@ export function sessionReply<T>(fallback: T) {
       received = true;
       value = result;
     },
-    get value() {
-      return value;
-    },
     async afterDispatch<R>(run: (result: T) => R | Promise<R>): Promise<R> {
       if (!received) await Promise.resolve();
       return run(value);

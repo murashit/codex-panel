@@ -9,7 +9,7 @@ import { deferred } from "../../../../support/async";
 import { panelThreadFixture } from "../../../../support/panel-thread";
 import { threadGoalFixture } from "../../../../support/thread-goal";
 import { createThreadActivationFixture } from "../../support/activation";
-import { resumedThreadFixture } from "../../support/activation-event";
+import { openSideChatFixture, resumedThreadFixture } from "../../support/activation-event";
 import { emptyComposerInputSnapshot } from "../../support/composer-input";
 import { slashGoalsFixture, slashRuntimeSettingsFixture } from "../../support/slash-command-ports";
 
@@ -139,11 +139,7 @@ describe("executePanelSlashCommand", () => {
   it("rejects directly typed goal and side-chat commands in a side chat", async () => {
     const openSideChat = vi.fn();
     const { host, sessionActor } = createHost({ openSideChat });
-    sessionActor.send(
-      resumedThreadFixture(thread("side", "Side chat"), {
-        lifetime: { kind: "ephemeral", mode: "side-chat", sourceThreadId: "source", sourceThreadTitle: "Source" },
-      }),
-    );
+    openSideChatFixture(sessionActor, "side");
 
     await expect(executePanelSlashCommand(host, "goal", "")).rejects.toThrow("Goals are unavailable in side chats.");
     await expect(executePanelSlashCommand(host, "goal", "set Ship this")).rejects.toThrow("Goals are unavailable in side chats.");
@@ -178,11 +174,7 @@ describe("executePanelSlashCommand", () => {
 
   it("keeps directly typed compact available in a side chat", async () => {
     const { compactThread, host, sessionActor } = createHost();
-    sessionActor.send(
-      resumedThreadFixture(thread("side", "Side chat"), {
-        lifetime: { kind: "ephemeral", mode: "side-chat", sourceThreadId: "source", sourceThreadTitle: "Source" },
-      }),
-    );
+    openSideChatFixture(sessionActor, "side");
 
     await executePanelSlashCommand(host, "compact", "");
 

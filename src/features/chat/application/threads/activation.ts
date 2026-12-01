@@ -3,7 +3,6 @@ import { errorMessage } from "../../../../domain/text/error-message";
 import type { Thread, ThreadActivationSnapshot } from "../../../../domain/threads/model";
 import type { ThreadHistoryPage } from "../../domain/thread-stream/history";
 import { type ChatSessionActor, sessionReply } from "../state/actor";
-import { resumedThreadAction } from "../state/events";
 import {
   type ActiveThreadTarget,
   activeThreadState,
@@ -14,7 +13,6 @@ import {
   type PanelTargetLease,
   panelTargetLeaseIsCurrent,
   resumedTarget,
-  type ThreadResumeActivation,
 } from "../state/model";
 import { threadStreamIsEmpty } from "../state/thread-stream";
 import type { ForkDisplaySnapshot } from "./fork-display-snapshot";
@@ -25,7 +23,6 @@ export interface ThreadResumeSnapshot {
   activation: ThreadActivationSnapshot;
   rolloutPath: string | null;
   initialHistoryPage: ThreadHistoryPage | null;
-  activeTurnId: string | null;
 }
 
 export interface ThreadResumeEffects {
@@ -53,38 +50,21 @@ export class ThreadActivation {
     this.host.sessionActor.send({ type: "resume.invalidated" });
   }
 
-  async activate(threadId?: string, displaySnapshot?: ForkDisplaySnapshot): Promise<boolean> {
-    const target = threadId ?? awaitingResumeThreadState(this.host.sessionActor.getSnapshot())?.threadId;
-    if (!target) return false;
-    const result = await this.requestResume(target, threadId === undefined ? "focus" : "select", displaySnapshot);
-    return result?.hydrate() ?? false;
-  }
-
-  async ensureRestoredThreadLoaded(displaySnapshot?: ForkDisplaySnapshot): Promise<boolean> {
-    const restored = awaitingResumeThreadState(this.host.sessionActor.getSnapshot());
-    if (!restored) return true;
-    const adoption = await this.resumeThread(restored.threadId, displaySnapshot);
-    return adoption?.hydrate() ?? false;
-  }
-
-  // Reconnect releases the subscription boundary before the shared hydration starts.
-  resumeThread(threadId: string, displaySnapshot?: ForkDisplaySnapshot): Promise<ThreadResumeActivation | null> {
-    return this.requestResume(threadId, "restore", displaySnapshot);
-  }
-
-  private requestResume(threadId: string, intent: "select" | "restore" | "focus", displaySnapshot?: ForkDisplaySnapshot) {
+  async activate(requestedThreadId?: string, displaySnapshot?: ForkDisplaySnapshot): Promise<boolean> {
     const state = this.host.sessionActor.getSnapshot();
-    const id = Symbol(threadId);
+    const threadId = requestedThreadId ?? awaitingResumeThreadState(state)?.threadId;
+    if (!threadId) return false;
+    const intent = requestedThreadId === undefined ? "focus" : "select";
     const panelTarget = capturePanelTargetLease(state);
-    let adopt!: (value: Promise<ThreadResumeActivation | null> | ThreadResumeActivation | null) => void;
-    const adoption = new Promise<ThreadResumeActivation | null>((resolve) => {
-      adopt = resolve;
+    let complete!: (result: Promise<boolean>) => void;
+    const result = new Promise<boolean>((resolve) => {
+      complete = resolve;
     });
-    const attempt: LoadingResume = { id, threadId, phase: "loading", adoption };
+    const attempt: LoadingResume = { id: Symbol(threadId), threadId, phase: "loading", result };
     const owner = sessionReply<LoadingResume | "current" | null>(null);
     this.host.sessionActor.send({ type: "resume.requested", intent, attempt, revision: panelTarget.revision, reply: owner.resolve });
     return owner.afterDispatch((selected) => {
-      if (selected === "current") return { hydrate: () => Promise.resolve(true) };
+      if (selected === "current") return true;
       if (
         !selected &&
         !this.host.closing() &&
@@ -93,63 +73,53 @@ export class ThreadActivation {
       ) {
         this.host.addSystemMessage("Finish or interrupt the current turn before switching threads.");
       }
-      if (selected !== attempt) return selected?.adoption ?? null;
-      adopt(this.adopt(attempt, panelTarget, displaySnapshot));
-      return adoption;
+      if (selected !== attempt) return selected?.result ?? false;
+      complete(this.resume(attempt, panelTarget, displaySnapshot));
+      return result;
     });
   }
 
-  private async adopt(
-    attempt: LoadingResume,
-    panelTarget: PanelTargetLease,
-    displaySnapshot?: ForkDisplaySnapshot,
-  ): Promise<ThreadResumeActivation | null> {
-    if (this.isStaleResume(attempt, panelTarget)) return null;
-    const finish = () => {
-      if (this.host.sessionActor.getSnapshot().context.resumeAttempt?.id === attempt.id)
-        this.host.sessionActor.send({ type: "resume.finished", id: attempt.id });
-    };
-    const adopted = await this.resume(attempt, panelTarget, displaySnapshot);
-    if (!adopted) {
-      finish();
-      return null;
-    }
-    let hydration: Promise<boolean> | undefined;
-    return { hydrate: () => (hydration ??= adopted.hydrate().finally(finish)) };
+  async ensureRestoredThreadLoaded(displaySnapshot?: ForkDisplaySnapshot): Promise<boolean> {
+    const restored = awaitingResumeThreadState(this.host.sessionActor.getSnapshot());
+    return restored ? this.activate(restored.threadId, displaySnapshot) : true;
   }
 
   private async resume(
     resume: LoadingResume,
     initialPanelTarget: PanelTargetLease,
     displaySnapshot?: ForkDisplaySnapshot,
-  ): Promise<ThreadResumeActivation | null> {
+  ): Promise<boolean> {
     const { threadId } = resume;
+    if (this.isStaleResume(resume, initialPanelTarget)) return false;
     this.host.history.invalidate();
-
     try {
-      if (!(await this.host.ensureConnected())) return null;
-      if (this.isStaleResume(resume, initialPanelTarget)) return null;
-      return await this.host.withThreadActivation(threadId, async () => {
-        if (this.isStaleResume(resume, initialPanelTarget)) return null;
-        const adopted: { value: { snapshot: ThreadResumeSnapshot; panelTarget: ActiveThreadTarget } | null } = { value: null };
-        await this.host.effects.resumeThread(threadId, (snapshot) => {
-          this.host.recordResumedThread(snapshot.activation.thread);
-          if (this.isStaleResume(resume, initialPanelTarget)) return;
-          if (!canSwitchToThread(this.host.sessionActor.getSnapshot(), resume.threadId)) return;
-          const panelTarget = this.applyResumedThread(snapshot, initialPanelTarget, resume.id, displaySnapshot);
-          if (panelTarget) {
-            adopted.value = { snapshot, panelTarget };
-          }
-        });
-        const adoption = adopted.value;
-        if (!adoption) return null;
-        const { snapshot, panelTarget } = adoption;
-        return { hydrate: () => this.hydrateResumedThread(snapshot, resume, panelTarget, displaySnapshot) };
-      });
+      if (!(await this.host.ensureConnected()) || this.isStaleResume(resume, initialPanelTarget)) return false;
+      const adopted = await this.host.withThreadActivation(
+        threadId,
+        async (): Promise<{
+          snapshot: ThreadResumeSnapshot;
+          target: ActiveThreadTarget;
+        } | null> => {
+          if (this.isStaleResume(resume, initialPanelTarget)) return null;
+          let result = null;
+          await this.host.effects.resumeThread(threadId, (snapshot) => {
+            this.host.recordResumedThread(snapshot.activation.thread);
+            if (this.isStaleResume(resume, initialPanelTarget) || !canSwitchToThread(this.host.sessionActor.getSnapshot(), threadId))
+              return;
+            const target = this.applyResumedThread(snapshot, initialPanelTarget, resume.id, displaySnapshot);
+            if (target) result = { snapshot, target };
+          });
+          return result;
+        },
+      );
+      return adopted ? await this.hydrateResumedThread(adopted.snapshot, resume, adopted.target, displaySnapshot) : false;
     } catch (error) {
-      if (this.isStaleResume(resume, initialPanelTarget)) return null;
-      this.host.addSystemMessage(errorMessage(error));
-      return null;
+      if (!this.isStaleResume(resume, initialPanelTarget)) this.host.addSystemMessage(errorMessage(error));
+      return false;
+    } finally {
+      if (this.host.sessionActor.getSnapshot().context.resumeAttempt?.id === resume.id) {
+        this.host.sessionActor.send({ type: "resume.finished", id: resume.id });
+      }
     }
   }
 
@@ -188,16 +158,15 @@ export class ThreadActivation {
     displaySnapshot?: ForkDisplaySnapshot,
   ): ActiveThreadTarget | null {
     const target = resumedTarget(previous, response.activation.thread.id);
-    this.host.sessionActor.send(
-      resumedThreadAction({
-        response: response.activation,
-        resumeId,
-        expectedPanelTargetRevision: previous.revision,
-        ...(displaySnapshot ? { items: displaySnapshot.items, turnDiffs: displaySnapshot.turnDiffs } : {}),
-        initialHistoryPage: response.initialHistoryPage,
-        activeTurnId: response.activeTurnId,
-      }),
-    );
+    this.host.sessionActor.send({
+      type: "active-thread.resumed",
+      ...response.activation,
+      resumeId,
+      expectedPanelTargetRevision: previous.revision,
+      ...(displaySnapshot ? { items: displaySnapshot.items, turnDiffs: displaySnapshot.turnDiffs } : {}),
+      initialHistoryPage: response.initialHistoryPage,
+      activeTurnId: response.initialHistoryPage?.activeTurnId ?? null,
+    });
     const adopted = this.host.sessionActor.getSnapshot();
     if (adopted.context.resumeAttempt?.id !== resumeId || !activeThreadTargetIsCurrent(adopted, target)) return null;
     this.host.resetThreadTurnPresence((response.initialHistoryPage?.turns.length ?? 0) > 0);

@@ -31,7 +31,7 @@ export interface ChatActiveThreadState {
   readonly name: string | null;
   readonly preview: string;
   readonly tokenUsage: ThreadTokenUsage | null;
-  readonly lifetime: ActiveThreadLifetime | null;
+  readonly lifetime: ActiveThreadLifetime;
   readonly canAcceptDirectInput: boolean | null;
   readonly provenance: Thread["provenance"] | null;
 }
@@ -41,14 +41,11 @@ export type ActiveThreadLifetime =
   | { readonly kind: "ephemeral"; readonly mode: "ordinary" }
   | { readonly kind: "ephemeral"; readonly mode: "side-chat"; readonly sourceThreadId: string; readonly sourceThreadTitle: string | null };
 
-export interface ThreadResumeActivation {
-  hydrate(): Promise<boolean>;
-}
 export interface LoadingResume {
   readonly phase: "loading";
   readonly id: symbol;
   readonly threadId: string;
-  readonly adoption: Promise<ThreadResumeActivation | null>;
+  readonly result: Promise<boolean>;
 }
 type ResumeAttempt = LoadingResume | { readonly phase: "settled"; readonly id: symbol; readonly threadId: string };
 
@@ -126,7 +123,7 @@ export function emptyPanelEphemeral({ panel, newConversationEphemeralDefault }: 
   return ("ephemeral" in panel ? panel.ephemeral : undefined) ?? newConversationEphemeralDefault;
 }
 export function isSideChatLifetime(
-  lifetime: ActiveThreadLifetime | null | undefined,
+  lifetime: ActiveThreadLifetime | undefined,
 ): lifetime is Extract<ActiveThreadLifetime, { mode: "side-chat" }> {
   return lifetime?.kind === "ephemeral" && lifetime.mode === "side-chat";
 }
@@ -190,6 +187,10 @@ export function contextHasActiveTarget(context: SessionContext, target: ActiveTh
 
 export function activeThreadTargetIsCurrent(state: ChatSessionSnapshot, target: ActiveThreadTarget): boolean {
   return contextHasActiveTarget(state.context, target);
+}
+
+export function activeTurnTargetIsCurrent(state: ChatSessionSnapshot, target: ActiveThreadTarget, turnId: string): boolean {
+  return activeThreadTargetIsCurrent(state, target) && state.context.activeTurn.turnId === turnId;
 }
 
 export function panelTargetLeasesMatch(left: PanelTargetLease, right: PanelTargetLease): boolean {

@@ -164,7 +164,7 @@ describe("ChatComposerController", () => {
     expect(sessionActor.getSnapshot().context.composer).toEqual(before);
     expect(saveFiles).not.toHaveBeenCalled();
     expect(submit).not.toHaveBeenCalled();
-    sessionActor.send({ type: "panel.operation-finished", revision });
+    sessionActor.send({ type: "panel.cancellation-finished", revision });
     callbacks.onInput("changed");
     expect(sessionActor.getSnapshot().context.composer.draft).toBe("changed");
     disposeComposerController(controller);

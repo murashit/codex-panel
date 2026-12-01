@@ -31,12 +31,10 @@ export function threadStreamViewBlocks(
   input: ThreadStreamBlockProjectionInput,
   history: readonly ThreadStreamViewBlock[] = [],
 ): ThreadStreamViewBlock[] {
-  const headerBlocks = historyViewBlocks(input);
-  if (!history.length && input.items.length === 0 && !input.authRecovery) {
-    return [...headerBlocks, { kind: "empty", key: "empty" }];
-  }
-
-  return [...headerBlocks, ...history, ...layoutViewBlocks(input), ...activeTurnViewBlocks(input), ...pendingRequestViewBlocks(input)];
+  const header = historyViewBlocks(input);
+  const blocks = [...header, ...history, ...layoutViewBlocks(input), ...activeTurnViewBlocks(input), ...pendingRequestViewBlocks(input)];
+  if (blocks.length === header.length) blocks.push({ kind: "empty", key: "empty" });
+  return blocks;
 }
 
 function historyViewBlocks(input: ThreadStreamBlockProjectionInput): readonly ThreadStreamViewBlock[] {

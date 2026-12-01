@@ -31,7 +31,7 @@ describe("transitionSession", () => {
     expect(cancelling.matches({ "fork-draft": "cancelling" })).toBe(true);
     expect(cancelling.context.panel).toMatchObject({ draft: preparation.draft });
     expect(sendAndRead(store, { type: "composer.draft-set", draft: "edit" }).context.panel).toBe(cancelling.context.panel);
-    const ready = sendAndRead(store, { type: "panel.operation-finished", revision: draft.context.panelTargetRevision });
+    const ready = sendAndRead(store, { type: "panel.cancellation-finished", revision: draft.context.panelTargetRevision });
     expect(ready.value).toEqual(draft.value);
     expect(ready.context.panel).toEqual(draft.context.panel);
   });
@@ -47,7 +47,7 @@ describe("transitionSession", () => {
         store.send({ ...resumedThreadFixture("late"), type: "active-thread.created", expectedPanelTargetRevision: revision });
       }
     });
-    const result = sendAndRead(store, { type: "panel.creation-started", revision });
+    const result = sendAndRead(store, { type: "creation.requested", revision });
     expect(observed).toEqual([{ empty: "creating" }, "awaiting-resume"]);
     expect(result).toBe(store.getSnapshot());
     expect(result.matches("awaiting-resume")).toBe(true);
@@ -413,23 +413,22 @@ describe("transitionSession", () => {
     expectThreadScopeReset(next, { items: resumedItems });
   });
 
-  it("preserves empty-panel runtime reservations when thread activation explicitly requests it", () => {
+  it("preserves empty-panel runtime reservations on thread creation", () => {
     let state = sessionFixture();
     state = transitionSession(state, {
       type: "runtime.pending-intent-patched",
       patch: reservedRuntimeSettings,
     });
 
-    const next = transitionSession(
-      state,
-      resumedThreadFixture("started-thread", {
+    const next = transitionSession(state, {
+      ...resumedThreadFixture("started-thread", {
         model: "gpt-5",
         reasoningEffort: "medium",
         serviceTier: "fast",
         approvalsReviewer: "user",
-        preserveRequestedRuntimeSettings: true,
       }),
-    );
+      type: "active-thread.created",
+    });
 
     expect(activeThreadState(next)?.id).toBe("started-thread");
     expect(next.context.runtime.active.model).toBe("gpt-5");
