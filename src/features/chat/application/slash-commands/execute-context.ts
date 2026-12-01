@@ -1,10 +1,8 @@
 import { formatGoalElapsed, formatGoalTokens, type ThreadGoal } from "../../../../domain/threads/goal";
 import type { ThreadStreamAuditFact, ThreadStreamNoticeSection } from "../../domain/thread-stream/items";
-import { parseThreadAndTextArgs, parseWebCommandArgs, resolveThreadArgument, usageError } from "./arguments";
+import { parseWebCommandArgs, resolveThreadCommand, usageError } from "./arguments";
 import { goalSubcommandDefinition, subcommandUsage } from "./catalog";
-import type { SlashCommandExecutionContext, SlashCommandExecutionResult } from "./execution-contracts";
-
-export type ContextSlashCommandName = "refer" | "web" | "goal";
+import type { SlashCommandExecutionContext, SlashCommandExecutionResult, SlashCommandHandler } from "./execution-contracts";
 
 type ContextSlashCommandContext = Pick<
   SlashCommandExecutionContext,
@@ -20,71 +18,61 @@ type ContextSlashCommandContext = Pick<
   | "addStructuredSystemMessage"
 >;
 
-export async function executeContextSlashCommand(
-  command: ContextSlashCommandName,
-  args: string,
-  context: ContextSlashCommandContext,
-): Promise<SlashCommandExecutionResult | undefined> {
-  switch (command) {
-    case "refer": {
-      const parsed = parseThreadAndTextArgs(args);
-      if (!parsed) {
-        context.addSystemMessage(usageError(command, "requires a thread and a message"));
-        return;
-      }
-      const thread = resolveThreadArgument(command, parsed.threadQuery, context.listedThreads, context.threadCommandTarget, {
-        excludedThreadId: context.activeThreadId,
-        allowExactExcludedThread: true,
-      });
-      if (!thread.ok) {
-        context.addSystemMessage(thread.message);
-        return;
-      }
-      if (thread.thread.id === context.activeThreadId) {
-        context.addSystemMessage("Use the current thread directly instead of referencing it.");
-        return;
-      }
-      if (!context.inputSnapshot) {
-        context.addSystemMessage("Cannot reference a thread without composer input context.");
-        return;
-      }
-      const reference = await context.referThread(thread.thread, parsed.text, context.inputSnapshot);
-      return { sendInput: reference };
+export const contextSlashCommands = {
+  async refer(context, args) {
+    const target = resolveThreadCommand("refer", args, context);
+    if (!target) return;
+    if (target.thread.id === context.activeThreadId) {
+      context.addSystemMessage("Use the current thread directly instead of referencing it.");
+      return;
     }
-    case "web": {
-      const parsed = parseWebCommandArgs(args);
-      if (!parsed) {
-        context.addSystemMessage(usageError(command, "requires a URL"));
-        return;
-      }
-      if (!context.inputSnapshot) {
-        context.addSystemMessage("Cannot read a web URL without composer input context.");
-        return;
-      }
-      const web = await context.readWebUrl(parsed.url, parsed.message, context.inputSnapshot, context.submission.isCurrent);
-      return { sendInput: web };
+    if (!context.inputSnapshot) {
+      context.addSystemMessage("Cannot reference a thread without composer input context.");
+      return;
     }
-    case "goal":
-      return executeGoalCommand(args, context);
-  }
-  const _exhaustive: never = command;
-  return _exhaustive;
-}
+    const reference = await context.referThread(target.thread, target.text, context.inputSnapshot);
+    return { sendInput: reference };
+  },
+  async web(context, args) {
+    const parsed = parseWebCommandArgs(args);
+    if (!parsed) {
+      context.addSystemMessage(usageError("web", "requires a URL"));
+      return;
+    }
+    if (!context.inputSnapshot) {
+      context.addSystemMessage("Cannot read a web URL without composer input context.");
+      return;
+    }
+    const web = await context.readWebUrl(parsed.url, parsed.message, context.inputSnapshot, context.submission.isCurrent);
+    return { sendInput: web };
+  },
+  goal: executeGoalCommand,
+} satisfies Record<string, SlashCommandHandler<ContextSlashCommandContext>>;
 
-async function executeGoalCommand(args: string, context: ContextSlashCommandContext): Promise<SlashCommandExecutionResult | undefined> {
-  const parsed = parseGoalArgs(args);
-  if (parsed.kind === "invalid") {
-    context.addSystemMessage(parsed.message);
-    return;
-  }
-  if (parsed.kind === "show") {
+async function executeGoalCommand(context: ContextSlashCommandContext, args: string): Promise<SlashCommandExecutionResult | undefined> {
+  const trimmed = args.trim();
+  if (!trimmed) {
     const goal = context.goals.activeGoal();
     if (!goal) context.addSystemMessage("No goal set.");
     else context.addStructuredSystemMessage("Thread goal", goalDetails(goal));
     return;
   }
-  if (parsed.kind === "set") {
-    await context.goals.setObjective(parsed.objective, context.submission);
+  const match = /^(\S+)(?:\s+([\s\S]*))?$/.exec(trimmed);
+  const definition = goalSubcommandDefinition(match?.[1] ?? "");
+  if (!definition) {
+    context.addSystemMessage(usageError("goal", "requires a valid subcommand"));
+    return;
+  }
+  const objective = match?.[2]?.trim() ?? "";
+  const action = definition.subcommand;
+  if ((action === "set") !== Boolean(objective)) {
+    const usage = subcommandUsage("/goal", definition);
+    const reason = action === "set" ? "requires an objective" : "does not take arguments";
+    context.addSystemMessage(`${usage} ${reason}. Usage: ${usage}`);
+    return;
+  }
+  if (action === "set") {
+    await context.goals.setObjective(objective, context.submission);
     return;
   }
   const threadId = context.activeThreadId;
@@ -97,8 +85,8 @@ async function executeGoalCommand(args: string, context: ContextSlashCommandCont
     context.addSystemMessage("No goal set.");
     return;
   }
-  if (parsed.kind === "edit") return { composerDraft: `/goal set ${goal.objective}` };
-  switch (parsed.kind) {
+  if (action === "edit") return { composerDraft: `/goal set ${goal.objective}` };
+  switch (action) {
     case "pause":
       await context.goals.setStatus(threadId, "paused");
       return;
@@ -109,33 +97,8 @@ async function executeGoalCommand(args: string, context: ContextSlashCommandCont
       await context.goals.clear(threadId);
       return;
     default:
-      return parsed satisfies never;
+      return action satisfies never;
   }
-}
-
-type GoalArgs =
-  | { kind: "show" }
-  | { kind: "set"; objective: string }
-  | { kind: "edit" }
-  | { kind: "pause" }
-  | { kind: "resume" }
-  | { kind: "clear" }
-  | { kind: "invalid"; message: string };
-
-function parseGoalArgs(args: string): GoalArgs {
-  const trimmed = args.trim();
-  if (!trimmed) return { kind: "show" };
-  const subcommandMatch = /^([^\s]+)(?:\s+([\s\S]*))?$/.exec(trimmed);
-  const subcommandName = subcommandMatch?.[1] ?? "";
-  const subcommand = goalSubcommandDefinition(subcommandName);
-  if (!subcommand) return { kind: "invalid", message: usageError("goal", "requires a valid subcommand") };
-  const subcommandArgs = (subcommandMatch?.[2] ?? "").trim();
-  if (subcommand.subcommand === "set" && subcommandArgs) return { kind: "set", objective: subcommandArgs };
-  if (subcommand.subcommand !== "set" && !subcommandArgs) return { kind: subcommand.subcommand };
-
-  const usage = subcommandUsage("/goal", subcommand);
-  const reason = subcommand.subcommand === "set" ? "requires an objective" : "does not take arguments";
-  return { kind: "invalid", message: `${usage} ${reason}. Usage: ${usage}` };
 }
 
 function goalDetails(goal: ThreadGoal): ThreadStreamNoticeSection[] {

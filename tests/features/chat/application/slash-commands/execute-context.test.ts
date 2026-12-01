@@ -2,13 +2,13 @@ import * as fc from "fast-check";
 import { describe, expect, it, vi } from "vitest";
 import type { ThreadGoal } from "../../../../../src/domain/threads/goal";
 import type { Thread } from "../../../../../src/domain/threads/model";
-import { executeContextSlashCommand } from "../../../../../src/features/chat/application/slash-commands/execute-context";
+import { contextSlashCommands } from "../../../../../src/features/chat/application/slash-commands/execute-context";
 import { panelThreadFixture } from "../../../../support/panel-thread";
 import { threadGoalFixture } from "../../../../support/thread-goal";
 import { emptyComposerInputSnapshot } from "../../support/composer-input";
 import { slashGoalsFixture, slashSubmissionFixture } from "../../support/slash-command-ports";
 
-type ContextCommandContext = Parameters<typeof executeContextSlashCommand>[2];
+type ContextCommandContext = Parameters<typeof contextSlashCommands.refer>[0];
 
 function context(overrides: Partial<ContextCommandContext> = {}): ContextCommandContext {
   return {
@@ -41,7 +41,7 @@ describe("context slash commands", () => {
       listedThreads: [thread({ id: "thread-current", name: "Current" }), target],
     });
 
-    await executeContextSlashCommand("refer", '"Alpha" A question', ctx);
+    await contextSlashCommands.refer(ctx, '"Alpha" A question');
 
     expect(ctx.referThread).not.toHaveBeenCalled();
     expect(ctx.addSystemMessage).toHaveBeenCalledWith("Cannot reference a thread without composer input context.");
@@ -53,7 +53,7 @@ describe("context slash commands", () => {
       listedThreads: [thread({ id: "thread-1", name: "Current" })],
     });
 
-    await executeContextSlashCommand("refer", '"Current" Continue this', ctx);
+    await contextSlashCommands.refer(ctx, '"Current" Continue this');
 
     expect(ctx.referThread).not.toHaveBeenCalled();
     expect(ctx.addSystemMessage).toHaveBeenCalledWith("Use the current thread directly instead of referencing it.");
@@ -68,7 +68,7 @@ describe("context slash commands", () => {
     await fc.assert(
       fc.asyncProperty(fc.webUrl(), fc.constantFrom(" ", "\t", "\n", " \t\n"), message, async (url, separator, body) => {
         const ctx = context({ inputSnapshot, readWebUrl: vi.fn().mockResolvedValue({ text: url, input: [{ type: "text", text: url }] }) });
-        await executeContextSlashCommand("web", `${url}${separator}${body}  `, ctx);
+        await contextSlashCommands.web(ctx, `${url}${separator}${body}  `);
         expect(ctx.readWebUrl).toHaveBeenCalledExactlyOnceWith(url, body, inputSnapshot, ctx.submission.isCurrent);
       }),
       { examples: [["https://example.com/article", "\t", "first\nsecond  line"]] },
@@ -78,7 +78,7 @@ describe("context slash commands", () => {
   it("rejects /web when no composer input snapshot is available", async () => {
     const ctx = context();
 
-    await executeContextSlashCommand("web", "https://example.com/article Summarize this", ctx);
+    await contextSlashCommands.web(ctx, "https://example.com/article Summarize this");
 
     expect(ctx.readWebUrl).not.toHaveBeenCalled();
     expect(ctx.addSystemMessage).toHaveBeenCalledWith("Cannot read a web URL without composer input context.");
@@ -89,10 +89,10 @@ describe("context slash commands", () => {
     const ctx = context();
     ctx.goals.activeGoal = vi.fn(() => currentGoal);
 
-    await executeContextSlashCommand("goal", "set Ship this", ctx);
-    await executeContextSlashCommand("goal", "pause", ctx);
-    await executeContextSlashCommand("goal", "resume", ctx);
-    await executeContextSlashCommand("goal", "clear", ctx);
+    await contextSlashCommands.goal(ctx, "set Ship this");
+    await contextSlashCommands.goal(ctx, "pause");
+    await contextSlashCommands.goal(ctx, "resume");
+    await contextSlashCommands.goal(ctx, "clear");
 
     expect(ctx.goals.setObjective).toHaveBeenCalledWith("Ship this", ctx.submission);
     expect(ctx.goals.setStatus).toHaveBeenCalledWith("thread-1", "paused");
@@ -104,7 +104,7 @@ describe("context slash commands", () => {
     const ctx = context();
     ctx.goals.activeGoal = vi.fn(() => goal({ objective: "Ship goal support" }));
 
-    const result = await executeContextSlashCommand("goal", "edit", ctx);
+    const result = await contextSlashCommands.goal(ctx, "edit");
 
     expect(result).toEqual({ composerDraft: "/goal set Ship goal support" });
   });
@@ -112,7 +112,7 @@ describe("context slash commands", () => {
   it.each(["", "edit"])("reports no goal when unset for /goal %s", async (args) => {
     const ctx = context();
 
-    await executeContextSlashCommand("goal", args, ctx);
+    await contextSlashCommands.goal(ctx, args);
 
     expect(ctx.addSystemMessage).toHaveBeenCalledWith("No goal set.");
   });
@@ -120,7 +120,7 @@ describe("context slash commands", () => {
   it("requires objective text for /goal set", async () => {
     const ctx = context();
 
-    await executeContextSlashCommand("goal", "set", ctx);
+    await contextSlashCommands.goal(ctx, "set");
 
     expect(ctx.goals.setObjective).not.toHaveBeenCalled();
     expect(ctx.addSystemMessage).toHaveBeenCalledWith("/goal set <objective> requires an objective. Usage: /goal set <objective>");
@@ -130,7 +130,7 @@ describe("context slash commands", () => {
     const ctx = context();
     ctx.goals.activeGoal = vi.fn(() => goal());
 
-    const result = await executeContextSlashCommand("goal", `${subcommand} later`, ctx);
+    const result = await contextSlashCommands.goal(ctx, `${subcommand} later`);
 
     expect(result).toBeUndefined();
     expect(ctx.goals.setStatus).not.toHaveBeenCalled();
@@ -141,7 +141,7 @@ describe("context slash commands", () => {
   it("rejects unknown goal subcommands", async () => {
     const ctx = context();
 
-    await executeContextSlashCommand("goal", "stop", ctx);
+    await contextSlashCommands.goal(ctx, "stop");
 
     expect(ctx.addSystemMessage).toHaveBeenCalledWith(
       "/goal requires a valid subcommand. Usage: /goal [set <objective>|edit|pause|resume|clear]",
@@ -151,7 +151,7 @@ describe("context slash commands", () => {
   it("rejects non-set goal mutation without an active thread", async () => {
     const ctx = context({ activeThreadId: null });
 
-    await executeContextSlashCommand("goal", "pause", ctx);
+    await contextSlashCommands.goal(ctx, "pause");
 
     expect(ctx.goals.setStatus).not.toHaveBeenCalled();
     expect(ctx.addSystemMessage).toHaveBeenCalledWith("No active thread for goal management.");

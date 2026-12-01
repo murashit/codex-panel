@@ -2,21 +2,9 @@ import type { ReasoningEffort } from "../../../../domain/runtime/catalog";
 import { normalizeReasoningEffort } from "../../../../domain/runtime/catalog";
 import { modelOverrideMessage, permissionProfileOverrideMessage, reasoningEffortOverrideMessage } from "../../domain/runtime/labels";
 import { slashCommandDefinition, slashCommandHelpSections, slashCommandUsage } from "./catalog";
-import type { SlashCommandExecutionContext, SlashCommandExecutionResult } from "./execution-contracts";
+import type { SlashCommandExecutionContext, SlashCommandHandler } from "./execution-contracts";
 
 const DEFAULT_RUNTIME_SETTING_ALIASES = new Set(["default", "reset", "clear", "off"]);
-
-export type RuntimeSlashCommandName =
-  | "fast"
-  | "auto-review"
-  | "plan"
-  | "status"
-  | "permissions"
-  | "doctor"
-  | "tools"
-  | "model"
-  | "reasoning"
-  | "help";
 
 type RuntimeSlashCommandContext = Pick<
   SlashCommandExecutionContext,
@@ -31,71 +19,61 @@ type RuntimeSlashCommandContext = Pick<
   | "effortStatusDetails"
 >;
 
-export async function executeRuntimeSlashCommand(
-  command: RuntimeSlashCommandName,
-  args: string,
-  context: RuntimeSlashCommandContext,
-): Promise<SlashCommandExecutionResult | undefined> {
-  switch (command) {
-    case "fast":
-      await context.runtimeSettings.toggleFastMode();
-      return;
-    case "auto-review":
-      await context.runtimeSettings.toggleAutoReview();
-      return;
-    case "plan":
-      await context.runtimeSettings.toggleCollaborationMode();
-      return args ? { sendText: args } : undefined;
-    case "status":
-      context.addStructuredSystemMessage("Thread status", context.statusDetails());
-      return;
-    case "permissions": {
-      const requested = parsePermissionProfileOverride(args);
-      if (requested === undefined) {
-        context.addStructuredSystemMessage("Permissions & Approvals", context.permissionDetails());
-        return;
-      }
-      if ((await applyPermissionProfileOverride(context, requested)) === false) return;
-      context.addSystemMessage(permissionProfileOverrideMessage(requested));
+export const runtimeSlashCommands = {
+  async fast(context) {
+    await context.runtimeSettings.toggleFastMode();
+  },
+  async "auto-review"(context) {
+    await context.runtimeSettings.toggleAutoReview();
+  },
+  async plan(context, args) {
+    await context.runtimeSettings.toggleCollaborationMode();
+    return args ? { sendText: args } : undefined;
+  },
+  status(context): undefined {
+    context.addStructuredSystemMessage("Thread status", context.statusDetails());
+  },
+  async permissions(context, args) {
+    const requested = parsePermissionProfileOverride(args);
+    if (requested === undefined) {
+      context.addStructuredSystemMessage("Permissions & Approvals", context.permissionDetails());
       return;
     }
-    case "doctor":
-      context.addStructuredSystemMessage("Connection diagnostics", context.connectionDiagnosticDetails());
-      return;
-    case "tools":
-      context.addStructuredSystemMessage("Codex capabilities", await context.toolInventoryDetails());
-      return;
-    case "model": {
-      const requested = parseModelOverride(args);
-      if (requested === undefined) {
-        context.addStructuredSystemMessage("Model settings", context.modelStatusDetails());
-        return;
-      }
-      if ((await applyModelOverride(context, requested)) === false) return;
-      context.addSystemMessage(modelOverrideMessage(requested));
-      return;
-    }
-    case "reasoning": {
-      const requested = parseReasoningEffortOverride(args);
-      if (requested === undefined) {
-        if (args) {
-          context.addSystemMessage(`Unsupported reasoning level: ${args}. Usage: ${slashCommandUsage(slashCommandDefinition(command))}`);
-          return;
-        }
-        context.addStructuredSystemMessage("Reasoning effort", context.effortStatusDetails());
-        return;
-      }
-      if ((await applyReasoningEffortOverride(context, requested)) === false) return;
-      context.addSystemMessage(reasoningEffortOverrideMessage(requested));
+    if ((await applyPermissionProfileOverride(context, requested)) === false) return;
+    context.addSystemMessage(permissionProfileOverrideMessage(requested));
+  },
+  doctor(context): undefined {
+    context.addStructuredSystemMessage("Connection diagnostics", context.connectionDiagnosticDetails());
+  },
+  async tools(context) {
+    context.addStructuredSystemMessage("Codex capabilities", await context.toolInventoryDetails());
+  },
+  async model(context, args) {
+    const requested = parseModelOverride(args);
+    if (requested === undefined) {
+      context.addStructuredSystemMessage("Model settings", context.modelStatusDetails());
       return;
     }
-    case "help":
-      context.addStructuredSystemMessage("Available slash commands", slashCommandHelpSections());
+    if ((await applyModelOverride(context, requested)) === false) return;
+    context.addSystemMessage(modelOverrideMessage(requested));
+  },
+  async reasoning(context, args) {
+    const requested = parseReasoningEffortOverride(args);
+    if (requested === undefined) {
+      if (args) {
+        context.addSystemMessage(`Unsupported reasoning level: ${args}. Usage: ${slashCommandUsage(slashCommandDefinition("reasoning"))}`);
+        return;
+      }
+      context.addStructuredSystemMessage("Reasoning effort", context.effortStatusDetails());
       return;
-  }
-  const _exhaustive: never = command;
-  return _exhaustive;
-}
+    }
+    if ((await applyReasoningEffortOverride(context, requested)) === false) return;
+    context.addSystemMessage(reasoningEffortOverrideMessage(requested));
+  },
+  help(context): undefined {
+    context.addStructuredSystemMessage("Available slash commands", slashCommandHelpSections());
+  },
+} satisfies Record<string, SlashCommandHandler<RuntimeSlashCommandContext>>;
 
 function applyModelOverride(
   context: RuntimeSlashCommandContext,
