@@ -15,9 +15,6 @@ describe("vault write paths", () => {
         unit: fc.constantFrom("a", ".", " ", "\t", "\n", "<", ">", ":", '"', "/", "\\", "|", "?", "*", "[", "]", "#", "^", "😀"),
         maxLength: 180,
       }),
-      fc.integer({ min: 121, max: 180 }).map((length) => "a".repeat(length)),
-      fc.integer({ min: 1, max: 20 }).map((length) => ".".repeat(length)),
-      fc.string({ unit: fc.constantFrom(" ", "\t", "\n"), minLength: 2, maxLength: 20 }).map((space) => `a${space}b`),
       fc.string({ unit: fc.constantFrom("a", "😀", "\ud800", "\udc00"), maxLength: 180 }),
     );
     fc.assert(
@@ -25,12 +22,14 @@ describe("vault write paths", () => {
         const result = sanitizeVaultPathSegment(value);
 
         expect(result.length).toBeLessThanOrEqual(120);
+        expect(Buffer.byteLength(result)).toBeLessThanOrEqual(255);
         expect(result).toBe(result.trim());
         expect([...result].every((char) => char.charCodeAt(0) >= 32 && !reservedChars.has(char))).toBe(true);
         expect(result).not.toMatch(/^\.+$/u);
         expect(result).not.toMatch(/\s{2,}/u);
-        expect(new TextDecoder().decode(new TextEncoder().encode(result))).toBe(result);
+        expect(Buffer.from(result).toString()).toBe(result);
       }),
+      { examples: [["a".repeat(121)], ["界".repeat(90)], ["....."], ["a \t b"], ["x\udc00"]] },
     );
   });
 

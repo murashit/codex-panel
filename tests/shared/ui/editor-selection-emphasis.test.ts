@@ -1,13 +1,13 @@
 // @vitest-environment jsdom
 
 import { EditorView } from "@codemirror/view";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, onTestFinished } from "vitest";
 
 import { editorSelectionEmphasisExtension, retainEditorSelectionEmphasis } from "../../../src/shared/ui/editor-selection-emphasis.obsidian";
 
 describe("editor selection emphasis", () => {
   it("uses the host editor runtime and keeps independent retained ranges", () => {
-    const { editor, parent, view } = emphasizedEditor();
+    const { editor, parent } = emphasizedEditor();
 
     const range = { from: { line: 0, ch: 0 }, to: { line: 0, ch: 5 } };
     const releaseFirst = retainEditorSelectionEmphasis(editor as never, range);
@@ -33,8 +33,6 @@ describe("editor selection emphasis", () => {
     releaseSecond?.release();
     releaseSecond?.release();
     expect(parent.querySelector(".codex-panel-selection-emphasis")).toBeNull();
-
-    view.destroy();
   });
 
   it("expires only candidates on actual selection changes and cannot revive them", () => {
@@ -59,11 +57,9 @@ describe("editor selection emphasis", () => {
     view.dispatch({ selection: { anchor: 2 } });
     candidate?.setVisible(false);
     candidate?.setVisible(true);
-    expect(parent.querySelector(".codex-panel-selection-emphasis")?.textContent).toBe("alpha");
+    expect([...parent.querySelectorAll(".codex-panel-selection-emphasis")].map((element) => element.textContent)).toEqual(["alpha"]);
     candidate?.release();
     confirmed?.release();
-    view.destroy();
-    parent.remove();
   });
 
   it("does not retain stale ranges after the document changes", () => {
@@ -79,8 +75,8 @@ describe("editor selection emphasis", () => {
 
     release?.setVisible(false);
     release?.setVisible(true);
+    expect(parent.querySelector(".codex-panel-selection-emphasis")).toBeNull();
     release?.release();
-    view.destroy();
   });
 
   it("fails closed when the extension is unavailable or the range is invalid", () => {
@@ -119,6 +115,10 @@ function emphasizedEditor() {
     parent,
     doc: "alpha beta",
     extensions: [editorSelectionEmphasisExtension],
+  });
+  onTestFinished(() => {
+    view.destroy();
+    parent.remove();
   });
   editor.cm = view;
   return { editor, parent, view };

@@ -68,21 +68,13 @@ describe("navigation row action availability", () => {
     expect(getComputedStyle(slot).overflow).toBe("hidden");
   });
 
-  it("authors the same track and clip release for hover", () => {
-    const { style } = mountRow();
-    // jsdom does not reliably recompute :hover. Guard these two authored declarations only;
-    // native focus and persistent-state tests above exercise the actual cascade, not geometry.
-    for (const [selector, property, expected] of [
-      [".codex-panel-ui__nav-row:hover", "grid-template-columns", "minmax(0px, 1fr) auto"],
-      [".codex-panel-ui__nav-row:hover > .codex-panel-ui__nav-row-actions", "overflow", "visible"],
-    ] as const) {
-      const rule = [...(style.sheet?.cssRules ?? [])].find(
-        (candidate): candidate is CSSStyleRule =>
-          candidate instanceof CSSStyleRule &&
-          candidate.selectorText.split(",").some((part) => part.trim() === selector) &&
-          candidate.style.getPropertyValue(property) !== "",
-      );
-      expect(rule?.style.getPropertyValue(property)).toBe(expected);
-    }
+  it("releases the clipped action slot while the pointer is over the row", () => {
+    const { style, row, slot } = mountRow();
+    // jsdom has no pointer hit testing. Supply the hover state and let its CSS cascade compute the result.
+    style.textContent = style.textContent.replaceAll(":hover", "[data-test-hover]");
+    row.setAttribute("data-test-hover", "");
+    expectExposed(row, slot);
+    row.removeAttribute("data-test-hover");
+    expect(getComputedStyle(slot).overflow).toBe("hidden");
   });
 });

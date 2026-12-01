@@ -2,7 +2,7 @@
 
 import { Setting, type SettingDefinition, type SettingDefinitionItem } from "obsidian";
 import { act } from "preact/test-utils";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { CodexPanelSettingTab } from "../../../src/settings/host/tab.obsidian";
 import { DEFAULT_SETTINGS } from "../../../src/settings/preferences";
 import { notices } from "../../mocks/obsidian";
@@ -147,20 +147,6 @@ describe("settings tab", () => {
     expect(client.request).toHaveBeenCalledWith("thread/unarchive", { threadId: "thread-archived" });
   });
 
-  it("auto-loads dynamic sections once and keeps one global refresh button", async () => {
-    const client = settingsClient();
-    const tab = newSettingsTab({ client });
-    tab.display();
-    await flushPromises();
-    tab.display();
-    await flushPromises();
-
-    expect(client.requestHandlers["model/list"]).toHaveBeenCalledOnce();
-    expect(client.requestHandlers["hooks/list"]).toHaveBeenCalledOnce();
-    expect(client.requestHandlers["thread/list"]).toHaveBeenCalledOnce();
-    expect(buttonLabels(tab).filter((label) => label === "Refresh Codex details")).toHaveLength(1);
-  });
-
   it("finishes a pending settings save without remounting a hidden tab", async () => {
     const save = deferred<void>();
     const saveSettings = vi.fn(() => save.promise);
@@ -190,6 +176,7 @@ describe("settings tab", () => {
       replacementResources: settingsResources(client),
     });
     const tab = new CodexPanelSettingTab({} as never, {} as never, host);
+    onTestFinished(() => tab.hide());
 
     tab.display();
     const codexInput = inputForSetting(tab, "Codex executable");
@@ -230,7 +217,7 @@ describe("settings tab", () => {
     await flushPromises();
 
     expect(inputForSetting(tab, "Show chat toolbar")?.checked).toBe(true);
-    expect(saveSettings).toHaveBeenCalledTimes(2);
+    expect(saveSettings.mock.calls.map(([settings]) => settings.showToolbar)).toEqual([false, true]);
   });
 
   it("rolls back only the failed mutation after an earlier queued save succeeds", async () => {
@@ -343,13 +330,21 @@ describe("settings tab", () => {
     }
   });
 
-  it("refreshes models, hooks, and archived threads from the global refresh button", async () => {
+  it("loads models, hooks, and archived threads once on display and refreshes all three on demand", async () => {
     const hooks = [hook({ command: "old hook" })];
     const threads = [appServerThread("old", "Old archive")];
     const models = [model("gpt-5.4")];
-    const tab = newSettingsTab({ client: settingsClient({ hooks, threads, models }) });
+    const client = settingsClient({ hooks, threads, models });
+    const tab = newSettingsTab({ client });
     tab.display();
     await flushPromises();
+    tab.display();
+    await flushPromises();
+
+    for (const method of ["model/list", "hooks/list", "thread/list"] as const) {
+      expect(client.requestHandlers[method]).toHaveBeenCalledOnce();
+    }
+    expect(tab.containerEl.querySelectorAll('[aria-label="Refresh Codex details"]')).toHaveLength(1);
     expect(tab.containerEl.textContent).toContain("gpt-5.4");
     expect(tab.containerEl.textContent).toContain("old hook");
     expect(tab.containerEl.textContent).toContain("Old archive");
@@ -418,6 +413,7 @@ describe("settings tab", () => {
     const client = settingsClient({ models });
     const host = settingsTabHost({ client, saveSettings: () => save.promise, settings: { threadNamingEffort: "extreme" } });
     const tab = new CodexPanelSettingTab({} as never, {} as never, host);
+    onTestFinished(() => tab.hide());
     tab.display();
     await flushPromises();
     const first = tab.setControlValue("showToolbar", false);
@@ -534,39 +530,6 @@ describe("settings tab", () => {
     expect(tab.containerEl.textContent).toContain("Could not load archived threads: archive unavailable");
   });
 
-  it("renders archived threads and hooks as dynamic setting rows", async () => {
-    const client = settingsClient({
-      hooks: [
-        {
-          key: "hook-1",
-          eventName: "postToolUse",
-          handlerType: "prompt",
-          matcher: "apply_patch",
-          statusMessage: null,
-          sourcePath: "/vault/.codex/hooks.json",
-          currentHash: "abc123",
-          trustStatus: "untrusted",
-          enabled: true,
-          isManaged: false,
-        },
-      ],
-    });
-    const tab = newSettingsTab({ client });
-
-    tab.display();
-    await flushPromises();
-
-    const hookNames = tab.containerEl.querySelectorAll(".codex-panel-settings__hook-row .setting-item-name");
-    expect(Array.from(hookNames, (name) => name.textContent)).toEqual(["apply_patch"]);
-    expect(tab.containerEl.querySelectorAll(".codex-panel-settings__archived-list .codex-panel-settings__archived-row")).toHaveLength(1);
-    expect(tab.containerEl.querySelector(".codex-panel-settings__hook-list")?.textContent).not.toContain("abc123");
-    expect(tab.containerEl.querySelector(".codex-panel-settings__hook-list")?.textContent).toContain("untrusted · inactive");
-    expect(tab.containerEl.querySelector(".codex-panel-settings__archived-list")?.textContent).toContain("Archived thread");
-    expect(buttonTexts(tab)).toContain("Trust");
-    expect(buttonLabels(tab)).toContain("Restore thread");
-    expect(buttonLabels(tab)).toContain("Delete thread");
-  });
-
   it("confirms archived thread deletion inline and cancels from outside clicks", async () => {
     const client = settingsClient();
     const tab = newSettingsTab({ client });
@@ -666,12 +629,31 @@ describe("settings tab", () => {
   });
 
   it("shows a hook refresh failure without reporting a successful trust operation as failed", async () => {
-    const client = settingsClient({ hooks: [hook({ trustStatus: "untrusted" })] });
+    const client = settingsClient({
+      hooks: [
+        {
+          key: "hook-1",
+          eventName: "postToolUse",
+          handlerType: "prompt",
+          matcher: "apply_patch",
+          statusMessage: null,
+          sourcePath: "/vault/.codex/hooks.json",
+          currentHash: "abc123",
+          trustStatus: "untrusted",
+          enabled: true,
+          isManaged: false,
+        },
+      ],
+    });
     const tab = newSettingsTab({ client });
     tab.display();
     await flushPromises();
+    const row = tab.containerEl.querySelector(".codex-panel-settings__hook-row");
+    expect(row?.querySelector(".setting-item-name")?.textContent).toBe("apply_patch");
+    expect(row?.textContent).toContain("untrusted · inactive");
+    expect(row?.textContent).not.toContain("abc123");
     client.requestHandlers["hooks/list"].mockRejectedValue(new Error("catalog unavailable"));
-    const trust = Array.from(tab.containerEl.querySelectorAll("button")).find((button) => button.textContent === "Trust");
+    const trust = Array.from(row?.querySelectorAll("button") ?? []).find((button) => button.textContent === "Trust");
     if (!trust) throw new Error("Missing trust button");
 
     trust.click();
@@ -683,63 +665,49 @@ describe("settings tab", () => {
     expect(notices).toEqual([]);
   });
 
-  it("notifies a rejected deletion once with its reason, preserves the list, and permits retry", async () => {
+  it("keeps an archived thread after a rejected deletion and removes it when a confirmed retry succeeds", async () => {
     const client = settingsClient();
-    const deletion = client.requestHandlers["thread/delete"];
-    deletion.mockRejectedValueOnce(new Error("cannot delete thread thread-archived: forked history still references it"));
-    const tab = newSettingsTab({ client });
+    const retry = deferred<undefined>();
+    const deletion = client.requestHandlers["thread/delete"]
+      .mockRejectedValueOnce(new Error("cannot delete thread thread-archived: forked history still references it"))
+      .mockReturnValueOnce(retry.promise);
+    const host = settingsTabHost({ client });
+    const tab = new CodexPanelSettingTab({} as never, {} as never, host);
+    onTestFinished(() => tab.hide());
     tab.display();
     await flushPromises();
-    const list = tab.containerEl.querySelector(".codex-panel-settings__archived-list");
-    const originalText = list?.textContent;
 
     clickButtonByLabel(tab, "Delete thread");
     clickButtonByLabel(tab, "Delete thread");
     await flushPromises();
 
     expect(notices).toEqual(["Could not delete archived thread: Another forked thread still references this thread's history."]);
-    expect(tab.containerEl.querySelector(".codex-panel-settings__archived-list")).toBe(list);
-    expect(list?.textContent).toBe(originalText);
+    expect(tab.containerEl.querySelector(".codex-panel-settings__archived-row .setting-item-name")?.textContent).toBe("Archived thread");
     expect(tab.containerEl.textContent).not.toContain("Could not delete");
     expect(buttonByLabel(tab, "Delete thread").ariaDisabled).not.toBe("true");
-
-    clickButtonByLabel(tab, "Delete thread");
-    clickButtonByLabel(tab, "Delete thread");
-    await flushPromises();
-    expect(deletion).toHaveBeenCalledTimes(2);
-    expect(notices).toHaveLength(1);
-  });
-
-  it("permanently deletes an archived thread from the confirmed settings row", async () => {
-    const client = settingsClient();
-    const deleteRequest = deferred<undefined>();
-    client.requestHandlers["thread/delete"].mockReturnValue(deleteRequest.promise);
-    const host = settingsTabHost({ client });
-    const tab = new CodexPanelSettingTab({} as never, {} as never, host);
-
-    tab.display();
-    await flushPromises();
 
     clickButtonByLabel(tab, "Delete thread");
     pointerDownButtonByLabel(tab, "Delete thread");
     clickButtonByLabel(tab, "Delete thread");
     await flushPromises();
 
-    expect(client.request).toHaveBeenCalledWith("thread/delete", { threadId: "thread-archived" });
-    expect(tab.containerEl.querySelector(".codex-panel-settings__archived-list")).not.toBeNull();
+    expect(deletion.mock.calls).toEqual([[{ threadId: "thread-archived" }], [{ threadId: "thread-archived" }]]);
     expect(buttonByLabel(tab, "Delete thread").ariaDisabled).toBe("true");
 
-    deleteRequest.resolve(undefined);
+    retry.resolve(undefined);
     host.resources.threadCatalog.facts.apply({ type: "thread-deleted", threadId: "thread-archived" });
     await flushPromises();
 
-    expect(tab.containerEl.querySelector(".codex-panel-settings__archived-list .codex-panel-settings__status-row")).not.toBeNull();
-    expect(tab.containerEl.querySelectorAll(".codex-panel-settings__archived-list .codex-panel-settings__archived-row")).toHaveLength(0);
+    expect(tab.containerEl.textContent).toContain("No archived threads.");
+    expect(tab.containerEl.querySelectorAll(".codex-panel-settings__archived-row")).toHaveLength(0);
+    expect(notices).toHaveLength(1);
   });
 });
 
 function newSettingsTab(options: SettingsTabHostOptions = {}): CodexPanelSettingTab {
-  return new CodexPanelSettingTab({} as never, {} as never, settingsTabHost(options));
+  const tab = new CodexPanelSettingTab({} as never, {} as never, settingsTabHost(options));
+  onTestFinished(() => tab.hide());
+  return tab;
 }
 
 function declarativeDefinitionByName(definitions: SettingDefinitionItem[], name: string): SettingDefinition | undefined {
@@ -759,14 +727,6 @@ function renderDeclarativeDefinition(definition: SettingDefinition | undefined, 
   const container = document.createElement("div");
   definition.render(new Setting(container), {} as never);
   return container;
-}
-
-function buttonTexts(tab: CodexPanelSettingTab): string[] {
-  return Array.from(tab.containerEl.querySelectorAll("button")).map((element) => element.textContent);
-}
-
-function buttonLabels(tab: CodexPanelSettingTab): string[] {
-  return Array.from(tab.containerEl.querySelectorAll<HTMLElement>("button, [aria-label]")).map((element) => element.ariaLabel ?? "");
 }
 
 function clickButtonByLabel(tab: CodexPanelSettingTab, label: string): void {

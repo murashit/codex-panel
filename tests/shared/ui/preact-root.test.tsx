@@ -8,7 +8,7 @@ import { renderUiRoot, unmountUiRoot } from "../../../src/shared/ui/preact-root.
 describe("Preact root adapter", () => {
   it("runs Preact cleanup before an external replaceChildren empties the host", () => {
     const parent = document.createElement("div");
-    const cleanup = vi.fn();
+    const cleanup = vi.fn(() => parent.textContent);
 
     renderUiRoot(parent, <CleanupProbe cleanup={cleanup} />);
     expect(cleanup).not.toHaveBeenCalled();
@@ -16,6 +16,7 @@ describe("Preact root adapter", () => {
     parent.replaceChildren();
 
     expect(cleanup).toHaveBeenCalledOnce();
+    expect(cleanup).toHaveReturnedWith("Before");
     renderUiRoot(parent, <button type="button">After</button>);
     expect(parent.querySelector("button")?.textContent).toBe("After");
     unmountUiRoot(parent);
