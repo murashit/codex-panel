@@ -1,4 +1,3 @@
-import { assign, createActor, fromPromise, setup, toPromise } from "xstate";
 import { errorMessage } from "../../../../domain/text/error-message";
 import type { ThreadReplacementPublication } from "../../../../domain/threads/catalog";
 import type { PreparedInput } from "../composer/prepared-input";
@@ -44,13 +43,6 @@ type TurnSubmissionPlan =
   | { kind: "start-thread-then-turn" }
   | { kind: "start-turn"; target: ActiveThreadTarget };
 
-interface SubmissionContext {
-  plan?: TurnSubmissionPlan;
-  replacement?: ReturnType<typeof pendingForkReplacement>;
-  target?: ActiveThreadTarget | undefined;
-  prompt?: { clientId: string; anchorItemId: string };
-}
-
 export interface TurnSubmissionRequest {
   preparedInput: PreparedInput;
   pendingSubmissionId?: string;
@@ -72,50 +64,55 @@ export function createTurnSubmissionCommand(host: TurnSubmissionCommandHost): Tu
 }
 
 async function sendTurnText(host: TurnSubmissionCommandHost, request: TurnSubmissionRequest): Promise<boolean> {
-  const { localItemIds } = host;
-  const prepared = request.preparedInput;
   const current = () => submissionIsCurrent(host, request);
+  if (!current() || !(await host.ensureConnected()) || !current()) return false;
+  if (!(await host.ensureRestoredThreadLoaded()) || !current()) return false;
+
+  const state = host.sessionActor.getSnapshot();
+  const decision = activePanelOperationDecision(state, "submit");
+  const plan = decision.kind === "blocked" ? decision : planTurnSubmission(state);
+  const replacement = pendingForkReplacement(state);
   const committed = () =>
     current() && (!request.pendingSubmissionId || !!host.sessionActor.getSnapshot().context.pendingSubmission?.matches("committed"));
-  const fail = () => {
-    failPendingSubmission(host.sessionActor, request.pendingSubmissionId);
-  };
   let publication: ThreadReplacementPublication | undefined;
-
-  async function startTurn({ input }: { input: SubmissionContext }) {
-    const { target, replacement, prompt } = input;
-    if (!target || !prompt) throw new Error("Missing turn target or prompt");
-    const activeThreadId = target.threadId;
-    const { clientId: clientUserMessageId, anchorItemId: optimisticItemId } = prompt;
-    const optimistic = localUserDialogueItemFromInput({
-      id: optimisticItemId,
-      ...(request.pendingSubmissionId ? { clientId: clientUserMessageId } : {}),
-      text: prepared.text,
-      codexInput: prepared.input,
-    });
-    const start = {
-      type: "turn.optimistic-started" as const,
-      target,
-      item: optimistic,
-      ...(request.pendingSubmissionId ? { pendingSubmissionId: request.pendingSubmissionId } : {}),
-    };
-    if (!host.sessionActor.getSnapshot().can(start)) {
-      fail();
+  let target = plan.kind === "start-turn" ? plan.target : undefined;
+  let optimisticItemId: string | undefined;
+  try {
+    if (plan.kind === "blocked") {
+      host.addSystemMessage(plan.message);
       return false;
     }
-    host.sessionActor.send(start);
+    if (replacement && plan.kind !== "steer")
+      publication = host.forkReplacement.beginPublication(replacement.sourceThreadId, plan.kind === "start-turn" ? "retry" : "create");
 
-    const submitted = host.sessionActor.getSnapshot();
-    if (
-      !activeThreadTargetIsCurrent(submitted, target) ||
-      !submitted.matches({ active: "starting" }) ||
-      submitted.context.activeTurn.anchorItemId !== optimisticItemId
-    )
+    if (request.pendingSubmissionId && current())
+      host.sessionActor.send({ type: "web-submission.committed", submissionId: request.pendingSubmissionId });
+    if (!committed()) return false;
+
+    if (plan.kind === "steer") return steerTargetIsCurrent(host, plan) && (await steerCurrentTurn(host, plan, request));
+
+    if (plan.kind === "start-thread-then-turn") {
+      const created = await host.startThread(request.preparedInput.text, publication?.attach);
+      if (created.kind !== "created-activated") {
+        failPendingSubmission(host.sessionActor, request.pendingSubmissionId);
+        return false;
+      }
+      if (!committed()) return false;
+      target = created.target;
+    }
+    if (!target || !activeThreadTargetIsCurrent(host.sessionActor.getSnapshot(), target)) return false;
+    if (!(await host.applyPendingThreadSettings()) || !current()) {
+      failPendingSubmission(host.sessionActor, request.pendingSubmissionId);
       return false;
+    }
+
+    const clientId = host.localItemIds.next("local-user");
+    optimisticItemId = request.pendingSubmissionId ?? clientId;
+    if (!publishOptimisticPrompt(host, request, target, clientId, optimisticItemId)) return false;
     const outcome = await host.turnPort.startTurn({
-      threadId: activeThreadId,
-      input: prepared.input,
-      clientUserMessageId,
+      threadId: target.threadId,
+      input: request.preparedInput.input,
+      clientUserMessageId: clientId,
     });
     if (outcome.kind === "not-started") {
       host.sessionActor.send({ type: "turn.start-failed", target, anchorItemId: optimisticItemId });
@@ -134,149 +131,7 @@ async function sendTurnText(host: TurnSubmissionCommandHost, request: TurnSubmis
       void archiveForkSource(host.forkReplacement, replacement).then((archived) => acceptedPublication?.finish(archived));
     }
     return true;
-  }
-
-  if (!current()) return false;
-  const initialContext: SubmissionContext = {};
-  const workflow = setup({
-    types: { context: initialContext },
-    actors: {
-      connect: fromPromise(() => host.ensureConnected()),
-      restore: fromPromise(() => host.ensureRestoredThreadLoaded()),
-      createThread: fromPromise(() => host.startThread(prepared.text, publication?.attach)),
-      applySettings: fromPromise(() => host.applyPendingThreadSettings()),
-      startTurn: fromPromise(startTurn),
-      steer: fromPromise(({ input: plan }: { input: TurnSubmissionPlan | undefined }) => {
-        if (plan?.kind !== "steer") throw new Error("Missing steer target");
-        return steerCurrentTurn(host, localItemIds, plan, prepared, request);
-      }),
-    },
-  }).createMachine({
-    context: initialContext,
-    initial: "connecting",
-    states: {
-      connecting: {
-        invoke: {
-          src: "connect",
-          onDone: [{ guard: ({ event }) => event.output && current(), target: "restoring" }, { target: "declined" }],
-        },
-      },
-      restoring: {
-        invoke: {
-          src: "restore",
-          onDone: [{ guard: ({ event }) => event.output && current(), target: "planning" }, { target: "declined" }],
-        },
-      },
-      planning: {
-        entry: assign(() => {
-          const state = host.sessionActor.getSnapshot();
-          const decision = activePanelOperationDecision(state, "submit");
-          const plan = decision.kind === "blocked" ? decision : planTurnSubmission(state);
-          return {
-            plan,
-            replacement: pendingForkReplacement(state),
-            target: plan.kind === "start-turn" ? plan.target : undefined,
-          };
-        }),
-        always: [
-          {
-            guard: ({ context: { plan } }) => plan?.kind === "blocked",
-            target: "declined",
-            actions: ({ context: { plan } }) => {
-              if (plan?.kind === "blocked") host.addSystemMessage(plan.message);
-            },
-          },
-          { target: "committing" },
-        ],
-      },
-      committing: {
-        entry: ({ context: { plan, replacement } }) => {
-          if (replacement && (plan?.kind === "start-turn" || plan?.kind === "start-thread-then-turn")) {
-            publication = host.forkReplacement.beginPublication(
-              replacement.sourceThreadId,
-              plan.kind === "start-turn" ? "retry" : "create",
-            );
-          }
-          if (request.pendingSubmissionId && current())
-            host.sessionActor.send({ type: "web-submission.committed", submissionId: request.pendingSubmissionId });
-        },
-        always: [
-          { guard: () => !committed(), target: "declined" },
-          { guard: ({ context: { plan } }) => plan?.kind === "steer" && steerTargetIsCurrent(host, plan), target: "steering" },
-          { guard: ({ context: { plan } }) => plan?.kind === "start-thread-then-turn", target: "creating" },
-          {
-            guard: ({ context: { target } }) => !!target && activeThreadTargetIsCurrent(host.sessionActor.getSnapshot(), target),
-            target: "applyingSettings",
-          },
-          { target: "declined" },
-        ],
-      },
-      steering: {
-        invoke: {
-          src: "steer",
-          input: ({ context }) => context.plan,
-          onDone: [{ guard: ({ event }) => event.output, target: "accepted" }, { target: "declined" }],
-        },
-      },
-      creating: {
-        invoke: {
-          src: "createThread",
-          onDone: [
-            { guard: ({ event }) => event.output.kind !== "created-activated", target: "declined", actions: fail },
-            {
-              guard: ({ event }) =>
-                committed() &&
-                event.output.kind === "created-activated" &&
-                activeThreadTargetIsCurrent(host.sessionActor.getSnapshot(), event.output.target),
-              target: "applyingSettings",
-              actions: assign({
-                target: ({ event }) => (event.output.kind === "created-activated" ? event.output.target : undefined),
-              }),
-            },
-            { target: "declined" },
-          ],
-        },
-      },
-      applyingSettings: {
-        invoke: {
-          src: "applySettings",
-          onDone: [
-            { guard: ({ event }) => !event.output, target: "declined", actions: fail },
-            {
-              guard: current,
-              target: "starting",
-            },
-            { target: "declined", actions: fail },
-          ],
-        },
-      },
-      starting: {
-        entry: assign({
-          prompt: () => {
-            const clientId = localItemIds.next("local-user");
-            return { clientId, anchorItemId: request.pendingSubmissionId ?? clientId };
-          },
-        }),
-        invoke: {
-          src: "startTurn",
-          input: ({ context }) => context,
-          onDone: [{ guard: ({ event }) => event.output, target: "accepted" }, { target: "declined" }],
-        },
-      },
-      accepted: { type: "final" },
-      declined: { type: "final" },
-    },
-  });
-  const actor = createActor(workflow);
-  try {
-    const done = toPromise(actor);
-    actor.start();
-    await done;
-    return actor.getSnapshot().matches("accepted");
   } catch (error) {
-    const { plan, target, prompt } = actor.getSnapshot().context;
-    const optimisticItemId = prompt?.anchorItemId;
-    if (!plan) throw error;
     if (optimisticItemId && target) {
       const before = host.sessionActor.getSnapshot();
       const failure = { type: "turn.start-failed" as const, target, anchorItemId: optimisticItemId };
@@ -296,6 +151,40 @@ async function sendTurnText(host: TurnSubmissionCommandHost, request: TurnSubmis
   }
 }
 
+function publishOptimisticPrompt(
+  host: TurnSubmissionCommandHost,
+  request: TurnSubmissionRequest,
+  target: ActiveThreadTarget,
+  clientUserMessageId: string,
+  optimisticItemId: string,
+): boolean {
+  const prepared = request.preparedInput;
+  const optimistic = localUserDialogueItemFromInput({
+    id: optimisticItemId,
+    ...(request.pendingSubmissionId ? { clientId: clientUserMessageId } : {}),
+    text: prepared.text,
+    codexInput: prepared.input,
+  });
+  const start = {
+    type: "turn.optimistic-started" as const,
+    target,
+    item: optimistic,
+    ...(request.pendingSubmissionId ? { pendingSubmissionId: request.pendingSubmissionId } : {}),
+  };
+  if (!host.sessionActor.getSnapshot().can(start)) {
+    failPendingSubmission(host.sessionActor, request.pendingSubmissionId);
+    return false;
+  }
+  host.sessionActor.send(start);
+
+  const submitted = host.sessionActor.getSnapshot();
+  return (
+    activeThreadTargetIsCurrent(submitted, target) &&
+    submitted.matches({ active: "starting" }) &&
+    submitted.context.activeTurn.anchorItemId === optimisticItemId
+  );
+}
+
 function planTurnSubmission(state: ChatSessionSnapshot): TurnSubmissionPlan {
   const threadId = activeThreadState(state)?.id;
   const target = threadId ? { revision: state.context.panelTargetRevision, threadId } : null;
@@ -308,12 +197,11 @@ function planTurnSubmission(state: ChatSessionSnapshot): TurnSubmissionPlan {
 
 async function steerCurrentTurn(
   host: TurnSubmissionCommandHost,
-  localItemIds: LocalIdSource,
   plan: Extract<TurnSubmissionPlan, { kind: "steer" }>,
-  prepared: PreparedInput,
   request: TurnSubmissionRequest,
 ): Promise<boolean> {
-  const localSteerId = localItemIds.next("local-steer");
+  const prepared = request.preparedInput;
+  const localSteerId = host.localItemIds.next("local-steer");
   const item = localUserDialogueItemFromInput({
     id: request.pendingSubmissionId ?? localSteerId,
     clientId: localSteerId,
