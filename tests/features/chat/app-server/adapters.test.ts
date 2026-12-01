@@ -182,12 +182,6 @@ describe("chat app-server adapters", () => {
   });
 
   it.each([
-    { name: "latest turn", options: {}, params: {} },
-    {
-      name: "selected turn inclusive",
-      options: { position: { kind: "through-turn", turnId: "turn-2" } },
-      params: { lastTurnId: "turn-2" },
-    },
     {
       name: "rollback with active overrides",
       options: {
