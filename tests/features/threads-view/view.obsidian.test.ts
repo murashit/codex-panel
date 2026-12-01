@@ -6,7 +6,8 @@ import { BUILT_IN_PINNED_THREAD_SECTION_ID } from "../../../src/app-server/proto
 import type { PanelThreadActivity } from "../../../src/domain/threads/activity";
 import type { Thread } from "../../../src/domain/threads/model";
 import type { ThreadTitleContext } from "../../../src/domain/threads/title";
-import type { ArchiveThreadResult, ThreadTitlePort } from "../../../src/features/threads/workflows/ports";
+import type { ThreadTitlePort } from "../../../src/features/threads/workflows/ports";
+import type { ArchiveThreadResult } from "../../../src/features/threads/workflows/thread-mutation-commands";
 import type { ThreadsViewHost } from "../../../src/features/threads-view/session";
 import type { CodexThreadsView } from "../../../src/features/threads-view/view.obsidian";
 import { DEFAULT_SETTINGS } from "../../../src/settings/preferences";
