@@ -95,6 +95,33 @@ if (import.meta.main) {
       return false;
     });
     console.log("Codex Panel connected in the test vault.");
+    const mirror = ".codex-panel-textarea-height-mirror";
+    await until(() => evaluate(`!!document.querySelector("${mirror}")`));
+    await evaluate("const popout = app.workspace.moveLeafToPopout(app.workspace.getLeavesOfType('codex-panel-view')[0])");
+    await until(() => evaluate('!!popout.doc.querySelector(".codex-panel__composer-input")'));
+    await evaluate(`(() => {
+      const composer = popout.doc.querySelector(".codex-panel__composer-input");
+      composer.value = "Popout draft";
+      composer.dispatchEvent(new popout.win.Event("input", {bubbles: true}));
+    })()`);
+    assert.equal(await evaluate(`!!popout.doc.querySelector("${mirror}")`), true, "Popout composer created its mirror");
+    assert.equal(
+      await evaluate(`new Promise(resolve => {
+      const doc = popout.doc;
+      const closed = app.workspace.on("window-close", (_, win) => {
+        if (win.document !== doc) return;
+        app.workspace.offref(closed);
+        resolve(doc.querySelector("${mirror}") === null);
+      });
+      popout.win.close();
+    })`),
+      true,
+      "Closed popout released its mirror",
+    );
+    assert.equal(await evaluate(`!!document.querySelector("${mirror}")`), true, "Main window retained its mirror");
+    await evaluate("app.plugins.disablePlugin('codex-panel')");
+    assert.equal(await evaluate(`!!document.querySelector("${mirror}")`), false);
+    console.log("Closing the popout and unloading the plugin released their textarea mirrors.");
   } finally {
     source.close();
   }
