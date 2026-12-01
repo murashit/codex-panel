@@ -2,19 +2,16 @@
 
 import * as fc from "fast-check";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import type {
-  AppServerClientHandlers,
-  AppServerServerRequestResponder,
-  ClientResponseByMethod,
-} from "../../../src/app-server/connection/client";
+import type { ClientResponseByMethod } from "../../../src/app-server/connection/client";
 import type { TurnItem, TurnRecord } from "../../../src/app-server/protocol/turn";
-import { type EphemeralStructuredTurnClient, runEphemeralStructuredTurn } from "../../../src/app-server/services/ephemeral-structured-turn";
 import type { RequestId } from "../../../src/generated/app-server/RequestId";
 import type { ServerNotification } from "../../../src/generated/app-server/ServerNotification";
 import type { ServerRequest } from "../../../src/generated/app-server/ServerRequest";
 import { appServerAgentMessageFixture as agentMessage, appServerCompletedTurnFixture as turn } from "../../support/app-server-records";
 import { deferred, eventOrders } from "../../support/async";
 import { modelMetadataFixture } from "../../support/model-metadata";
+
+import { structuredTurnServer } from "./structured-turn-server";
 
 type TurnStartResponse = ClientResponseByMethod["turn/start"];
 
@@ -420,63 +417,6 @@ describe("runEphemeralStructuredTurn", () => {
     },
   );
 });
-
-function runOptions(): Parameters<typeof runEphemeralStructuredTurn>[0] {
-  return {
-    codexPath: "/bin/codex",
-    cwd: "/vault",
-    serviceName: "structured-test",
-    developerInstructions: "Return JSON.",
-    prompt: "Run.",
-    outputSchema: { type: "object" },
-    timeoutMs: 10_000,
-    serverRequestRejectionMessage: "Structured test does not handle server requests.",
-    runtimeSettings: { model: null, effort: null },
-    exitedMessage: "Structured test app-server exited.",
-    timedOutMessage: "Structured test timed out.",
-  };
-}
-
-function structuredTurnServer() {
-  const started = deferred<void>();
-  const connect = vi.fn(async () => {});
-  const disconnect = vi.fn();
-  const rpc = {
-    "config/read": vi.fn(async (): Promise<{ config: Record<string, unknown> }> => ({ config: {} })),
-    "model/list": vi.fn(
-      async (): Promise<{ data: ReturnType<typeof modelMetadataFixture>[]; nextCursor: null }> => ({ data: [], nextCursor: null }),
-    ),
-    "thread/start": vi.fn(async () => ({ thread: { id: "thread" } })),
-    "turn/start": vi.fn(async () => ({ turn: turn([], { status: "inProgress" }) })),
-  };
-  let handlers: AppServerClientHandlers;
-  const request = vi.fn((method: keyof typeof rpc, _params: unknown) => {
-    if (method === "turn/start") started.resolve();
-    return rpc[method]();
-  });
-  return {
-    rpc,
-    connect,
-    disconnect,
-    request,
-    structuredTurnStarted: started.promise,
-    run(options: Partial<Parameters<typeof runEphemeralStructuredTurn>[0]> = {}) {
-      return runEphemeralStructuredTurn({ ...runOptions(), ...options }, (_path, _cwd, callbacks) => {
-        handlers = callbacks;
-        return { connect, disconnect, request: (method, params) => (request as EphemeralStructuredTurnClient["request"])(method, params) };
-      });
-    },
-    emit(notification: ServerNotification) {
-      handlers.onNotification(notification);
-    },
-    emitExit() {
-      handlers.onExit(1, null);
-    },
-    serverRequest(request: ServerRequest, reject: AppServerServerRequestResponder["reject"]) {
-      handlers.onServerRequest(request, { respond: vi.fn(), reject });
-    },
-  };
-}
 
 function completedItemNotification(threadId: string, turnId: string, item: TurnItem): ServerNotification {
   return {

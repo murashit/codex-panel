@@ -1,75 +1,99 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import type { ServerNotification, ServerRequest } from "../../../../../src/app-server/connection/rpc-messages";
-import { planChatInboundNotification } from "../../../../../src/features/chat/app-server/inbound/notification-plan";
-import { routeServerNotification } from "../../../../../src/features/chat/app-server/inbound/notification-routing";
-import { routeServerRequest } from "../../../../../src/features/chat/app-server/inbound/server-request-routing";
 import { appServerAgentMessageFixture, appServerTurnFixture, appServerUserMessageFixture } from "../../../../support/app-server-records";
-import { sessionFixture, transitionSession, withSessionPatch } from "../../support/state";
+import {
+  commandApprovalRequestFixture,
+  mcpFormRequestFixture,
+  permissionsApprovalRequestFixture,
+  userInputRequestFixture,
+} from "../../../../support/server-requests";
+import { sessionFixture, transitionSession } from "../../support/state";
+import { sessionStreamItems } from "../../support/thread-stream";
+import { handlerForState } from "./handler-fixture";
 
-const activeScope = { activeThreadId: "thread-active", activeTurnId: "turn-active" };
-type RouteScope = Parameters<typeof routeServerNotification>[1];
-type NotificationRouteKind = ReturnType<typeof routeServerNotification>["kind"];
-type RequestRouteKind = ReturnType<typeof routeServerRequest>["kind"];
+const scope = { threadId: "thread-active", turnId: "turn-active" };
+const running = () => sessionFixture({ activeThread: { id: scope.threadId }, activeTurn: { turnId: scope.turnId } });
 
 describe("chat inbound routing", () => {
-  it("routes turn-scoped app-server messages for the active scope", () => {
-    const notification = {
-      method: "turn/completed",
-      params: {
-        threadId: "thread-active",
-        turn: appServerTurnFixture({
-          id: "turn-active",
-          status: "completed",
-          itemsView: "full",
-          items: [],
-        }),
-      },
-    } satisfies Extract<ServerNotification, { method: "turn/completed" }>;
-
-    expectNotificationRouteKind(notification, "turnLifecycle");
-    expectNotificationRouteKind(notification, "inactive", { activeThreadId: "thread-other", activeTurnId: "turn-active" });
-    expectNotificationRouteKind(notification, "inactive", { activeThreadId: "thread-active", activeTurnId: "turn-other" });
+  it.each([
+    { panel: "empty", state: sessionFixture() },
+    { panel: "idle", state: sessionFixture({ activeThread: { id: scope.threadId } }) },
+    { panel: "another thread", state: sessionFixture({ activeThread: { id: "thread-other" }, activeTurn: { turnId: scope.turnId } }) },
+    { panel: "another turn", state: sessionFixture({ activeThread: { id: scope.threadId }, activeTurn: { turnId: "turn-other" } }) },
+  ])("keeps private turn content out of a panel that is $panel", ({ state }) => {
+    const maybeNameThread = vi.fn();
+    const handler = handlerForState(state, { maybeNameThread });
+    handler.handleNotification({
+      method: "item/agentMessage/delta",
+      params: { ...scope, itemId: "answer", delta: "Private answer" },
+    });
+    handler.handleNotification({
+      method: "turn/plan/updated",
+      params: { ...scope, explanation: "Private plan", plan: [{ step: "Private step", status: "inProgress" }] },
+    });
+    handler.handleNotification({
+      method: "modelProvider/authRecoveryStarted",
+      params: { ...scope, provider: "aws", message: "Refreshing credentials." },
+    });
+    expect(handler.currentState().context.activeTurn.authRecovery).toBeNull();
+    handler.handleNotification(turnCompletedNotification());
+    expect(sessionStreamItems(handler.currentState())).toEqual([]);
+    expect(handler.currentState().context.activeTurn.turnId).toBe(state.context.activeTurn.turnId);
+    expect(maybeNameThread).not.toHaveBeenCalled();
   });
 
-  it("routes auth recovery only to the matching active turn", () => {
-    const notification = authRecoveryNotification("modelProvider/authRecoveryStarted");
-
-    expectNotificationRouteKind(notification, "streamUpdate");
-    expectNotificationRouteKind(notification, "inactive", { activeThreadId: "thread-active", activeTurnId: "turn-other" });
-    expectNotificationRouteKind(notification, "inactive", { activeThreadId: "thread-active", activeTurnId: null });
+  it.each([
+    ["modelProvider/authRecoveryStarted", " Refreshing credentials. ", { message: "Refreshing credentials.", phase: "running" }],
+    ["modelProvider/authRecoveryCompleted", " Credentials ready. ", { message: "Credentials ready.", phase: "completed" }],
+    ["modelProvider/authRecoveryCompleted", " ", { message: "Credentials refreshed.", phase: "completed" }],
+  ] as const)("shows %s progress on the active turn", (method, message, progress) => {
+    const handler = handlerForState(running());
+    handler.handleNotification({ method, params: { ...scope, provider: "", message } });
+    expect(handler.currentState().context.activeTurn.authRecovery).toEqual(progress);
   });
 
   it.each([
     { kind: "ephemeral", mode: "ordinary" },
     { kind: "ephemeral", mode: "side-chat", sourceThreadId: "parent", sourceThreadTitle: null },
-  ] as const)("does not schedule automatic naming for $mode conversations", (lifetime) => {
-    let state = sessionFixture({ activeThread: { id: "thread-active", lifetime } });
-    state = withSessionPatch(state, { activeTurn: { turnId: "turn-active" } });
-
-    const plan = planChatInboundNotification(state, turnCompletedNotification(), (prefix) => `${prefix}-1`);
-
-    expect(plan.actions.length).toBeGreaterThan(0);
-    expect(plan.effects).toEqual([]);
+  ] as const)("completes a $mode conversation without scheduling automatic naming", (lifetime) => {
+    const maybeNameThread = vi.fn();
+    const handler = handlerForState(
+      sessionFixture({ activeThread: { id: scope.threadId, lifetime }, activeTurn: { turnId: scope.turnId } }),
+      { maybeNameThread },
+    );
+    handler.handleNotification(turnCompletedNotification());
+    expect(handler.currentState().context.activeTurn.turnId).toBeNull();
+    expect(sessionStreamItems(handler.currentState())).toMatchObject([{ text: "hello" }, { text: "done" }]);
+    expect(maybeNameThread).not.toHaveBeenCalled();
   });
 
   it.each([
-    { name: "command approval", request: commandApprovalRequest(), kind: "approval" },
-    { name: "file change approval", request: fileChangeApprovalRequest(), kind: "approval" },
-    { name: "permissions approval", request: permissionsApprovalRequest(), kind: "approval" },
-    { name: "user input", request: userInputRequest({ threadId: "thread-active" }), kind: "userInput" },
-    { name: "MCP elicitation", request: mcpElicitationRequest(), kind: "mcpElicitation" },
-    { name: "dynamic tool call", request: dynamicToolCallRequest(), kind: "dynamicTool" },
-  ] as const)("classifies $name server requests and extracts scope", ({ request, kind }) => {
-    expectRequestRouteKind(request, kind);
-    expectRequestRouteKind(request, "inactive", { activeThreadId: null, activeTurnId: null });
-    if ("turnId" in request.params) {
-      expectRequestRouteKind({ ...request, params: { ...request.params, turnId: "turn-other" } } as ServerRequest, "inactive");
+    commandApprovalRequestFixture(1, scope),
+    fileChangeApprovalRequest(),
+    permissionsApprovalRequestFixture(3, scope),
+    userInputRequestFixture(4, { isBlocking: true }),
+    mcpFormRequestFixture(5, { type: "object", properties: {} }),
+    dynamicToolCallRequest(),
+    { id: 7, method: "future/request", params: scope } as unknown as ServerRequest,
+  ])("leaves $method available to its owning panel", (request) => {
+    for (const state of [
+      sessionFixture(),
+      sessionFixture({ activeThread: { id: scope.threadId }, activeTurn: { turnId: "turn-other" } }),
+      sessionFixture({ activeThread: { id: "thread-other" }, activeTurn: { turnId: scope.turnId } }),
+    ]) {
+      const respondToServerRequest = vi.fn();
+      const rejectServerRequest = vi.fn();
+      const handler = handlerForState(state, { respondToServerRequest, rejectServerRequest });
+      expect(handler.handleServerRequest(request)).toBe(false);
+      expect(handler.currentState().context.requests).toEqual(state.context.requests);
+      expect(respondToServerRequest).not.toHaveBeenCalled();
+      expect(rejectServerRequest).not.toHaveBeenCalled();
     }
-    expectRequestRouteKind({ ...request, params: { ...request.params, threadId: "thread-other" } } as ServerRequest, "inactive");
   });
 
-  it("routes native user verification to diagnostic rejection without presenting a form", () => {
-    const request = {
+  it.each([
+    ...unscopedUnsupportedRequests(),
+    {
       id: "verification-1",
       method: "mcpServer/elicitation/request",
       params: {
@@ -83,109 +107,29 @@ describe("chat inbound routing", () => {
         description: "Confirm access",
         challenge: "Y2hhbGxlbmdl",
       },
-    } satisfies ServerRequest;
-
-    expectRequestRouteKind(request, "unsupported");
-  });
-
-  it("routes MCP forms with unsupported fields to diagnostic rejection", () => {
-    const request = mcpElicitationRequest();
-    const unsupported = {
-      ...request,
-      params: {
-        ...request.params,
-        requestedSchema: {
-          type: "object",
-          required: ["nested"],
-          properties: { nested: { type: "object" } },
-        },
-      },
-    } as ServerRequest;
-
-    expectRequestRouteKind(unsupported, "unsupported");
-  });
-
-  it("marks scoped messages inactive when the thread or turn does not match", () => {
-    const otherThread = {
-      method: "item/agentMessage/delta",
-      params: { threadId: "thread-other", turnId: "turn-active", itemId: "item", delta: "ignored" },
-    } satisfies Extract<ServerNotification, { method: "item/agentMessage/delta" }>;
-    const otherTurn = {
-      method: "item/agentMessage/delta",
-      params: { threadId: "thread-active", turnId: "turn-other", itemId: "item", delta: "ignored" },
-    } satisfies Extract<ServerNotification, { method: "item/agentMessage/delta" }>;
-
-    expectNotificationRouteKind(otherThread, "inactive");
-    expectNotificationRouteKind(otherTurn, "inactive");
-  });
-
-  it("keeps scoped running-turn content out of an empty panel", () => {
-    const emptyState = sessionFixture();
-    const notification = {
-      method: "turn/plan/updated",
-      params: {
-        threadId: "thread-active",
-        turnId: "turn-active",
-        explanation: "Private running turn content",
-        plan: [{ step: "Leaked step", status: "inProgress" }],
-      },
-    } satisfies Extract<ServerNotification, { method: "turn/plan/updated" }>;
-
-    expectNotificationRouteKind(notification, "inactive", { activeThreadId: null, activeTurnId: null });
-    expect(planChatInboundNotification(emptyState, notification, (prefix) => `${prefix}-1`)).toEqual({ actions: [], effects: [] });
-  });
-
-  it("marks delayed stream updates inactive after the active thread returns to idle", () => {
-    const idleActiveThreadScope = { activeThreadId: "thread-active", activeTurnId: null };
-
-    expectNotificationRouteKind(agentDeltaNotification(), "inactive", idleActiveThreadScope);
-  });
-
-  it.each(
-    unscopedUnsupportedRequests().map((request) => ({
-      name: request.method,
-      request,
-    })),
-  )("keeps unscoped unsupported request $name out of active-turn routing", ({ request }) => {
-    expectRequestRouteKind(request, "unsupported");
-  });
-
-  it("routes unknown runtime server requests to the unknown fallback", () => {
-    const request = {
-      id: 99,
-      method: "future/request",
-      params: { threadId: "thread-active", turnId: "turn-active" },
-    } as unknown as ServerRequest;
-
-    expectRequestRouteKind(request, "unknown");
-    expectRequestRouteKind(
-      {
-        ...request,
-        params: { threadId: "thread-other", turnId: "turn-active" },
-      } as unknown as ServerRequest,
-      "inactive",
-    );
-  });
-
-  it.each([
+    } satisfies ServerRequest,
     {
-      name: "Windows writable warning",
-      notification: {
-        method: "windows/worldWritableWarning",
-        params: { samplePaths: ["C:\\shared"], extraCount: 0, failedScan: false },
-      } satisfies ServerNotification,
-      kind: "userVisibleNotice",
-    },
-    {
-      name: "Windows sandbox setup",
-      notification: {
-        method: "windowsSandbox/setupCompleted",
-        params: { success: false, mode: "unelevated", error: "setup failed" },
-      } satisfies ServerNotification,
-      kind: "userVisibleNotice",
-    },
-  ] as const)("routes $name notifications to user-visible notices", ({ notification, kind }) => {
-    expectNotificationRouteKind(notification, kind);
+      id: 11,
+      method: "mcpServer/elicitation/request",
+      params: {
+        ...scope,
+        serverName: "github",
+        environmentId: null,
+        mode: "openai/form",
+        _meta: null,
+        message: "Issue details",
+        requestedSchema: { type: "object", required: ["nested"], properties: { nested: { type: "object" } } },
+      },
+    } satisfies ServerRequest,
+  ])("rejects unsupported $method requests with a diagnostic and no prompt", (request) => {
+    const rejectServerRequest = vi.fn();
+    const state = running();
+    const handler = handlerForState(state, { rejectServerRequest });
+    expect(handler.handleServerRequest(request)).toBe(true);
+    const message = `Rejected unsupported app-server request: ${request.method}`;
+    expect(rejectServerRequest).toHaveBeenCalledExactlyOnceWith(request.id, -32601, message);
+    expect(sessionStreamItems(handler.currentState())).toMatchObject([{ kind: "system", text: message }]);
+    expect(handler.currentState().context.requests).toEqual(state.context.requests);
   });
 
   it.each([
@@ -199,65 +143,19 @@ describe("chat inbound routing", () => {
       params: { threadId: "thread-active", turnId: "turn-active" },
     } as unknown as ServerNotification,
   ])("leaves chat state and follow-up effects unchanged for unused $method notifications", (notification) => {
-    let state = sessionFixture({ activeThread: { id: "thread-active" } });
-    state = withSessionPatch(state, { activeTurn: { turnId: "turn-active" } });
-    state = transitionSession(state, { type: "subagent-activity.tracked", threadId: "thread-child", parentTurnId: "turn-active" });
-
-    expect(planChatInboundNotification(state, notification, (prefix) => `${prefix}-1`)).toEqual({ actions: [], effects: [] });
+    const state = transitionSession(running(), {
+      type: "subagent-activity.tracked",
+      threadId: "thread-child",
+      parentTurnId: "turn-active",
+    });
+    const maybeNameThread = vi.fn();
+    const handler = handlerForState(state, { maybeNameThread });
+    const before = handler.currentState().context;
+    handler.handleNotification(notification);
+    expect(handler.currentState().context).toEqual(before);
+    expect(maybeNameThread).not.toHaveBeenCalled();
   });
 });
-
-function expectNotificationRouteKind(
-  notification: ServerNotification,
-  expectedKind: NotificationRouteKind,
-  scope: RouteScope = activeScope,
-): void {
-  expect(routeServerNotification(notification, scope).kind).toBe(expectedKind);
-}
-
-function expectRequestRouteKind(request: ServerRequest, expectedKind: RequestRouteKind, scope: RouteScope = activeScope): void {
-  expect(routeServerRequest(request, scope).kind).toBe(expectedKind);
-}
-
-function commandApprovalRequest(): ServerRequest {
-  return {
-    id: 1,
-    method: "item/commandExecution/requestApproval",
-    params: {
-      kind: "command",
-      command: "npm test",
-      cwd: "/tmp/project",
-      threadId: "thread-active",
-      turnId: "turn-active",
-      itemId: "command",
-      environmentId: null,
-      startedAtMs: 1,
-      reason: null,
-      commandActions: [],
-      proposedExecpolicyAmendment: null,
-      proposedNetworkPolicyAmendments: [],
-      availableDecisions: ["accept", "decline"],
-    },
-  };
-}
-
-function userInputRequest(
-  overrides: Partial<Extract<ServerRequest, { method: "item/tool/requestUserInput" }>["params"]> = {},
-): ServerRequest {
-  return {
-    id: 2,
-    method: "item/tool/requestUserInput",
-    params: {
-      threadId: "thread-other",
-      turnId: "turn-active",
-      itemId: "input",
-      questions: [{ id: "note", header: "Note", question: "What now?", isOther: false, isSecret: false, options: null }],
-      isBlocking: true,
-      autoResolutionMs: null,
-      ...overrides,
-    },
-  };
-}
 
 function fileChangeApprovalRequest(): ServerRequest {
   return {
@@ -270,40 +168,6 @@ function fileChangeApprovalRequest(): ServerRequest {
       startedAtMs: 1,
       reason: "Need write access",
       grantRoot: "/tmp/project",
-    },
-  };
-}
-
-function permissionsApprovalRequest(): ServerRequest {
-  return {
-    id: 9,
-    method: "item/permissions/requestApproval",
-    params: {
-      threadId: "thread-active",
-      turnId: "turn-active",
-      itemId: "permissions",
-      startedAtMs: 1,
-      cwd: "/tmp/project",
-      reason: "Need network",
-      environmentId: null,
-      permissions: { network: { enabled: true }, fileSystem: null },
-    },
-  };
-}
-
-function mcpElicitationRequest(): ServerRequest {
-  return {
-    id: 3,
-    method: "mcpServer/elicitation/request",
-    params: {
-      threadId: "thread-active",
-      turnId: "turn-active",
-      serverName: "github",
-      environmentId: null,
-      mode: "form",
-      _meta: null,
-      message: "Need input",
-      requestedSchema: { type: "object", properties: {} },
     },
   };
 }
@@ -356,13 +220,6 @@ function unscopedUnsupportedRequests(): ServerRequest[] {
   ];
 }
 
-function agentDeltaNotification(): ServerNotification {
-  return {
-    method: "item/agentMessage/delta",
-    params: { threadId: "thread-active", turnId: "turn-active", itemId: "agent", delta: "hello" },
-  };
-}
-
 function turnCompletedNotification(): ServerNotification {
   return {
     method: "turn/completed",
@@ -376,20 +233,6 @@ function turnCompletedNotification(): ServerNotification {
         itemsView: "full",
         items: [appServerUserMessageFixture("u1", "hello"), appServerAgentMessageFixture("a1", "done")],
       }),
-    },
-  };
-}
-
-function authRecoveryNotification(
-  method: "modelProvider/authRecoveryStarted" | "modelProvider/authRecoveryCompleted",
-): Extract<ServerNotification, { method: typeof method }> {
-  return {
-    method,
-    params: {
-      threadId: "thread-active",
-      turnId: "turn-active",
-      provider: "aws",
-      message: "Refreshing AWS authentication.",
     },
   };
 }

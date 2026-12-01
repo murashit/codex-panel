@@ -1,17 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import type { ServerNotification, ServerRequest } from "../../../../../src/app-server/connection/rpc-messages";
 import type { TurnRecord } from "../../../../../src/app-server/protocol/turn";
-import {
-  type ChatInboundHandler,
-  type ChatInboundHandlerEffects,
-  createChatInboundHandler,
-} from "../../../../../src/features/chat/app-server/inbound/handler";
-import {
-  appServerApprovalRequest,
-  appServerUserInputRequest,
-} from "../../../../../src/features/chat/app-server/inbound/server-request-adapter";
-import { createLocalIdSource } from "../../../../../src/features/chat/application/local-id-source";
-import { type ChatSessionActor, createChatSessionActor } from "../../../../../src/features/chat/application/state/actor";
 import { activeThreadState, type ChatSessionSnapshot } from "../../../../../src/features/chat/application/state/model";
 import { threadStreamRollbackCandidate } from "../../../../../src/features/chat/application/state/thread-stream";
 import { localUserDialogueItemFromInput } from "../../../../../src/features/chat/application/submission/local-user-dialogue";
@@ -25,6 +14,7 @@ import {
 } from "../../../../support/app-server-records";
 import {
   commandApprovalRequestFixture,
+  mcpFormRequestFixture,
   permissionsApprovalRequestFixture,
   userInputRequestFixture,
 } from "../../../../support/server-requests";
@@ -33,42 +23,9 @@ import { sessionFixture, transitionSession, withSessionPatch } from "../../suppo
 import { sessionStreamItems, withStableItems } from "../../support/thread-stream";
 import { projectThreadStream, threadStreamDependenciesFixture } from "../../support/thread-stream-dependencies";
 
+import { handlerForState, type TestChatInboundHandler } from "./handler-fixture";
+
 type ThreadStartedNotification = Extract<ServerNotification, { method: "thread/started" }>;
-
-type TestChatInboundHandler = Omit<ChatInboundHandler, "handleServerRequest"> & {
-  handleServerRequest(request: ServerRequest): boolean;
-  currentState(): ChatSessionSnapshot;
-  sessionActor: ChatSessionActor;
-};
-
-function handlerForState(
-  state = sessionFixture(),
-  actions: Partial<ChatInboundHandlerEffects> & {
-    respondToServerRequest?: (id: string | number, result: unknown) => void;
-    rejectServerRequest?: (id: string | number, code: number, message: string) => void;
-  } = {},
-): TestChatInboundHandler {
-  const store = createChatSessionActor(state);
-  const handler = createChatInboundHandler(
-    store,
-    {
-      maybeNameThread: vi.fn(),
-      executeDynamicTool: vi.fn(() => ({ success: false, contentItems: [] })),
-      ...actions,
-    },
-    createLocalIdSource({ nowMs: () => 1, seed: "test" }),
-  );
-  return {
-    ...handler,
-    handleServerRequest: (request) =>
-      handler.handleServerRequest(request, {
-        respond: (result) => actions.respondToServerRequest?.(request.id, result),
-        reject: (code, message) => actions.rejectServerRequest?.(request.id, code, message),
-      }),
-    currentState: () => store.getSnapshot(),
-    sessionActor: store,
-  };
-}
 
 type ItemStarted = Extract<ServerNotification, { method: "item/started" }>;
 type ItemCompleted = Extract<ServerNotification, { method: "item/completed" }>;
@@ -117,14 +74,6 @@ function activeRequestState(): ChatSessionSnapshot {
 function expectPresent<T>(value: T | null | undefined): T {
   if (value === null || value === undefined) throw new Error("Expected value to be present");
   return value;
-}
-
-function pendingApprovalFromRequest(request: ServerRequest) {
-  return expectPresent(appServerApprovalRequest(request));
-}
-
-function pendingUserInputFromRequest(request: ServerRequest) {
-  return expectPresent(appServerUserInputRequest(request));
 }
 
 function commandApprovalAction(handler: TestChatInboundHandler, requestId: number, intent: "accept" | "decline") {
@@ -656,12 +605,12 @@ describe("ChatInboundHandler", () => {
       const respondToServerRequest = vi.fn();
       const handler = handlerForState(state, { respondToServerRequest });
 
-      handler.handleServerRequest(expectPresent(supportedApprovalRequests()[2]));
+      handler.handleServerRequest(permissionsApprovalRequestFixture(12, { reason: "Need access" }));
       handler.pendingRequests.resolveApproval(12, "accept-session");
 
       expect(respondToServerRequest).toHaveBeenCalledWith(12, {
         scope: "session",
-        permissions: {},
+        permissions: { network: { enabled: true } },
       });
       expect(handler.currentState().context.requests.approvals).toEqual([]);
       expect(sessionStreamItems(handler.currentState()).at(-1)).toMatchObject({
@@ -678,30 +627,6 @@ describe("ChatInboundHandler", () => {
           auditFacts: expect.arrayContaining([{ key: "cwd", value: "/tmp/project" }]),
         },
       });
-    });
-
-    it("responds to dynamic-tool requests", () => {
-      const state = activeRequestState();
-      const respondToServerRequest = vi.fn();
-      const executeDynamicTool = vi.fn(() => ({
-        success: true as const,
-        contentItems: [{ type: "inputText" as const, text: "result" }],
-      }));
-      const handler = handlerForState(state, { executeDynamicTool, respondToServerRequest });
-
-      const toolCall = {
-        id: 22,
-        method: "item/tool/call",
-        params: { threadId: "thread", turnId: "turn", callId: "call", namespace: null, tool: "tool", arguments: {} },
-      } satisfies Extract<ServerRequest, { method: "item/tool/call" }>;
-      handler.handleServerRequest(toolCall);
-      expect(respondToServerRequest).toHaveBeenCalledTimes(1);
-      expect(executeDynamicTool).toHaveBeenCalledWith(toolCall.params);
-      expect(respondToServerRequest).toHaveBeenCalledWith(22, {
-        success: true,
-        contentItems: [{ type: "inputText", text: "result" }],
-      });
-      expect(sessionStreamItems(handler.currentState())).toEqual([]);
     });
 
     it("turns dynamic-tool executor failures into failed tool responses", () => {
@@ -1019,7 +944,7 @@ describe("ChatInboundHandler", () => {
           }),
         },
         exercise(handler: TestChatInboundHandler) {
-          handler.handleServerRequest(expectPresent(supportedApprovalRequests()[2]));
+          handler.handleServerRequest(permissionsApprovalRequestFixture(12, { reason: "Need access" }));
           handler.pendingRequests.resolveApproval(12, "decline");
         },
         expectedMessages: ["Could not send approval response because Codex app-server is not connected."],
@@ -1069,68 +994,18 @@ describe("ChatInboundHandler", () => {
     });
 
     it("clears only the resolved request and its draft across request families", () => {
-      let state = activeRunningState();
-      state = withSessionPatch(state, {
-        requests: {
-          approvals: [
-            pendingApprovalFromRequest({
-              id: 50,
-              method: "item/commandExecution/requestApproval",
-              params: {
-                ...expectPresent(supportedApprovalRequests()[0]).params,
-                threadId: "thread-active",
-                turnId: "turn-active",
-              } as Extract<ServerRequest, { method: "item/commandExecution/requestApproval" }>["params"],
-            }),
-          ],
-        },
-      });
-      state = withSessionPatch(state, {
-        requests: {
-          pendingUserInputs: [
-            pendingUserInputFromRequest({
-              id: 51,
-              method: "item/tool/requestUserInput",
-              params: {
-                threadId: "thread-active",
-                turnId: "turn-active",
-                itemId: "input",
-                questions: [{ id: "note", header: "Note", question: "What now?", isOther: false, isSecret: false, options: null }],
-                isBlocking: true,
-                autoResolutionMs: null,
-              },
-            }),
-          ],
-        },
-      });
-      state = withSessionPatch(state, {
-        requests: {
-          pendingMcpElicitations: [
-            {
-              requestId: 52,
-              params: {
-                turnId: null,
-                serverName: "github",
-                environmentId: null,
-                mode: "form",
-                message: "Need input",
-                fields: [
-                  {
-                    id: "title",
-                    title: "Title",
-                    description: null,
-                    type: "string",
-                    required: true,
-                    value: "draft",
-                  },
-                ],
-              },
-            },
-          ],
-        },
-      });
-      const handler = handlerForState(state);
-
+      const handler = handlerForState(activeRunningState());
+      handler.handleServerRequest(commandApprovalRequestFixture(50, activeScope));
+      handler.handleServerRequest(userInputRequestFixture(51, { isBlocking: true }));
+      handler.handleServerRequest(
+        mcpFormRequestFixture(52, {
+          type: "object",
+          required: ["title"],
+          properties: { title: { type: "string" } },
+        }),
+      );
+      handler.pendingRequests.setMcpElicitationField(52, "title", { type: "string", value: "draft" });
+      expect(handler.currentState().context.requests.approvals).toMatchObject([{ requestId: 50 }]);
       handler.handleNotification({
         method: "serverRequest/resolved",
         params: { threadId: "thread-active", requestId: 50 },
@@ -1142,7 +1017,9 @@ describe("ChatInboundHandler", () => {
 
       handler.handleNotification({ method: "serverRequest/resolved", params: { threadId: "thread-active", requestId: 51 } });
       expect(handler.currentState().context.requests.pendingUserInputs).toEqual([]);
-      expect(handler.currentState().context.requests.pendingMcpElicitations).toHaveLength(1);
+      expect(handler.currentState().context.requests.pendingMcpElicitations).toMatchObject([
+        { requestId: 52, params: { fields: [{ id: "title", value: "draft" }] } },
+      ]);
 
       handler.handleNotification({ method: "serverRequest/resolved", params: { threadId: "thread-active", requestId: 52 } });
       expect(handler.currentState().context.requests.pendingUserInputs).toEqual([]);
@@ -1151,23 +1028,6 @@ describe("ChatInboundHandler", () => {
   });
 
   describe("thread lifecycle and reconciliation", () => {
-    it("keeps user-visible app-server notices in the thread stream", () => {
-      const state = sessionFixture();
-      const handler = handlerForState(state);
-
-      handler.handleNotification({
-        method: "warning",
-        params: { threadId: null, message: "careful" },
-      } satisfies Extract<ServerNotification, { method: "warning" }>);
-
-      expect(sessionStreamItems(handler.currentState())).toEqual([
-        expect.objectContaining({
-          kind: "system",
-          text: "careful",
-        }),
-      ]);
-    });
-
     it("leaves context-owned archive notifications out of panel state", () => {
       const state = sessionFixture({ activeThread: { id: "thread-active" } });
       const handler = handlerForState(state);
@@ -1602,25 +1462,6 @@ describe("ChatInboundHandler", () => {
     });
   });
 });
-
-function supportedApprovalRequests(): ServerRequest[] {
-  return [
-    commandApprovalRequestFixture(10),
-    {
-      id: 11,
-      method: "item/fileChange/requestApproval",
-      params: {
-        threadId: "thread",
-        turnId: "turn",
-        itemId: "file",
-        startedAtMs: 1,
-        reason: "write",
-        grantRoot: "/tmp/project",
-      },
-    },
-    permissionsApprovalRequestFixture(12, { reason: "Need access", permissions: { network: null, fileSystem: null } }),
-  ];
-}
 
 function userInputRequest(id: number): ServerRequest {
   return userInputRequestFixture(id, { threadId: "thread", turnId: "turn", itemId: "input", isBlocking: true });

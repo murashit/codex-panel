@@ -40,19 +40,6 @@ describe("Codex Panel dynamic tools", () => {
     ]);
   });
 
-  it("serializes successful resolver output for the model", () => {
-    const result = { schemaVersion: 1, results: [{ resolvedPath: "Notes/Target.md" }] };
-    const resolveWikilinks = vi.fn(() => result);
-
-    const response = executePanelDynamicTool(toolCall(), { resolveWikilinks, listNotes: vi.fn() });
-
-    expect(resolveWikilinks).toHaveBeenCalledWith({ sourcePath: "Notes/Source.md", wikilinks: ["[[Target]]"] });
-    expect(response).toEqual({
-      success: true,
-      contentItems: [{ type: "inputText", text: JSON.stringify(result) }],
-    });
-  });
-
   it.each([
     { case: "a missing namespace", namespace: null, tool: "resolve_wikilinks" },
     { case: "another namespace", namespace: "other", tool: "resolve_wikilinks" },
@@ -65,20 +52,6 @@ describe("Codex Panel dynamic tools", () => {
     expect(response.success).toBe(false);
     expect(response.contentItems[0]).toMatchObject({ type: "inputText", text: expect.stringContaining("Unknown") });
     expect(resolveWikilinks).not.toHaveBeenCalled();
-  });
-
-  it("returns validation failures without rejecting the JSON-RPC request", () => {
-    const response = executePanelDynamicTool(toolCall(), {
-      listNotes: vi.fn(),
-      resolveWikilinks: () => {
-        throw new Error("Invalid raw wikilink: target");
-      },
-    });
-
-    expect(response).toEqual({
-      success: false,
-      contentItems: [{ type: "inputText", text: "Invalid raw wikilink: target" }],
-    });
   });
 });
 

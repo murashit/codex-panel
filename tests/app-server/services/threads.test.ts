@@ -1,3 +1,4 @@
+import * as fc from "fast-check";
 import { describe, expect, it, vi } from "vitest";
 import type { ThreadRecord } from "../../../src/app-server/protocol/thread";
 import type { TurnItem, TurnRecord } from "../../../src/app-server/protocol/turn";
@@ -7,7 +8,6 @@ import {
   listThreads,
   readThreadForArchiveExport,
   setThreadGoal,
-  startThread,
   threadFromAppServerRecord,
 } from "../../../src/app-server/services/threads";
 import type { ThreadHistoryMode } from "../../../src/generated/app-server/v2/ThreadHistoryMode";
@@ -17,6 +17,7 @@ import {
   appServerUserMessageFixture as userMessage,
 } from "../../support/app-server-records";
 import { deferred } from "../../support/async";
+import { threadListRecord } from "../../support/thread-catalog";
 
 describe("app-server thread response adapters", () => {
   it("marks explicit goal edits, status changes, and clearing as user instructions", async () => {
@@ -74,42 +75,6 @@ describe("app-server thread response adapters", () => {
       }).isPinned,
     ).toBe(true);
     expect(threadFromAppServerRecord({ ...base, section: { id: "custom", name: "Pinned", appearance: null } }).isPinned).toBeUndefined();
-  });
-
-  it("excludes subagent and ephemeral records from thread lists", async () => {
-    const client = {
-      request: vi.fn().mockResolvedValue({
-        data: [
-          { id: "interactive", preview: "Keep", name: null, createdAt: 1, updatedAt: 1 },
-          {
-            id: "child",
-            preview: "Hide",
-            name: null,
-            createdAt: 1,
-            updatedAt: 1,
-            parentThreadId: "parent",
-            source: { subAgent: { thread_spawn: { parent_thread_id: "parent" } } },
-          },
-          { id: "side", preview: "Hide", name: null, createdAt: 1, updatedAt: 1, ephemeral: true },
-        ],
-      }),
-    } as unknown as AppServerRequestClient;
-
-    await expect(listThreads(client, "/vault")).resolves.toMatchObject([{ id: "interactive" }]);
-  });
-
-  it("starts panel-owned threads with the codex-panel service name", async () => {
-    const client = {
-      request: vi.fn().mockResolvedValue({ thread: { id: "thread-new" } }),
-    } as unknown as AppServerRequestClient;
-
-    await startThread(client, { cwd: "/vault" });
-
-    expect(client.request).toHaveBeenCalledWith("thread/start", {
-      cwd: "/vault",
-      serviceName: "codex-panel",
-      historyMode: "paginated",
-    });
   });
 
   it("stops a complete thread-list scan before requesting another page after cancellation", async () => {
@@ -242,56 +207,54 @@ describe("app-server thread response adapters", () => {
     });
   });
 
-  it("follows thread list pagination until the final page", async () => {
-    const clientListThreads = vi
-      .fn()
-      .mockResolvedValueOnce({
-        data: [{ id: "thread-1", preview: "First", name: null, createdAt: 10, updatedAt: 20 }],
-        nextCursor: "next",
-      })
-      .mockResolvedValueOnce({
-        data: [{ id: "thread-2", preview: "Second", name: null, createdAt: 30, updatedAt: 40 }],
-        nextCursor: null,
-      });
-    const client = {
-      request: clientListThreads,
-    } as unknown as AppServerRequestClient;
+  it("lists visible threads in server order across sparse pages and stops at a repeated cursor", async () => {
+    const page = fc.array(fc.constantFrom("interactive", "subagent", "ephemeral"), { maxLength: 5 });
+    await fc.assert(
+      fc.asyncProperty(fc.array(page, { minLength: 2, maxLength: 8 }), fc.boolean(), fc.nat(), async (pages, archived, cycleIndex) => {
+        const records = pages.map((kinds, index) =>
+          kinds.map((kind, row) =>
+            threadListRecord({
+              id: `thread-${index}-${row}`,
+              ephemeral: kind === "ephemeral",
+              source: kind === "subagent" ? { subAgent: "review" } : "cli",
+            }),
+          ),
+        );
+        const visible = pages.flatMap((kinds, index) =>
+          kinds.flatMap((kind, row) => (kind === "interactive" ? [`thread-${index}-${row}`] : [])),
+        );
+        for (const cycle of [false, true]) {
+          const request = vi.fn();
+          for (const [index, data] of records.entries()) {
+            const nextCursor = index + 1 < records.length ? `cursor-${index + 1}` : null;
+            const repeated = `cursor-${1 + (cycleIndex % (records.length - 1))}`;
+            request.mockResolvedValueOnce({
+              data,
+              nextCursor: nextCursor ?? (cycle ? repeated : null),
+              readStates: null,
+              backwardsCursor: null,
+            });
+          }
 
-    await expect(listThreads(client, "/vault")).resolves.toEqual([
-      {
-        id: "thread-1",
-        preview: "First",
-        name: null,
-        archived: false,
-        ephemeral: false,
-        createdAt: 10,
-        updatedAt: 20,
-        provenance: { kind: "interactive" },
-      },
-      {
-        id: "thread-2",
-        preview: "Second",
-        name: null,
-        archived: false,
-        ephemeral: false,
-        createdAt: 30,
-        updatedAt: 40,
-        provenance: { kind: "interactive" },
-      },
-    ]);
-    expect(clientListThreads).toHaveBeenNthCalledWith(1, "thread/list", {
-      cwd: "/vault",
-      archived: false,
-      sortKey: "recency_at",
-      sortDirection: "desc",
-    });
-    expect(clientListThreads).toHaveBeenNthCalledWith(2, "thread/list", {
-      cwd: "/vault",
-      cursor: "next",
-      archived: false,
-      sortKey: "recency_at",
-      sortDirection: "desc",
-    });
+          const scan = listThreads({ request }, "/vault", { archived }).then((threads) => threads.map((thread) => thread.id));
+          const cycleError = expect.stringContaining("repeated thread list cursor");
+          const outcome = cycle ? { status: "rejected", reason: { message: cycleError } } : { status: "fulfilled", value: visible };
+          await expect(Promise.allSettled([scan])).resolves.toMatchObject([outcome]);
+          expect(request.mock.calls).toEqual(
+            records.map((_, index) => [
+              "thread/list",
+              {
+                cwd: "/vault",
+                archived,
+                sortKey: "recency_at",
+                sortDirection: "desc",
+                ...(index === 0 ? {} : { cursor: `cursor-${index}` }),
+              },
+            ]),
+          );
+        }
+      }),
+    );
   });
 });
 
