@@ -11,7 +11,7 @@ import { syncTextareaHeight } from "../../shared/ui/textarea-autogrow.measure";
 import { textareaCursorAtVisualBoundary } from "../../shared/ui/textarea-caret.measure";
 import { buildSelectionDiffLines } from "./diff";
 import { selectionRewriteMachine } from "./machine";
-import type { SelectionRewritePort, SelectionRewriteRuntimeSettings } from "./port";
+import type { GenerateSelectionRewrite, SelectionRewriteRuntimeSettings } from "./port";
 import { positionSelectionRewritePopover } from "./position.dom";
 import type { SelectionRewriteInput } from "./prompt";
 
@@ -38,7 +38,7 @@ export interface SelectionRewritePopoverOptions {
   runtimeSettings: SelectionRewriteRuntimeSettings;
   sendShortcut: () => SendShortcut;
   input: SelectionRewriteInput;
-  port: SelectionRewritePort;
+  generateRewrite: GenerateSelectionRewrite;
   viewDocument: Document;
   viewWindow: Window;
 }

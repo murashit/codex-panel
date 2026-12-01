@@ -24,7 +24,7 @@ type EphemeralStructuredTurnClientFactory = (
   handlers: AppServerClientHandlers,
 ) => EphemeralStructuredTurnClient;
 
-export interface RunEphemeralStructuredTurnOptions {
+interface RunEphemeralStructuredTurnOptions {
   codexPath: string;
   cwd: string;
   serviceName: string;
@@ -41,7 +41,9 @@ export interface RunEphemeralStructuredTurnOptions {
   onProgress?: (event: StructuredTurnProgressEvent) => void;
 }
 
-export type EphemeralStructuredTurnRunner = (options: RunEphemeralStructuredTurnOptions) => Promise<string | null>;
+export type EphemeralStructuredTurnRunner = (
+  options: Omit<RunEphemeralStructuredTurnOptions, "codexPath" | "cwd">,
+) => Promise<string | null>;
 
 export async function runEphemeralStructuredTurn(
   options: RunEphemeralStructuredTurnOptions,
