@@ -303,6 +303,11 @@ describe("selection rewrite app-server port", () => {
     );
   });
 
+  it("accepts an empty replacement for deleting the selection", async () => {
+    const runner: EphemeralStructuredTurnRunner = async () => '{"replacementText":""}';
+    await expect(runSelectionRewrite(runOptions(runner))).resolves.toEqual({ replacementText: "" });
+  });
+
   it.each(["invalid raw output", '{"replacementText":42}'])(
     "reports invalid structured output with the raw assistant text: %s",
     async (rawText) => {

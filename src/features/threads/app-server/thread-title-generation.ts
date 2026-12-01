@@ -1,8 +1,4 @@
-import {
-  type EphemeralStructuredTurnRunner,
-  type StructuredTurnOutputSchema,
-  structuredTurnStringField,
-} from "../../../app-server/services/ephemeral-structured-turn";
+import { type EphemeralStructuredTurnRunner, structuredStringOutput } from "../../../app-server/services/ephemeral-structured-turn";
 import type { ReasoningEffort } from "../../../domain/runtime/catalog";
 import { normalizeExplicitThreadName } from "../../../domain/threads/model";
 import type { ThreadTitleContext } from "../../../domain/threads/title";
@@ -12,18 +8,7 @@ const THREAD_TITLE_MAX_CHARS = 40;
 const THREAD_TITLE_SERVICE_NAME = "codex-panel-naming";
 const THREAD_TITLE_TIMEOUT_MS = 60_000;
 
-const TITLE_OUTPUT_SCHEMA: StructuredTurnOutputSchema = {
-  type: "object",
-  properties: {
-    title: {
-      type: "string",
-      minLength: 1,
-      maxLength: THREAD_TITLE_MAX_CHARS,
-    },
-  },
-  required: ["title"],
-  additionalProperties: false,
-};
+const TITLE_OUTPUT = structuredStringOutput("title", { minLength: 1, maxLength: THREAD_TITLE_MAX_CHARS });
 
 const TITLE_DEVELOPER_INSTRUCTIONS = [
   "You generate short titles for Codex thread history.",
@@ -55,7 +40,7 @@ export async function generateThreadTitleWithCodex(
     serviceName: THREAD_TITLE_SERVICE_NAME,
     developerInstructions: TITLE_DEVELOPER_INSTRUCTIONS,
     prompt: threadTitlePrompt(context),
-    outputSchema: TITLE_OUTPUT_SCHEMA,
+    outputSchema: TITLE_OUTPUT.schema,
     timeoutMs: THREAD_TITLE_TIMEOUT_MS,
     serverRequestRejectionMessage: "Thread title generation does not handle server requests.",
     exitedMessage: "Codex title generation app-server exited.",
@@ -64,8 +49,8 @@ export async function generateThreadTitleWithCodex(
     runtimeSettings: { model: runtimeSettings.threadNamingModel, effort: runtimeSettings.threadNamingEffort },
     signal: options.signal,
   });
-  const title = structuredTurnStringField(response, "title");
-  return normalizeExplicitThreadName(title)?.slice(0, THREAD_TITLE_MAX_CHARS).trimEnd() ?? null;
+  const title = normalizeExplicitThreadName(TITLE_OUTPUT.read(response));
+  return title === null ? null : Array.from(title).slice(0, THREAD_TITLE_MAX_CHARS).join("").trimEnd();
 }
 
 function threadTitlePrompt(context: ThreadTitleContext): string {
