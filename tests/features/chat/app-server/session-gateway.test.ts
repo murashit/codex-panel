@@ -3,7 +3,15 @@ import type { AppServerClient } from "../../../../src/app-server/connection/clie
 import { ThreadSubscriptions } from "../../../../src/app-server/connection/thread-subscriptions";
 import { createChatAppServerGateway } from "../../../../src/features/chat/app-server/session-gateway";
 import { connectedClient } from "../../../app-server/connection/fake-transport";
-import { appServerThreadFixture } from "../../../support/app-server-records";
+import {
+  appServerThreadFixture,
+  appServerAgentMessageFixture as assistant,
+  appServerCompletedTurnFixture as turn,
+  appServerUserMessageFixture as user,
+} from "../../../support/app-server-records";
+
+import { panelThreadFixture } from "../../../support/panel-thread";
+import { emptyComposerInputSnapshot } from "../support/composer-input";
 
 beforeEach(() => vi.stubGlobal("window", { clearTimeout, setTimeout }));
 afterEach(() => vi.unstubAllGlobals());
@@ -77,6 +85,66 @@ describe("steering through the app-server client", () => {
 });
 
 describe("chat app-server gateway", () => {
+  it("reads referenced history and prepares one bundled input", async () => {
+    const { client, transport } = await connectedClient();
+    const thread = panelThreadFixture({ id: "019abcde-0000-7000-8000-000000000001", name: "Other" });
+    const resolver = gatewayWithClient(client).threadReferences({
+      resolveFileReference: (target) => (target === "Alpha" ? { name: "Alpha", path: "notes/Alpha.md" } : null),
+    });
+    const resolving = resolver(thread, "summarize [[Alpha]]", emptyComposerInputSnapshot());
+    const history = transport.lastRequest("thread/turns/list");
+    expect(history.params).toEqual({
+      threadId: "019abcde-0000-7000-8000-000000000001",
+      cursor: null,
+      limit: 20,
+      sortDirection: "desc",
+      itemsView: "full",
+    });
+    transport.emitLine({
+      id: history.id,
+      result: {
+        data: [
+          turn([
+            user("u1", "Original request"),
+            assistant("a1", "Intermediate response", { phase: "commentary" }),
+            user("u2", "Additional requirement"),
+            assistant("a2", "Response"),
+          ]),
+        ],
+        nextCursor: "older-turns",
+      },
+    });
+    const result = await resolving;
+    expect(result?.input[0]).toEqual({
+      type: "text",
+      text: "[Other](codex://threads/019abcde-0000-7000-8000-000000000001)\n\nsummarize [[Alpha]]",
+    });
+    expect(result?.input[1]).toMatchObject({
+      type: "additionalContext",
+      key: "codex_panel_referenced_thread",
+      kind: "untrusted",
+    });
+    const reference = result.input[1];
+    if (reference?.type !== "additionalContext") throw new Error("Expected referenced thread context");
+    let previousPosition = -1;
+    for (const text of ["Original request", "Intermediate response", "Additional requirement", "Response"]) {
+      const position = reference.value.indexOf(text);
+      expect(position).toBeGreaterThan(previousPosition);
+      previousPosition = position;
+    }
+    expect(reference.value).toContain("Earlier turns not fetched: yes");
+    expect(result?.input.slice(2)).toEqual([
+      { type: "fileReference", name: "Alpha", path: "notes/Alpha.md" },
+      {
+        type: "additionalContext",
+        key: "codex_panel_obsidian_context",
+        kind: "untrusted",
+        value: "Obsidian references for the current user input:\n- [[Alpha]] -> notes/Alpha.md",
+      },
+    ]);
+    expect(result?.text).toBe("[Other](codex://threads/019abcde-0000-7000-8000-000000000001)\n\nsummarize [[Alpha]]");
+  });
+
   it.each(["persistent-start", "temporary-start", "side-fork", "side-injection", "injection-failure"] as const)(
     "releases an unadopted root through the shared owner without interrupting (%s)",
     async (stage) => {
