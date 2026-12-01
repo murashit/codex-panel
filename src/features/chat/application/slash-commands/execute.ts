@@ -5,8 +5,13 @@ import { activePanelOperationDecision } from "../panel-operation-policy";
 import type { ChatSessionActor } from "../state/actor";
 import { activeThreadId, forkDraft } from "../state/model";
 import type { ComposerSubmissionAdoption } from "../submission/input-claim";
-import { validateSlashCommandArguments } from "./arguments";
-import { activePanelOperationForSlashCommand, type SlashCommandName, slashCommandRequiresConnection } from "./catalog";
+import { usageError } from "./arguments";
+import {
+  activePanelOperationForSlashCommand,
+  type SlashCommandName,
+  slashCommandDefinition,
+  slashCommandRequiresConnection,
+} from "./catalog";
 import { executeContextSlashCommand } from "./execute-context";
 import { executeRuntimeSlashCommand } from "./execute-runtime";
 import { executeThreadSlashCommand } from "./execute-thread";
@@ -17,9 +22,8 @@ async function executeSlashCommand(
   args: string,
   context: SlashCommandExecutionContext,
 ): Promise<SlashCommandExecutionResult | undefined> {
-  const argumentError = validateSlashCommandArguments(command, args);
-  if (argumentError) {
-    context.addSystemMessage(argumentError);
+  if (args && !("arguments" in slashCommandDefinition(command))) {
+    context.addSystemMessage(usageError(command, "does not take arguments"));
     return;
   }
 

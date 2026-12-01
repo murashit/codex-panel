@@ -1,7 +1,7 @@
 import { formatGoalElapsed, formatGoalTokens, type ThreadGoal } from "../../../../domain/threads/goal";
 import type { ThreadStreamAuditFact, ThreadStreamNoticeSection } from "../../domain/thread-stream/items";
 import { parseThreadAndTextArgs, parseWebCommandArgs, resolveThreadArgument, usageError } from "./arguments";
-import { type GoalSubcommandDefinition, goalSubcommandDefinition } from "./catalog";
+import { goalSubcommandDefinition, subcommandUsage } from "./catalog";
 import type { SlashCommandExecutionContext, SlashCommandExecutionResult } from "./execution-contracts";
 
 export type ContextSlashCommandName = "refer" | "web" | "goal";
@@ -130,27 +130,12 @@ function parseGoalArgs(args: string): GoalArgs {
   const subcommand = goalSubcommandDefinition(subcommandName);
   if (!subcommand) return { kind: "invalid", message: usageError("goal", "requires a valid subcommand") };
   const subcommandArgs = (subcommandMatch?.[2] ?? "").trim();
-  const argumentError = validateSubcommandArguments(subcommand, subcommandArgs);
-  if (argumentError) return { kind: "invalid", message: argumentError };
-  switch (subcommand.subcommand) {
-    case "set":
-      return { kind: "set", objective: subcommandArgs };
-    case "edit":
-    case "pause":
-    case "resume":
-    case "clear":
-      return { kind: subcommand.subcommand };
-    default:
-      return subcommand satisfies never;
-  }
-}
+  if (subcommand.subcommand === "set" && subcommandArgs) return { kind: "set", objective: subcommandArgs };
+  if (subcommand.subcommand !== "set" && !subcommandArgs) return { kind: subcommand.subcommand };
 
-function validateSubcommandArguments(subcommand: GoalSubcommandDefinition, args: string): string | null {
-  if (subcommand.argsKind === "none" && args) return `${subcommand.usage} does not take arguments. Usage: ${subcommand.usage}`;
-  if (subcommand.argsKind === "requiredMessage" && !args) {
-    return `${subcommand.usage} requires an objective. Usage: ${subcommand.usage}`;
-  }
-  return null;
+  const usage = subcommandUsage("/goal", subcommand);
+  const reason = subcommand.subcommand === "set" ? "requires an objective" : "does not take arguments";
+  return { kind: "invalid", message: `${usage} ${reason}. Usage: ${usage}` };
 }
 
 function goalDetails(goal: ThreadGoal): ThreadStreamNoticeSection[] {

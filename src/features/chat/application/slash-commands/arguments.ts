@@ -1,7 +1,7 @@
 import { shortThreadId, type Thread } from "../../../../domain/threads/model";
 import { resolveThreadSearchQuery } from "../../../../domain/threads/search";
 import { threadDisplayTitle } from "../../../../domain/threads/title";
-import { isSlashCommandName, type SlashCommandName, slashCommandDefinition } from "./catalog";
+import { isSlashCommandName, type SlashCommandName, slashCommandDefinition, slashCommandUsage } from "./catalog";
 
 export function parseSlashCommand(text: string): { command: SlashCommandName; args: string } | null {
   const match = /^\/([A-Za-z-]+)(?:\s+([\s\S]*))?$/.exec(text);
@@ -86,20 +86,9 @@ function readQuotedTitle(source: string): { title: string; rest: string | null }
   return { title, rest: null };
 }
 
-export function validateSlashCommandArguments(command: SlashCommandName, args: string): string | null {
-  const definition = slashCommandDefinition(command);
-  if (definition.argsKind === "none" && args) return usageError(command, "does not take arguments");
-  if (definition.argsKind === "requiredThread" && !args) return usageError(command, "requires a thread");
-  if (definition.argsKind === "threadAndMessage" && !parseThreadAndTextArgs(args))
-    return usageError(command, "requires a thread and a message");
-  if (definition.argsKind === "threadAndName" && !parseThreadAndTextArgs(args)) return usageError(command, "requires a thread and a name");
-  if (definition.argsKind === "urlAndOptionalMessage" && !parseWebCommandArgs(args)) return usageError(command, "requires a URL");
-  return null;
-}
-
 export function usageError(command: SlashCommandName, message: string): string {
   const definition = slashCommandDefinition(command);
-  return `${definition.command} ${message}. Usage: ${definition.usage}`;
+  return `${definition.command} ${message}. Usage: ${slashCommandUsage(definition)}`;
 }
 
 export function parseThreadAndTextArgs(args: string): { threadQuery: string; text: string } | null {
