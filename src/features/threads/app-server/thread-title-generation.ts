@@ -22,21 +22,13 @@ export interface ThreadTitleRuntimeSettings {
   threadNamingEffort: ReasoningEffort | null;
 }
 
-export interface GenerateThreadTitleWithCodexOptions {
-  runner: EphemeralStructuredTurnRunner;
-  signal?: AbortSignal;
-}
-
 export async function generateThreadTitleWithCodex(
-  codexPath: string,
-  cwd: string,
+  runner: EphemeralStructuredTurnRunner,
   context: ThreadTitleContext,
   runtimeSettings: ThreadTitleRuntimeSettings,
-  options: GenerateThreadTitleWithCodexOptions,
+  signal?: AbortSignal,
 ): Promise<string | null> {
-  const response = await options.runner({
-    codexPath,
-    cwd,
+  const response = await runner({
     serviceName: THREAD_TITLE_SERVICE_NAME,
     developerInstructions: TITLE_DEVELOPER_INSTRUCTIONS,
     prompt: threadTitlePrompt(context),
@@ -47,7 +39,7 @@ export async function generateThreadTitleWithCodex(
     timedOutMessage: "Timed out while generating a Codex thread title.",
     abortMessage: "Thread title generation cancelled.",
     runtimeSettings: { model: runtimeSettings.threadNamingModel, effort: runtimeSettings.threadNamingEffort },
-    signal: options.signal,
+    signal,
   });
   const title = normalizeExplicitThreadName(TITLE_OUTPUT.read(response));
   return title === null ? null : Array.from(title).slice(0, THREAD_TITLE_MAX_CHARS).join("").trimEnd();

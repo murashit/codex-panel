@@ -11,13 +11,9 @@ describe("thread title", () => {
     const runner = vi.fn<EphemeralStructuredTurnRunner>(async () => '{"title":"Codex Panelの自動命名"}');
 
     const signal = new AbortController().signal;
-    await expect(generateThreadTitleWithCodex("/bin/codex", "/vault", titleContext(), runtimeSettings(), { runner, signal })).resolves.toBe(
-      "Codex Panelの自動命名",
-    );
+    await expect(generateThreadTitleWithCodex(runner, titleContext(), runtimeSettings(), signal)).resolves.toBe("Codex Panelの自動命名");
     expect(runner).toHaveBeenCalledWith(
       expect.objectContaining({
-        codexPath: "/bin/codex",
-        cwd: "/vault",
         serviceName: "codex-panel-naming",
         prompt: expect.stringContaining(titleContext().userRequest),
         outputSchema: {
@@ -46,21 +42,13 @@ describe("thread title", () => {
     ["rejects embedded JSON", 'Title: {"title":"Naming"}', null],
   ])("%s", async (_label, text, expected) => {
     const runner: EphemeralStructuredTurnRunner = async () => text;
-    await expect(generateThreadTitleWithCodex("/bin/codex", "/vault", titleContext(), runtimeSettings(), { runner })).resolves.toBe(
-      expected,
-    );
+    await expect(generateThreadTitleWithCodex(runner, titleContext(), runtimeSettings())).resolves.toBe(expected);
   });
 
   it("uses the selected runtime and returns no title without an agent response", async () => {
     const runner = vi.fn<EphemeralStructuredTurnRunner>(async () => null);
     await expect(
-      generateThreadTitleWithCodex(
-        "/bin/codex",
-        "/vault",
-        titleContext(),
-        { threadNamingModel: "gpt-5.4-mini", threadNamingEffort: "minimal" },
-        { runner },
-      ),
+      generateThreadTitleWithCodex(runner, titleContext(), { threadNamingModel: "gpt-5.4-mini", threadNamingEffort: "minimal" }),
     ).resolves.toBeNull();
     expect(runner).toHaveBeenCalledWith(expect.objectContaining({ runtimeSettings: { model: "gpt-5.4-mini", effort: "minimal" } }));
   });

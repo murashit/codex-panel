@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 
 import type { AppServerClient } from "../src/app-server/connection/client";
 import type { ConnectionManagerHandlers } from "../src/app-server/connection/connection-manager";
 import * as contextConnection from "../src/app-server/connection/context-connection";
+import * as structuredTurn from "../src/app-server/services/ephemeral-structured-turn";
 import { VIEW_TYPE_CODEX_PANEL, VIEW_TYPE_CODEX_THREADS, VIEW_TYPE_CODEX_TURN_DIFF } from "../src/constants";
 import type { Thread } from "../src/domain/threads/model";
 import { sideChatDraft } from "../src/features/chat/application/threads/fork-draft";
@@ -783,8 +784,10 @@ describe("CodexPanelPlugin runtime integration", () => {
     expect(attachRuntime.mock.calls[0]?.[0].threadMutations).not.toBe(previousMutations);
   });
 
-  it("cancels selection rewrites before publishing a new app-server context", async () => {
+  it("closes existing rewrites and sends the next request through the replacement runtime", async () => {
     const plugin = await pluginWithLeaves([]);
+    const generate = plugin.runtime.generateSelectionRewrite;
+    const runner = vi.spyOn(structuredTurn, "runEphemeralStructuredTurn").mockResolvedValue('{"replacementText":"updated"}');
     const pathsAtClose: string[] = [];
     const closeAll = vi.fn(() => {
       pathsAtClose.push(plugin.settings.codexPath);
@@ -794,7 +797,15 @@ describe("CodexPanelPlugin runtime integration", () => {
     await publishCodexPath(plugin, "codex-next");
 
     expect(pathsAtClose).toEqual(["codex"]);
-    expect(currentChatHost(plugin).appServerContext.codexPath).toBe("codex-next");
+    await expect(
+      generate({
+        prompt: "Rewrite this",
+        onProgress: vi.fn(),
+        runtimeSettings: plugin.settings,
+        signal: new AbortController().signal,
+      }),
+    ).resolves.toBe("updated");
+    expect(runner).toHaveBeenCalledWith(expect.objectContaining({ codexPath: "codex-next", cwd: "/vault" }));
   });
 
   it.each(["showToolbar", "newConversationsEphemeral"] as const)("refreshes only chat settings when %s changes", async (key) => {

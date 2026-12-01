@@ -89,7 +89,7 @@ export default class CodexPanelPlugin extends Plugin {
       callback: () => void this.runtime.startNewChat().catch(reportCommandError),
     });
 
-    this.runtime.setSelectionRewriteController(registerSelectionRewriteCommand(this, this.runtime.selectionRewritePort()));
+    this.runtime.setSelectionRewriteController(registerSelectionRewriteCommand(this, this.runtime.generateSelectionRewrite));
 
     this.addSettingTab(new CodexPanelSettingTab(this.app, this, this.runtime.settingTabHost()));
 

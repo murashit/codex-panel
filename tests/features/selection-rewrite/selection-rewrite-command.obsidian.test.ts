@@ -7,7 +7,7 @@ import { act } from "preact/test-utils";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { registerSelectionRewriteCommand } from "../../../src/features/selection-rewrite/command.obsidian";
-import type { SelectionRewritePort } from "../../../src/features/selection-rewrite/port";
+import type { GenerateSelectionRewrite } from "../../../src/features/selection-rewrite/port";
 import { deferred } from "../../support/async";
 import { changeInputValue, installObsidianDomShims } from "../../support/dom";
 
@@ -23,7 +23,7 @@ afterEach(() => {
 
 describe("selection rewrite command", () => {
   it("uses the current send shortcut for an already open rewrite instruction", async () => {
-    const generate = vi.fn<SelectionRewritePort["generate"]>().mockResolvedValue({ replacementText: "New text" });
+    const generate = vi.fn<GenerateSelectionRewrite>().mockResolvedValue("New text");
     const { run, settings } = commandHarness({ generate });
     void act(() => {
       run();
@@ -52,8 +52,8 @@ describe("selection rewrite command", () => {
       const selected = "選択😀\n次の行";
       const prefix = `${selected}\nEARLY CONTEXT\n${"filler\n".repeat(4_000)}LATER CONTEXT\n😀 `;
       const suffix = "\nUnsaved paragraph.";
-      const result = deferred<{ replacementText: string }>();
-      const generate = vi.fn<SelectionRewritePort["generate"]>(() => result.promise);
+      const result = deferred<string>();
+      const generate = vi.fn<GenerateSelectionRewrite>(() => result.promise);
       const { run, cm } = commandHarness({
         noteText: prefix + selected + suffix,
         anchor: direction === "forward" ? prefix.length : prefix.length + selected.length,
@@ -83,7 +83,7 @@ describe("selection rewrite command", () => {
       expect(context?.length).toBeLessThanOrEqual(20_000);
 
       await act(async () => {
-        result.resolve({ replacementText: "短くした文。" });
+        result.resolve("短くした文。");
       });
       expect(document.querySelector(".codex-panel-selection-rewrite__diff")?.textContent).toContain("短くした文。");
       void act(() => button("Apply").click());
@@ -113,11 +113,11 @@ describe("selection rewrite command", () => {
   it.each(["changed", "restored", "replaced-file", "renamed-file"])(
     "rejects a %s target and recovers after reselecting and reopening",
     async (change) => {
-      const result = deferred<{ replacementText: string }>();
+      const result = deferred<string>();
       const generate = vi
-        .fn<SelectionRewritePort["generate"]>()
+        .fn<GenerateSelectionRewrite>()
         .mockImplementationOnce(() => result.promise)
-        .mockResolvedValueOnce({ replacementText: "Recovered rewrite." });
+        .mockResolvedValueOnce("Recovered rewrite.");
       const { run, cm, editor, view } = commandHarness({ generate });
       void act(() => {
         run();
@@ -130,7 +130,7 @@ describe("selection rewrite command", () => {
         if (change === "restored") cm.dispatch({ changes: { from: 0, to: cm.state.doc.length, insert: "Revise this sentence." } });
       }
       await act(async () => {
-        result.resolve({ replacementText: "Rewritten sentence." });
+        result.resolve("Rewritten sentence.");
       });
       void act(() => button("Apply").click());
       void act(() => button("Regenerate").click());
@@ -158,11 +158,11 @@ describe("selection rewrite command", () => {
   );
 
   it.each(["resolve", "reject"])("replaces a pending rewrite and ignores its late %s", async (outcome) => {
-    const pending = deferred<{ replacementText: string }>();
+    const pending = deferred<string>();
     const generate = vi
-      .fn<SelectionRewritePort["generate"]>()
+      .fn<GenerateSelectionRewrite>()
       .mockImplementationOnce(() => pending.promise)
-      .mockResolvedValueOnce({ replacementText: "Fresh rewrite." });
+      .mockResolvedValueOnce("Fresh rewrite.");
     const { run, controller, lifetime, cm } = commandHarness({ generate });
     void act(() => {
       run();
@@ -183,9 +183,9 @@ describe("selection rewrite command", () => {
     await startGeneration();
 
     await act(async () => {
-      previousRequest?.onActivity("reasoning");
-      previousRequest?.onPreview("Old preview");
-      if (outcome === "resolve") pending.resolve({ replacementText: "Old rewrite." });
+      previousRequest?.onProgress({ type: "reasoning" });
+      previousRequest?.onProgress({ type: "preview", text: "Old preview" });
+      if (outcome === "resolve") pending.resolve("Old rewrite.");
       else pending.reject(new Error("Old failure"));
     });
     expect(document.querySelector(".codex-panel-selection-rewrite__diff")?.textContent).toContain("Fresh rewrite.");
@@ -264,7 +264,7 @@ describe("selection rewrite command", () => {
     },
     { name: "deletion before the target", changes: { from: 0, to: 5 }, expected: "REWRITTEN" },
   ])("keeps the chosen occurrence after $name during generation", async ({ changes, nextChanges, expected, noteText = "same\nsame" }) => {
-    const result = deferred<{ replacementText: string }>();
+    const result = deferred<string>();
     const { run, cm } = commandHarness({ noteText, anchor: 5, head: 9, generate: () => result.promise });
     void act(() => {
       run();
@@ -274,7 +274,7 @@ describe("selection rewrite command", () => {
     if (nextChanges) cm.dispatch({ changes: nextChanges });
     expect(document.querySelector(".codex-panel-selection-emphasis")?.textContent).toBe("same");
     await act(async () => {
-      result.resolve({ replacementText: "REWRITTEN" });
+      result.resolve("REWRITTEN");
     });
     void act(() => button("Apply").click());
     expect(cm.state.doc.toString()).toBe(expected);
@@ -299,7 +299,7 @@ describe("selection rewrite command", () => {
   });
 });
 
-function commandHarness(options: { noteText?: string; anchor?: number; head?: number; generate?: SelectionRewritePort["generate"] } = {}) {
+function commandHarness(options: { noteText?: string; anchor?: number; head?: number; generate?: GenerateSelectionRewrite } = {}) {
   const noteText = options.noteText ?? "Revise this sentence.";
   const cm = new EditorView({
     parent: document.body,
@@ -347,9 +347,7 @@ function commandHarness(options: { noteText?: string; anchor?: number; head?: nu
   Object.assign(view, { containerEl: container });
   view.file = Object.assign(new TFile(), { path: "Draft.md", basename: "Draft" });
   Object.assign(view, { editor });
-  const controller = registerSelectionRewriteCommand(plugin as never, {
-    generate: options.generate ?? (async () => ({ replacementText: "Rewritten sentence." })),
-  });
+  const controller = registerSelectionRewriteCommand(plugin as never, options.generate ?? (async () => "Rewritten sentence."));
   cleanups.push(() => {
     lifetime.unload();
     cm.destroy();

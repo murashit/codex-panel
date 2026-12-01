@@ -17,8 +17,8 @@ import {
 } from "./domain/threads/activity";
 import type { ThreadFact } from "./domain/threads/facts";
 import type { ChatRuntimeView, CodexChatHost, RuntimePanelOperations, WorkspacePresentation } from "./features/chat/host/contracts";
-import { createAppServerSelectionRewriteAdapter } from "./features/selection-rewrite/app-server-adapter";
-import type { SelectionRewritePort } from "./features/selection-rewrite/port";
+import { generateSelectionRewrite } from "./features/selection-rewrite/app-server-adapter";
+import type { GenerateSelectionRewrite } from "./features/selection-rewrite/port";
 import { openThreadPicker, type ThreadPickerController } from "./features/thread-picker/modal.obsidian";
 import { threadFactFromLifecycleNotification } from "./features/threads/app-server/thread-lifecycle-notifications";
 import { createThreadMutationAdapter, createThreadTitleAdapter } from "./features/threads/app-server/workflow-adapters";
@@ -139,7 +139,6 @@ export class CodexExecutionRuntime {
     });
     this.threadTitlePort = createThreadTitleAdapter({
       clientAccess: this.appServerConnection,
-      ...this.context,
       settings: options.settings,
       runner: this.runStructuredTurn,
     });
@@ -205,13 +204,7 @@ export class CodexExecutionRuntime {
     view.attachRuntime(this.threadsHost());
   }
 
-  selectionRewritePort(): SelectionRewritePort {
-    return createAppServerSelectionRewriteAdapter({
-      codexPath: this.context.codexPath,
-      cwd: this.context.vaultPath,
-      runner: this.runStructuredTurn,
-    });
-  }
+  readonly generateSelectionRewrite: GenerateSelectionRewrite = (request) => generateSelectionRewrite(this.runStructuredTurn, request);
 
   openThreadPicker(): void {
     this.activeThreadPicker?.close();
@@ -249,7 +242,7 @@ export class CodexExecutionRuntime {
   private readonly runStructuredTurn: EphemeralStructuredTurnRunner = async (options) => {
     this.assertActive();
     const signal = options.signal ? AbortSignal.any([options.signal, this.lifetime.signal]) : this.lifetime.signal;
-    return runEphemeralStructuredTurn({ ...options, signal });
+    return runEphemeralStructuredTurn({ ...options, codexPath: this.context.codexPath, cwd: this.context.vaultPath, signal });
   };
 
   private assertActive(): void {

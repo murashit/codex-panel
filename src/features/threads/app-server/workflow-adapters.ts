@@ -32,15 +32,12 @@ export function createThreadMutationAdapter(clientAccess: AppServerClientAccess)
 
 export function createThreadTitleAdapter(options: {
   clientAccess: AppServerClientAccess;
-  codexPath: string;
-  vaultPath: string;
   settings: () => ThreadTitleRuntimeSettings;
   runner: EphemeralStructuredTurnRunner;
 }): ThreadTitlePort {
   return {
     persistedContext: (threadId) => options.clientAccess.withClient((client) => readPersistedTitleContext(client, threadId)),
-    generateTitle: (context, signal) =>
-      generateThreadTitleWithCodex(options.codexPath, options.vaultPath, context, options.settings(), { runner: options.runner, signal }),
+    generateTitle: (context, signal) => generateThreadTitleWithCodex(options.runner, context, options.settings(), signal),
   };
 }
 
