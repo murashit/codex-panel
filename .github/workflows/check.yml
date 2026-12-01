@@ -76,6 +76,8 @@ jobs:
         run: |
           if ! git diff --quiet "$BASE_SHA" "$HEAD_SHA" -- \
             .github/workflows/check.yml \
+            .gitmodules \
+            upstream/codex \
             .node-version \
             package.json \
             package-lock.json \
@@ -118,6 +120,10 @@ jobs:
 
       - name: Check release metadata
         run: npm run release:check
+
+      - name: Verify upstream Codex source pin
+        if: github.event_name == 'push' || steps.changes.outputs.bindings == 'true' || (github.event_name == 'workflow_dispatch' && hashFiles('scripts/app-server/check-source.sh') != '')
+        run: bash scripts/app-server/check-source.sh
 
       - name: Install recorded Codex CLI
         if: github.event_name != 'pull_request' || steps.changes.outputs.bindings == 'true'

@@ -3,6 +3,10 @@ on:
   workflow_dispatch:
   pull_request:
     paths:
+      - .gitmodules
+      - upstream/codex
+      - src/app-server/services/catalog.ts
+      - src/app-server/protocol/catalog.ts
       - src/app-server/connection/**
       - src/app-server/compatibility.json
       - scripts/app-server/compatibility.mjs

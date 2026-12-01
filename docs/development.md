@@ -34,7 +34,7 @@ As a rule, omit dedicated permanent tests for development scripts and source pol
 
 Run `npm test -- <test-file>` for a single pass. Both Vitest projects work offline with installed dependencies. Use the `.obsidian.test.ts` or `.obsidian.test.tsx` suffix for suites that load the simulated Obsidian runtime. Other suites resolve their regular dependencies.
 
-To exercise the production transport locally, set `PANEL_CODEX_BINARY` to the absolute path of the native executable for the version in `src/app-server/compatibility.json` and run `npm run test:cli`. The smoke test uses a temporary profile. On Windows it also exercises command scripts in a path containing spaces. The Native CLI workflow runs this check on Linux, macOS and Windows for changes affecting startup.
+To exercise the production transport locally, set `PANEL_CODEX_BINARY` to the absolute path of the native executable for the version in `src/app-server/compatibility.json` and run `npm run test:cli`. The smoke test uses a temporary profile. On Windows it also exercises command scripts in a path containing spaces. The Native CLI workflow runs this check on Linux, macOS and Windows for changes affecting startup, skill discovery, or the upstream baseline. It verifies that Panel can discover an enabled skill from the temporary profile.
 
 ## Review and simplify a change
 
@@ -90,6 +90,8 @@ Keep compatibility declarations and the README Compatibility table aligned. Meta
 `manifest.minAppVersion` defines the runtime floor. Keep the `obsidian` type package current independently. The `obsidianmd/no-unsupported-api` rule checks annotated APIs against the floor and permits guarded calls through `requireApiVersion()`. Review type-only, dynamic, unannotated, and runtime-dependent uses manually. When raising the floor, record the current released plugin version and its old minimum in `versions.json`, which tracks compatibility boundaries.
 
 ### Codex App-Server
+
+For upstream investigation, run `git submodule update --init --depth 1 upstream/codex` from the repository root. Repeat after switching Panel revisions. The gitlink pins the official release source for the tested CLI patch. Ordinary builds and tests work with the submodule uninitialized.
 
 Manage compatibility by CLI minor version and verify generated bindings against an exact patch. `src/app-server/compatibility.json` records the tested version, generation arguments, and capabilities. Follow the [App-Server Update skill](../.agents/skills/codex-panel-app-server-update/SKILL.md) to align versions, regenerate bindings, and review affected runtime paths. Generate binding changes through that procedure. [Automation](automation.md#codex-cli-update-automation) describes scheduled updates and GitHub App setup.
 
