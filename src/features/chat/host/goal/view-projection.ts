@@ -8,7 +8,7 @@ import type { GoalPanelProps, GoalPanelState } from "../../ui/goal/goal";
 export interface ChatPanelGoalDependencies {
   sendShortcut: () => SendShortcut;
   actions: Pick<GoalCommands, "startEditing" | "closeEditor" | "updateObjectiveDraft" | "setObjectiveExpanded"> & {
-    saveObjective: (objective: string, tokenBudget: number | null) => Promise<unknown>;
+    saveObjective: (objective: string) => Promise<unknown>;
     setStatus: (threadId: string, status: "active" | "paused") => Promise<unknown>;
     clear: (threadId: string) => Promise<unknown>;
   };
@@ -21,8 +21,8 @@ export function projectChatPanelGoal(model: GoalPanelState, dependencies: ChatPa
     ...model,
     sendShortcut: dependencies.sendShortcut,
     actions: {
-      onSave: (objective, tokenBudget) => {
-        void dependencies.actions.saveObjective(objective, tokenBudget);
+      onSave: (objective) => {
+        void dependencies.actions.saveObjective(objective);
       },
       onPause: () => {
         if (!goalThreadId) return;
@@ -37,7 +37,7 @@ export function projectChatPanelGoal(model: GoalPanelState, dependencies: ChatPa
         void dependencies.actions.clear(goalThreadId);
       },
       onStartEditing: () => {
-        dependencies.actions.startEditing(goal?.threadId ?? null, goal?.objective ?? "", goal?.tokenBudget ?? null);
+        dependencies.actions.startEditing(goal?.objective ?? "");
       },
       onCancelEditing: () => {
         dependencies.actions.closeEditor();

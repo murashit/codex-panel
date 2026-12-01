@@ -3,9 +3,7 @@ import type { PendingRequestId } from "../../domain/pending-requests/model";
 import { patchObject } from "./patch";
 
 export interface GoalDraft {
-  readonly threadId: string | null;
   readonly objectiveDraft: string;
-  readonly tokenBudgetDraft: number | null;
 }
 
 type ChatDisclosureBucket = keyof ReturnType<typeof initialDisclosureUiState>;
@@ -28,7 +26,7 @@ export type UiAction =
       toggle?: boolean;
     }
   | { type: "ui.archive-confirm-set"; threadId: string | null }
-  | { type: "ui.goal-editor-started"; threadId: string | null; objective: string; tokenBudget: number | null }
+  | { type: "ui.goal-editor-started"; objective: string }
   | { type: "ui.goal-editor-draft-updated"; objective: string }
   | { type: "ui.goal-editor-closed" }
   | { type: "ui.thread-stream-fork-menu-set"; itemId: string | null }
@@ -58,14 +56,10 @@ export function reduceUiSlice(state: ChatUiState, action: UiAction): ChatUiState
       return patchObject(state, { archiveConfirmThreadId: action.threadId });
     case "ui.goal-editor-started":
       return patchObject(state, {
-        goalEditor: {
-          threadId: action.threadId,
-          objectiveDraft: action.objective,
-          tokenBudgetDraft: action.tokenBudget,
-        },
+        goalEditor: { objectiveDraft: action.objective },
       });
     case "ui.goal-editor-draft-updated":
-      return patchObject(state, { goalEditor: state.goalEditor && { ...state.goalEditor, objectiveDraft: action.objective } });
+      return patchObject(state, { goalEditor: state.goalEditor && { objectiveDraft: action.objective } });
     case "ui.goal-editor-closed":
       return patchObject(state, { goalEditor: null });
     case "ui.thread-stream-fork-menu-set":

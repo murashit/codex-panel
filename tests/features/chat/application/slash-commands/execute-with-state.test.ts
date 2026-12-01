@@ -133,11 +133,7 @@ describe("executePanelSlashCommand", () => {
 
     await executePanelSlashCommand(host, "goal", "set Ship this");
 
-    expect(host.goals.setObjective).toHaveBeenCalledWith(
-      "Ship this",
-      null,
-      expect.objectContaining({ adoptPanelTarget: expect.any(Function) }),
-    );
+    expect(host.goals.setObjective).toHaveBeenCalledWith("Ship this", expect.objectContaining({ adoptPanelTarget: expect.any(Function) }));
   });
 
   it("rejects directly typed goal and side-chat commands in a side chat", async () => {

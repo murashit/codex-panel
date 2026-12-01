@@ -758,7 +758,7 @@ function threadScopedResidue(options: { threadId?: string; turnId?: string; draf
         textDetails: new Set(["previous:details"]),
       },
       forkMenuItemId: "previous",
-      goalEditor: { threadId, objectiveDraft: "draft", tokenBudgetDraft: null },
+      goalEditor: { objectiveDraft: "draft" },
     },
   });
   state = withStableItems(state, [dialogueItem(options.itemId ?? "previous-message")]);

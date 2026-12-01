@@ -591,7 +591,7 @@ describe("chat panel projection integration", () => {
     const state = sessionFixture({ activeThread: { id: "thread-current" } });
     const statuses: [string, string][] = [];
     const clears: string[] = [];
-    const edits: [string | null, string | null, number | null][] = [];
+    const edits: string[] = [];
     const surface = {
       sendShortcut: () => "enter",
       actions: {
@@ -602,8 +602,8 @@ describe("chat panel projection integration", () => {
         clear: async (threadId) => {
           clears.push(threadId);
         },
-        startEditing: (threadId, objective, tokenBudget) => {
-          edits.push([threadId, objective, tokenBudget]);
+        startEditing: (objective) => {
+          edits.push(objective);
         },
         updateObjectiveDraft: () => undefined,
         setObjectiveExpanded: () => undefined,
@@ -624,7 +624,7 @@ describe("chat panel projection integration", () => {
       ["thread-rendered", "active"],
     ]);
     expect(clears).toEqual(["thread-rendered"]);
-    expect(edits).toEqual([["thread-rendered", "Ship it", 250]]);
+    expect(edits).toEqual(["Ship it"]);
     unmountUiRoot(parent);
     unmountUiRoot(resumeParent);
   });
@@ -682,7 +682,7 @@ describe("chat panel projection integration", () => {
     expect(composerProjectionFromState(composerProjectionActionsFixture(), writableSubagentState, shared).placeholder).toBe("Ask Codex...");
   });
 
-  it("edits and saves a goal through its real owner without inheriting a refreshed budget", async () => {
+  it("saves only the edited objective after the goal status and budget change", async () => {
     const sessionActor = createChatSessionActor(sessionFixture({ activeThread: { id: "thread-1" } }));
     let currentGoal = goalFixture("thread-1");
     const setThreadGoal = vi.fn(async () => ({ kind: "completed" as const, value: undefined }));
@@ -703,7 +703,7 @@ describe("chat panel projection integration", () => {
     try {
       render();
       clickLabeledButton(parent, "Edit goal");
-      currentGoal = { ...currentGoal, tokenBudget: 1234 };
+      currentGoal = { ...currentGoal, status: "paused", tokenBudget: 1234 };
       render();
       const textarea = parent.querySelector<HTMLTextAreaElement>("textarea");
       if (!textarea) throw new Error("Expected goal editor");
@@ -718,7 +718,7 @@ describe("chat panel projection integration", () => {
       expect(enter.defaultPrevented).toBe(false);
       textarea.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", ctrlKey: true, bubbles: true }));
       await vi.waitFor(() => expect(sessionActor.getSnapshot().context.ui.goalEditor).toBeNull());
-      expect(setThreadGoal).toHaveBeenCalledExactlyOnceWith("thread-1", { objective: "Draft goal", status: "active", tokenBudget: null });
+      expect(setThreadGoal).toHaveBeenCalledExactlyOnceWith("thread-1", { objective: "Draft goal" });
       render();
       expect(parent.querySelector("textarea")).toBeNull();
 

@@ -25,7 +25,7 @@ describe("GoalPanel", () => {
             actions={callbacks}
             sendShortcut={() => "enter"}
             readOnly={false}
-            editor={editing ? { objectiveDraft: "Draft", tokenBudgetDraft: null } : null}
+            editor={editing ? { objectiveDraft: "Draft" } : null}
             objectiveExpanded={!editing}
           />,
         );
@@ -125,7 +125,7 @@ describe("GoalPanel", () => {
     const callbacks = actions();
     try {
       await act(async () => {
-        renderGoal(parent, goal(), callbacks, "enter", { objectiveDraft: "Changed", tokenBudgetDraft: null });
+        renderGoal(parent, goal(), callbacks, "enter", { objectiveDraft: "Changed" });
       });
 
       await documentKeydown(parent, "Escape");
@@ -146,7 +146,7 @@ describe("GoalPanel", () => {
       const callbacks = actions();
 
       await act(async () => {
-        renderGoal(parent, goal(), callbacks, "enter", { objectiveDraft: "Draft", tokenBudgetDraft: null });
+        renderGoal(parent, goal(), callbacks, "enter", { objectiveDraft: "Draft" });
       });
       const textarea = expectPresent(parent.querySelector<HTMLTextAreaElement>("textarea"));
       await input(parent, "textarea", "line 1\nline 2\nline 3");
@@ -166,19 +166,19 @@ describe("GoalPanel", () => {
 
       expect(callbacks.onObjectiveDraftChange).toHaveBeenLastCalledWith("line 1\nline 2\nline 3");
       await act(async () => {
-        renderGoal(parent, goal(), callbacks, "enter", { objectiveDraft: "line 1\nline 2\nline 3", tokenBudgetDraft: null });
+        renderGoal(parent, goal(), callbacks, "enter", { objectiveDraft: "line 1\nline 2\nline 3" });
       });
       await textareaKeydown(parent, { key: "Enter" });
-      expect(callbacks.onSave).toHaveBeenCalledWith("line 1\nline 2\nline 3", null);
+      expect(callbacks.onSave).toHaveBeenCalledWith("line 1\nline 2\nline 3");
 
       const modCallbacks = actions();
       await act(async () => {
-        renderGoal(parent, goal(), modCallbacks, "mod-enter", { objectiveDraft: "mod save", tokenBudgetDraft: null });
+        renderGoal(parent, goal(), modCallbacks, "mod-enter", { objectiveDraft: "mod save" });
       });
       await textareaKeydown(parent, { key: "Enter" });
       expect(modCallbacks.onSave).not.toHaveBeenCalled();
       await textareaKeydown(parent, { key: "Enter", metaKey: true });
-      expect(modCallbacks.onSave).toHaveBeenCalledWith("mod save", null);
+      expect(modCallbacks.onSave).toHaveBeenCalledWith("mod save");
     } finally {
       unmountUiRoot(parent);
       measuredHeight.mockRestore();
