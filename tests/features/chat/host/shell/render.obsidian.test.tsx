@@ -1,11 +1,13 @@
-import { signal } from "@preact/signals";
 // @vitest-environment jsdom
+
+import { signal } from "@preact/signals";
 
 import { act } from "preact/test-utils";
 import { describe, expect, it, vi } from "vitest";
 import { diagnosticProbeOk } from "../../../../../src/domain/runtime/diagnostics";
 import type { SharedServerMetadataResourceFor } from "../../../../../src/domain/runtime/metadata";
 import type { McpServerRegistration } from "../../../../../src/domain/runtime/tool-inventory";
+import { threadListActivity } from "../../../../../src/domain/threads/activity";
 import { createChatSessionActor } from "../../../../../src/features/chat/application/state/actor";
 import { resumedThreadAction } from "../../../../../src/features/chat/application/state/events";
 import { projectChatPanelComposer } from "../../../../../src/features/chat/host/composer/view-projection";
@@ -23,7 +25,7 @@ import { modelMetadataFixture } from "../../../../support/model-metadata";
 import { panelThreadFixture } from "../../../../support/panel-thread";
 import { mcpFormRequestFixture } from "../../../../support/server-requests";
 import { threadActivationFixture } from "../../../../support/thread-activation";
-import { observeNoThreadActivity, threadListActivityFixture } from "../../../../support/thread-mutations";
+import { noThreadActivity } from "../../../../support/thread-mutations";
 import { composerPropsFixture } from "../../support/composer-shell";
 import { userDialogueFixture } from "../../support/dialogue";
 import { pendingRequestFixture } from "../../support/pending-requests";
@@ -38,7 +40,7 @@ describe("ChatPanelShell", () => {
     const fixture = pendingRequestFixture();
     const store = fixture.sessionActor;
     const props = shellProps(store);
-    props.showToolbar = false;
+    props.toolbarVisible = () => false;
     const listeners = new Map<string, (registrations: readonly McpServerRegistration[] | null) => void>();
     props.toolInventoryQueries.observeMcpRegistrations = (threadId, listener) => {
       listeners.set(threadId, listener);
@@ -223,12 +225,11 @@ describe("ChatPanelShell", () => {
     const parts = shellParts();
     const props = shellProps(store);
 
-    const renderToolbar = (showToolbar: boolean) =>
-      act(async () => {
-        renderChatPanelShell(container, { ...props, showToolbar, parts });
-        await settleShellEffects();
-      });
-    await renderToolbar(false);
+    const visibleToolbar = signal(false);
+    await act(async () => {
+      renderChatPanelShell(container, { ...props, toolbarVisible: () => visibleToolbar.value, parts });
+      await settleShellEffects();
+    });
 
     expect(container.querySelector(".codex-panel__toolbar")).toBeNull();
     expect(container.querySelector(".codex-panel__conversation-title")?.textContent).toBe("New chat");
@@ -243,7 +244,10 @@ describe("ChatPanelShell", () => {
     initialThreadStream.scrollTop = 42;
 
     for (const visible of [true, false]) {
-      await renderToolbar(visible);
+      await act(async () => {
+        visibleToolbar.value = visible;
+        await settleShellEffects();
+      });
       expect(!!container.querySelector(".codex-panel__toolbar")).toBe(visible);
       expect(container.querySelector(".codex-panel__conversation-header")).toBe(initialHeader);
       expect(document.activeElement).toBe(composer(container));
@@ -251,8 +255,8 @@ describe("ChatPanelShell", () => {
       expect(composer(container).selectionEnd).toBe(9);
       expect(container.querySelector<HTMLElement>(".codex-panel__region--thread-stream")?.scrollTop).toBe(42);
     }
-    await renderToolbar(true);
     await act(async () => {
+      visibleToolbar.value = true;
       store.send({ type: "ui.panel-set", panel: "history" });
       store.send({ type: "ui.goal-editor-started", objective: "A goal" });
       await settleShellEffects();
@@ -275,10 +279,10 @@ describe("ChatPanelShell", () => {
     store.send(resumedThreadAction({ response: threadActivationFixture(thread) }));
     store.send({ type: "ui.panel-set", panel: "history" });
     const container = document.body.appendChild(document.createElement("div"));
-    let saveMarkdown = true;
-    const parts = shellParts({ archiveExportEnabled: () => saveMarkdown });
-    const activity = threadListActivityFixture();
-    parts.toolbar.observeThreadListActivity = activity.observe;
+    const saveMarkdown = signal(true);
+    const parts = shellParts({ archiveExportEnabled: () => saveMarkdown.value });
+    const activity = signal(threadListActivity([]));
+    parts.toolbar.threadActivity = activity;
     const archiveThread = vi.fn().mockResolvedValue(undefined);
     const threadCommands = { archiveThread } as never;
     parts.toolbar.actions = createToolbarUiActions({
@@ -336,16 +340,15 @@ describe("ChatPanelShell", () => {
         archive()?.click();
         await settleShellEffects();
       });
-      saveMarkdown = false;
       await act(async () => {
-        renderChatPanelShell(container, props);
+        saveMarkdown.value = false;
         await settleShellEffects();
       });
       expect(header?.querySelector(".codex-panel__archive-default")?.getAttribute("aria-label")).toBe("Archive thread without saving");
       composer(container).focus();
       await act(async () => {
         store.send({ type: "ui.archive-confirm-set", threadId: null });
-        activity.publish(["thread"]);
+        activity.value = threadListActivity([], ["thread"]);
         await settleShellEffects();
       });
       expect(document.activeElement).toBe(composer(container));
@@ -357,7 +360,7 @@ describe("ChatPanelShell", () => {
       expect(historyArchive(true)?.disabled).toBe(true);
       expect(historyArchive(false)?.disabled).toBe(false);
       await act(async () => {
-        activity.publish(["other"]);
+        activity.value = threadListActivity([], ["other"]);
         await settleShellEffects();
       });
       expect(archive()?.disabled).toBe(false);
@@ -570,7 +573,7 @@ function shellProps(store: ReturnType<typeof createChatSessionActor>) {
     sessionActor: store,
     setNewConversationEphemeral: vi.fn(),
     ...chatSharedSourcesFixture(),
-    showToolbar: true,
+    toolbarVisible: () => true,
     parts: shellParts(),
   };
 }
@@ -578,7 +581,7 @@ function shellProps(store: ReturnType<typeof createChatSessionActor>) {
 function shellParts(options: { archiveExportEnabled?: () => boolean } = {}): ChatPanelShellParts {
   return {
     toolbar: {
-      observeThreadListActivity: observeNoThreadActivity,
+      threadActivity: noThreadActivity,
       renameEditor: { drafts: signal(new Map()) },
       dependencies: {
         connection: {

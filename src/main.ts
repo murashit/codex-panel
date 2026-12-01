@@ -1,3 +1,4 @@
+import { signal } from "@preact/signals";
 import { Notice, Plugin } from "obsidian";
 import { VIEW_TYPE_CODEX_PANEL, VIEW_TYPE_CODEX_THREADS, VIEW_TYPE_CODEX_TURN_DIFF } from "./constants";
 import { errorMessage } from "./domain/text/error-message";
@@ -6,35 +7,29 @@ import { registerSelectionRewriteCommand } from "./features/selection-rewrite/co
 import { CodexThreadsView } from "./features/threads-view/view.obsidian";
 import { CodexTurnDiffView } from "./features/turn-diff/view.obsidian";
 import { CodexPanelRuntime } from "./plugin-runtime";
-import { getVaultPath } from "./plugin-vault.obsidian";
 import { CodexPanelSettingTab } from "./settings/host/tab.obsidian";
-import { type CodexPanelSettings, DEFAULT_SETTINGS, normalizeSettings, settingsMatchStoredSettings } from "./settings/preferences";
+import { DEFAULT_SETTINGS, normalizeSettings, settingsMatchStoredSettings } from "./settings/preferences";
 import { editorSelectionEmphasisExtension } from "./shared/ui/editor-selection-emphasis.obsidian";
 import { disposeTextareaHeightMirrors } from "./shared/ui/textarea-autogrow.measure";
 
 export default class CodexPanelPlugin extends Plugin {
-  override settings: CodexPanelSettings = DEFAULT_SETTINGS;
-  vaultPath = "";
+  readonly preferences = signal(DEFAULT_SETTINGS);
   private loadGeneration = 0;
-  readonly runtime = new CodexPanelRuntime({
-    app: this.app,
-    settingsRef: this,
-    saveSettings: (settings) => this.saveSettings(settings),
-  });
+  readonly runtime = new CodexPanelRuntime(this);
 
   override async onload(): Promise<void> {
     disposeTextareaHeightMirrors();
     this.registerEditorExtension(editorSelectionEmphasisExtension);
     this.runtime.reset();
-    this.vaultPath = getVaultPath(this.app);
     const generation = ++this.loadGeneration;
     const storedSettings: unknown = await this.loadData();
     if (generation !== this.loadGeneration) return;
-    this.settings = normalizeSettings(storedSettings);
-    if (!settingsMatchStoredSettings(storedSettings, this.settings)) {
-      await this.saveSettings();
+    const settings = normalizeSettings(storedSettings);
+    if (!settingsMatchStoredSettings(storedSettings, settings)) {
+      await this.saveData(settings);
       if (generation !== this.loadGeneration) return;
     }
+    this.preferences.value = settings;
     this.runtime.initialize();
     this.runtime.reconnectWorkspaceViews();
 
@@ -103,10 +98,6 @@ export default class CodexPanelPlugin extends Plugin {
     this.runtime.cancelWorkspacePanelReconcile();
     this.runtime.reset();
     disposeTextareaHeightMirrors();
-  }
-
-  async saveSettings(settings: CodexPanelSettings = this.settings): Promise<void> {
-    await this.saveData(settings);
   }
 }
 

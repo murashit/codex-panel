@@ -47,13 +47,13 @@ describe("CodexPanelPlugin lifecycle", () => {
     const plugin = await pluginWithLeaves([]);
     const read = deferred<unknown>();
     vi.spyOn(plugin, "loadData").mockReturnValue(read.promise);
-    const save = vi.spyOn(plugin, "saveSettings");
+    const save = vi.spyOn(plugin, "saveData");
     const views = vi.spyOn(plugin, "registerView");
     const loading = plugin.onload();
     plugin.onunload();
     read.resolve({ showToolbar: false });
     await loading;
-    expect(plugin.settings.showToolbar).toBe(true);
+    expect(plugin.preferences.peek().showToolbar).toBe(true);
     expect(save).not.toHaveBeenCalled();
     expect(views).not.toHaveBeenCalled();
   });
@@ -66,7 +66,7 @@ describe("CodexPanelPlugin lifecycle", () => {
 
     await plugin.onload();
 
-    expect(plugin.runtime.settingTabHost().settings).toMatchObject({ showToolbar: false, sendShortcut: "mod-enter" });
+    expect(plugin.runtime.settingTabHost().settings.value).toMatchObject({ showToolbar: false, sendShortcut: "mod-enter" });
     expect(firstLeaf.loadIfDeferred).not.toHaveBeenCalled();
     expect(secondLeaf.loadIfDeferred).not.toHaveBeenCalled();
     await new Promise<void>((resolve) => window.setTimeout(resolve, 0));

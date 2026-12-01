@@ -35,7 +35,7 @@ function isSelectionRewriteActionKey(event: KeyboardEvent): boolean {
 export interface SelectionRewritePopoverOptions {
   editor: Editor;
   target: RewriteTarget;
-  runtimeSettings: SelectionRewriteRuntimeSettings;
+  runtimeSettings: () => SelectionRewriteRuntimeSettings;
   sendShortcut: () => SendShortcut;
   input: SelectionRewriteInput;
   generateRewrite: GenerateSelectionRewrite;

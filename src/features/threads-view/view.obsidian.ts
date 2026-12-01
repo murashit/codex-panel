@@ -51,8 +51,4 @@ export class CodexThreadsView extends RuntimeItemView<ThreadsViewSession> {
   refresh(): Promise<void> {
     return this.session?.refresh() ?? Promise.resolve();
   }
-
-  refreshSettings(): void {
-    this.session?.refreshSettings();
-  }
 }

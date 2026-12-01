@@ -21,7 +21,7 @@ import {
 } from "../features/chat/support/host-contracts";
 import { chatMetadataCacheFixture, chatVaultFixture, chatWorkspaceFixture } from "./chat-obsidian";
 import { panelThreadFixture } from "./panel-thread";
-import { observeNoThreadActivity, threadMutationCommandsMock } from "./thread-mutations";
+import { noThreadActivity, threadMutationCommandsMock } from "./thread-mutations";
 
 const { default: CodexPanelPluginClass } = await import("../../src/main");
 
@@ -54,14 +54,12 @@ export async function pluginWithLeaves(
     } as never,
     {} as never,
   );
-  plugin.settings = { ...DEFAULT_SETTINGS };
-  plugin.vaultPath = "/vault";
   plugin.runtime.initialize();
   return plugin;
 }
 
 export async function publishCodexPath(plugin: CodexPanelPlugin, codexPath: string): Promise<void> {
-  await plugin.runtime.settingTabHost().publishSettings({ ...plugin.settings, codexPath });
+  await plugin.runtime.settingTabHost().publishSettings({ ...plugin.preferences.peek(), codexPath });
 }
 
 export interface TestLeaf {
@@ -124,7 +122,7 @@ function chatHostFixture(): CodexChatHost {
       withClient: vi.fn().mockRejectedValue(new Error("No app-server client connected.")),
     },
     appServerContext: { codexPath: settings.codexPath, vaultPath: "/vault" },
-    observeThreadListActivity: observeNoThreadActivity,
+    threadActivity: noThreadActivity,
     threadMutations: threadMutationCommandsMock(),
     threadTitlePort: threadTitlePortFixture(),
     threadAutoTitleWork: { submit: vi.fn() },

@@ -1,3 +1,4 @@
+import { computed, signal } from "@preact/signals";
 import { type App, Notice } from "obsidian";
 import { codexPanelAppServerInitializeParams } from "./app-server/connection/client-profile";
 import { AppServerContextConnection } from "./app-server/connection/context-connection";
@@ -8,13 +9,7 @@ import { AppServerThreadGoalQueries } from "./app-server/query/thread-goal-queri
 import { AppServerToolInventoryQueries } from "./app-server/query/tool-inventory-queries";
 import { type EphemeralStructuredTurnRunner, runEphemeralStructuredTurn } from "./app-server/services/ephemeral-structured-turn";
 import type { AppServerExecutionContext } from "./domain/runtime/execution-context";
-import {
-  type ObserveThreadListActivity,
-  type PanelThreadActivity,
-  panelBlocksArchive,
-  type ThreadListActivity,
-  threadListActivity,
-} from "./domain/threads/activity";
+import { type PanelThreadActivity, panelBlocksArchive, threadListActivity } from "./domain/threads/activity";
 import type { ThreadFact } from "./domain/threads/facts";
 import type { ChatRuntimeView, CodexChatHost, RuntimePanelOperations, WorkspacePresentation } from "./features/chat/host/contracts";
 import { generateSelectionRewrite } from "./features/selection-rewrite/app-server-adapter";
@@ -53,12 +48,12 @@ export class CodexExecutionRuntime {
   private readonly threadGoalQueries: AppServerThreadGoalQueries;
   private readonly threadCatalog: ThreadCatalog;
   private readonly threadMutations: ReturnType<typeof createThreadMutationCommands>;
-  private readonly panelActivityListeners = new Set<(activity: ThreadListActivity) => void>();
-  private readonly observeThreadListActivity: ObserveThreadListActivity = (changed) => {
-    this.panelActivityListeners.add(changed);
-    changed(this.threadListActivity());
-    return () => this.panelActivityListeners.delete(changed);
-  };
+  private readonly activityRevision = signal(0);
+  private readonly threadActivity = computed(() => {
+    // Scan workspace leaves only when a view reads the invalidated activity.
+    this.activityRevision.valueOf();
+    return threadListActivity(this.options.workspace.openPanelActivities(), this.threadMutations.archivingThreadIds);
+  });
   private readonly threadTitlePort: ReturnType<typeof createThreadTitleAdapter>;
   private readonly threadAutoTitleWork: ThreadAutoTitleWork;
   readonly settingsResources: SettingsResources;
@@ -154,13 +149,7 @@ export class CodexExecutionRuntime {
   }
 
   notifyPanelActivityChanged(): void {
-    if (this.panelActivityListeners.size === 0) return;
-    const activity = this.threadListActivity();
-    for (const changed of this.panelActivityListeners) changed(activity);
-  }
-
-  private threadListActivity(): ThreadListActivity {
-    return threadListActivity(this.options.workspace.openPanelActivities(), this.threadMutations.archivingThreadIds);
+    if (!this.lifetime.signal.aborted) this.activityRevision.value = this.activityRevision.peek() + 1;
   }
 
   private chatHost(): CodexChatHost {
@@ -169,7 +158,7 @@ export class CodexExecutionRuntime {
       appServerConnection: this.appServerConnection,
       appServerContext: this.context,
       settings: this.options.settings,
-      observeThreadListActivity: this.observeThreadListActivity,
+      threadActivity: this.threadActivity,
       workspace: this.options.workspace,
       appServerQueries: this.appServerQueries,
       toolInventoryQueries: this.toolInventoryQueries,
@@ -187,7 +176,7 @@ export class CodexExecutionRuntime {
     this.assertActive();
     return {
       settings: this.options.settings,
-      observeThreadListActivity: this.observeThreadListActivity,
+      threadActivity: this.threadActivity,
       threadCatalog: this.threadCatalog,
       threadMutations: this.threadMutations,
       threadTitlePort: this.threadTitlePort,
@@ -225,7 +214,6 @@ export class CodexExecutionRuntime {
   dispose(): void {
     if (this.lifetime.signal.aborted) return;
     this.lifetime.abort();
-    this.panelActivityListeners.clear();
     this.threadAutoTitleWork.dispose();
     this.tryCleanup(() => {
       this.activeThreadPicker?.close();

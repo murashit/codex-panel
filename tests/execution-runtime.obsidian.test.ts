@@ -104,7 +104,7 @@ describe("CodexExecutionRuntime", () => {
     const chat = attachChatHost(runtime);
     const threads = attachThreadsHost(runtime);
     const changed = vi.fn();
-    const unsubscribe = threads.observeThreadListActivity(changed);
+    const unsubscribe = threads.threadActivity.subscribe(changed);
 
     const first = chat.threadMutations.archiveThread("thread", { saveMarkdown: false });
     await vi.waitFor(() => expect(contextConnectionMock.client.request).toHaveBeenCalledOnce());
@@ -159,7 +159,7 @@ describe("CodexExecutionRuntime", () => {
     const runtime = executionRuntime(vi.fn(), () => activities);
     const chat = attachChatHost(runtime);
     const changed = vi.fn();
-    const unsubscribe = chat.observeThreadListActivity(changed);
+    const unsubscribe = chat.threadActivity.subscribe(changed);
     for (const [pending, running] of [
       [true, false],
       [false, true],

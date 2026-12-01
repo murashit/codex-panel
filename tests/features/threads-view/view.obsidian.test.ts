@@ -1,9 +1,10 @@
 // @vitest-environment jsdom
 
+import { signal } from "@preact/signals";
 import { act } from "preact/test-utils";
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { BUILT_IN_PINNED_THREAD_SECTION_ID } from "../../../src/app-server/protocol/thread";
-import type { PanelThreadActivity } from "../../../src/domain/threads/activity";
+import { type PanelThreadActivity, threadListActivity } from "../../../src/domain/threads/activity";
 import type { Thread } from "../../../src/domain/threads/model";
 import type { ThreadTitleContext } from "../../../src/domain/threads/title";
 import type { ThreadTitlePort } from "../../../src/features/threads/workflows/ports";
@@ -18,7 +19,7 @@ import { mountAuthoredStyles } from "../../support/authored-styles";
 import { changeInputValue, installObsidianDomShims } from "../../support/dom";
 import { panelThreadFixture } from "../../support/panel-thread";
 import { threadCatalogFixture as realCatalogFixture, type ThreadListReader, threadListRecord } from "../../support/thread-catalog";
-import { observeNoThreadActivity, threadListActivityFixture, threadMutationCommandsMock } from "../../support/thread-mutations";
+import { noThreadActivity, threadMutationCommandsMock } from "../../support/thread-mutations";
 
 const openViews: CodexThreadsView[] = [];
 
@@ -110,6 +111,19 @@ describe("CodexThreadsView", () => {
     expect(view.containerEl.querySelectorAll(".codex-panel-threads__group-divider")).toHaveLength(1);
   });
 
+  it("changes the primary action on an open archive confirmation when the preference changes", async () => {
+    const archiveExportEnabled = signal(false);
+    const view = await threadsView(threadsHost({ settings: () => ({ archiveExportEnabled: archiveExportEnabled.value }) }));
+    await view.refresh();
+    openArchiveConfirmation(view);
+    const primary = () => view.containerEl.querySelector(".codex-panel-threads__archive-default")?.getAttribute("aria-label");
+    expect(primary()).toBe("Archive thread without saving");
+    act(() => {
+      archiveExportEnabled.value = true;
+    });
+    expect(primary()).toBe("Save and archive thread");
+  });
+
   it("keeps archive confirmation through title pointerdown, then clears it before navigation", async () => {
     const opened = deferred<void>();
     const archiveThread = vi
@@ -118,7 +132,6 @@ describe("CodexThreadsView", () => {
     let archiveConfirmVisibleWhenOpening: boolean | null = null;
     let view!: Awaited<ReturnType<typeof threadsView>>;
     const openThreadInAvailableView = vi.fn(() => {
-      view.refreshSettings();
       archiveConfirmVisibleWhenOpening = view.containerEl.querySelector(".codex-panel-threads__archive-confirm") !== null;
       return opened.promise;
     });
@@ -251,15 +264,15 @@ describe("CodexThreadsView", () => {
   it("lets a completed archive settle after the threads view closes", async () => {
     mountAuthoredStyles();
     const archived = deferred<ArchiveThreadResult>();
-    const threadListActivity = threadListActivityFixture();
+    const activity = signal(threadListActivity([]));
     const archiveThread = vi.fn<ThreadsViewHost["threadMutations"]["archiveThread"]>((threadId) => {
-      threadListActivity.publish([threadId]);
+      activity.value = threadListActivity([], [threadId]);
       return archived.promise;
     });
 
     const view = await threadsView(
       threadsHost({
-        observeThreadListActivity: threadListActivity.observe,
+        threadActivity: activity,
         threadMutations: threadMutationCommandsMock({ archiveThread }),
       }),
     );
@@ -294,10 +307,10 @@ describe("CodexThreadsView", () => {
     { panel: {}, status: "open", blocked: false },
     { panel: { threadId: null, turnBusy: true }, status: null, blocked: false },
   ])("renders $panel with status $status and archive blocked=$blocked", async ({ panel, status, blocked }) => {
-    const activity = threadListActivityFixture([
-      { threadId: "thread", lastFocused: false, pending: false, turnBusy: false, unread: false, ...panel },
-    ]);
-    const view = await threadsView(threadsHost({ observeThreadListActivity: activity.observe }));
+    const activity = signal(
+      threadListActivity([{ threadId: "thread", lastFocused: false, pending: false, turnBusy: false, unread: false, ...panel }]),
+    );
+    const view = await threadsView(threadsHost({ threadActivity: activity }));
     await waitForAsyncWork(() => expect(view.containerEl.textContent).toContain("Thread preview"));
 
     const row = view.containerEl.querySelector(".codex-panel-threads__row-main");
@@ -323,7 +336,7 @@ describe("CodexThreadsView", () => {
       { threadId: "source", lastFocused: true, pending: false, turnBusy: false, unread: false },
     ];
     let held: (() => void)[] | null = [];
-    const threadListActivity = threadListActivityFixture(activities);
+    const activity = signal(threadListActivity(activities));
     const pending = catalog.beginReplacement("source");
     pending.attach(replacement);
     const view = await threadsView(
@@ -338,7 +351,7 @@ describe("CodexThreadsView", () => {
               else changed();
             }),
         },
-        observeThreadListActivity: threadListActivity.observe,
+        threadActivity: activity,
       }),
     );
 
@@ -349,13 +362,13 @@ describe("CodexThreadsView", () => {
     };
 
     activities = [{ threadId: "replacement", lastFocused: true, pending: false, turnBusy: true, unread: false }];
-    threadListActivity.publish([], activities);
+    activity.value = threadListActivity(activities);
     await new Promise<void>((resolve) => window.setTimeout(resolve, 0));
     expectActiveRow("Source");
     expect(view.containerEl.querySelector<HTMLButtonElement>('[aria-label="Archive thread"]')?.disabled).toBe(false);
 
     serverThreads = [threadListRecord({ id: replacement.id, preview: replacement.preview })];
-    threadListActivity.publish([], activities);
+    activity.value = threadListActivity(activities);
     pending.finish(true);
     await new Promise<void>((resolve) => window.setTimeout(resolve, 0));
     expectActiveRow("Replacement");
@@ -644,7 +657,6 @@ describe("CodexThreadsView", () => {
     view.detachRuntime();
 
     await expect(view.refresh()).resolves.toBeUndefined();
-    expect(() => view.refreshSettings()).not.toThrow();
   });
 });
 
@@ -652,7 +664,7 @@ function threadsHost(overrides: Partial<ThreadsViewHost> = {}) {
   return {
     settings: () => DEFAULT_SETTINGS,
     threadCatalog: catalogFixture(queryResult([threadFixture({ preview: "Thread preview" })])).catalog,
-    observeThreadListActivity: observeNoThreadActivity,
+    threadActivity: noThreadActivity,
     threadMutations: threadMutationCommandsMock(),
     threadTitlePort: titlePortFixture(),
     openNewPanel: vi.fn<ThreadsViewHost["openNewPanel"]>().mockResolvedValue(undefined),

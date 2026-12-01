@@ -59,8 +59,7 @@ describe("CodexChatView workspace restoration", () => {
     });
     expect(client.request).toHaveBeenCalledWith("thread/start", expect.objectContaining({ ephemeral: true }));
     expect(view.containerEl.querySelectorAll(".codex-panel__conversation-header button")).toHaveLength(0);
-    host.settingsSource.newConversationsEphemeral = false;
-    view.surface.refreshSettings();
+    host.settingsSource.value = { ...host.settingsSource.value, newConversationsEphemeral: false };
     expect(view.getState()).toEqual({ version: 1 });
     expect(view.getDisplayText()).toBe("Codex: Keep this conversation");
     await view.onClose();
@@ -393,9 +392,11 @@ describe("CodexChatView workspace restoration", () => {
     const view = await chatViewForClient(client, { host: chatHost({ notifyPanelActivityChanged }) });
 
     await view.onOpen();
-    expect(notifyPanelActivityChanged).toHaveBeenCalledOnce();
+    expect(notifyPanelActivityChanged).toHaveBeenCalledExactlyOnceWith("ownership");
 
+    notifyPanelActivityChanged.mockClear();
     await view.surface.activateThread("thread-1");
+    expect(notifyPanelActivityChanged).toHaveBeenCalledWith("ownership");
     notifyPanelActivityChanged.mockClear();
 
     view.surface.setComposerText("hello");
@@ -405,7 +406,7 @@ describe("CodexChatView workspace restoration", () => {
     await waitForAsyncWork(() =>
       expect(view.surface.openPanelSnapshot()).toMatchObject({ threadId: "thread-1", turnBusy: true, pending: false }),
     );
-    expect(notifyPanelActivityChanged).toHaveBeenCalledOnce();
+    expect(notifyPanelActivityChanged).toHaveBeenCalledExactlyOnceWith("status");
 
     notifyPanelActivityChanged.mockClear();
     connectionMockState().onNotification?.({
@@ -432,7 +433,7 @@ describe("CodexChatView workspace restoration", () => {
       },
       { respond: vi.fn(), reject: vi.fn() },
     );
-    expect(notifyPanelActivityChanged).toHaveBeenCalledOnce();
+    expect(notifyPanelActivityChanged).toHaveBeenCalledExactlyOnceWith("status");
     expect(view.surface.openPanelSnapshot()).toMatchObject({ threadId: "thread-1", turnBusy: true, pending: true });
 
     notifyPanelActivityChanged.mockClear();
@@ -451,7 +452,7 @@ describe("CodexChatView workspace restoration", () => {
         }),
       },
     } satisfies Extract<ServerNotification, { method: "turn/completed" }>);
-    expect(notifyPanelActivityChanged).toHaveBeenCalledOnce();
+    expect(notifyPanelActivityChanged).toHaveBeenCalledExactlyOnceWith("status");
     expect(view.surface.openPanelSnapshot()).toMatchObject({ threadId: "thread-1", turnBusy: false, pending: true });
   });
 });

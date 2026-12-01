@@ -36,7 +36,7 @@ import { panelThreadFixture } from "../../../../support/panel-thread";
 import { runtimeConfigFixture } from "../../../../support/runtime-config";
 import { threadActivationFixture } from "../../../../support/thread-activation";
 import { threadGoalFixture } from "../../../../support/thread-goal";
-import { observeNoThreadActivity, threadMutationCommandsMock } from "../../../../support/thread-mutations";
+import { noThreadActivity, threadMutationCommandsMock } from "../../../../support/thread-mutations";
 import { resumedThreadFixture } from "../../support/activation-event";
 import { userDialogueFixture } from "../../support/dialogue";
 import {
@@ -784,7 +784,7 @@ describe("chat panel session runtime", () => {
           apply: overrides.plugin?.threadFacts?.apply ?? vi.fn(),
           applyBatch: overrides.plugin?.threadFacts?.applyBatch ?? vi.fn(),
         },
-        observeThreadListActivity: observeNoThreadActivity,
+        threadActivity: noThreadActivity,
         threadMutations: overrides.plugin?.threadMutations ?? threadMutationCommandsMock(),
         runtimeSettingsCommitQueue: overrides.plugin?.runtimeSettingsCommitQueue ?? createKeyedOperationCoordinator(),
       },

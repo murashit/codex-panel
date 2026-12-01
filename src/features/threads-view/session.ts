@@ -1,7 +1,7 @@
-import { batch, computed, signal } from "@preact/signals";
+import { computed, type ReadonlySignal, signal } from "@preact/signals";
 import { Notice } from "obsidian";
 import { errorMessage } from "../../domain/text/error-message";
-import { EMPTY_THREAD_ACTIVITY, type ObserveThreadListActivity } from "../../domain/threads/activity";
+import { EMPTY_THREAD_ACTIVITY, type ThreadListActivity } from "../../domain/threads/activity";
 import type { Thread } from "../../domain/threads/model";
 import { threadRenameDraftTitle } from "../../domain/threads/title";
 import { DeferredTask } from "../../shared/async/deferred-task";
@@ -14,7 +14,7 @@ import type { ThreadMutationCommands } from "../threads/workflows/thread-mutatio
 import { isThreadsArchiveConfirmPointer, renderThreadsViewShell, type ThreadsViewShellActions, unmountThreadsViewShell } from "./shell.dom";
 import { threadRows } from "./state";
 export interface ThreadsViewHost {
-  readonly observeThreadListActivity: ObserveThreadListActivity;
+  readonly threadActivity: ReadonlySignal<ThreadListActivity>;
   readonly settings: () => { readonly archiveExportEnabled: boolean };
   readonly threadCatalog: ThreadsViewThreadCatalog;
   readonly threadMutations: ThreadMutationCommands;
@@ -39,11 +39,13 @@ export class ThreadsViewSession {
   private readonly lifetime = new OwnerLifetime();
   private readonly mutations: ThreadMutationCommands;
   private readonly renameEditor: ThreadRenameEditor;
-  private readonly catalog = signal<ObservedPaginatedResult<readonly Thread[]> | null>(null);
+  private readonly listing = signal<{ catalog: ObservedPaginatedResult<readonly Thread[]> | null; activity: ThreadListActivity }>({
+    catalog: null,
+    activity: EMPTY_THREAD_ACTIVITY,
+  });
   private stopRendering: (() => void) | undefined;
   private readonly activityPublication = new DeferredTask(() => this.viewWindow(), 0);
-  private readonly archiveExport = signal(false);
-  private readonly activity = signal(EMPTY_THREAD_ACTIVITY);
+  private readonly archiveExport = computed(() => this.host.settings().archiveExportEnabled);
   private stopObservingActivity: (() => void) | null = null;
   private observation: ReturnType<ThreadsViewThreadCatalog["watchActiveThreads"]> | null = null;
   private readonly archiveConfirmThreadId = signal<string | null>(null);
@@ -69,26 +71,15 @@ export class ThreadsViewSession {
     this.environment.registerPointerDown((event) => {
       this.cancelArchiveConfirmOnOutsidePointer(event);
     });
-    let latestActivity = EMPTY_THREAD_ACTIVITY;
-    this.stopObservingActivity = this.host.observeThreadListActivity((activity) => {
-      latestActivity = activity;
-      if (!this.observation) {
-        this.activity.value = activity;
-        return;
-      }
+    const publish = () => {
+      if (this.observation) this.listing.value = { catalog: this.observation.read(), activity: this.host.threadActivity.peek() };
+    };
+    this.stopObservingActivity = this.host.threadActivity.subscribe(() => {
       // A replacement can commit its catalog facts after publishing panel activity in the same turn.
-      this.activityPublication.schedule(() => {
-        batch(() => {
-          this.activity.value = latestActivity;
-          this.catalog.value = this.observation?.read() ?? null;
-        });
-      });
+      if (this.observation) this.activityPublication.schedule(publish);
     });
-    this.observation = this.host.threadCatalog.watchActiveThreads(() => {
-      this.catalog.value = this.observation?.read() ?? null;
-    });
-    this.catalog.value = this.observation.read();
-    this.refreshSettings();
+    this.observation = this.host.threadCatalog.watchActiveThreads(publish);
+    publish();
     this.mount();
     void this.refresh();
   }
@@ -127,10 +118,6 @@ export class ThreadsViewSession {
     }
   }
 
-  refreshSettings(): void {
-    this.archiveExport.value = this.host.settings().archiveExportEnabled;
-  }
-
   private get host(): ThreadsViewHost {
     return this.environment.host;
   }
@@ -138,7 +125,7 @@ export class ThreadsViewSession {
   private mount(): void {
     const model = computed(() => {
       const drafts = this.renameEditor.drafts.value;
-      const result = this.catalog.value;
+      const { catalog: result, activity } = this.listing.value;
       if (!result) return { status: null, loading: false, rows: [] };
       const threads = result.value ?? [];
       const initialError = result.value === null ? result.error : null;
@@ -153,7 +140,7 @@ export class ThreadsViewSession {
         hasMore: result.hasMore,
         rows: threadRows(
           threads,
-          this.activity.value,
+          activity,
           (id) => drafts.get(id),
           this.archiveConfirmThreadId.value,
           this.archiveExport.value,

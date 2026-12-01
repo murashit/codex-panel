@@ -222,7 +222,7 @@ describe("settings tab", () => {
     tab.display();
     await flushPromises();
 
-    expect(host.settings.codexPath).toBe("/opt/codex-next");
+    expect(host.settings.value.codexPath).toBe("/opt/codex-next");
     expect(selectOptions(tab, "Selection rewrite")).toContain("replacement");
   });
 
@@ -475,7 +475,7 @@ describe("settings tab", () => {
     await first;
     await flushPromises();
 
-    expect(host.settings).toMatchObject({ threadNamingModel: "custom", threadNamingEffort: "extreme" });
+    expect(host.settings.value).toMatchObject({ threadNamingModel: "custom", threadNamingEffort: "extreme" });
     tab.display();
     expect(selectOptions(tab, "Automatic thread naming", 1)).toContain("low");
     tab.hide();

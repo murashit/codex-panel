@@ -1,3 +1,4 @@
+import type { ReadonlySignal } from "@preact/signals";
 import type { App, Component, EventRef } from "obsidian";
 import type { ModelMetadata } from "../../../domain/runtime/catalog";
 import type { MetadataResourceDiagnostics } from "../../../domain/runtime/diagnostics";
@@ -7,7 +8,7 @@ import type {
   SharedServerMetadataSnapshotValues,
 } from "../../../domain/runtime/metadata";
 import type { McpServerRegistration, ToolInventorySnapshot } from "../../../domain/runtime/tool-inventory";
-import type { ObserveThreadListActivity, PanelThreadActivity } from "../../../domain/threads/activity";
+import type { PanelThreadActivity, ThreadListActivity } from "../../../domain/threads/activity";
 import type { ThreadFactSink } from "../../../domain/threads/facts";
 import type { ThreadGoal } from "../../../domain/threads/goal";
 import type { CodexPanelSettings } from "../../../settings/preferences";
@@ -23,7 +24,7 @@ import type { ForkDraftPreparation } from "../application/threads/fork-draft";
 import type { ChatSessionConnectionAccess } from "./session/connection";
 
 export interface CodexChatHost extends ChatSessionConnectionAccess {
-  readonly observeThreadListActivity: ObserveThreadListActivity;
+  readonly threadActivity: ReadonlySignal<ThreadListActivity>;
   readonly settings: () => Readonly<
     Pick<
       CodexPanelSettings,
@@ -59,7 +60,7 @@ export interface RuntimePanelOperations {
 
 export interface WorkspacePresentation {
   openTurnDiff(state: TurnDiffViewState): Promise<void>;
-  notifyPanelActivityChanged(): void;
+  notifyPanelActivityChanged(change: "status" | "ownership"): void;
 }
 
 export type WorkspacePanels = Omit<RuntimePanelOperations, "openThreadInCurrentView"> & WorkspacePresentation;
@@ -114,13 +115,12 @@ export interface ChatPanelEnvironment {
   };
 }
 
-export interface ChatViewLifecycleSurface {
+interface ChatViewLifecycleSurface {
   displayTitle(): string;
   persistedState(): Record<string, unknown>;
   applyViewState(state: unknown): void;
   open(): void;
   close(): Promise<void>;
-  refreshSettings(): void;
 }
 
 export interface ChatViewRuntimeOwner {

@@ -1,4 +1,4 @@
-import { type Signal, signal } from "@preact/signals";
+import { computed, signal } from "@preact/signals";
 import {
   type App,
   Notice,
@@ -38,7 +38,6 @@ export class CodexPanelSettingTab extends PluginSettingTab {
   private settingsRefreshNeeded = false;
   private settingsMutationQueue: Promise<void> = Promise.resolve();
   private readonly archivedDeleteConfirmThreadId = signal<string | null>(null);
-  private readonly preferences: Signal<CodexPanelSettings>;
   private disposeOutsidePointer: (() => void) | null = null;
   private readonly cancelArchivedDeleteConfirmOnOutsidePointer = (event: PointerEvent): void => {
     if (!this.archivedDeleteConfirmThreadId.value) return;
@@ -57,7 +56,6 @@ export class CodexPanelSettingTab extends PluginSettingTab {
     private readonly plugin: SettingsTabHost,
   ) {
     super(app, owner);
-    this.preferences = signal({ ...plugin.settings });
     this.resources = new SettingsTabResources(plugin.resources, (message) => {
       new Notice(message);
     });
@@ -202,7 +200,7 @@ export class CodexPanelSettingTab extends PluginSettingTab {
 
   override getControlValue(key: string): unknown {
     if (!isCodexPanelSettingsKey(key)) return undefined;
-    return this.plugin.settings[key];
+    return this.plugin.settings.value[key];
   }
 
   override async setControlValue(key: string, value: unknown): Promise<void> {
@@ -264,13 +262,14 @@ export class CodexPanelSettingTab extends PluginSettingTab {
   }
 
   private commitTextDefinition(options: { name: string; desc: string; key: TextPreferenceKey; placeholder: string }): SettingDefinition {
+    const savedValue = computed(() => this.plugin.settings.value[options.key]);
     return {
       name: options.name,
       desc: options.desc,
       render: (setting) =>
         this.renderDeclarativeControl(setting, () => (
           <ObsidianCommitTextInput
-            value={this.preferences.value[options.key]}
+            value={savedValue.value}
             placeholder={options.placeholder}
             normalizeValue={(value) => normalizeTextPreference(options.key, value)}
             onCommit={(value) => void this.setPreference(options.key, value)}
@@ -312,6 +311,8 @@ export class CodexPanelSettingTab extends PluginSettingTab {
   private modelEffortDefinition(feature: "threadNaming" | "rewriteSelection", name: string, desc: string): SettingDefinition {
     const modelKey = `${feature}Model` as const;
     const effortKey = `${feature}Effort` as const;
+    const savedModel = computed(() => this.plugin.settings.value[modelKey]);
+    const savedEffort = computed(() => this.plugin.settings.value[effortKey]);
     return {
       name,
       desc,
@@ -323,8 +324,8 @@ export class CodexPanelSettingTab extends PluginSettingTab {
           }
           return (
             <ModelEffortControl
-              modelValue={this.preferences.value[modelKey]}
-              effortValue={this.preferences.value[effortKey]}
+              modelValue={savedModel.value}
+              effortValue={savedEffort.value}
               models={this.resources.models.value}
               onModelChange={(model) =>
                 void this.queueSettingsMutation((settings) => {
@@ -349,11 +350,10 @@ export class CodexPanelSettingTab extends PluginSettingTab {
 
   private queueSettingsMutation(mutate: (settings: CodexPanelSettings) => boolean | undefined): Promise<void> {
     const operation = this.settingsMutationQueue.then(async () => {
-      const candidateSettings: CodexPanelSettings = { ...this.plugin.settings };
+      const candidateSettings: CodexPanelSettings = { ...this.plugin.settings.peek() };
       if (mutate(candidateSettings) === false) return;
       try {
         const { replacementResources } = await this.plugin.publishSettings(candidateSettings);
-        this.preferences.value = { ...this.plugin.settings };
         if (replacementResources) {
           this.resources.replaceResources(replacementResources);
           if (this.displayed) this.resources.maybeAutoLoad();

@@ -2,11 +2,15 @@
 
 import { StateEffect } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
+import { signal } from "@preact/signals";
 import { type Command, type Editor, type EditorPosition, editorInfoField, MarkdownView, Plugin, TFile } from "obsidian";
 import { act } from "preact/test-utils";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { registerSelectionRewriteCommand } from "../../../src/features/selection-rewrite/command.obsidian";
+import {
+  registerSelectionRewriteCommand,
+  type SelectionRewriteCommandHost,
+} from "../../../src/features/selection-rewrite/command.obsidian";
 import type { GenerateSelectionRewrite } from "../../../src/features/selection-rewrite/port";
 import { deferred } from "../../support/async";
 import { changeInputValue, installObsidianDomShims } from "../../support/dom";
@@ -22,9 +26,9 @@ afterEach(() => {
 });
 
 describe("selection rewrite command", () => {
-  it("uses the current send shortcut for an already open rewrite instruction", async () => {
+  it("uses the current send shortcut and model for an already open rewrite instruction", async () => {
     const generate = vi.fn<GenerateSelectionRewrite>().mockResolvedValue("New text");
-    const { run, settings } = commandHarness({ generate });
+    const { run, plugin } = commandHarness({ generate });
     void act(() => {
       run();
     });
@@ -33,7 +37,7 @@ describe("selection rewrite command", () => {
     void act(() => {
       changeInputValue(instruction, "Make it concise.");
     });
-    settings.sendShortcut = "mod-enter";
+    plugin.preferences.value = { ...plugin.preferences.peek(), sendShortcut: "mod-enter", rewriteSelectionModel: "updated-model" };
     const enter = new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true });
     void act(() => {
       instruction.dispatchEvent(enter);
@@ -43,7 +47,9 @@ describe("selection rewrite command", () => {
     await act(async () => {
       instruction.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", ctrlKey: true, bubbles: true }));
     });
-    expect(generate).toHaveBeenCalledOnce();
+    expect(generate).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ runtimeSettings: expect.objectContaining({ rewriteSelectionModel: "updated-model" }) }),
+    );
   });
 
   it.each(["forward", "backward"])(
@@ -331,8 +337,13 @@ function commandHarness(options: { noteText?: string; anchor?: number; head?: nu
   const lifetime = new (class extends Plugin {})({} as never, {} as never);
   lifetime.load();
   let callback: Command["editorCheckCallback"];
+  const settings: SelectionRewriteCommandHost["preferences"]["value"] = {
+    sendShortcut: "enter",
+    rewriteSelectionModel: null,
+    rewriteSelectionEffort: null,
+  };
   const plugin = {
-    settings: { sendShortcut: "enter", rewriteSelectionModel: null, rewriteSelectionEffort: null },
+    preferences: signal(settings),
     register: (cleanup: () => void) => lifetime.register(cleanup),
     registerEditorExtension: (extension: Parameters<Plugin["registerEditorExtension"]>[0]) => {
       cm.dispatch({ effects: StateEffect.appendConfig.of([editorInfoField.init(() => view), extension]) });
@@ -356,7 +367,7 @@ function commandHarness(options: { noteText?: string; anchor?: number; head?: nu
     cm,
     editor,
     view,
-    settings: plugin.settings,
+    plugin,
     controller,
     lifetime,
     run: (checking = false, targetView = view) => callback?.(checking, editor as unknown as Editor, targetView),

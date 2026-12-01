@@ -675,7 +675,7 @@ function popoverOptions(overrides: Partial<SelectionRewritePopoverOptions> = {})
     editor: editorFixture().editor,
     // Popover-only cases replace the external editor target; command tests exercise real CodeMirror tracking.
     target: { resolve: () => (overrides.input ?? rewriteInput()).targetRange, release: vi.fn() },
-    runtimeSettings: { rewriteSelectionModel: null, rewriteSelectionEffort: null },
+    runtimeSettings: () => ({ rewriteSelectionModel: null, rewriteSelectionEffort: null }),
     sendShortcut: () => "enter",
     input: rewriteInput(),
     generateRewrite: selectionRewriteGenerate,
