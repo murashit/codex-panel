@@ -210,6 +210,22 @@ describe("runEphemeralStructuredTurn", () => {
     await expect(running).resolves.toBeNull();
   });
 
+  it.each(["start reply", "completion notification"] as const)("rejects unsuccessful turns from the %s", async (source) => {
+    for (const status of ["failed", "interrupted"] as const) {
+      const fake = structuredTurnServer();
+      const error =
+        status === "failed" ? { message: "Model unavailable", codexErrorInfo: null, additionalDetails: null, misalignment: null } : null;
+      const terminal = turn([agentMessage("partial", '{"replacementText":"partial"}')], { status, error });
+      if (source === "start reply") fake.rpc["turn/start"].mockResolvedValue({ turn: terminal });
+      const running = fake.run({ timeoutMs: 100 });
+      if (source === "completion notification") {
+        await fake.structuredTurnStarted;
+        fake.emit(turnCompletedNotification("thread", terminal));
+      }
+      await expect(running).rejects.toThrow(error?.message ?? "Codex turn interrupted.");
+    }
+  });
+
   it("rejects a process exit while waiting for completion and releases the client and timer", async () => {
     vi.useFakeTimers();
     const fake = structuredTurnServer();

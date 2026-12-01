@@ -69,7 +69,9 @@ function planTurnRuntimeNotification(
   return {
     actions: [...events, ...subagentTrackingActionsFromParentFact(state, fact)],
     effects:
-      completion && activeThreadState(state)?.lifetime.kind !== "ephemeral"
+      completion?.outcome === "completed" &&
+      !state.context.threadStream.hasPriorTurns &&
+      activeThreadState(state)?.lifetime.kind !== "ephemeral"
         ? [
             {
               type: "maybe-name-thread",

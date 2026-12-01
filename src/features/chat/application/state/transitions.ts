@@ -52,6 +52,7 @@ export function activateThread(state: SessionContext, action: ActiveThreadResume
   const threadStream = initialChatThreadStreamState(
     creatingFork ? state.threadStream.stableItems : action.items,
     action.initialHistoryPage,
+    creatingFork ? details.draft.kind === "persistent" : threadId === action.thread.id && state.threadStream.hasPriorTurns,
   );
   const restoredTurn = action.activeTurnId
     ? activeTurnStarted(initialChatActiveTurnState(), threadStream, action.activeTurnId)
@@ -151,10 +152,10 @@ export function reduceTurnCompletedTransition(state: SessionContext, action: Eve
   });
   return patchObject(state, {
     activeTurn: initialChatActiveTurnState(),
-    threadStream: settleThreadStream(state.threadStream, [
-      ...state.threadStream.stableItems,
-      ...completeReasoningItems(items, action.turnId),
-    ]),
+    threadStream: {
+      ...settleThreadStream(state.threadStream, [...state.threadStream.stableItems, ...completeReasoningItems(items, action.turnId)]),
+      hasPriorTurns: true,
+    },
     connection: { ...state.connection, statusText: turnOutcomeLabel(action.outcome) },
   });
 }

@@ -25,23 +25,18 @@ export interface ChatConnectionCoordinatorHost {
   ensureSharedThreads: () => Promise<void>;
   refreshSharedThreads: () => Promise<void>;
   refreshTabHeader: () => void;
-  resetThreadTurnPresence: (hadTurns: boolean) => void;
   setStatus: (statusText: string, phase?: ChatConnectionPhase) => void;
   addSystemMessage: (text: string) => void;
   isStaleConnectionError: (error: unknown) => boolean;
   notifyConnectionFailed: () => void;
 }
 
-type ChatConnectionExitHost = Pick<
-  ChatConnectionCoordinatorHost,
-  "invalidateThreadWork" | "setStatus" | "sessionActor" | "resetThreadTurnPresence"
->;
+type ChatConnectionExitHost = Pick<ChatConnectionCoordinatorHost, "invalidateThreadWork" | "setStatus" | "sessionActor">;
 
 function handleChatConnectionExit(host: ChatConnectionExitHost): void {
   host.invalidateThreadWork();
   host.setStatus(STATUS_CONNECTION_STOPPED, { kind: "disconnected", message: STATUS_CONNECTION_STOPPED });
   host.sessionActor.send({ type: "connection.scoped-cleared" });
-  host.resetThreadTurnPresence(false);
 }
 
 export interface ChatConnectionCoordinator {

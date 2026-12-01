@@ -8,8 +8,9 @@ import { executePanelDynamicTool } from "../../application/dynamic-tools";
 import type { LocalIdSource } from "../../application/local-id-source";
 import type { ChatSessionActor } from "../../application/state/actor";
 import { activeThreadId, type ChatConnectionPhase } from "../../application/state/model";
-import type { AutoTitleCoordinator } from "../../application/threads/auto-title-coordinator";
+import { threadStreamItems } from "../../application/state/thread-stream";
 import { panelThreadSubscriptions } from "../../application/threads/thread-subscriptions";
+import { completedTurnTitleContext } from "../../application/threads/title-context";
 import type { ChatPanelEnvironment } from "../contracts";
 import { listLinkedNotes } from "../obsidian/note-links.obsidian";
 import { resolveObsidianWikilinks } from "../obsidian/wikilink-resolution.obsidian";
@@ -30,7 +31,6 @@ interface SessionConnectionInput {
   connection: AppServerContextConnectionLease;
   localItemIds: LocalIdSource;
   status: SessionConnectionStatus;
-  autoTitleCoordinator: AutoTitleCoordinator;
   threadReadState: Pick<SessionThreadReadState, "receive">;
 }
 
@@ -41,7 +41,11 @@ interface SessionConnectionHost {
       appServerContext: ChatSessionConnectionAccess["appServerContext"];
       appServerQueries: Pick<ChatPanelEnvironment["plugin"]["appServerQueries"], "ensureAppServerMetadata" | "refreshAppServerMetadata">;
       toolInventoryQueries: Pick<ChatPanelEnvironment["plugin"]["toolInventoryQueries"], "refresh">;
-      threadCatalog: Pick<ChatPanelEnvironment["plugin"]["threadCatalog"], "fetchActiveThreads" | "refreshActiveThreads">;
+      threadCatalog: Pick<
+        ChatPanelEnvironment["plugin"]["threadCatalog"],
+        "fetchActiveThreads" | "refreshActiveThreads" | "activeThreadsSnapshot"
+      >;
+      threadAutoTitleWork: ChatPanelEnvironment["plugin"]["threadAutoTitleWork"];
     };
   };
   sessionActor: ChatSessionActor;
@@ -60,7 +64,7 @@ export interface SessionConnection {
 
 export function createSessionConnection(host: SessionConnectionHost, input: SessionConnectionInput): SessionConnection {
   const { environment, sessionActor } = host;
-  const { connection, localItemIds, status, autoTitleCoordinator } = input;
+  const { connection, localItemIds, status } = input;
   let active = true;
   const updateThreadSubscriptions = () => {
     connection.updateThreadSubscriptions(panelThreadSubscriptions(sessionActor.getSnapshot()));
@@ -77,7 +81,12 @@ export function createSessionConnection(host: SessionConnectionHost, input: Sess
     sessionActor,
     {
       maybeNameThread: (threadId, turnId, completedTurnTranscriptSummary) => {
-        autoTitleCoordinator.maybeAutoTitleThread(threadId, turnId, completedTurnTranscriptSummary);
+        if (environment.plugin.threadCatalog.activeThreadsSnapshot()?.some((thread) => thread.id === threadId && thread.name?.trim()))
+          return;
+        const state = sessionActor.getSnapshot();
+        const items = activeThreadId(state) === threadId ? threadStreamItems(state.context.threadStream) : [];
+        const context = completedTurnTitleContext(turnId, items, completedTurnTranscriptSummary);
+        if (context) environment.plugin.threadAutoTitleWork.submit(threadId, context);
       },
       executeDynamicTool: (call) =>
         executePanelDynamicTool(call, {
@@ -94,9 +103,6 @@ export function createSessionConnection(host: SessionConnectionHost, input: Sess
     sessionActor,
     invalidateThreadWork: () => {
       host.invalidateThreadWork();
-    },
-    resetThreadTurnPresence: (hadTurns: boolean) => {
-      autoTitleCoordinator.resetThreadTurnPresence(hadTurns);
     },
     canConnect: host.canConnect,
     connection: {

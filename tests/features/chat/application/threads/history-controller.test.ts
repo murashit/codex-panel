@@ -37,7 +37,7 @@ describe("HistoryController", () => {
 
   it("replaces old history but keeps a turn completed after the latest read started", async () => {
     const pending = deferred<ThreadHistoryPage>();
-    const { loader, sessionActor, setThreadTurnPresence } = historyFixture(() => pending.promise, {
+    const { loader, sessionActor } = historyFixture(() => pending.promise, {
       stableItems: [message("old", "Old history", "old-turn")],
     });
     const loading = loader.loadLatest();
@@ -47,7 +47,7 @@ describe("HistoryController", () => {
     await loading;
 
     expect(sessionStreamItems(sessionActor.getSnapshot())).toEqual([expect.objectContaining({ id: "answer", text: "Hello" })]);
-    expect(setThreadTurnPresence).not.toHaveBeenCalledWith(false);
+    expect(sessionActor.getSnapshot().context.threadStream.hasPriorTurns).toBe(true);
     await loader.loadLatest();
     expect(sessionStreamItems(sessionActor.getSnapshot())).toEqual([]);
   });
@@ -302,16 +302,24 @@ describe("HistoryController", () => {
     expect(sessionStreamItems(sessionActor.getSnapshot())).toEqual([server, answer]);
   });
 
+  it("preserves automatic naming of the first running turn when fallback history arrives", async () => {
+    const { loader, sessionActor } = historyFixture(async () => ({
+      ...historyPage({ running: [] }),
+      activeTurnId: "running",
+    }));
+    await loader.loadLatest();
+    expect(sessionActor.getSnapshot().context.threadStream.hasPriorTurns).toBe(false);
+  });
+
   it("clears loading state when the history port has no page", async () => {
     const readHistoryPage = vi.fn<HistoryPageReader>().mockResolvedValue(null);
-    const { loader, sessionActor, addSystemMessage, setThreadTurnPresence } = historyFixture(readHistoryPage);
+    const { loader, sessionActor, addSystemMessage } = historyFixture(readHistoryPage);
 
     await loader.loadLatest();
 
     expect(readHistoryPage).toHaveBeenCalledWith("thread", null, 20);
     expect(sessionStreamItems(sessionActor.getSnapshot())).toEqual([]);
     expect(sessionActor.getSnapshot().context.threadStream.historyRequest !== null).toBe(false);
-    expect(setThreadTurnPresence).not.toHaveBeenCalled();
     expect(addSystemMessage).not.toHaveBeenCalled();
   });
 });
@@ -325,15 +333,13 @@ function historyFixture(
   const sessionActor = createChatSessionActor(sessionFixture({ activeThread: { id: "thread" }, threadStream }));
   const addSystemMessage = vi.fn();
   const showLatestPageAtBottom = vi.fn();
-  const setThreadTurnPresence = vi.fn();
   const loader = new HistoryController({
     sessionActor,
     source: { readHistoryPage },
     addSystemMessage,
     showLatestPageAtBottom,
-    setThreadTurnPresence,
   });
-  return { loader, sessionActor, addSystemMessage, setThreadTurnPresence, showLatestPageAtBottom };
+  return { loader, sessionActor, addSystemMessage, showLatestPageAtBottom };
 }
 
 function message(id: string, text: string, turnId = "turn"): ThreadStreamItem {

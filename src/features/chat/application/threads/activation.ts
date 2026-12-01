@@ -36,7 +36,6 @@ export interface ThreadActivationHost {
   ensureConnected: () => Promise<boolean>;
   withThreadActivation<T>(threadId: string, operation: () => Promise<T>): Promise<T>;
   closing: () => boolean;
-  resetThreadTurnPresence: (hadTurns: boolean) => void;
   notifyActiveThreadIdentityChanged: () => void;
   recordResumedThread: (thread: Thread) => void;
   addSystemMessage: (text: string) => void;
@@ -169,7 +168,6 @@ export class ThreadActivation {
     });
     const adopted = this.host.sessionActor.getSnapshot();
     if (adopted.context.resumeAttempt?.id !== resumeId || !activeThreadTargetIsCurrent(adopted, target)) return null;
-    this.host.resetThreadTurnPresence((response.initialHistoryPage?.turns.length ?? 0) > 0);
     this.host.notifyActiveThreadIdentityChanged();
     return target;
   }

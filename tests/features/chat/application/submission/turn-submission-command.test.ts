@@ -948,7 +948,7 @@ describe("deferred fork submission", () => {
     expect(test.recordStartedThread).toHaveBeenCalledExactlyOnceWith({ ...thread("forked"), preview: "new branch" });
     expect(beginPublication).not.toHaveBeenCalled();
     expect(test.archiveSource).not.toHaveBeenCalled();
-    expect(test.onThreadActivated).toHaveBeenCalledWith(true);
+    expect(test.sessionActor.getSnapshot().context.threadStream.hasPriorTurns).toBe(true);
   });
 
   it("discards replacement intent when returning to the source without creating the fork", async () => {

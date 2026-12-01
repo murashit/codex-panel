@@ -226,9 +226,11 @@ function sessionConnectionFixture(lease?: AppServerContextConnectionLease, app =
           }),
         },
         threadCatalog: {
+          activeThreadsSnapshot: () => [],
           fetchActiveThreads: async () => [],
           refreshActiveThreads: vi.fn().mockResolvedValue(undefined),
         },
+        threadAutoTitleWork: { submit: vi.fn() },
         appServerContext: { codexPath: "codex", vaultPath: "/vault" },
       },
     },
@@ -261,10 +263,6 @@ function sessionConnectionFixture(lease?: AppServerContextConnectionLease, app =
     status: {
       set: vi.fn(),
       addSystemMessage,
-    },
-    autoTitleCoordinator: {
-      maybeAutoTitleThread: vi.fn(),
-      resetThreadTurnPresence: vi.fn(),
     },
   };
   const connection = createSessionConnection(host, input);

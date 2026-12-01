@@ -20,7 +20,6 @@ function createIdentitySyncHarness() {
   const host = {
     sessionActor,
     invalidateThreadWork: vi.fn(),
-    resetThreadTurnPresence: vi.fn(),
     notifyActiveThreadIdentityChanged: vi.fn(),
   };
   return { sync: createActiveThreadIdentitySync(host), host, sessionActor };
@@ -37,7 +36,6 @@ describe("createActiveThreadIdentitySync", () => {
     expect(activeThreadId(sessionActor.getSnapshot())).toBeNull();
     expect(sessionActor.getSnapshot().matches("empty")).toBe(true);
     expect(host.invalidateThreadWork).toHaveBeenCalledOnce();
-    expect(host.resetThreadTurnPresence).toHaveBeenCalledWith(false);
     expect(host.notifyActiveThreadIdentityChanged).toHaveBeenCalledOnce();
   });
 
@@ -50,7 +48,6 @@ describe("createActiveThreadIdentitySync", () => {
 
     expect(activeThreadId(sessionActor.getSnapshot())).toBe("active");
     expect(host.invalidateThreadWork).not.toHaveBeenCalled();
-    expect(host.resetThreadTurnPresence).not.toHaveBeenCalled();
     expect(host.notifyActiveThreadIdentityChanged).not.toHaveBeenCalled();
   });
 

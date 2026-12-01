@@ -107,7 +107,6 @@ export function createChatPanelSessionRuntime(host: ChatPanelSessionRuntimeHost)
       connection,
       ensureModels: () => sharedResources.ensureModels(),
       localItemIds,
-      autoTitleCoordinator: threadFoundation.autoTitleCoordinator,
       threadReadState,
       status,
     },
@@ -145,10 +144,7 @@ export function createChatPanelSessionRuntime(host: ChatPanelSessionRuntimeHost)
     withThreadActivation: (operation) => connection.withThreadActivation(null, operation),
     sessionActor,
     effects: appServer.threadStart,
-    onThreadActivated: (hadTurns) => {
-      threadFoundation.autoTitleCoordinator.resetThreadTurnPresence(hadTurns);
-      notifyActiveThreadIdentityChanged();
-    },
+    onThreadActivated: notifyActiveThreadIdentityChanged,
     hydrateCreatedFork: (threadId) =>
       threadFoundation.history.loadLatest(threadId, sessionActor.getSnapshot().context.threadStream.stableItems),
     runtimeSnapshotForState: (state) => runtimeSettingsForSession(state, sharedResources),

@@ -2,17 +2,17 @@ import * as fc from "fast-check";
 import { describe, expect, it, vi } from "vitest";
 import type { ThreadTokenUsage } from "../../../../../src/domain/runtime/usage";
 import type { Thread as PanelThread } from "../../../../../src/domain/threads/model";
+import { planChatInboundNotification } from "../../../../../src/features/chat/app-server/inbound/notification-plan";
 import { activeThreadId, activeThreadState } from "../../../../../src/features/chat/application/state/model";
 import type {
   ThreadActivationHost,
   ThreadResumeEffects,
   ThreadResumeSnapshot,
 } from "../../../../../src/features/chat/application/threads/activation";
-import { createAutoTitleCoordinator } from "../../../../../src/features/chat/application/threads/auto-title-coordinator";
-import { completedTurnTitleContext } from "../../../../../src/features/chat/application/threads/title-context";
 import { projectTurnRuntimeFact } from "../../../../../src/features/chat/application/turns/runtime-fact-projection";
 import type { ThreadHistoryPage } from "../../../../../src/features/chat/domain/thread-stream/history";
 import type { ThreadStreamItem } from "../../../../../src/features/chat/domain/thread-stream/items";
+import { appServerTurnFixture } from "../../../../support/app-server-records";
 import { deferred, waitForAsyncWork } from "../../../../support/async";
 import { panelThreadFixture } from "../../../../support/panel-thread";
 import { threadActivationFixture } from "../../../../support/thread-activation";
@@ -334,7 +334,6 @@ describe("ThreadActivation", () => {
     expect(resumeThread).toHaveBeenCalledWith("thread", expect.any(Function));
     expect(activeThreadId(sessionActor.getSnapshot())).toBe("thread");
     expect(readHistoryPage).toHaveBeenCalledWith("thread", null, 20);
-    expect(host.resetThreadTurnPresence).toHaveBeenCalledWith(false);
     expect(host.notifyActiveThreadIdentityChanged).toHaveBeenCalledOnce();
     expect(host.recordResumedThread).toHaveBeenCalledWith(response.activation.thread);
     expect(activeThreadState(sessionActor.getSnapshot())?.canAcceptDirectInput).toBe(false);
@@ -375,28 +374,44 @@ describe("ThreadActivation", () => {
 
   it.each([
     { label: "turns with no display items", page: historyPage({ invisible: [] }), titles: 0 },
+    { label: "only the running turn", page: { ...historyPage({ "replayed-turn": [] }), activeTurnId: "replayed-turn" }, titles: 1 },
+    {
+      label: "a running turn with older pages",
+      page: { ...historyPage({ "replayed-turn": [] }, "older"), activeTurnId: "replayed-turn" },
+      titles: 0,
+    },
     { label: "an empty page", page: historyPage({}), titles: 1 },
     { label: "no embedded page", page: null, titles: 1 },
-  ])("restores first-turn title eligibility before replay with $label", async ({ page, titles }) => {
-    const submitTitleWork = vi.fn();
-    const autoTitle = createAutoTitleCoordinator({
-      threadById: () => undefined,
-      completedTurnTitleContext: (turnId, summary) => completedTurnTitleContext(turnId, [], summary),
-      submitTitleWork,
-    });
-    autoTitle.resetThreadTurnPresence(true);
-    const { commands, showLatestPageAtBottom } = createThreadActivationFixture({
-      resetThreadTurnPresence: autoTitle.resetThreadTurnPresence,
+    { label: "no embedded page after a known turn", page: null, titles: 0, reconnect: true },
+  ])("restores first-turn title eligibility before replay with $label", async ({ page, titles, reconnect }) => {
+    let plannedTitles: number | undefined;
+    const { commands, sessionActor, showLatestPageAtBottom } = createThreadActivationFixture({
       effects: {
         resumeThread: async (threadId, adopt) => {
           adopt(activation(threadId, { initialHistoryPage: page }));
-          autoTitle.maybeAutoTitleThread(threadId, "replayed-turn", { userText: "Request", assistantText: "Answer" });
+          sessionActor.send({ type: "turn.started", threadId, turnId: "replayed-turn" });
+          const { effects } = planChatInboundNotification(
+            sessionActor.getSnapshot(),
+            {
+              method: "turn/completed",
+              params: { threadId, turn: appServerTurnFixture({ id: "replayed-turn", status: "completed", itemsView: "full", items: [] }) },
+            },
+            () => "item",
+          );
+          plannedTitles = effects.length;
+          expect(showLatestPageAtBottom).not.toHaveBeenCalled();
         },
       },
     });
 
+    if (reconnect) {
+      sessionActor.send(resumedThreadFixture("thread"));
+      sessionActor.send({ type: "turn.started", threadId: "thread", turnId: "prior" });
+      sessionActor.send({ type: "turn.completed", turnId: "prior", outcome: "completed", turnItems: [] });
+      sessionActor.send({ type: "connection.scoped-cleared" });
+    }
     await commands.activate("thread");
-    expect(submitTitleWork).toHaveBeenCalledTimes(titles);
+    expect(plannedTitles).toBe(titles);
     expect(showLatestPageAtBottom).toHaveBeenCalledOnce();
   });
 
