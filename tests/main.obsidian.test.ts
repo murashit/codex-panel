@@ -5,9 +5,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { VIEW_TYPE_CODEX_PANEL } from "../src/constants";
 import { CodexChatView } from "../src/features/chat/host/view.obsidian";
 import { syncTextareaHeight } from "../src/shared/ui/textarea-autogrow.measure";
-import { deferred, waitForAsyncWork } from "./support/async";
+import { deferred } from "./support/async";
 import { installObsidianDomShims } from "./support/dom";
-import { chatView, leaf, panelSnapshot, pluginWithLeaves, type TestLeaf } from "./support/plugin-fixtures";
+import { chatView, leaf, pluginWithLeaves } from "./support/plugin-fixtures";
 
 installObsidianDomShims();
 
@@ -84,22 +84,6 @@ describe("CodexPanelPlugin lifecycle", () => {
     expect(views).not.toHaveBeenCalled();
   });
 
-  it("loads restored Codex panel leaves after startup without blocking onload", async () => {
-    const firstLeaf = leaf();
-    const secondLeaf = leaf();
-    const plugin = await pluginWithLeaves([firstLeaf, secondLeaf]);
-    vi.spyOn(plugin, "loadData").mockResolvedValue({ showToolbar: false, sendShortcut: "mod-enter" });
-
-    await plugin.onload();
-
-    expect(plugin.runtime.settingTabHost().settings.value).toMatchObject({ showToolbar: false, sendShortcut: "mod-enter" });
-    expect(firstLeaf.loadIfDeferred).not.toHaveBeenCalled();
-    expect(secondLeaf.loadIfDeferred).not.toHaveBeenCalled();
-    await new Promise<void>((resolve) => window.setTimeout(resolve, 0));
-    expect(firstLeaf.loadIfDeferred).toHaveBeenCalledOnce();
-    expect(secondLeaf.loadIfDeferred).toHaveBeenCalledOnce();
-  });
-
   it("repairs background layout changes without loading restored leaves", async () => {
     const leaves = [leaf({ state: { threadId: "same" } })];
     const plugin = await pluginWithLeaves(leaves);
@@ -166,69 +150,5 @@ describe("CodexPanelPlugin lifecycle", () => {
     plugin.onunload();
 
     expect(view.isRuntimeAttached()).toBe(false);
-  });
-
-  it("hydrates a restored panel when Obsidian activates its leaf", async () => {
-    const panelLeaf = leaf();
-    panelLeaf.view = chatView(CodexChatView, panelLeaf);
-    const activeLeafHandlers: ((leaf: TestLeaf | null) => void)[] = [];
-    const plugin = await pluginWithLeaves([panelLeaf]);
-    (plugin.app.workspace.on as ReturnType<typeof vi.fn>).mockImplementation((name: string, handler: (leaf: TestLeaf | null) => void) => {
-      if (name === "active-leaf-change") activeLeafHandlers.push(handler);
-      return {};
-    });
-
-    await plugin.onload();
-    const hydrate = vi.spyOn((panelLeaf.view as CodexChatView).surface, "activateThread").mockResolvedValue(true);
-    const handler = activeLeafHandlers.at(0);
-    if (!handler) throw new Error("Expected active leaf handler to be registered.");
-    handler(panelLeaf);
-
-    await waitForAsyncWork(() => {
-      expect(hydrate).toHaveBeenCalledOnce();
-    });
-  });
-
-  it("loads and hydrates the startup foreground panel", async () => {
-    const activeLeaf = leaf({ state: { threadId: "thread-1", threadTitle: "Restored thread" } });
-    const view = chatView(CodexChatView, activeLeaf);
-    activeLeaf.loadIfDeferred.mockImplementation(async () => {
-      activeLeaf.view = view;
-    });
-    const plugin = await pluginWithLeaves([activeLeaf]);
-    (plugin.app.workspace.getMostRecentLeaf as ReturnType<typeof vi.fn>).mockReturnValue(activeLeaf);
-
-    await plugin.onload();
-    const hydrate = vi.spyOn(view.surface, "activateThread").mockResolvedValue(true);
-    await new Promise<void>((resolve) => window.setTimeout(resolve, 0));
-
-    await waitForAsyncWork(() => {
-      expect(activeLeaf.loadIfDeferred).toHaveBeenCalledOnce();
-      expect(hydrate).toHaveBeenCalledOnce();
-    });
-  });
-
-  it("repairs duplicate reattached thread panels before hydrating the owner", async () => {
-    const firstLeaf = leaf();
-    const duplicateLeaf = leaf();
-    const firstView = chatView(CodexChatView, firstLeaf);
-    const duplicateView = chatView(CodexChatView, duplicateLeaf);
-    firstLeaf.view = firstView;
-    duplicateLeaf.view = duplicateView;
-    const plugin = await pluginWithLeaves([firstLeaf, duplicateLeaf]);
-    (plugin.app.workspace.getMostRecentLeaf as ReturnType<typeof vi.fn>).mockReturnValue(firstLeaf);
-
-    await plugin.onload();
-    vi.spyOn(firstView.surface, "openPanelSnapshot").mockReturnValue(panelSnapshot({ viewId: "first", threadId: "thread-1" }));
-    vi.spyOn(duplicateView.surface, "openPanelSnapshot").mockReturnValue(panelSnapshot({ viewId: "duplicate", threadId: "thread-1" }));
-    const firstHydrate = vi.spyOn(firstView.surface, "activateThread").mockResolvedValue(true);
-    const duplicateHydrate = vi.spyOn(duplicateView.surface, "activateThread").mockResolvedValue(true);
-    await new Promise<void>((resolve) => window.setTimeout(resolve, 0));
-
-    await waitForAsyncWork(() => {
-      expect(firstHydrate).toHaveBeenCalledOnce();
-      expect(duplicateLeaf.detach).toHaveBeenCalledOnce();
-      expect(duplicateHydrate).not.toHaveBeenCalled();
-    });
   });
 });

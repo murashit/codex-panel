@@ -153,17 +153,3 @@ export function attachChatHost(runtime: ChatViewRuntimeOwner): CodexChatHost {
   if (!host) throw new Error("Expected an attached chat host.");
   return host;
 }
-
-export function panelSnapshot(
-  overrides: Partial<ReturnType<CodexChatView["surface"]["openPanelSnapshot"]>> = {},
-): ReturnType<CodexChatView["surface"]["openPanelSnapshot"]> {
-  return {
-    viewId: "view",
-    availableForReuse: overrides.threadId === null,
-    threadId: "thread",
-    turnBusy: false,
-    pending: false,
-    unread: false,
-    ...overrides,
-  };
-}

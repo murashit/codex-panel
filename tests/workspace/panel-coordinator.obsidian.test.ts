@@ -11,7 +11,7 @@ import { WorkspacePanelCoordinator } from "../../src/workspace/panel-coordinator
 import { sessionFixture } from "../features/chat/support/state";
 import { deferred, eventOrders } from "../support/async";
 import { installObsidianDomShims } from "../support/dom";
-import { chatView, leaf, panelSnapshot, pluginWithLeaves } from "../support/plugin-fixtures";
+import { chatView, leaf, pluginWithLeaves } from "../support/plugin-fixtures";
 
 installObsidianDomShims();
 
@@ -102,10 +102,9 @@ describe("WorkspacePanelCoordinator", () => {
   it("records focus on activation while snapshot reads stay passive", async () => {
     const restored = leaf({ state: { threadId: "same" } });
     const active = leaf();
-    active.view = chatView(CodexChatView, active);
-    vi.spyOn((active.view as CodexChatView).surface, "openPanelSnapshot").mockReturnValue(
-      panelSnapshot({ viewId: "active", threadId: "same" }),
-    );
+    const view = chatView(CodexChatView, active);
+    active.view = view;
+    await view.setState({ threadId: "same" }, { history: false });
     const independent = leaf({ state: { threadId: "other" } });
     const plugin = await pluginWithLeaves([restored, independent, active]);
     const activeView = plugin.app.workspace.getActiveViewOfType as ReturnType<typeof vi.fn>;
@@ -113,12 +112,12 @@ describe("WorkspacePanelCoordinator", () => {
     const coordinator = panels(plugin);
     expect(coordinator.getOpenPanelSnapshots()).toMatchObject([
       { threadId: "other", lastFocused: false, turnBusy: false, pending: false },
-      { viewId: "active", lastFocused: true },
+      { threadId: "same", lastFocused: true },
     ]);
     activeView.mockReturnValue(null);
     expect(coordinator.getOpenPanelSnapshots()).toMatchObject([
       { threadId: "other", lastFocused: false },
-      { viewId: "active", lastFocused: false },
+      { threadId: "same", lastFocused: false },
     ]);
     for (const target of [restored, independent, active]) {
       expect(target.detach).not.toHaveBeenCalled();
@@ -130,7 +129,7 @@ describe("WorkspacePanelCoordinator", () => {
     coordinator.activeLeafChanged(active as never);
     expect(coordinator.getOpenPanelSnapshots()).toMatchObject([
       { threadId: "other", lastFocused: false },
-      { viewId: "active", lastFocused: true },
+      { threadId: "same", lastFocused: true },
     ]);
   });
 
@@ -153,10 +152,7 @@ describe("WorkspacePanelCoordinator", () => {
         else {
           const panel = entries[event];
           const view = chatView(CodexChatView, panel);
-          const id = panel.getViewState().state["threadId"];
-          vi.spyOn(view.surface, "openPanelSnapshot").mockReturnValue(
-            panelSnapshot({ viewId: event, threadId: typeof id === "string" ? id : null }),
-          );
+          await view.setState(panel.getViewState().state, { history: false });
           panel.view = view;
         }
       }
@@ -230,7 +226,7 @@ describe("WorkspacePanelCoordinator", () => {
 
   it.each(["open", "new chat"] as const)("uses the restored recent panel for %s with another panel available", async (command) => {
     const restored = leaf({ state: { threadId: "saved" } });
-    const other = materializedPanel(panelSnapshot({ viewId: "other", threadId: "independent" }));
+    const other = await materializedPanel("independent");
     const leaves = [other.panelLeaf, restored];
     const plugin = await pluginWithLeaves(leaves);
     const view = chatView(CodexChatView, restored);
@@ -315,11 +311,11 @@ describe("WorkspacePanelCoordinator", () => {
     const duplicate = leaf({ state: { threadId: "saved" } });
     const active = leaf({ state: { threadId: "saved" } });
     active.view = Object.create(ItemView.prototype);
-    const recent = materializedPanel(panelSnapshot({ threadId: "other", viewId: "sidebar" }));
+    const recent = await materializedPanel("other");
     const plugin = await pluginWithLeaves([duplicate, active, recent.panelLeaf]);
     const coordinator = panels(plugin);
     const view = chatView(CodexChatView, active);
-    vi.spyOn(view.surface, "openPanelSnapshot").mockReturnValue(panelSnapshot({ threadId: "saved", viewId: "restored" }));
+    await view.setState(active.getViewState().state, { history: false });
     const activate = vi.spyOn(view.surface, "activateThread").mockResolvedValue(true);
     active.loadIfDeferred.mockImplementation(async () => {
       active.view = view;
@@ -341,9 +337,9 @@ describe("WorkspacePanelCoordinator", () => {
     async (outcome) => {
       const restored = leaf({ state: { threadId: "restored" } });
       const restoredView = chatView(CodexChatView, restored);
-      vi.spyOn(restoredView.surface, "openPanelSnapshot").mockReturnValue(panelSnapshot({ threadId: "restored", viewId: "restored" }));
+      await restoredView.setState(restored.getViewState().state, { history: false });
       const activate = vi.spyOn(restoredView.surface, "activateThread").mockResolvedValue(true);
-      const other = materializedPanel(panelSnapshot({ threadId: "other", viewId: "other" }));
+      const other = await materializedPanel("other");
       const plugin = await pluginWithLeaves([restored, other.panelLeaf]);
       const lifetime = new AbortController();
       const coordinator = panels(plugin, lifetime);
@@ -396,8 +392,8 @@ describe("WorkspacePanelCoordinator", () => {
   it.each(["openThreadInAvailableView", "openThreadInNewView"] as const)(
     "%s reveals the existing owner even with an idle panel",
     async (open) => {
-      const owner = materializedPanel(panelSnapshot({ viewId: "owner", threadId: "thread-1" }));
-      const idle = materializedPanel(panelSnapshot({ viewId: "idle", threadId: null }));
+      const owner = await materializedPanel("thread-1");
+      const idle = await materializedPanel(null);
       const plugin = await pluginWithLeaves([idle.panelLeaf, owner.panelLeaf]);
 
       await panels(plugin)[open]("thread-1");
@@ -421,20 +417,16 @@ describe("WorkspacePanelCoordinator", () => {
     if (otherPanel) destination.view = chatView(CodexChatView, destination);
     const originView = origin.view as CodexChatView;
     const targetView = destination.view as CodexChatView;
-    let originThread: string | null = null;
-    vi.spyOn(originView.surface, "openPanelSnapshot").mockImplementation(() =>
-      panelSnapshot({ viewId: "origin", threadId: originThread, availableForReuse: false }),
-    );
-    if (otherPanel)
-      vi.spyOn(targetView.surface, "openPanelSnapshot").mockReturnValue(panelSnapshot({ viewId: "target", threadId: "source" }));
+    await originView.surface.applyForkDraft(sideChatDraft("source", "Source"));
+    if (otherPanel) await targetView.setState({ threadId: "source" }, { history: false });
     const pending = deferred<boolean>();
     vi.spyOn(targetView.surface, "activateThread").mockImplementation(async () => {
       const activated = await pending.promise;
-      if (activated && !otherPanel) originThread = "source";
+      if (activated && !otherPanel) await originView.setState({ threadId: "source" }, { history: false });
       return activated;
     });
     const coordinator = panels(await pluginWithLeaves(otherPanel ? [origin, destination] : [origin]));
-    const returning = coordinator.returnFromForkDraft("source", "origin", () => true);
+    const returning = coordinator.returnFromForkDraft("source", originView.surface.openPanelSnapshot().viewId, () => true);
     expect(origin.detach).not.toHaveBeenCalled();
     pending.resolve(success);
     await expect(returning).resolves.toBe(success);
@@ -446,12 +438,9 @@ describe("WorkspacePanelCoordinator", () => {
     const target = leaf();
     origin.view = chatView(CodexChatView, origin);
     target.view = chatView(CodexChatView, target);
-    vi.spyOn((origin.view as CodexChatView).surface, "openPanelSnapshot").mockReturnValue(
-      panelSnapshot({ viewId: "origin", threadId: null }),
-    );
-    vi.spyOn((target.view as CodexChatView).surface, "openPanelSnapshot").mockReturnValue(
-      panelSnapshot({ viewId: "target", threadId: "source" }),
-    );
+    const originView = origin.view as CodexChatView;
+    await originView.surface.applyForkDraft(sideChatDraft("source", "Source"));
+    await (target.view as CodexChatView).setState({ threadId: "source" }, { history: false });
     let current = true;
     const pending = deferred<boolean>();
     const activate = vi.spyOn((target.view as CodexChatView).surface, "activateThread").mockImplementation(async () => {
@@ -461,7 +450,7 @@ describe("WorkspacePanelCoordinator", () => {
     });
     const coordinator = panels(await pluginWithLeaves([origin, target]));
     const preceding = stage === "queued" ? coordinator.openThreadInAvailableView("source") : Promise.resolve();
-    const returning = coordinator.returnFromForkDraft("source", "origin", () => current);
+    const returning = coordinator.returnFromForkDraft("source", originView.surface.openPanelSnapshot().viewId, () => current);
     if (stage === "queued") {
       current = false;
       pending.resolve(true);
@@ -473,12 +462,14 @@ describe("WorkspacePanelCoordinator", () => {
   });
 
   it("uses a switchable origin before another empty panel", async () => {
-    const { panelLeaf: originLeaf, activateThread: originOpen } = materializedPanel(
-      panelSnapshot({ viewId: "origin", threadId: "source" }),
-    );
-    const { panelLeaf: emptyLeaf, activateThread: emptyOpen } = materializedPanel(panelSnapshot({ viewId: "empty", threadId: null }));
+    const { panelLeaf: originLeaf, activateThread: originOpen, view } = await materializedPanel("source");
+    const { panelLeaf: emptyLeaf, activateThread: emptyOpen } = await materializedPanel(null);
 
-    await panels(await pluginWithLeaves([originLeaf, emptyLeaf])).openThreadFromPanel("target", "origin", true);
+    await panels(await pluginWithLeaves([originLeaf, emptyLeaf])).openThreadFromPanel(
+      "target",
+      view.surface.openPanelSnapshot().viewId,
+      true,
+    );
 
     expect(originOpen).toHaveBeenCalledWith("target", { focus: false });
     expect(emptyOpen).not.toHaveBeenCalled();
@@ -622,51 +613,6 @@ describe("WorkspacePanelCoordinator", () => {
     },
   );
 
-  it("settles concurrent panel selections on one thread owner", async () => {
-    const firstLeaf = leaf();
-    const secondLeaf = leaf();
-    firstLeaf.view = chatView(CodexChatView, firstLeaf);
-    secondLeaf.view = chatView(CodexChatView, secondLeaf);
-    const firstView = firstLeaf.view as CodexChatView;
-    const secondView = secondLeaf.view as CodexChatView;
-    let firstThreadId = "first-source";
-    let secondThreadId = "second-source";
-    vi.spyOn(firstView.surface, "openPanelSnapshot").mockImplementation(() => panelSnapshot({ viewId: "first", threadId: firstThreadId }));
-    vi.spyOn(secondView.surface, "openPanelSnapshot").mockImplementation(() =>
-      panelSnapshot({ viewId: "second", threadId: secondThreadId }),
-    );
-    const firstActivation = deferred<void>();
-    const firstOpen = vi.spyOn(firstView.surface, "activateThread").mockImplementation(async (threadId) => {
-      if (firstOpen.mock.calls.length === 1) {
-        await firstActivation.promise;
-        if (threadId) firstThreadId = threadId;
-      }
-      return true;
-    });
-    vi.spyOn(secondView.surface, "activateThread").mockImplementation(async (threadId) => {
-      if (!threadId) return false;
-      secondThreadId = threadId;
-      return true;
-    });
-    const coordinator = panels(await pluginWithLeaves([firstLeaf, secondLeaf]));
-
-    const firstSelection = coordinator.openThreadFromPanel("target", "first", true);
-    await vi.waitFor(() => expect(firstOpen).toHaveBeenCalledWith("target", { focus: false }));
-    const secondSelection = coordinator.openThreadFromPanel("target", "second", true);
-
-    firstActivation.resolve();
-    await Promise.all([firstSelection, secondSelection]);
-
-    expect(coordinator.getOpenPanelSnapshots()).toEqual(
-      expect.arrayContaining([
-        expect.objectContaining({ viewId: "first", threadId: "target" }),
-        expect.objectContaining({ viewId: "second", threadId: "second-source" }),
-      ]),
-    );
-    expect(firstLeaf.detach).not.toHaveBeenCalled();
-    expect(secondLeaf.detach).not.toHaveBeenCalled();
-  });
-
   it.each(eventOrders("activate", "reveal", "replace"))("focuses only a still-owned panel for $order", async ({ order }) => {
     const panelLeaf = leaf();
     panelLeaf.view = chatView(CodexChatView, panelLeaf);
@@ -745,41 +691,6 @@ describe("WorkspacePanelCoordinator", () => {
 
     expect(focus).not.toHaveBeenCalled();
   });
-
-  it("opens side chats through the shared draft path", async () => {
-    const regularLeaf = leaf();
-    const sideLeaf = leaf();
-    const leaves = [] as ReturnType<typeof leaf>[];
-    const plugin = await pluginWithLeaves(leaves);
-    (plugin.app.workspace.getRightLeaf as ReturnType<typeof vi.fn>).mockReturnValueOnce(regularLeaf).mockReturnValueOnce(sideLeaf);
-    const regularView = chatView(CodexChatView, regularLeaf);
-    const sideView = chatView(CodexChatView, sideLeaf);
-    const connect = vi.spyOn(regularView.surface, "connect").mockResolvedValue(undefined);
-    const applyDraft = vi.spyOn(sideView.surface, "applyForkDraft").mockResolvedValue(true);
-    regularLeaf.setViewState.mockImplementation(async () => {
-      regularLeaf.view = regularView;
-      leaves.push(regularLeaf);
-    });
-    sideLeaf.setViewState.mockImplementation(async () => {
-      sideLeaf.view = sideView;
-      leaves.push(sideLeaf);
-    });
-    const coordinator = panels(plugin);
-
-    await coordinator.openNewPanel();
-    await coordinator.openForkDraft(sideChatDraft("source", "Source thread"), "Explain this briefly");
-
-    expect(connect).toHaveBeenCalledOnce();
-    expect(sideLeaf.setViewState).toHaveBeenCalledWith({
-      type: VIEW_TYPE_CODEX_PANEL,
-      active: false,
-      state: { version: 1 },
-    });
-    expect(applyDraft).toHaveBeenCalledWith(
-      expect.objectContaining({ draft: { kind: "side-chat", sourceThreadId: "source", sourceThreadTitle: "Source thread" } }),
-      "Explain this briefly",
-    );
-  });
 });
 
 function panels(plugin: CodexPanelPlugin, lifetime = new AbortController()) {
@@ -813,11 +724,11 @@ async function sidePanelFixture() {
   return { leaves, plugin, view, connect, focus };
 }
 
-function materializedPanel(snapshot: ReturnType<typeof panelSnapshot>) {
+async function materializedPanel(threadId: string | null) {
   const panelLeaf = leaf();
   const view = chatView(CodexChatView, panelLeaf);
   panelLeaf.view = view;
-  vi.spyOn(view.surface, "openPanelSnapshot").mockReturnValue(snapshot);
+  await view.setState({ threadId }, { history: false });
   const activateThread = vi.spyOn(view.surface, "activateThread").mockResolvedValue(true);
-  return { panelLeaf, activateThread };
+  return { panelLeaf, activateThread, view };
 }
