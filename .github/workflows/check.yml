@@ -122,8 +122,8 @@ jobs:
         run: npm run release:check
 
       - name: Verify upstream Codex source pin
-        if: github.event_name == 'push' || steps.changes.outputs.bindings == 'true' || (github.event_name == 'workflow_dispatch' && hashFiles('scripts/app-server/check-source.sh') != '')
-        run: bash scripts/app-server/check-source.sh
+        if: github.event_name == 'push' || steps.changes.outputs.bindings == 'true' || (github.event_name == 'workflow_dispatch' && hashFiles('scripts/app-server/source-pin.sh') != '')
+        run: bash scripts/app-server/source-pin.sh check
 
       - name: Install recorded Codex CLI
         if: github.event_name != 'pull_request' || steps.changes.outputs.bindings == 'true'

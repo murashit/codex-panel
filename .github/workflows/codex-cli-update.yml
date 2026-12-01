@@ -74,12 +74,8 @@ jobs:
         run: |
           npm ci
           npm install --global "@openai/codex@$VERSION"
-          command -v codex
-          codex --version
           node scripts/app-server/update-candidate.mjs update "$VERSION"
-          git clone --depth 1 --branch "rust-v$VERSION" https://github.com/openai/codex.git upstream/codex
-          git add upstream/codex
-          bash scripts/app-server/check-source.sh
+          bash scripts/app-server/source-pin.sh stage
           npm run generate:app-server-types
           node scripts/app-server/generate-types.mjs --check
           npm run api:baseline

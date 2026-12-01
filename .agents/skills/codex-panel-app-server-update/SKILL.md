@@ -8,7 +8,7 @@ description: Update Codex Panel's CLI compatibility baseline and generated app-s
 Follow the [compatibility policy](../../../docs/development.md#codex-app-server). Compare recorded, installed, and requested CLI versions before editing.
 
 1. Set the target in `src/app-server/compatibility.json`, including generation arguments and capabilities where affected, and align the README Compatibility table.
-   Initialize the [upstream source](../../../docs/development.md#codex-app-server), fetch the target with `git -C upstream/codex fetch --depth 1 origin refs/tags/rust-vX.Y.Z`, then run `git -C upstream/codex checkout --detach FETCH_HEAD`, `git add upstream/codex`, and `bash scripts/app-server/check-source.sh`.
+   Initialize the [upstream source](../../../docs/development.md#codex-app-server), fetch the target with `git -C upstream/codex fetch --depth 1 origin refs/tags/rust-vX.Y.Z`, then run `git -C upstream/codex checkout --detach FETCH_HEAD`, `git add upstream/codex`, and `bash scripts/app-server/source-pin.sh check`.
 
 2. Use that exact installed CLI patch to regenerate and verify bindings:
 
