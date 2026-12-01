@@ -10,7 +10,6 @@ import {
   restoreArchivedThread,
   setThreadPinned,
 } from "../../../app-server/services/threads";
-import { errorMessage } from "../../../domain/text/error-message";
 import { type ThreadTitleContext, threadTitleContextFromTurnTranscriptSummary } from "../../../domain/threads/title";
 import type { ThreadMutationPort, ThreadTitlePort } from "../workflows/ports";
 import { generateThreadTitleWithCodex, type ThreadTitleRuntimeSettings } from "./thread-title-generation";
@@ -19,18 +18,13 @@ export function createThreadMutationAdapter(clientAccess: AppServerClientAccess)
   return {
     renameThread: (threadId, name) => clientAccess.withClient((client) => renameThread(client, threadId, name)),
     setThreadPinned: (threadId, isPinned) => clientAccess.withClient((client) => setThreadPinned(client, threadId, isPinned)),
-    archiveThread: (threadId, { prepare, canArchive }) =>
-      clientAccess.withClient(async (client) => {
-        if (prepare && !canArchive()) return { kind: "blocked", reason: "thread-busy", exportedPath: null };
-        const prepared = prepare ? await prepare(await readThreadForArchiveExport(client, threadId)) : null;
-        if (!canArchive()) return { kind: "blocked", reason: "thread-busy", exportedPath: prepared };
-        try {
-          await archiveThread(client, threadId);
-        } catch (error) {
-          return { kind: "failed", message: errorMessage(error), exportedPath: prepared };
-        }
-        return { kind: "archived", exportedPath: prepared };
-      }),
+    withArchiveSession: (threadId, operation) =>
+      clientAccess.withClient((client) =>
+        operation({
+          readTranscript: () => readThreadForArchiveExport(client, threadId),
+          archive: () => archiveThread(client, threadId),
+        }),
+      ),
     restoreThread: (threadId) => clientAccess.withClient((client) => restoreArchivedThread(client, threadId)),
     deleteThread: (threadId) => clientAccess.withClient((client) => deleteThread(client, threadId)),
   };

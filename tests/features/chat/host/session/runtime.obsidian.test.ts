@@ -18,8 +18,8 @@ import type { ChatPanelEnvironment, CodexChatHost } from "../../../../../src/fea
 import { chatRenameState } from "../../../../../src/features/chat/host/session/rename-editor";
 import { createChatPanelSessionRuntime } from "../../../../../src/features/chat/host/session/runtime";
 import { createChatThreadStreamScrollBinding } from "../../../../../src/features/chat/host/thread-stream/scroll-binding";
-import type { ArchiveThreadResult } from "../../../../../src/features/threads/workflows/ports";
 import { createThreadAutoTitleWork } from "../../../../../src/features/threads/workflows/thread-auto-title-work";
+import type { ArchiveThreadResult } from "../../../../../src/features/threads/workflows/thread-mutation-commands";
 import { type CodexPanelSettings, DEFAULT_SETTINGS } from "../../../../../src/settings/preferences";
 import { DeferredTask } from "../../../../../src/shared/async/deferred-task";
 import { createKeyedOperationCoordinator } from "../../../../../src/shared/async/keyed-operation-coordinator";

@@ -4,8 +4,8 @@ import type { AppServerClientAccess } from "../../../../src/app-server/connectio
 import type { ThreadRecord } from "../../../../src/app-server/protocol/thread";
 import { createThreadMutationAdapter } from "../../../../src/features/threads/app-server/workflow-adapters";
 import type { ArchiveExportDestination } from "../../../../src/features/threads/workflows/archive-export";
-import type { ArchiveThreadResult } from "../../../../src/features/threads/workflows/ports";
 import {
+  type ArchiveThreadResult,
   createThreadMutationCommands,
   type ThreadMutationCommandsHost,
 } from "../../../../src/features/threads/workflows/thread-mutation-commands";
