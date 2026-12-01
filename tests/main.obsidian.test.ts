@@ -2,7 +2,7 @@
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import type { ChatRuntimeView } from "../src/features/chat/host/contracts";
+import { VIEW_TYPE_CODEX_PANEL } from "../src/constants";
 import { CodexChatView } from "../src/features/chat/host/view.obsidian";
 import { syncTextareaHeight } from "../src/shared/ui/textarea-autogrow.measure";
 import { deferred, waitForAsyncWork } from "./support/async";
@@ -27,18 +27,17 @@ describe("CodexPanelPlugin lifecycle", () => {
     const ribbons = vi.spyOn(plugin, "addRibbonIcon");
     try {
       await plugin.onload();
-      const activate = vi.spyOn(plugin.runtime, "activatePanel").mockResolvedValue(null);
+      const open = vi.mocked(plugin.app.workspace.ensureSideLeaf);
+      // Obsidian can return a leaf before the view is materialized.
+      open.mockResolvedValue(leaf() as never);
       const command = commands.mock.calls.map(([entry]) => entry).find((entry) => entry.id === "open-panel");
-      expect(command?.callback).toBeTypeOf("function");
       command?.callback?.();
-      await Promise.resolve();
-      expect(activate).toHaveBeenCalledOnce();
+      expect(open).toHaveBeenCalledExactlyOnceWith(VIEW_TYPE_CODEX_PANEL, "right", expect.anything());
+      open.mockClear();
 
       const ribbon = ribbons.mock.calls.find(([, title]) => title === "Open panel");
-      expect(ribbon?.[2]).toBeTypeOf("function");
       ribbon?.[2](new MouseEvent("click"));
-      await Promise.resolve();
-      expect(activate).toHaveBeenCalledTimes(2);
+      expect(open).toHaveBeenCalledExactlyOnceWith(VIEW_TYPE_CODEX_PANEL, "right", expect.anything());
     } finally {
       plugin.onunload();
     }
@@ -158,19 +157,15 @@ describe("CodexPanelPlugin lifecycle", () => {
   });
 
   it("disposes execution-runtime views on unload", async () => {
-    const view = {
-      attachRuntime: vi.fn(),
-      detachRuntime: vi.fn().mockResolvedValue(undefined),
-    };
     const viewLeaf = leaf();
-    const runtimeView = Object.assign(Object.create(CodexChatView.prototype), view) as ChatRuntimeView;
-    viewLeaf.view = runtimeView;
     const plugin = await pluginWithLeaves([viewLeaf]);
-    plugin.runtime.attachChatView(runtimeView);
+    const view = chatView(CodexChatView, viewLeaf, plugin.runtime);
+    viewLeaf.view = view;
+    expect(view.isRuntimeAttached()).toBe(true);
 
     plugin.onunload();
 
-    expect(view.detachRuntime).toHaveBeenCalledOnce();
+    expect(view.isRuntimeAttached()).toBe(false);
   });
 
   it("hydrates a restored panel when Obsidian activates its leaf", async () => {

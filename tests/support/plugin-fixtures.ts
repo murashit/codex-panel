@@ -2,9 +2,7 @@
 
 import { FileSystemAdapter } from "obsidian";
 import { vi } from "vitest";
-import { BUILT_IN_PINNED_THREAD_SECTION_ID } from "../../src/app-server/protocol/thread";
 import { VIEW_TYPE_CODEX_PANEL, VIEW_TYPE_CODEX_THREADS, VIEW_TYPE_CODEX_TURN_DIFF } from "../../src/constants";
-import type { Thread } from "../../src/domain/threads/model";
 import type { ChatViewRuntimeOwner, CodexChatHost } from "../../src/features/chat/host/contracts";
 import type { CodexChatView } from "../../src/features/chat/host/view.obsidian";
 import type CodexPanelPlugin from "../../src/main";
@@ -20,7 +18,6 @@ import {
   workspacePanelsFixture,
 } from "../features/chat/support/host-contracts";
 import { chatMetadataCacheFixture, chatVaultFixture, chatWorkspaceFixture } from "./chat-obsidian";
-import { panelThreadFixture } from "./panel-thread";
 import { noThreadActivity, threadMutationCommandsMock } from "./thread-mutations";
 
 const { default: CodexPanelPluginClass } = await import("../../src/main");
@@ -149,25 +146,12 @@ function chatHostFixture(): CodexChatHost {
   };
 }
 
-export function threadListClient(fetchThreads: () => Promise<readonly Thread[]>): never {
-  return {
-    request: async (method: string, params: { sectionId?: string }) => {
-      if (method !== "thread/list") throw new Error(`Unexpected app-server request: ${method}`);
-      if (params.sectionId === BUILT_IN_PINNED_THREAD_SECTION_ID) return { data: [], nextCursor: null };
-      return { data: await fetchThreads(), nextCursor: null };
-    },
-  } as never;
-}
-
-export async function flushMicrotasks(): Promise<void> {
-  await new Promise((resolve) => setImmediate(resolve));
-}
-
-export function thread(id: string): Thread {
-  return panelThreadFixture({
-    id,
-    preview: id,
-  });
+export function attachChatHost(runtime: ChatViewRuntimeOwner): CodexChatHost {
+  const attachRuntime = vi.fn<(host: CodexChatHost) => void>();
+  runtime.attachChatView({ attachRuntime, detachRuntime: async () => {} });
+  const host = attachRuntime.mock.calls[0]?.[0];
+  if (!host) throw new Error("Expected an attached chat host.");
+  return host;
 }
 
 export function panelSnapshot(

@@ -1,25 +1,25 @@
 // @vitest-environment jsdom
 
+import { setImmediate as nextTask } from "node:timers/promises";
+import { Modal } from "obsidian";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import manifest from "../manifest.json";
 import compatibility from "../src/app-server/compatibility.json";
-import { AppServerClient } from "../src/app-server/connection/client";
-import type { ConnectionManagerHandlers } from "../src/app-server/connection/connection-manager";
-import * as contextConnection from "../src/app-server/connection/context-connection";
 import type { PanelThreadActivity } from "../src/domain/threads/activity";
 import { CodexExecutionRuntime } from "../src/execution-runtime";
-import type { ChatRuntimeView, CodexChatHost } from "../src/features/chat/host/contracts";
-import type { ThreadPickerController } from "../src/features/thread-picker/modal.obsidian";
-import * as threadPicker from "../src/features/thread-picker/modal.obsidian";
 import type { ThreadsViewHost } from "../src/features/threads-view/session";
 import type { ThreadsRuntimeView } from "../src/features/threads-view/view.obsidian";
+import type { ServerNotification } from "../src/generated/app-server/ServerNotification";
 import type { RateLimitSnapshot } from "../src/generated/app-server/v2/RateLimitSnapshot";
 import { DEFAULT_SETTINGS } from "../src/settings/preferences";
+import type { FakeTransport } from "./app-server/connection/fake-transport";
+import { installAppServerTransport } from "./support/app-server-transport";
 import { deferred } from "./support/async";
 import { panelThreadFixture } from "./support/panel-thread";
+import { attachChatHost } from "./support/plugin-fixtures";
+import { threadListClient, threadListRecord } from "./support/thread-catalog";
 import { threadGoalFixture } from "./support/thread-goal";
 
-const ActualContextConnection = contextConnection.AppServerContextConnection;
 const rateLimitSnapshot = {
   limitId: "codex",
   limitName: "Codex",
@@ -32,74 +32,46 @@ const rateLimitSnapshot = {
   planType: null,
   rateLimitReachedType: null,
 } satisfies RateLimitSnapshot;
-const contextConnectionMock = {
-  client: { disconnect: vi.fn(), request: vi.fn() },
-  instances: [] as Array<{
-    initializeParams: unknown;
-    handlers: ConnectionManagerHandlers | null;
-  }>,
-};
-const openThreadPickerMock = vi.fn();
+const initialize = vi.fn();
+const rpcRequest = vi.fn();
+let transport: FakeTransport;
 
 describe("CodexExecutionRuntime", () => {
   beforeEach(() => {
-    vi.spyOn(threadPicker, "openThreadPicker").mockImplementation(openThreadPickerMock);
-    vi.spyOn(contextConnection, "AppServerContextConnection").mockImplementation(
-      class extends ActualContextConnection {
-        constructor(...args: ConstructorParameters<typeof ActualContextConnection>) {
-          const record = { initializeParams: args[2], handlers: null as ConnectionManagerHandlers | null };
-          super(args[0], args[1], args[2], args[3], {
-            connect: async (handlers) => {
-              record.handlers = handlers;
-              return { codexHome: "/tmp/codex", platformFamily: "unix", platformOs: "macos", userAgent: "test" };
-            },
-            currentClient: () => contextConnectionMock.client as unknown as AppServerClient,
-            disconnect: contextConnectionMock.client.disconnect,
-          });
-          contextConnectionMock.instances.push(record);
-        }
-      },
-    );
-    openThreadPickerMock.mockReset();
-    contextConnectionMock.client.disconnect.mockReset();
-    contextConnectionMock.client.request.mockReset();
-    contextConnectionMock.instances.length = 0;
+    installAppServerTransport((_options, nextTransport) => {
+      transport = nextTransport;
+      return (request) => (request.method === "initialize" ? initialize(request.params) : rpcRequest(request.method, request.params));
+    });
+    initialize.mockReset().mockResolvedValue({ codexHome: "/tmp/codex", platformFamily: "unix", platformOs: "macos", userAgent: "test" });
+    rpcRequest.mockReset().mockImplementation((method: string) => {
+      throw new Error(`Unexpected app-server request: ${method}`);
+    });
   });
 
   afterEach(() => vi.restoreAllMocks());
 
-  describe("thread picker ownership", () => {
-    it("replaces the active picker and disposes only the current picker", () => {
-      const pickers = pickerFactory();
-      const runtime = executionRuntime();
-
-      runtime.openThreadPicker();
-      runtime.openThreadPicker();
-
-      expect(pickers.controllers[0]?.close).toHaveBeenCalledOnce();
-      expect(pickers.controllers[1]?.close).not.toHaveBeenCalled();
-
-      runtime.dispose();
-
-      expect(pickers.controllers[0]?.close).toHaveBeenCalledOnce();
-      expect(pickers.controllers[1]?.close).toHaveBeenCalledOnce();
-    });
-
-    it("releases a naturally closed picker before runtime disposal", () => {
-      const pickers = pickerFactory();
-      const runtime = executionRuntime();
-
-      runtime.openThreadPicker();
-      pickers.finish[0]?.();
-      runtime.dispose();
-
-      expect(pickers.controllers[0]?.close).not.toHaveBeenCalled();
-    });
+  it("replaces the open native thread picker and closes the replacement on disposal", async () => {
+    const list = threadListClient(async () => [threadListRecord({ id: "thread" })]);
+    rpcRequest.mockImplementation(list.request);
+    const open = vi.spyOn(Modal.prototype, "open");
+    const close = vi.spyOn(Modal.prototype, "close");
+    const runtime = executionRuntime();
+    runtime.openThreadPicker();
+    await vi.waitFor(() => expect(open).toHaveBeenCalledOnce());
+    runtime.openThreadPicker();
+    await vi.waitFor(() => expect(open).toHaveBeenCalledTimes(2));
+    const [first, second] = open.mock.contexts;
+    expect(close).toHaveBeenCalledOnce();
+    expect(close.mock.contexts[0]).toBe(first);
+    expect(second).not.toBe(first);
+    runtime.dispose();
+    expect(close).toHaveBeenCalledTimes(2);
+    expect(close.mock.contexts[1]).toBe(second);
   });
 
   it("prevents overlapping archives of the same thread across chat and Threads", async () => {
     const archived = deferred<object>();
-    contextConnectionMock.client.request.mockReturnValue(archived.promise);
+    rpcRequest.mockReturnValue(archived.promise);
     const runtime = executionRuntime();
     const chat = attachChatHost(runtime);
     const threads = attachThreadsHost(runtime);
@@ -107,7 +79,7 @@ describe("CodexExecutionRuntime", () => {
     const unsubscribe = threads.threadActivity.subscribe(changed);
 
     const first = chat.threadMutations.archiveThread("thread", { saveMarkdown: false });
-    await vi.waitFor(() => expect(contextConnectionMock.client.request).toHaveBeenCalledOnce());
+    await vi.waitFor(() => expect(rpcRequest).toHaveBeenCalledOnce());
     expect(changed).toHaveBeenLastCalledWith(expect.objectContaining({ archiveBlockedThreadIds: new Set(["thread"]) }));
     await expect(threads.threadMutations.archiveThread("thread", { saveMarkdown: false })).rejects.toThrow(
       "An operation is already in progress.",
@@ -115,7 +87,7 @@ describe("CodexExecutionRuntime", () => {
     archived.resolve({});
     await expect(first).resolves.toEqual({ kind: "archived", exportedPath: null });
     expect(changed).toHaveBeenLastCalledWith(expect.objectContaining({ archiveBlockedThreadIds: new Set() }));
-    expect(contextConnectionMock.client.request).toHaveBeenCalledExactlyOnceWith("thread/archive", { threadId: "thread" });
+    expect(rpcRequest).toHaveBeenCalledExactlyOnceWith("thread/archive", { threadId: "thread" });
     unsubscribe();
     runtime.dispose();
   });
@@ -133,7 +105,7 @@ describe("CodexExecutionRuntime", () => {
   });
 
   it("routes read-only queries and archive through the panel context client", async () => {
-    vi.when(contextConnectionMock.client.request, { onUnmatched: "throw" })
+    vi.when(rpcRequest, { onUnmatched: "throw" })
       .calledWith("model/list", { cursor: null, includeHidden: false, limit: 100 })
       .thenResolve({ data: [] })
       .calledWith("thread/archive", { threadId: "thread" })
@@ -144,17 +116,16 @@ describe("CodexExecutionRuntime", () => {
     await runtime.settingsResources.queries.fetchModels();
     await chat.threadMutations.archiveThread("thread", { saveMarkdown: false });
 
-    expect(contextConnectionMock.client.request).toHaveBeenCalledWith("model/list", { cursor: null, includeHidden: false, limit: 100 });
-    expect(contextConnectionMock.client.request).toHaveBeenCalledWith("thread/archive", { threadId: "thread" });
-    expect(contextConnectionMock.instances).toHaveLength(1);
-    expect(contextConnectionMock.instances[0]?.initializeParams).toEqual({
+    expect(rpcRequest).toHaveBeenCalledWith("model/list", { cursor: null, includeHidden: false, limit: 100 });
+    expect(rpcRequest).toHaveBeenCalledWith("thread/archive", { threadId: "thread" });
+    expect(initialize).toHaveBeenCalledExactlyOnceWith({
       clientInfo: { name: "obsidian_codex_panel", title: "Codex Panel", version: manifest.version },
       capabilities: { ...compatibility.codexAppServer.initialize.capabilities, requiredHumanApproval: true },
     });
   });
 
   it("blocks archive for matching pending or running panels while allowing unrelated activity", async () => {
-    contextConnectionMock.client.request.mockResolvedValue({});
+    rpcRequest.mockResolvedValue({});
     const activities: PanelThreadActivity[] = [];
     const runtime = executionRuntime(vi.fn(), () => activities);
     const chat = attachChatHost(runtime);
@@ -172,7 +143,7 @@ describe("CodexExecutionRuntime", () => {
         reason: "thread-busy",
         exportedPath: null,
       });
-      expect(contextConnectionMock.client.request).not.toHaveBeenCalled();
+      expect(rpcRequest).not.toHaveBeenCalled();
     }
     const fork = panelThreadFixture({ id: "fork" });
     const replacement = chat.threadCatalog.beginReplacement("thread", "create");
@@ -184,7 +155,7 @@ describe("CodexExecutionRuntime", () => {
       kind: "archived",
       exportedPath: null,
     });
-    expect(contextConnectionMock.client.request).toHaveBeenCalledExactlyOnceWith("thread/archive", { threadId: "thread" });
+    expect(rpcRequest).toHaveBeenCalledExactlyOnceWith("thread/archive", { threadId: "thread" });
     replacement.finish(true);
     unsubscribe();
     runtime.dispose();
@@ -194,7 +165,7 @@ describe("CodexExecutionRuntime", () => {
     const onThreadFacts = vi.fn();
     await executionRuntime(onThreadFacts).appServerConnection.withClient(async () => undefined);
 
-    contextHandlers().onNotification({
+    notify({
       method: "thread/archived",
       params: { threadId: "descendant" },
     });
@@ -209,12 +180,11 @@ describe("CodexExecutionRuntime", () => {
     const second = attachChatHost(runtime);
 
     await first.appServerQueries.ensureAppServerMetadata();
-    const hydratedRequestCount = contextConnectionMock.client.request.mock.calls.length;
+    expect(rpcRequest).toHaveBeenCalledWith("skills/list", { cwds: ["/vault"], forceReload: false });
+    rpcRequest.mockClear();
     await second.appServerQueries.ensureAppServerMetadata();
-
-    expect(hydratedRequestCount).toBeGreaterThan(0);
-    expect(contextConnectionMock.client.request.mock.calls.slice(hydratedRequestCount)).toEqual([]);
-    expect(contextConnectionMock.client.request).toHaveBeenCalledWith("skills/list", { cwds: ["/vault"], forceReload: false });
+    expect(second.appServerQueries.metadataDiagnosticsSnapshot().probes.skills.status).toBe("ok");
+    expect(rpcRequest).not.toHaveBeenCalled();
   });
 
   it("owns tool inventory and its notification revalidation once per execution context", async () => {
@@ -226,20 +196,17 @@ describe("CodexExecutionRuntime", () => {
     const unsubscribeFirst = first.toolInventoryQueries.observe("thread", () => undefined);
     const unsubscribeSecond = second.toolInventoryQueries.observe("thread", () => undefined);
     await first.toolInventoryQueries.ensure("thread");
-    expect(contextConnectionMock.client.request).toHaveBeenCalledTimes(2);
-    contextConnectionMock.client.request.mockClear();
+    expect(rpcRequest).toHaveBeenCalledTimes(2);
+    rpcRequest.mockClear();
 
-    contextHandlers().onNotification({
+    notify({
       method: "mcpServer/oauthLogin/completed",
       params: { name: "github", threadId: "thread", success: true },
     });
 
-    await vi.waitFor(() => expect(contextConnectionMock.client.request).toHaveBeenCalledOnce());
-    expect(contextConnectionMock.client.request).toHaveBeenCalledWith(
-      "mcpServerStatus/list",
-      expect.objectContaining({ threadId: "thread" }),
-    );
-    contextHandlers().onNotification({
+    await vi.waitFor(() => expect(rpcRequest).toHaveBeenCalledOnce());
+    expect(rpcRequest).toHaveBeenCalledWith("mcpServerStatus/list", expect.objectContaining({ threadId: "thread" }));
+    notify({
       method: "mcpServer/startupStatus/updated",
       params: {
         threadId: "thread",
@@ -258,13 +225,10 @@ describe("CodexExecutionRuntime", () => {
         { name: "github", connectionStatus: "failed", message: "missing token" },
       ]);
     });
-    contextConnectionMock.client.request.mockClear();
-    contextHandlers().onNotification({ method: "app/list/updated", params: { data: [] } });
-    await vi.waitFor(() => expect(contextConnectionMock.client.request).toHaveBeenCalledOnce());
-    expect(contextConnectionMock.client.request).toHaveBeenCalledWith(
-      "mcpServerStatus/list",
-      expect.objectContaining({ threadId: "thread" }),
-    );
+    rpcRequest.mockClear();
+    notify({ method: "app/list/updated", params: { data: [] } });
+    await vi.waitFor(() => expect(rpcRequest).toHaveBeenCalledOnce());
+    expect(rpcRequest).toHaveBeenCalledWith("mcpServerStatus/list", expect.objectContaining({ threadId: "thread" }));
     unsubscribeFirst();
     unsubscribeSecond();
   });
@@ -275,18 +239,18 @@ describe("CodexExecutionRuntime", () => {
     await runtime.appServerConnection.withClient(async () => undefined);
     const previous = threadGoalFixture({ objective: "Old" });
     const next = threadGoalFixture({ objective: "Latest" });
-    contextHandlers().onNotification({
+    notify({
       method: "thread/goal/updated",
       params: { threadId: "thread", turnId: null, goal: { ...previous, createdAt: 1, updatedAt: 1 } },
     });
 
-    contextHandlers().onNotification({
+    notify({
       method: "thread/goal/updated",
       params: { threadId: "thread", turnId: null, goal: { ...next, createdAt: 1, updatedAt: 1 } },
     });
 
     expect(chat.threadGoalQueries.snapshot("thread")).toEqual(next);
-    contextHandlers().onNotification({ method: "thread/goal/cleared", params: { threadId: "thread" } });
+    notify({ method: "thread/goal/cleared", params: { threadId: "thread" } });
     expect(chat.threadGoalQueries.snapshot("thread")).toBeNull();
   });
 
@@ -302,12 +266,12 @@ describe("CodexExecutionRuntime", () => {
     const queries = attachChatHost(runtime).appServerQueries;
     attachChatHost(runtime);
     await queries.ensureAppServerMetadata();
-    contextConnectionMock.client.request.mockClear();
+    rpcRequest.mockClear();
 
-    contextHandlers().onNotification(notification);
+    notify(notification);
 
-    await vi.waitFor(() => expect(contextConnectionMock.client.request).toHaveBeenCalledOnce());
-    expect(contextConnectionMock.client.request).toHaveBeenCalledWith(
+    await vi.waitFor(() => expect(rpcRequest).toHaveBeenCalledOnce());
+    expect(rpcRequest).toHaveBeenCalledWith(
       requestMethod,
       requestMethod === "skills/list" ? { cwds: ["/vault"], forceReload: false } : undefined,
     );
@@ -317,33 +281,34 @@ describe("CodexExecutionRuntime", () => {
     mockMetadataRequests();
     await executionRuntime().appServerConnection.withClient(async () => undefined);
 
-    contextHandlers().onNotification({ method: "skills/changed", params: {} });
-    await Promise.resolve();
+    notify({ method: "skills/changed", params: {} });
+    await nextTask();
 
-    expect(contextConnectionMock.client.request).not.toHaveBeenCalled();
+    expect(rpcRequest).not.toHaveBeenCalled();
   });
 
   it("invalidates context queries when the app-server process exits", async () => {
     mockMetadataRequests();
     const queries = attachChatHost(executionRuntime()).appServerQueries;
     await queries.ensureAppServerMetadata();
-    const hydratedRequestCount = contextConnectionMock.client.request.mock.calls.length;
+    rpcRequest.mockClear();
 
-    contextHandlers().onExit();
+    transport.emitExit();
     await queries.ensureAppServerMetadata();
 
-    expect(contextConnectionMock.client.request.mock.calls.length).toBeGreaterThan(hydratedRequestCount);
-    expect(contextConnectionMock.client.request.mock.calls.slice(hydratedRequestCount).map(([method]) => method)).toContain("config/read");
-    expect(contextConnectionMock.client.request.mock.calls.slice(hydratedRequestCount).map(([method]) => method)).toContain("skills/list");
+    expect(initialize).toHaveBeenCalledTimes(2);
+    expect(rpcRequest).toHaveBeenCalledWith("config/read", expect.anything());
+    expect(rpcRequest).toHaveBeenCalledWith("skills/list", expect.anything());
   });
 
-  it("disconnects the shared context connection on disposal", () => {
+  it("stops a connected transport when its runtime is disposed", async () => {
     const runtime = executionRuntime();
 
+    await runtime.appServerConnection.withClient(async () => undefined);
+    expect(transport.isRunning()).toBe(true);
     runtime.dispose();
     runtime.dispose();
-
-    expect(contextConnectionMock.client.disconnect).toHaveBeenCalledOnce();
+    expect(transport.isRunning()).toBe(false);
   });
 
   it.each([
@@ -352,25 +317,16 @@ describe("CodexExecutionRuntime", () => {
   ] as const)(
     "disconnects a private structured-turn client on $cancellation cancellation during $stage",
     async ({ stage, cancellation }) => {
-      const reached = vi.fn();
-      vi.spyOn(AppServerClient.prototype, "connect").mockImplementation(() => {
-        if (stage === "connect") {
-          reached();
-          return new Promise(() => undefined);
-        }
-        return Promise.resolve({} as never);
-      });
-      vi.spyOn(AppServerClient.prototype, "request").mockImplementation(async (method) => {
-        if (method === "config/read") return { config: {} } as never;
-        if (method === "configRequirements/read") return { requirements: null } as never;
-        if (method === "thread/start") return { thread: { id: "helper" } } as never;
-        if (method === "turn/start") {
-          reached();
-          return { turn: { id: "turn", status: "inProgress", items: [] } } as never;
-        }
-        throw new Error(`Unexpected request: ${method}`);
-      });
-      const disconnect = vi.spyOn(AppServerClient.prototype, "disconnect").mockImplementation(() => undefined);
+      if (stage === "connect") initialize.mockReturnValue(new Promise(() => undefined));
+      vi.when(rpcRequest, { onUnmatched: "throw" })
+        .calledWith("config/read", expect.anything())
+        .thenResolve({ config: {} })
+        .calledWith("configRequirements/read", undefined)
+        .thenResolve({ requirements: null })
+        .calledWith("thread/start", expect.anything())
+        .thenResolve({ thread: { id: "helper" } })
+        .calledWith("turn/start", expect.anything())
+        .thenResolve({ turn: { id: "turn", status: "inProgress", items: [] } });
       const runtime = executionRuntime();
       const controller = new AbortController();
       const options = {
@@ -380,32 +336,22 @@ describe("CodexExecutionRuntime", () => {
         signal: controller.signal,
       };
       const request = runtime.generateSelectionRewrite(options);
-      await vi.waitFor(() => expect(reached).toHaveBeenCalledOnce());
+      await vi.waitFor(() =>
+        expect(transport.sent).toContainEqual(expect.objectContaining({ method: stage === "connect" ? "initialize" : "turn/start" })),
+      );
+      expect(transport.isRunning()).toBe(true);
 
       if (cancellation === "caller") controller.abort();
       else runtime.dispose();
 
       await expect(request).rejects.toThrow("Selection rewrite cancelled.");
-      expect(disconnect).toHaveBeenCalledOnce();
+      expect(transport.isRunning()).toBe(false);
       runtime.dispose();
       await expect(runtime.generateSelectionRewrite(options)).rejects.toThrow("Codex execution runtime is no longer active.");
-      expect(disconnect).toHaveBeenCalledOnce();
+      expect(transport.isRunning()).toBe(false);
     },
   );
 });
-
-function attachChatHost(runtime: CodexExecutionRuntime): CodexChatHost {
-  let host: CodexChatHost | null = null;
-  const view: ChatRuntimeView = {
-    attachRuntime: (nextHost) => {
-      host = nextHost;
-    },
-    detachRuntime: vi.fn().mockResolvedValue(undefined),
-  };
-  runtime.attachChatView(view);
-  if (!host) throw new Error("Runtime did not attach a chat host");
-  return host;
-}
 
 function attachThreadsHost(runtime: CodexExecutionRuntime): ThreadsViewHost {
   let host: ThreadsViewHost | null = null;
@@ -420,25 +366,6 @@ function attachThreadsHost(runtime: CodexExecutionRuntime): ThreadsViewHost {
   return host;
 }
 
-function pickerFactory(): {
-  controllers: Array<ThreadPickerController & { close: ReturnType<typeof vi.fn> }>;
-  finish: Array<() => void>;
-} {
-  const controllers: Array<ThreadPickerController & { close: ReturnType<typeof vi.fn> }> = [];
-  const finish: Array<() => void> = [];
-  openThreadPickerMock.mockImplementation((_host: unknown, onClosed: () => void) => {
-    const controller = {
-      close: vi.fn(() => {
-        onClosed();
-      }),
-    };
-    controllers.push(controller);
-    finish.push(onClosed);
-    return controller;
-  });
-  return { controllers, finish };
-}
-
 function executionRuntime(onThreadFacts = vi.fn(), openPanelActivities = (): readonly PanelThreadActivity[] => []): CodexExecutionRuntime {
   return new CodexExecutionRuntime({
     app: { vault: { configDir: ".obsidian" } } as never,
@@ -450,15 +377,15 @@ function executionRuntime(onThreadFacts = vi.fn(), openPanelActivities = (): rea
 }
 
 function mockMetadataRequests(): void {
-  vi.when(contextConnectionMock.client.request, { onUnmatched: "throw" })
+  vi.when(rpcRequest, { onUnmatched: "throw" })
     .calledWith("config/read", expect.anything())
-    .thenResolve({})
+    .thenResolve({ config: {}, layers: null })
     .calledWith("configRequirements/read", undefined)
     .thenResolve({ requirements: null })
     .calledWith("model/list", expect.anything())
     .thenResolve({ data: [] })
     .calledWith("skills/list", expect.anything())
-    .thenResolve({ data: [{ skills: [] }] })
+    .thenResolve({ data: [{ cwd: "/vault", errors: [], skills: [] }] })
     .calledWith("permissionProfile/list", expect.anything())
     .thenResolve({ data: [], nextCursor: null })
     .calledWith("account/rateLimits/read", undefined)
@@ -469,15 +396,13 @@ function mockMetadataRequests(): void {
 }
 
 function mockToolInventoryRequests(): void {
-  vi.when(contextConnectionMock.client.request, { onUnmatched: "throw" })
+  vi.when(rpcRequest, { onUnmatched: "throw" })
     .calledWith("plugin/installed", expect.anything())
     .thenResolve({ marketplaces: [], marketplaceLoadErrors: [] })
     .calledWith("mcpServerStatus/list", expect.anything())
     .thenResolve({ data: [], nextCursor: null });
 }
 
-function contextHandlers(): ConnectionManagerHandlers {
-  const handlers = contextConnectionMock.instances[0]?.handlers;
-  if (!handlers) throw new Error("Expected a connected context manager.");
-  return handlers;
+function notify(notification: ServerNotification): void {
+  transport.emitLine(notification);
 }
