@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { type ChatSessionActor, createChatSessionActor } from "../../../../../src/features/chat/application/state/actor";
-import type { ActiveThreadIdentitySync } from "../../../../../src/features/chat/application/threads/active-thread-identity-sync";
+import { activeThreadId } from "../../../../../src/features/chat/application/state/model";
+import { createActiveThreadIdentitySync } from "../../../../../src/features/chat/application/threads/active-thread-identity-sync";
 import { sideChatDraft } from "../../../../../src/features/chat/application/threads/fork-draft";
 import {
   createThreadNavigationCommands,
@@ -25,30 +26,28 @@ function resumeThreadState(sessionActor: ChatSessionActor, threadId: string, sub
   );
 }
 
-function createActionsHarness(overrides: Partial<ThreadNavigationCommandsHost> = {}) {
+function createActionsHarness() {
   const sessionActor = createChatSessionActor();
   const host: ThreadNavigationCommandsHost = {
     sessionActor,
-    identity: {
-      clearActiveThreadIdentity: vi.fn(),
-    } as unknown as ActiveThreadIdentitySync,
+    identity: createActiveThreadIdentitySync({ sessionActor, invalidateThreadWork: vi.fn(), notifyActiveThreadIdentityChanged: vi.fn() }),
     closeForThreadSelection: vi.fn(),
     openThreadFromPanel: vi.fn().mockResolvedValue(undefined),
     addSystemMessage: vi.fn(),
     focusComposer: vi.fn(),
-    ...overrides,
   };
   return { commands: createThreadNavigationCommands(host), host, sessionActor };
 }
 
 describe("ThreadNavigationCommands", () => {
-  it("starts a blank chat by clearing active thread identity", async () => {
+  it("opens a blank composer from active thread history", async () => {
     const { commands, host, sessionActor } = createActionsHarness();
+    resumeThreadState(sessionActor, "active");
     sessionActor.send({ type: "ui.panel-set", panel: "history" });
 
     await commands.startNewThread();
 
-    expect(host.identity.clearActiveThreadIdentity).toHaveBeenCalledOnce();
+    expect(sessionActor.getSnapshot().matches("empty")).toBe(true);
     expect(sessionActor.getSnapshot().context.ui.toolbarPanel).toBeNull();
     expect(sessionActor.getSnapshot().context.connection.statusText).toBe("New chat.");
     expect(host.focusComposer).toHaveBeenCalledOnce();
@@ -62,7 +61,7 @@ describe("ThreadNavigationCommands", () => {
 
     await commands.startNewThread();
 
-    expect(host.identity.clearActiveThreadIdentity).not.toHaveBeenCalled();
+    expect(activeThreadId(sessionActor.getSnapshot())).toBe("active");
     expect(sessionActor.getSnapshot().context.ui.toolbarPanel).toBe("history");
     expect(host.focusComposer).not.toHaveBeenCalled();
   });

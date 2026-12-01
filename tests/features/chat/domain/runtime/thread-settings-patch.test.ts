@@ -100,13 +100,14 @@ describe("runtime thread settings patch", () => {
   it("projects explicit runtime intents into settings payload values", () => {
     const snapshot = runtimeSnapshot({
       pending: {
+        approvalsReviewer: setRuntimeIntentValue("auto_review"),
         model: setRuntimeIntentValue("gpt-5.4"),
         reasoningEffort: setRuntimeIntentValue("low"),
       },
     });
 
     expect(pendingRuntimeSettingsPatch(snapshot, snapshotConfig(snapshot))).toMatchObject({
-      update: { model: "gpt-5.4", effort: "low" },
+      update: { model: "gpt-5.4", effort: "low", approvalsReviewer: "auto_review" },
       collaborationModeWarning: null,
     });
   });
@@ -143,28 +144,27 @@ describe("runtime thread settings patch", () => {
     });
   });
 
-  it("builds the Plan collaboration mode payload from selected runtime settings", () => {
+  it("sends a Plan using the selected model and effort, with the reviewer outside the Plan settings", () => {
     const snapshot = runtimeSnapshot({
       pending: {
         collaborationMode: setCollaborationModeIntent("plan"),
-        model: setRuntimeIntentValue("gpt-5.5"),
-        reasoningEffort: setRuntimeIntentValue("high"),
+        model: setRuntimeIntentValue("chosen-model"),
+        reasoningEffort: setRuntimeIntentValue("low"),
+        approvalsReviewer: setRuntimeIntentValue("auto_review"),
       },
     });
 
-    expect(pendingRuntimeSettingsPatch(snapshot, snapshotConfig(snapshot))).toMatchObject({
-      update: {
-        collaborationMode: {
-          mode: "plan",
-          settings: {
-            model: "gpt-5.5",
-            reasoningEffort: "high",
-            developerInstructions: null,
-          },
-        },
+    const patch = pendingRuntimeSettingsPatch(snapshot, snapshotConfig(snapshot));
+    expect(patch.update).toEqual({
+      model: "chosen-model",
+      effort: "low",
+      approvalsReviewer: "auto_review",
+      collaborationMode: {
+        mode: "plan",
+        settings: { model: "chosen-model", reasoningEffort: "low", developerInstructions: null },
       },
-      collaborationModeWarning: null,
     });
+    expect(patch.collaborationModeWarning).toBeNull();
   });
 
   it("preserves other settings while warning that Plan mode has no effective model", () => {
@@ -210,48 +210,18 @@ describe("runtime thread settings patch", () => {
     });
   });
 
-  it("keeps collaboration mode settings separate from reviewer and direct runtime intents", () => {
-    const reviewerSnapshot = runtimeSnapshot({
-      pending: {
-        collaborationMode: setCollaborationModeIntent("plan"),
-        approvalsReviewer: setRuntimeIntentValue("auto_review"),
-      },
-    });
-    const activeRuntimeSnapshot = runtimeSnapshot({
+  it("uses the active model for Plan without requesting direct runtime changes", () => {
+    const snapshot = runtimeSnapshot({
       pending: { collaborationMode: setCollaborationModeIntent("plan") },
       active: { model: "gpt-5-active", serviceTier: "fast" },
       runtimeConfig: runtimeConfigFromAppServerFixture({}),
     });
 
-    expect(pendingRuntimeSettingsPatch(reviewerSnapshot, snapshotConfig(reviewerSnapshot))).toMatchObject({
-      update: {
-        approvalsReviewer: "auto_review",
-        collaborationMode: {
-          mode: "plan",
-          settings: { model: "gpt-5.5", reasoningEffort: "high" },
-        },
+    expect(pendingRuntimeSettingsPatch(snapshot, snapshotConfig(snapshot)).update).toEqual({
+      collaborationMode: {
+        mode: "plan",
+        settings: { model: "gpt-5-active", reasoningEffort: null, developerInstructions: null },
       },
-    });
-    expect(
-      pendingRuntimeSettingsPatch(reviewerSnapshot, snapshotConfig(reviewerSnapshot)).update.collaborationMode?.settings,
-    ).not.toHaveProperty("approvalsReviewer");
-    expect(pendingRuntimeSettingsPatch(activeRuntimeSnapshot, snapshotConfig(activeRuntimeSnapshot))).toMatchObject({
-      update: {
-        collaborationMode: {
-          mode: "plan",
-          settings: { model: "gpt-5-active" },
-        },
-      },
-    });
-    expect(pendingRuntimeSettingsPatch(activeRuntimeSnapshot, snapshotConfig(activeRuntimeSnapshot)).update).not.toHaveProperty("model");
-    expect(pendingRuntimeSettingsPatch(activeRuntimeSnapshot, snapshotConfig(activeRuntimeSnapshot)).update).not.toHaveProperty("effort");
-  });
-
-  it("projects the requested approval reviewer into thread settings", () => {
-    const snapshot = runtimeSnapshot({ pending: { approvalsReviewer: setRuntimeIntentValue("auto_review") } });
-
-    expect(pendingRuntimeSettingsPatch(snapshot, snapshotConfig(snapshot))).toMatchObject({
-      update: { approvalsReviewer: "auto_review" },
     });
   });
 

@@ -4,15 +4,16 @@ import {
   type ChatReconnectCommandHost,
   createReconnectPanelCommand,
 } from "../../../../../src/features/chat/application/connection/reconnect-command";
-import { createChatSessionActor } from "../../../../../src/features/chat/application/state/actor";
 import { activeThreadId } from "../../../../../src/features/chat/application/state/model";
 import { deferred } from "../../../../support/async";
 import { panelThreadFixture } from "../../../../support/panel-thread";
 import { createThreadActivationFixture } from "../../support/activation";
 import { openSideChatFixture, resumedThreadFixture } from "../../support/activation-event";
+import { sessionStreamItems } from "../../support/thread-stream";
 
-function createHost(overrides: Partial<ChatReconnectCommandHost> = {}) {
-  const sessionActor = overrides.sessionActor ?? createChatSessionActor();
+function createHost() {
+  const activation = createThreadActivationFixture();
+  const { sessionActor } = activation;
   sessionActor.send({ type: "ui.panel-set", panel: "history" });
   sessionActor.send(resumedThreadFixture(threadFixture()));
   sessionActor.send({
@@ -33,14 +34,10 @@ function createHost(overrides: Partial<ChatReconnectCommandHost> = {}) {
     setStatus: vi.fn(),
     ensureConnected: vi.fn().mockResolvedValue(undefined),
     isConnected: vi.fn(() => true),
-    activateThread: vi.fn(async (threadId: string) => {
-      sessionActor.send(resumedThreadFixture(threadFixture({ id: threadId })));
-      return true;
-    }),
-    addSystemMessage: vi.fn(),
-    ...overrides,
+    activateThread: (threadId) => activation.commands.activate(threadId),
+    addSystemMessage: activation.host.addSystemMessage,
   };
-  return { host, sessionActor, reconnect: createReconnectPanelCommand(host) };
+  return { ...activation, host, reconnect: createReconnectPanelCommand(host) };
 }
 
 describe("createReconnectPanelCommand", () => {
@@ -54,7 +51,7 @@ describe("createReconnectPanelCommand", () => {
     expect(host.setStatus).toHaveBeenCalledWith("Reconnecting...", { kind: "connecting" });
     expect(sessionActor.getSnapshot().context.requests.pendingUserInputs).toEqual([]);
     expect(host.ensureConnected).toHaveBeenCalledOnce();
-    expect(host.activateThread).toHaveBeenCalledWith("thread");
+    expect(activeThreadId(sessionActor.getSnapshot())).toBe("thread");
   });
 
   it.each([
@@ -80,7 +77,7 @@ describe("createReconnectPanelCommand", () => {
       }),
     },
   ] as const)("resumes the same $label thread after an unexpected exit", async ({ thread }) => {
-    const { host, sessionActor, reconnect } = createHost();
+    const { sessionActor, reconnect } = createHost();
     sessionActor.send(resumedThreadFixture(thread));
     sessionActor.send({ type: "connection.scoped-cleared" });
     expect(sessionActor.getSnapshot().matches("awaiting-resume")).toBe(true);
@@ -94,51 +91,46 @@ describe("createReconnectPanelCommand", () => {
     await expect(reconnect({ beforeTargetReset })).resolves.toBe(true);
 
     expect(beforeTargetReset).not.toHaveBeenCalled();
-    expect(host.activateThread).toHaveBeenCalledWith(thread.id);
     expect(activeThreadId(sessionActor.getSnapshot())).toBe(thread.id);
   });
 
   it("reuses the restored thread when focus finishes opening it during reconnect", async () => {
-    const fixture = createThreadActivationFixture();
-    const { reconnect } = createHost({
-      sessionActor: fixture.sessionActor,
-      ensureConnected: async () => {
-        await fixture.commands.activate();
-      },
-      activateThread: (threadId) => fixture.commands.activate(threadId),
+    const { host, commands, reconnect, resumeThread, readHistoryPage } = createHost();
+    vi.mocked(host.ensureConnected).mockImplementation(async () => {
+      await commands.activate();
     });
     await expect(reconnect()).resolves.toBe(true);
-    expect(fixture.resumeThread).toHaveBeenCalledOnce();
-    expect(fixture.readHistoryPage).toHaveBeenCalledOnce();
+    expect(resumeThread).toHaveBeenCalledOnce();
+    expect(readHistoryPage).toHaveBeenCalledOnce();
   });
 
   it("does not resume an ephemeral thread after an unexpected exit", async () => {
-    const { host, sessionActor, reconnect } = createHost();
+    const { resumeThread, sessionActor, reconnect } = createHost();
     const beforeTargetReset = vi.fn();
     openSideChatFixture(sessionActor, "side-thread");
 
     await reconnect({ beforeTargetReset });
 
-    expect(host.activateThread).not.toHaveBeenCalled();
+    expect(resumeThread).not.toHaveBeenCalled();
     expect(beforeTargetReset).toHaveBeenCalledOnce();
     expect(sessionActor.getSnapshot().matches("empty")).toBe(true);
   });
 
   it("reports resume failures after reconnecting", async () => {
-    const { host, reconnect } = createHost({
-      activateThread: vi.fn().mockRejectedValue(new Error("resume failed")),
-    });
+    const { sessionActor, resumeThread, reconnect } = createHost();
+    resumeThread.mockRejectedValueOnce(new Error("resume failed"));
 
-    await reconnect();
+    await expect(reconnect()).resolves.toBe(false);
+    expect(sessionStreamItems(sessionActor.getSnapshot())).toContainEqual(expect.objectContaining({ text: "resume failed" }));
 
-    expect(host.addSystemMessage).toHaveBeenCalledWith("resume failed");
+    await expect(reconnect()).resolves.toBe(true);
+    expect(activeThreadId(sessionActor.getSnapshot())).toBe("thread");
   });
 
   it("coalesces overlapping manual reconnect requests", async () => {
     const connecting = deferred<void>();
-    const { host, reconnect } = createHost({
-      ensureConnected: vi.fn(() => connecting.promise),
-    });
+    const { host, resumeThread, reconnect } = createHost();
+    vi.mocked(host.ensureConnected).mockImplementation(() => connecting.promise);
 
     const first = reconnect();
     const second = reconnect();
@@ -148,19 +140,18 @@ describe("createReconnectPanelCommand", () => {
 
     connecting.resolve();
     await expect(Promise.all([first, second])).resolves.toEqual([true, true]);
-    expect(host.activateThread).toHaveBeenCalledOnce();
+    expect(resumeThread).toHaveBeenCalledOnce();
 
     await expect(reconnect()).resolves.toBe(true);
     expect(host.resetConnectionScope).toHaveBeenCalledTimes(2);
     expect(host.ensureConnected).toHaveBeenCalledTimes(2);
-    expect(host.activateThread).toHaveBeenCalledTimes(2);
+    expect(resumeThread).toHaveBeenCalledTimes(2);
   });
 
   it("does not resume the old target after navigation while reconnecting", async () => {
     const connecting = deferred<void>();
-    const { host, sessionActor, reconnect } = createHost({
-      ensureConnected: vi.fn(() => connecting.promise),
-    });
+    const { host, sessionActor, resumeThread, reconnect } = createHost();
+    vi.mocked(host.ensureConnected).mockImplementation(() => connecting.promise);
 
     const operation = reconnect();
     await vi.waitFor(() => expect(host.ensureConnected).toHaveBeenCalledOnce());
@@ -168,7 +159,7 @@ describe("createReconnectPanelCommand", () => {
     connecting.resolve();
 
     await expect(operation).resolves.toBe(false);
-    expect(host.activateThread).not.toHaveBeenCalled();
+    expect(resumeThread).not.toHaveBeenCalled();
   });
 });
 

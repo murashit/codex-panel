@@ -1,49 +1,25 @@
 import { describe, expect, it } from "vitest";
-import {
-  initialSubagentActivityState,
-  reduceSubagentActivitySlice,
-} from "../../../../../src/features/chat/application/state/subagent-activity";
+import { createChatSessionActor } from "../../../../../src/features/chat/application/state/actor";
+import type { AgentCoordinationUpdate } from "../../../../../src/features/chat/domain/thread-stream/agent-coordination";
+import { resumedThreadFixture } from "../../support/activation-event";
 
 describe("subagent activity state", () => {
-  it("keeps v2 identity, liveness, and outcome as separate facts", () => {
-    let state = reduceSubagentActivitySlice(initialSubagentActivityState(), {
-      type: "subagent-activity.coordination-observed",
-      threadId: "child",
-      parentTurnId: "parent-turn",
-      agentLabel: "/root/scout",
-      coordinationUpdate: "started",
-    });
-    expect(state.byThreadId.get("child")).toMatchObject({ liveness: "running", outcome: null });
-    state = reduceSubagentActivitySlice(state, {
-      type: "subagent-activity.coordination-observed",
-      threadId: "child",
-      parentTurnId: "parent-turn",
-      agentLabel: "/root/scout",
-      coordinationUpdate: "interacted",
-    });
-    expect(state.byThreadId.get("child")).toMatchObject({
-      agentLabel: "/root/scout",
-      liveness: "running",
-      outcome: null,
-    });
-
-    state = reduceSubagentActivitySlice(state, {
-      type: "subagent-activity.coordination-observed",
-      threadId: "child",
-      parentTurnId: "parent-turn",
-      agentLabel: "/root/scout",
-      coordinationUpdate: "interrupted",
-    });
-    expect(state.byThreadId.get("child")).toMatchObject({
-      agentLabel: "/root/scout",
-      liveness: "stopped",
-      outcome: null,
-    });
+  it("keeps the child label current without reviving interrupted work on delayed start", () => {
+    const { coordinate, child } = runningParent();
+    coordinate("started");
+    expect(child()).toMatchObject({ liveness: "running", outcome: null });
+    coordinate("interacted", "/root/renamed");
+    expect(child()).toMatchObject({ agentLabel: "/root/renamed", liveness: "running", outcome: null });
+    coordinate("interrupted");
+    expect(child()).toMatchObject({ liveness: "stopped", outcome: null });
+    coordinate("started");
+    expect(child()).toMatchObject({ liveness: "stopped", outcome: null });
   });
 
-  it("does not let delayed v2 lifecycle hints overwrite child turn facts", () => {
-    let state = trackedState();
-    state = reduceSubagentActivitySlice(state, {
+  it.each(["completed", "failed"] as const)("preserves a %s child turn across delayed coordination reports", (outcome) => {
+    const { actor, coordinate, child } = runningParent();
+    coordinate("started");
+    actor.send({
       type: "subagent-activity.runtime-fact",
       threadId: "child",
       fact: {
@@ -51,93 +27,42 @@ describe("subagent activity state", () => {
         threadId: "child",
         turnId: "child-turn",
         turnItems: [],
-        outcome: "completed",
-
+        outcome,
         completedTurnTranscriptSummary: null,
       },
     });
-    for (const coordinationUpdate of ["started", "interrupted"] as const) {
-      state = reduceSubagentActivitySlice(state, {
-        type: "subagent-activity.coordination-observed",
-        threadId: "child",
-        parentTurnId: "parent-turn",
-        agentLabel: "/root/scout",
-        coordinationUpdate,
-      });
+    for (const update of ["started", "interrupted", "completed"] as const) {
+      coordinate(update);
+      expect(child()).toMatchObject({ agentLabel: "/root/scout", childTurnId: "child-turn", liveness: "stopped", outcome });
     }
-
-    expect(state.byThreadId.get("child")).toMatchObject({
-      agentLabel: "/root/scout",
-      childTurnId: "child-turn",
-      liveness: "stopped",
-      outcome: "completed",
-    });
   });
 
-  it("does not revive a v2 agent when started arrives after interrupted", () => {
-    let state = reduceSubagentActivitySlice(initialSubagentActivityState(), {
-      type: "subagent-activity.coordination-observed",
-      threadId: "child",
-      parentTurnId: "parent-turn",
-      agentLabel: "/root/scout",
-      coordinationUpdate: "interrupted",
-    });
-    state = reduceSubagentActivitySlice(state, {
-      type: "subagent-activity.coordination-observed",
-      threadId: "child",
-      parentTurnId: "parent-turn",
-      agentLabel: "/root/scout",
-      coordinationUpdate: "started",
-    });
-
-    expect(state.byThreadId.get("child")).toMatchObject({ liveness: "stopped", outcome: null });
-  });
-
-  it("stops a running child immediately when v2 interruption arrives", () => {
-    let state = trackedState();
-    state = reduceSubagentActivitySlice(state, {
+  it.each([
+    { update: "interrupted", outcome: null },
+    { update: "completed", outcome: "completed" },
+  ] as const)("stops a running child on the parent's $update report", ({ update, outcome }) => {
+    const { actor, coordinate, child } = runningParent();
+    actor.send({ type: "subagent-activity.tracked", threadId: "child", parentTurnId: "parent-turn" });
+    actor.send({
       type: "subagent-activity.runtime-fact",
       threadId: "child",
       fact: { type: "turn.started", threadId: "child", turnId: "child-turn" },
     });
-    state = reduceSubagentActivitySlice(state, {
-      type: "subagent-activity.coordination-observed",
-      threadId: "child",
-      parentTurnId: "parent-turn",
-      agentLabel: "/root/scout",
-      coordinationUpdate: "interrupted",
-    });
-
-    expect(state.byThreadId.get("child")).toMatchObject({
-      childTurnId: "child-turn",
-      agentLabel: "/root/scout",
-      liveness: "stopped",
-      outcome: null,
-    });
-  });
-
-  it("records a v2 completion as a terminal successful outcome", () => {
-    let state = trackedState();
-    state = reduceSubagentActivitySlice(state, {
-      type: "subagent-activity.coordination-observed",
-      threadId: "child",
-      parentTurnId: "parent-turn",
-      agentLabel: "/root/scout",
-      coordinationUpdate: "completed",
-    });
-
-    expect(state.byThreadId.get("child")).toMatchObject({
-      agentLabel: "/root/scout",
-      liveness: "stopped",
-      outcome: "completed",
-    });
+    coordinate(update);
+    expect(child()).toMatchObject({ childTurnId: "child-turn", agentLabel: "/root/scout", liveness: "stopped", outcome });
   });
 });
 
-function trackedState() {
-  return reduceSubagentActivitySlice(initialSubagentActivityState(), {
-    type: "subagent-activity.tracked",
-    threadId: "child",
-    parentTurnId: "parent-turn",
-  });
+function runningParent() {
+  const actor = createChatSessionActor();
+  actor.send(resumedThreadFixture("parent", { activeTurnId: "parent-turn" }));
+  const coordinate = (update: Exclude<AgentCoordinationUpdate, "snapshot">, agentLabel = "/root/scout") =>
+    actor.send({
+      type: "subagent-activity.coordination-observed",
+      threadId: "child",
+      parentTurnId: "parent-turn",
+      agentLabel,
+      coordinationUpdate: update,
+    });
+  return { actor, coordinate, child: () => actor.getSnapshot().context.activeTurn.subagents.byThreadId.get("child") };
 }

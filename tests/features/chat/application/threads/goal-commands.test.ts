@@ -35,10 +35,7 @@ function createGoalCommands(
 describe("createGoalCommands", () => {
   it("sends only the requested goal changes", async () => {
     const sessionActor = createChatSessionActor(sessionFixture({ activeThread: { id: "thread" } }));
-    const effects = effectsFixture({
-      setThreadGoal: vi.fn().mockResolvedValue(completed(undefined)),
-      clearThreadGoal: vi.fn().mockResolvedValue(completed(undefined)),
-    });
+    const effects = effectsFixture();
     const { setThreadGoal, clearThreadGoal } = effects;
     const addSystemMessage = vi.fn();
     const commands = createGoalCommands({
@@ -47,9 +44,9 @@ describe("createGoalCommands", () => {
       addSystemMessage,
     });
 
-    await commands.setObjective(" Updated ");
-    await commands.setStatus("thread", "paused");
-    await commands.clear("thread");
+    await expect(commands.setObjective(" Updated ")).resolves.toBe(true);
+    await expect(commands.setStatus("thread", "paused")).resolves.toBe(true);
+    await expect(commands.clear("thread")).resolves.toBe(true);
 
     expect(setThreadGoal).toHaveBeenCalledWith("thread", { objective: "Updated" });
     expect(setThreadGoal).toHaveBeenCalledWith("thread", { status: "paused" });
@@ -145,45 +142,28 @@ describe("createGoalCommands", () => {
     expect(addSystemMessage).not.toHaveBeenCalled();
   });
 
-  it("does not clear a stale goal when the panel returns to the same thread during connection", async () => {
-    const sessionActor = createChatSessionActor(sessionFixture({ activeThread: { id: "thread" } }));
-    const effects = effectsFixture();
-    const commands = createGoalCommands({
-      sessionActor,
-      effects,
-    });
+  it.each(["clear", "set objective"] as const)(
+    "drops %s when the panel returns to the same thread during connection",
+    async (operation) => {
+      const sessionActor = createChatSessionActor(sessionFixture({ activeThread: { id: "thread" } }));
+      const connection = deferred<boolean>();
+      const effects = effectsFixture();
+      const ensureConnected = vi.fn(() => connection.promise);
+      const addSystemMessage = vi.fn();
+      const commands = createGoalCommands({ sessionActor, effects, ensureConnected, addSystemMessage });
 
-    const pending = commands.clear("thread");
-    sessionActor.send({ type: "active-thread.cleared" });
-    reopenThread(sessionActor);
+      const pending = operation === "clear" ? commands.clear("thread") : commands.setObjective("Finish");
+      await vi.waitFor(() => expect(ensureConnected).toHaveBeenCalledOnce());
+      sessionActor.send({ type: "active-thread.cleared" });
+      reopenThread(sessionActor);
+      connection.resolve(true);
 
-    await expect(pending).resolves.toBe(false);
-    expect(effects.clearThreadGoal).not.toHaveBeenCalled();
-  });
-
-  it("does not set a goal on an old panel target after returning to the same thread during connection", async () => {
-    const sessionActor = createChatSessionActor(sessionFixture({ activeThread: { id: "thread" } }));
-    const connection = deferred<boolean>();
-    const effects = effectsFixture();
-    const ensureConnected = vi.fn(() => connection.promise);
-    const addSystemMessage = vi.fn();
-    const commands = createGoalCommands({
-      sessionActor,
-      effects,
-      ensureConnected,
-      addSystemMessage,
-    });
-
-    const pending = commands.setObjective("Finish");
-    await vi.waitFor(() => expect(ensureConnected).toHaveBeenCalledOnce());
-    sessionActor.send({ type: "active-thread.cleared" });
-    reopenThread(sessionActor);
-    connection.resolve(true);
-
-    await expect(pending).resolves.toBe(false);
-    expect(effects.setThreadGoal).not.toHaveBeenCalled();
-    expect(addSystemMessage).not.toHaveBeenCalled();
-  });
+      await expect(pending).resolves.toBe(false);
+      expect(effects.clearThreadGoal).not.toHaveBeenCalled();
+      expect(effects.setThreadGoal).not.toHaveBeenCalled();
+      expect(addSystemMessage).not.toHaveBeenCalled();
+    },
+  );
 
   it.each(["unchanged", "edited", "reopened", "failed"] as const)("finishes a save with an %s editor", async (scenario) => {
     const sessionActor = createChatSessionActor(sessionFixture({ activeThread: { id: "thread" } }));

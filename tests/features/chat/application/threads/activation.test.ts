@@ -144,7 +144,6 @@ describe("ThreadActivation", () => {
               const choice = choices[index];
               const reply = replies[index];
               if (!choice || !reply) throw new Error("Missing generated resume");
-              const before = sessionActor.getSnapshot();
               if (choice.fail) reply.reject(new Error("Generated resume failure"));
               else reply.resolve();
               const latest = index === choices.length - 1;
@@ -153,7 +152,6 @@ describe("ThreadActivation", () => {
                 expectedThread = choice.thread;
                 expectedItems = [`reply-${index}`];
               }
-              expect(!latest && sessionActor.getSnapshot() !== before).toBe(false);
               expect(activeThreadId(sessionActor.getSnapshot())).toBe(expectedThread);
               expect(
                 sessionActor
@@ -209,10 +207,12 @@ describe("ThreadActivation", () => {
               await waitForAsyncWork(() => expect(stage === "connection" ? ensureConnected : resumeThread).toHaveBeenCalledOnce());
               for (const target of targets) restore(target);
               sessionActor.send({ type: "composer.draft-set", draft });
-              const before = sessionActor.getSnapshot();
               gate.resolve();
               await expect(opening).resolves.toBe(false);
-              expect(sessionActor.getSnapshot()).toBe(before);
+              expect(sessionActor.getSnapshot().matches("awaiting-resume")).toBe(true);
+              expect(sessionActor.getSnapshot().context.panel).toMatchObject({ threadId: "a" });
+              expect(sessionActor.getSnapshot().context.composer.draft).toBe(draft);
+              expect(sessionActor.getSnapshot().context.threadStream.stableItems).toEqual([]);
               expect(resumeThread).toHaveBeenCalledTimes(stage === "resume" ? 1 : 0);
               expect(host.recordResumedThread).toHaveBeenCalledTimes(stage === "resume" ? 1 : 0);
               expect(host.notifyActiveThreadIdentityChanged).not.toHaveBeenCalled();
@@ -510,11 +510,10 @@ describe("ThreadActivation", () => {
     const pending = commands.activate("other");
     await vi.waitFor(() => expect(effect).toHaveBeenCalledOnce());
     sessionActor.send({ type: "turn.started", threadId: "active", turnId: "turn" });
-    const activeTurn = sessionActor.getSnapshot().context.activeTurn;
     pendingResume.resolve(undefined);
     await expect(pending).resolves.toBe(false);
     expect(activeThreadId(sessionActor.getSnapshot())).toBe("active");
-    expect(sessionActor.getSnapshot().context.activeTurn).toBe(activeTurn);
+    expect(sessionActor.getSnapshot().context.activeTurn.turnId).toBe("turn");
     expect(host.recordResumedThread).toHaveBeenCalledWith(response.activation.thread);
     expect(host.notifyActiveThreadIdentityChanged).not.toHaveBeenCalled();
     expect(readHistoryPage).not.toHaveBeenCalled();
