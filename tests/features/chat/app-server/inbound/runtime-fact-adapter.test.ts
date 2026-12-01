@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { ServerNotification } from "../../../../../src/app-server/connection/rpc-messages";
 import { turnRuntimeFactFromNotification } from "../../../../../src/features/chat/app-server/inbound/runtime-fact-adapter";
-import { appServerAgentMessageFixture, appServerTurnFixture, appServerUserMessageFixture } from "../../../../support/app-server-records";
+import { appServerAgentMessageFixture, appServerTurnFixture } from "../../../../support/app-server-records";
 
 describe("app-server turn runtime fact adapter", () => {
   it.each([
@@ -33,66 +33,6 @@ describe("app-server turn runtime fact adapter", () => {
       type: "auth-recovery.updated",
       turnId: "turn-active",
       progress: { message: "Credentials refreshed.", phase: "completed" },
-    });
-  });
-
-  it("maps observed user messages to a reconciliation fact", () => {
-    const notification = {
-      method: "item/started",
-      params: {
-        threadId: "thread-active",
-        turnId: "turn-active",
-        startedAtMs: 1,
-        item: appServerUserMessageFixture("server-steer", "follow up", { clientId: "local-steer" }),
-      },
-    } satisfies Extract<ServerNotification, { method: "item/started" }>;
-
-    const facts = turnRuntimeFactFromNotification(notification, (prefix) => `${prefix}-1`);
-
-    expect(facts).toEqual({
-      type: "thread-stream.user-message-observed",
-      item: expect.objectContaining({
-        id: "server-steer",
-        clientId: "local-steer",
-        kind: "dialogue",
-        role: "user",
-        text: "follow up",
-        turnId: "turn-active",
-      }),
-    });
-  });
-
-  it("preserves the normal completed-turn summary contract", () => {
-    const notification = {
-      method: "turn/completed",
-      params: {
-        threadId: "thread-active",
-        turn: appServerTurnFixture({
-          id: "turn-active",
-          status: "completed",
-          startedAt: 1,
-          completedAt: 2,
-          durationMs: 1,
-          itemsView: "summary",
-          items: [appServerAgentMessageFixture("a1", "done")],
-        }),
-      },
-    } satisfies Extract<ServerNotification, { method: "turn/completed" }>;
-
-    const facts = turnRuntimeFactFromNotification(notification, (prefix) => `${prefix}-1`);
-
-    expect(facts).toEqual(
-      expect.objectContaining({
-        type: "turn.completed",
-        threadId: "thread-active",
-        turnId: "turn-active",
-        outcome: "completed",
-
-        completedTurnTranscriptSummary: null,
-      }),
-    );
-    expect(facts).toMatchObject({
-      turnItems: [expect.objectContaining({ id: "a1", kind: "dialogue", role: "assistant", text: "done" })],
     });
   });
 

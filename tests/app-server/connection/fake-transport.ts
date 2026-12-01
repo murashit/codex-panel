@@ -1,6 +1,8 @@
+import { AppServerClient, type AppServerClientHandlers } from "../../../src/app-server/connection/client";
 import type { RpcOutboundMessage } from "../../../src/app-server/connection/rpc-messages";
 import type { AppServerTransport, AppServerTransportHandlers } from "../../../src/app-server/connection/transport";
 import type { InitializeParams } from "../../../src/generated/app-server/InitializeParams";
+import type { InitializeResponse } from "../../../src/generated/app-server/InitializeResponse";
 
 export const TEST_INITIALIZE_PARAMS: InitializeParams = {
   clientInfo: {
@@ -58,4 +60,41 @@ export class FakeTransport implements AppServerTransport {
   emitError(error: Error): void {
     this.handlers.onError(error);
   }
+}
+
+export function clientFixture(handlers: Partial<AppServerClientHandlers> = {}, initializeParams = TEST_INITIALIZE_PARAMS) {
+  let transport: FakeTransport;
+  const client = new AppServerClient({
+    codexPath: "/bin/codex",
+    cwd: "/vault",
+    initializeParams,
+    requestTimeoutMs: 500,
+    handlers: {
+      onLog: () => undefined,
+      onExit: () => undefined,
+      onNotification: () => undefined,
+      onServerRequest: () => undefined,
+      ...handlers,
+    },
+    transportFactory: (callbacks) => (transport = new FakeTransport(callbacks)),
+  });
+  return {
+    client,
+    get transport() {
+      return transport;
+    },
+  };
+}
+
+export async function connectedClient(
+  handlerOverrides: Partial<AppServerClientHandlers> = {},
+): Promise<{ client: AppServerClient; transport: FakeTransport }> {
+  const fixture = clientFixture(handlerOverrides);
+  const connecting = fixture.client.connect();
+  fixture.transport.emitLine({
+    id: 1,
+    result: { codexHome: "/tmp/codex", userAgent: "test", platformFamily: "unix", platformOs: "linux" } satisfies InitializeResponse,
+  });
+  await connecting;
+  return { client: fixture.client, transport: fixture.transport };
 }

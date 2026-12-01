@@ -22,20 +22,6 @@ describe("ConnectionManager", () => {
 
   afterEach(() => vi.unstubAllGlobals());
 
-  it("allows a new connection after initialization fails", async () => {
-    const fixture = managerFixture(5);
-
-    await expect(fixture.connect()).rejects.toThrow("Codex did not finish connecting.");
-
-    expect(fixture.transport.running).toBe(false);
-    expect(fixture.manager.currentClient()).toBeNull();
-
-    const retry = fixture.connect();
-    fixture.transport.emitLine({ id: 1, result: { codexHome: "/tmp/retry" } });
-    await expect(retry).resolves.toMatchObject({ codexHome: "/tmp/retry" });
-    expect(fixture.manager.currentClient()).toBeInstanceOf(AppServerClient);
-  });
-
   it("shares an in-flight connection attempt", async () => {
     const fixture = managerFixture();
 
@@ -46,7 +32,7 @@ describe("ConnectionManager", () => {
     await expect(first).resolves.toMatchObject({ codexHome: "/tmp/codex" });
     await expect(second).resolves.toMatchObject({ codexHome: "/tmp/codex" });
     expect(fixture.transport.sent).toHaveLength(2);
-    expect(fixture.manager.currentClient()).toBeInstanceOf(AppServerClient);
+    expect(fixture.manager.currentClient()?.isConnected()).toBe(true);
   });
 
   it("delivers inbound events from the active connection", async () => {
@@ -82,7 +68,7 @@ describe("ConnectionManager", () => {
     expect(onExit).toHaveBeenCalledOnce();
   });
 
-  it("rejects initialization when the transport exits before becoming ready", async () => {
+  it("allows another connection after the transport exits during initialization", async () => {
     const fixture = managerFixture();
     const onExit = vi.fn();
     const connecting = fixture.connect({ onExit });
@@ -90,6 +76,11 @@ describe("ConnectionManager", () => {
     await expect(connecting).rejects.toThrow("Codex stopped before the connection was ready.");
     expect(fixture.manager.currentClient()).toBeNull();
     expect(onExit).not.toHaveBeenCalled();
+
+    const retry = fixture.connect();
+    fixture.transport.emitLine({ id: 1, result: { codexHome: "/tmp/retry" } });
+    await expect(retry).resolves.toMatchObject({ codexHome: "/tmp/retry" });
+    expect(fixture.manager.currentClient()?.isConnected()).toBe(true);
   });
 
   it("marks initialization completed after disconnect as stale", async () => {
@@ -293,7 +284,7 @@ function testClientFactory(options: {
     });
 }
 
-function managerFixture(requestTimeoutMs = 500) {
+function managerFixture() {
   let transport: FakeTransport;
   const manager = new ConnectionManager(
     "/bin/codex",
@@ -303,7 +294,6 @@ function managerFixture(requestTimeoutMs = 500) {
       onTransport: (next) => {
         transport = next;
       },
-      requestTimeoutMs,
     }),
   );
   return {

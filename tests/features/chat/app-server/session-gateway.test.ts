@@ -1,15 +1,16 @@
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { AppServerClient } from "../../../../src/app-server/connection/client";
-import { AppServerRpcError } from "../../../../src/app-server/connection/json-rpc-client";
 import { ThreadSubscriptions } from "../../../../src/app-server/connection/thread-subscriptions";
 import { createChatAppServerGateway } from "../../../../src/features/chat/app-server/session-gateway";
+import { connectedClient } from "../../../app-server/connection/fake-transport";
 import { appServerThreadFixture } from "../../../support/app-server-records";
 import { deferred, waitForAsyncWork } from "../../../support/async";
 
-describe("chat app-server gateway", () => {
+describe("steering through the app-server client", () => {
+  beforeEach(() => vi.stubGlobal("window", { clearTimeout, setTimeout }));
+  afterEach(() => vi.unstubAllGlobals());
   it("classifies input preparation failure before dispatch as definitive", async () => {
-    const request = vi.fn();
-    const client = { request } as unknown as AppServerClient;
+    const { client, transport } = await connectedClient();
     const adapters = gatewayWithClient(client);
     const input = Array.from({ length: 9 }, (_, index) => ({
       type: "additionalContext" as const,
@@ -22,47 +23,43 @@ describe("chat app-server gateway", () => {
       kind: "failed",
       error: { message: "Too many additional context sources (9)." },
     });
-    expect(request).not.toHaveBeenCalled();
+    expect(transport.sent).not.toContainEqual(expect.objectContaining({ method: "turn/steer" }));
   });
 
-  it("classifies a synchronous request dispatch failure as definitive", async () => {
-    const error = new Error("Codex app-server is not running.");
-    const client = {
-      request: vi.fn().mockImplementation(() => {
-        throw error;
-      }),
-    } as unknown as AppServerClient;
-    const adapters = gatewayWithClient(client);
+  it("reports a failed write before dispatch as definitive", async () => {
+    const { client, transport } = await connectedClient();
+    transport.sendError = new Error("write failed");
 
-    await expect(adapters.turn.steerTurn(steerRequest())).resolves.toEqual({ kind: "failed", error });
+    await expect(gatewayWithClient(client).turn.steerTurn(steerRequest())).resolves.toEqual({ kind: "failed", error: transport.sendError });
   });
 
-  it("classifies an asynchronous steer failure after dispatch as delivery unknown", async () => {
-    const error = new Error("Codex app-server disconnected.");
-    const adapters = adaptersWithSteerError(error);
-
-    await expect(adapters.turn.steerTurn(steerRequest())).resolves.toEqual({ kind: "delivery-unknown" });
-  });
-
-  it("preserves an RPC steer failure after the current client changes", async () => {
-    const error = new AppServerRpcError("turn/steer", { code: -32000, message: "old context rejected" });
-    const replacementClient = {} as AppServerClient;
-    let currentClient: AppServerClient | null;
-    const client = {
-      request: vi.fn().mockImplementation(async () => {
-        currentClient = replacementClient;
-        throw error;
-      }),
-    } as unknown as AppServerClient;
-    currentClient = client;
-    const adapters = createChatAppServerGateway({
+  it.each([
+    { event: "exit", expected: { kind: "delivery-unknown" } },
+    { event: "rpc-error", expected: { kind: "failed", error: { code: -32000, message: "old context rejected" } } },
+  ])("classifies a dispatched steer after $event", async ({ event, expected }) => {
+    const { client, transport } = await connectedClient();
+    let currentClient: AppServerClient | null = client;
+    const gateway = createChatAppServerGateway({
       vaultPath: "/vault",
       recordThreadSubscription: vi.fn(),
       currentClient: () => currentClient,
     });
+    const outcome = gateway.turn.steerTurn(steerRequest());
+    const sent = transport.sent.at(-1);
+    if (!sent || !("method" in sent && sent.method === "turn/steer")) throw new Error("Missing steer request");
+    expect(sent.params).toMatchObject({ threadId: "thread", expectedTurnId: "turn", clientUserMessageId: "local-steer" });
 
-    await expect(adapters.turn.steerTurn(steerRequest())).resolves.toEqual({ kind: "failed", error });
+    if (event === "exit") {
+      transport.emitExit();
+    } else {
+      transport.emitLine({ id: sent.id, error: { code: -32000, message: "old context rejected" } });
+      currentClient = null;
+    }
+    await expect(outcome).resolves.toMatchObject(expected);
   });
+});
+
+describe("chat app-server gateway", () => {
   it.each(["persistent-start", "temporary-start", "side-fork", "side-injection", "injection-failure"] as const)(
     "releases an unadopted root through the shared owner without interrupting (%s)",
     async (stage) => {
@@ -132,13 +129,6 @@ describe("chat app-server gateway", () => {
     },
   );
 });
-
-function adaptersWithSteerError(error: Error) {
-  const client = {
-    request: vi.fn().mockRejectedValue(error),
-  } as unknown as AppServerClient;
-  return gatewayWithClient(client);
-}
 
 function gatewayWithClient(client: AppServerClient) {
   return createChatAppServerGateway({

@@ -1,47 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { AppServerClientHandlers, AppServerServerRequestResponder } from "../../../src/app-server/connection/client";
-import { AppServerClient } from "../../../src/app-server/connection/client";
+import type { AppServerClient, AppServerClientHandlers, AppServerServerRequestResponder } from "../../../src/app-server/connection/client";
 import type { RpcOutboundMessage } from "../../../src/app-server/connection/rpc-messages";
 import type { InitializeResponse } from "../../../src/generated/app-server/InitializeResponse";
 import type { ServerRequest } from "../../../src/generated/app-server/ServerRequest";
 import { eventOrders } from "../../support/async";
 import { commandApprovalRequestFixture } from "../../support/server-requests";
 
-import { FakeTransport, TEST_INITIALIZE_PARAMS } from "./fake-transport";
-
-function clientFixture(handlers: Partial<AppServerClientHandlers> = {}, initializeParams = TEST_INITIALIZE_PARAMS) {
-  let transport: FakeTransport;
-  const client = new AppServerClient({
-    codexPath: "/bin/codex",
-    cwd: "/vault",
-    initializeParams,
-    requestTimeoutMs: 500,
-    handlers: {
-      onLog: () => undefined,
-      onExit: () => undefined,
-      onNotification: () => undefined,
-      onServerRequest: () => undefined,
-      ...handlers,
-    },
-    transportFactory: (callbacks) => (transport = new FakeTransport(callbacks)),
-  });
-  return {
-    client,
-    get transport() {
-      return transport;
-    },
-  };
-}
-
-async function connectedClient(
-  handlerOverrides: Partial<AppServerClientHandlers> = {},
-): Promise<{ client: AppServerClient; transport: FakeTransport }> {
-  const fixture = clientFixture(handlerOverrides);
-  const connecting = fixture.client.connect();
-  fixture.transport.emitLine({ id: 1, result: { codexHome: "/tmp/codex" } satisfies Partial<InitializeResponse> });
-  await connecting;
-  return { client: fixture.client, transport: fixture.transport };
-}
+import { clientFixture, connectedClient, type FakeTransport } from "./fake-transport";
 
 function latestSent(transport: FakeTransport): RpcOutboundMessage {
   const message = transport.sent.at(-1);
@@ -460,7 +425,7 @@ describe("AppServerClient", () => {
 
     const connecting = client.connect();
     const { transport } = fixture;
-    await Promise.all([expect(connecting).rejects.toBeInstanceOf(Error), vi.advanceTimersByTimeAsync(500)]);
+    await Promise.all([expect(connecting).rejects.toThrow("Codex did not finish connecting."), vi.advanceTimersByTimeAsync(500)]);
     expect(client.isConnected()).toBe(false);
     expect(transport.isRunning()).toBe(false);
 
