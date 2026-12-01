@@ -22,16 +22,17 @@ export async function connect(target) {
     const reply = JSON.parse(data);
     const id = reply?.id;
     if (!Number.isSafeInteger(id) || id <= 0) return;
-    const resolve = pending.get(id);
-    if (!resolve) return;
+    const request = pending.get(id);
+    if (!request) return;
     pending.delete(id);
-    resolve(reply);
+    request.resolve(reply);
   };
   async function call(method, params) {
     const id = ++seq;
-    const reply = new Promise((resolve) => pending.set(id, resolve));
+    const request = Promise.withResolvers();
+    pending.set(id, request);
     socket.send(JSON.stringify({ id, method, params }));
-    const result = await reply;
+    const result = await request.promise;
     if (result.error) throw Error(JSON.stringify(result.error));
     return result.result;
   }
