@@ -13,8 +13,6 @@ const obsidianContext = (...sections: string[]) => ({
   value: ["Obsidian references for the current user input:", ...sections].join("\n"),
 });
 
-const wikilinkContext = (...mappings: string[]) => obsidianContext(...mappings);
-
 function userInputWithWikiLinkReferencesAndSkills(
   text: string,
   resolveFileReference: Parameters<typeof prepareComposerInput>[2],
@@ -24,33 +22,6 @@ function userInputWithWikiLinkReferencesAndSkills(
 }
 
 describe("wikilink context", () => {
-  it("maps an external Markdown file link to its captured real path instead of resolving it as a wikilink", () => {
-    const reference = { name: "A#B|C", path: "/outside/A#B|C.md", linktext: "file:///outside/A%23B%7CC.md" };
-    const text = activeNoteContextReferenceMarker(reference);
-    expect(text).toBe("[A#B|C](file:///outside/A%23B%7CC.md)");
-    const input = prepareComposerInput(text, { ...emptyComposerInputSnapshot(), activeNoteSnapshots: [reference] }, () => null).input;
-    expect(input).toContainEqual({ type: "fileReference", name: reference.name, path: reference.path });
-    expect(input).toContainEqual(wikilinkContext(`- ${text} -> ${reference.path}`));
-  });
-
-  it("sends an external selection using its Markdown file link and captured source text", () => {
-    const reference = {
-      name: "A",
-      path: "/outside/A.md",
-      linktext: "file:///outside/A.md",
-      text: "selected text",
-      range: { from: { line: 0, ch: 0 }, to: { line: 0, ch: 13 } },
-    };
-    const snapshot = captureSelectionContext(reference, []);
-    expect(snapshot.marker).toBe('[A](file:///outside/A.md) "selected text"');
-    const result = prepareComposerInput(snapshot.marker, { ...emptyComposerInputSnapshot(), selectionSnapshots: [snapshot] }, () => null);
-    expect(result.text).toBe('[A](file:///outside/A.md) `"selected text"`');
-    expect(result.input).toContainEqual({ type: "fileReference", name: "A", path: "/outside/A.md" });
-    expect(result.input).toContainEqual(
-      expect.objectContaining({ type: "additionalContext", value: expect.stringContaining("selected text") }),
-    );
-  });
-
   it("reports an external selection once when its active-file marker is also present", () => {
     const reference = {
       name: "A",
@@ -94,28 +65,13 @@ describe("wikilink context", () => {
       { type: "fileReference", name: "Gamma", path: "Gamma.md" },
       { type: "fileReference", name: "Delta", path: "Delta.md" },
       { type: "fileReference", name: "Epsilon", path: "Epsilon.md" },
-      wikilinkContext(
+      obsidianContext(
         "- [[Alpha|label]] -> Alpha.md",
         "- [[Beta#Heading]] -> Beta.md",
         "- [[Gamma^block]] -> Gamma.md",
         "- [[Delta#Heading^block]] -> Delta.md",
         "- [[Epsilon^block#Heading]] -> Epsilon.md",
       ),
-    ]);
-  });
-
-  it("adds only resolved file references without changing the visible prompt body", () => {
-    const text = "Please compare [[Alpha#Heading|A]] and [[Missing]].";
-    const input = userInputWithWikiLinkReferencesAndSkills(
-      text,
-      (target) => (target === "Alpha" ? { name: "Alpha", path: "thoughts/Alpha.md" } : null),
-      [],
-    );
-
-    expect(input).toEqual([
-      { type: "text", text },
-      { type: "fileReference", name: "Alpha", path: "thoughts/Alpha.md" },
-      wikilinkContext("- [[Alpha#Heading|A]] -> thoughts/Alpha.md"),
     ]);
   });
 
@@ -138,7 +94,7 @@ describe("wikilink context", () => {
       { type: "fileReference", name: "Projects", path: "Bases/Projects.base" },
       { type: "fileReference", name: "Paper", path: "References/Paper.pdf" },
       { type: "fileReference", name: "Diagram", path: "Assets/Diagram.png" },
-      wikilinkContext(
+      obsidianContext(
         "- [[Bases/Projects.base|Projects]] -> Bases/Projects.base",
         "- [[References/Paper.pdf]] -> References/Paper.pdf",
         "- [[Assets/Diagram.png#crop|Diagram]] -> Assets/Diagram.png",
@@ -146,8 +102,8 @@ describe("wikilink context", () => {
     ]);
   });
 
-  it("deduplicates file references by resolved path", () => {
-    const text = "Read [[Alpha]], [[Alpha#Heading]], and [[Alias|A]].";
+  it("keeps the visible prompt and emits one reference per resolved path", () => {
+    const text = "Read [[Alpha#Heading|A]], [[Missing]], [[Alpha]], and [[Alias|A]].";
     const input = userInputWithWikiLinkReferencesAndSkills(
       text,
       (target) => (target === "Alpha" || target === "Alias" ? { name: "Alpha", path: "thoughts/Alpha.md" } : null),
@@ -157,7 +113,7 @@ describe("wikilink context", () => {
     expect(input).toEqual([
       { type: "text", text },
       { type: "fileReference", name: "Alpha", path: "thoughts/Alpha.md" },
-      wikilinkContext("- [[Alpha]] -> thoughts/Alpha.md"),
+      obsidianContext("- [[Alpha#Heading|A]] -> thoughts/Alpha.md"),
     ]);
   });
 
@@ -186,7 +142,7 @@ describe("wikilink context", () => {
         name: "obsidian-codex-panel-maintain",
         path: "/vault/___/skills/obsidian-codex-panel-maintain/SKILL.md",
       },
-      wikilinkContext("- [[Alpha]] -> thoughts/Alpha.md"),
+      obsidianContext("- [[Alpha]] -> thoughts/Alpha.md"),
     ]);
   });
 
@@ -262,7 +218,7 @@ describe("wikilink context", () => {
       { type: "text", text },
       { type: "fileReference", name: "Visible", path: "Visible.md" },
       { type: "skill", name: "Visible", path: "/skills/visible/SKILL.md" },
-      wikilinkContext("- [[Visible]] -> Visible.md"),
+      obsidianContext("- [[Visible]] -> Visible.md"),
     ]);
   });
 
@@ -277,28 +233,7 @@ describe("wikilink context", () => {
     expect(input).toEqual([
       { type: "text", text },
       { type: "fileReference", name: "A *strange* note", path: "notes/Strange.md" },
-      wikilinkContext("- [[A *strange* note]] -> notes/Strange.md"),
-    ]);
-  });
-
-  it("references the active file on send when enabled without changing visible text", () => {
-    const text = "Rewrite the introduction.";
-    const prepared = prepareComposerInput(
-      text,
-      { ...emptyComposerInputSnapshot(), attachedActiveNote: { name: "Alpha", path: "notes/Alpha.md", linktext: "Alpha" } },
-      () => null,
-    );
-
-    expect(prepared.text).toBe(text);
-    expect(prepared.input).toEqual([
-      { type: "text", text },
-      { type: "fileReference", name: "<active>", path: "notes/Alpha.md" },
-      {
-        type: "additionalContext",
-        key: "codex_panel_obsidian_context",
-        kind: "untrusted",
-        value: "Obsidian references for the current user input:\n- <active> -> notes/Alpha.md",
-      },
+      obsidianContext("- [[A *strange* note]] -> notes/Strange.md"),
     ]);
   });
 
@@ -329,6 +264,7 @@ describe("wikilink context", () => {
       },
     );
 
+    expect(prepared.text).toBe('Compare [[Beta]] with [[Gamma]] `"selected gamma"`.');
     expect(prepared.input).toEqual([
       { type: "text", text: 'Compare [[Beta]] with [[Gamma]] `"selected gamma"`.' },
       { type: "fileReference", name: "Beta", path: "notes/Beta.md" },

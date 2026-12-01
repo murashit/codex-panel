@@ -2,7 +2,10 @@ import * as fc from "fast-check";
 import { fromMarkdown } from "mdast-util-from-markdown";
 import { visit } from "unist-util-visit";
 import { describe, expect, it } from "vitest";
-import type { SelectionContextReference } from "../../../../../src/features/chat/application/composer/context-references";
+import type {
+  SelectionContextReference,
+  SelectionContextSnapshot,
+} from "../../../../../src/features/chat/application/composer/context-references";
 import { prepareComposerInput } from "../../../../../src/features/chat/application/composer/prepared-input";
 import {
   captureSelectionContext,
@@ -59,16 +62,25 @@ describe("selection quotation labels", () => {
     );
   });
 
-  it.each([false, true])("never allocates prefix-related quotation labels (reverse=%s)", (reverse) => {
-    const firstText = reverse ? 'foo"bar' : "foo";
-    const secondText = reverse ? "foo" : 'foo"bar';
-    const first = captureSelectionContext(reading(firstText), []);
-    const second = captureSelectionContext(reading(secondText), [first]);
-    expect(second.marker.startsWith(first.marker)).toBe(false);
-    expect(first.marker.startsWith(second.marker)).toBe(false);
-    const damaged = second.marker.slice(0, -1);
-    expect(selectionContextMatches(`${first.marker}\n${damaged}`, [first, second]).map((match) => match.snapshot)).toEqual([first]);
-    expect(selectionContextMatches(damaged, [first, second])).toEqual([]);
+  it("recovers the right excerpts after rearranging citations and ignores damaged labels", () => {
+    const suffix = fc.string({ unit: fc.constantFrom('"', "a", " ", "\n", "\t", "…", "😀"), maxLength: 8 });
+    fc.assert(
+      fc.property(fc.constantFrom("foo", "x".repeat(60)), fc.uniqueArray(suffix, { minLength: 2, maxLength: 6 }), (prefix, endings) => {
+        const snapshots: SelectionContextSnapshot[] = [];
+        for (const ending of endings) snapshots.push(captureSelectionContext(reading(prefix + ending), snapshots));
+        const reversed = [...snapshots].reverse();
+        const draft = reversed.map(({ marker }) => `${marker}\n${marker.slice(0, -1)}`).join("\n");
+        expect(selectionContextMatches(draft, snapshots).map(({ snapshot }) => snapshot.reference.text)).toEqual(
+          endings.map((ending) => prefix + ending).reverse(),
+        );
+      }),
+      {
+        examples: [
+          ["foo", ["", '"bar']],
+          ["foo", ['"bar', ""]],
+        ],
+      },
+    );
   });
 
   it("keeps a one-character excerpt readable when another label starts with its entire short form", () => {

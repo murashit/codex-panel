@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 
 import { configuredDailyNoteReferences } from "../../../../../src/features/chat/host/obsidian/vault-daily-note-references.obsidian";
 import { VaultNoteCandidateProvider } from "../../../../../src/features/chat/host/obsidian/vault-note-candidate-provider.obsidian";
 import { TExternalFile } from "../../../../mocks/obsidian";
+import { createInput } from "../../support/composer-input-fixture";
 
 describe("VaultNoteCandidateProvider", () => {
   beforeEach(() => {
@@ -36,38 +37,37 @@ describe("VaultNoteCandidateProvider", () => {
       template: "",
     });
     const existingToday = tFile("Journal/2026/07/2026-07-10.md", "2026-07-10");
-    const fileToLinktext = vi.fn((file: TFile) => (file === existingToday ? "2026-07-10" : file.path));
     const app = appFixture({
       abstractFiles: new Map([[existingToday.path, existingToday]]),
-      fileToLinktext,
+      fileToLinktext: (file, sourcePath, omitExtension) =>
+        file === existingToday && sourcePath === "" && omitExtension ? "2026-07-10" : file.path,
+      getFirstLinkpathDest: (target) => (target === "2026-07-10" ? existingToday : null),
     });
-
-    const provider = new VaultNoteCandidateProvider(app);
-    onTestFinished(() => provider.dispose());
-    expect(provider.dailyNoteReferences()).toEqual([
-      {
-        keyword: "today",
-        display: "Today",
-        name: "2026-07-10",
-        path: "Journal/2026/07/2026-07-10.md",
-        linktext: "2026-07-10",
-      },
-      {
-        keyword: "tomorrow",
-        display: "Tomorrow",
-        name: "2026-07-11",
-        path: "Journal/2026/07/2026-07-11.md",
-        linktext: "Journal/2026/07/2026-07-11",
-      },
-      {
-        keyword: "yesterday",
-        display: "Yesterday",
-        name: "2026-07-09",
-        path: "Journal/2026/07/2026-07-09.md",
-        linktext: "Journal/2026/07/2026-07-09",
-      },
+    const { input, edit, sessionActor, insertFirstSuggestion, prepareInput } = createInput({
+      noteCandidateProvider: new VaultNoteCandidateProvider(app),
+    });
+    edit("Inspect @to");
+    expect(sessionActor.getSnapshot().context.composer.suggestions.map(({ display, detail }) => [display, detail])).toEqual([
+      ["Today · 2026-07-10", existingToday.path],
+      ["Tomorrow · 2026-07-11", "Journal/2026/07/2026-07-11.md"],
     ]);
-    expect(fileToLinktext).toHaveBeenCalledWith(existingToday, "", true);
+    insertFirstSuggestion();
+    expect(input.draft).toBe("Inspect [[2026-07-10]]");
+    expect(prepareInput(input.draft).input).toContainEqual({
+      type: "fileReference",
+      name: existingToday.basename,
+      path: existingToday.path,
+    });
+    edit("@tomorrow");
+    insertFirstSuggestion();
+    expect(input.draft).toBe("[[Journal/2026/07/2026-07-11]]");
+    edit("Review @yesterday");
+    expect(sessionActor.getSnapshot().context.composer.suggestions[0]).toMatchObject({
+      display: "Yesterday · 2026-07-09",
+      detail: "Journal/2026/07/2026-07-09.md",
+    });
+    insertFirstSuggestion();
+    expect(input.draft).toBe("Review [[Journal/2026/07/2026-07-09]]");
   });
 
   it("builds note candidates from markdown files", () => {
