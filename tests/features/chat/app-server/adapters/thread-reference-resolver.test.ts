@@ -1,8 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
-import type { AppServerClient } from "../../../../../src/app-server/connection/client";
 import type { Thread } from "../../../../../src/domain/threads/model";
 import { createThreadReferenceResolver } from "../../../../../src/features/chat/app-server/adapters/thread-reference-resolver";
-import { createChatAppServerGateway } from "../../../../../src/features/chat/app-server/session-gateway";
 import {
   appServerAgentMessageFixture as assistant,
   appServerCompletedTurnFixture as turn,
@@ -25,16 +23,9 @@ describe("thread reference resolver", () => {
       ],
       nextCursor: "older-turns",
     });
-    const client = { request } as unknown as AppServerClient;
     const inputSnapshot = emptyComposerInputSnapshot();
     const resolveFileReference = (target: string) => (target === "Alpha" ? { name: "Alpha", path: "notes/Alpha.md" } : null);
-    const resolver = createChatAppServerGateway({
-      currentClient: () => client,
-      vaultPath: "/vault",
-      recordThreadSubscription: vi.fn(),
-    }).threadReferences({
-      resolveFileReference,
-    });
+    const resolver = createThreadReferenceResolver({ currentClient: () => ({ request }), resolveFileReference });
 
     const result = await resolver(threadFixture(), "summarize [[Alpha]]", inputSnapshot);
 
@@ -86,7 +77,7 @@ describe("thread reference resolver", () => {
 
   it("reports when the referenced thread has no readable turns", async () => {
     const request = vi.fn().mockResolvedValue({ data: [], nextCursor: null });
-    const resolver = resolverWithRequest(request);
+    const resolver = createThreadReferenceResolver({ currentClient: () => ({ request }), resolveFileReference: () => null });
 
     await expect(resolver(threadFixture(), "summarize", emptyComposerInputSnapshot())).rejects.toThrow(
       "Referenced thread has no readable turns.",
@@ -96,7 +87,7 @@ describe("thread reference resolver", () => {
 
   it("reports app-server history failures", async () => {
     const request = vi.fn().mockRejectedValue(new Error("history unavailable"));
-    const resolver = resolverWithRequest(request);
+    const resolver = createThreadReferenceResolver({ currentClient: () => ({ request }), resolveFileReference: () => null });
 
     await expect(resolver(threadFixture(), "summarize", emptyComposerInputSnapshot())).rejects.toThrow("history unavailable");
   });
@@ -107,9 +98,4 @@ function threadFixture(): Thread {
     id: "019abcde-0000-7000-8000-000000000001",
     name: "Other",
   });
-}
-
-function resolverWithRequest(request: AppServerClient["request"]) {
-  const client = { request } as unknown as AppServerClient;
-  return createThreadReferenceResolver({ currentClient: () => client, resolveFileReference: () => null });
 }

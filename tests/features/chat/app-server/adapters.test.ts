@@ -1,7 +1,5 @@
-import { describe, expect, it, onTestFinished, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { AppServerClient, ClientResponseByMethod } from "../../../../src/app-server/connection/client";
-import { AppServerRpcError } from "../../../../src/app-server/connection/json-rpc-client";
-import type { CodexInput } from "../../../../src/domain/input/input";
 import { createChatAppServerGateway } from "../../../../src/features/chat/app-server/session-gateway";
 import { prepareComposerInput } from "../../../../src/features/chat/application/composer/prepared-input";
 import { connectedClient } from "../../../app-server/connection/fake-transport";
@@ -11,36 +9,34 @@ import {
   appServerCompletedTurnFixture as turn,
   appServerUserMessageFixture as userMessage,
 } from "../../../support/app-server-records";
-import { deferred } from "../../../support/async";
 import { emptyComposerInputSnapshot } from "../support/composer-input";
 
-const textInput = (text: string): CodexInput => [{ type: "text", text }];
+beforeEach(() => vi.stubGlobal("window", { clearTimeout, setTimeout }));
+afterEach(() => vi.unstubAllGlobals());
 
 describe("chat app-server adapters", () => {
-  it("distinguishes settings rejection from an uncertain transport failure", async () => {
-    const request = vi
-      .fn()
-      .mockRejectedValueOnce(new AppServerRpcError("thread/settings/update", { code: -32600, message: "Reviewer is not allowed." }))
-      .mockRejectedValueOnce(new Error("connection closed"));
-    const client = { request } as unknown as AppServerClient;
-    const gateway = createTestGateway({ currentClient: () => client });
-    await expect(gateway.runtimeSettings.updateThreadSettings("thread", { approvalsReviewer: "auto_review" })).resolves.toEqual({
-      kind: "rejected",
-      message: "Reviewer is not allowed.",
-    });
-    await expect(gateway.runtimeSettings.updateThreadSettings("thread", { approvalsReviewer: "auto_review" })).resolves.toEqual({
-      kind: "unknown",
-    });
+  it.each([
+    { reply: "success", expected: { kind: "accepted" } },
+    { reply: "rpc-error", expected: { kind: "rejected", message: "Reviewer is not allowed." } },
+    { reply: "process-exit", expected: { kind: "unknown" } },
+  ])("settles an admitted settings change after its panel detaches ($reply)", async ({ reply, expected }) => {
+    const { gateway, transport, detach } = await connectedGateway();
+    const updating = gateway.runtimeSettings.updateThreadSettings("thread", { approvalsReviewer: "auto_review" });
+    const sent = transport.lastRequest("thread/settings/update");
+    expect(sent.params).toEqual({ threadId: "thread", approvalsReviewer: "auto_review" });
+    detach();
+    if (reply === "success") transport.emitLine({ id: sent.id, result: {} });
+    else if (reply === "rpc-error") transport.emitLine({ id: sent.id, error: { code: -32600, message: "Reviewer is not allowed." } });
+    else transport.emitExit();
+    await expect(updating).resolves.toEqual(expected);
   });
 
   it.each([false, true])("starts ordinary conversations with normal permissions and tools (temporary=%s)", async (ephemeral) => {
     const response = threadStartResponse("thread");
-    const request = vi.fn().mockResolvedValue({ ...response, thread: { ...response.thread, ephemeral } });
-    const client = { request } as unknown as AppServerClient;
-    const recordThreadSubscription = vi.fn();
-    const gateway = createTestGateway({ currentClient: () => client, recordThreadSubscription });
-    const snapshot = await gateway.threadStart.startThread({ ephemeral, serviceTier: "priority", permissions: ":workspace" });
-    expect(request).toHaveBeenCalledExactlyOnceWith("thread/start", {
+    const { client, gateway, transport, recordThreadSubscription } = await connectedGateway();
+    const starting = gateway.threadStart.startThread({ ephemeral, serviceTier: "priority", permissions: ":workspace" });
+    const sent = transport.lastRequest("thread/start");
+    expect(sent.params).toEqual({
       cwd: "/vault",
       historyMode: "paginated",
       serviceName: "codex-panel",
@@ -55,32 +51,28 @@ describe("chat app-server adapters", () => {
         }),
       ],
     });
-    expect(snapshot).toMatchObject({ kind: "completed", value: { thread: { id: "thread", ephemeral }, canAcceptDirectInput: null } });
+    transport.emitLine({ id: sent.id, result: { ...response, thread: { ...response.thread, ephemeral } } });
+    await expect(starting).resolves.toMatchObject({
+      kind: "completed",
+      value: { thread: { id: "thread", ephemeral }, canAcceptDirectInput: null },
+    });
     expect(recordThreadSubscription).toHaveBeenCalledExactlyOnceWith("thread", client);
   });
 
-  it.each([false, true])("propagates creation errors through the ordinary retry contract (temporary=%s)", async (ephemeral) => {
-    const request = vi
-      .fn()
-      .mockRejectedValueOnce(new AppServerRpcError("thread/start", { code: -32000, message: "rejected" }))
-      .mockRejectedValueOnce(new Error("timed out"));
-    const client = { request } as unknown as AppServerClient;
-    const gateway = createTestGateway({ currentClient: () => client });
-    await expect(gateway.threadStart.startThread({ ephemeral })).rejects.toThrow("rejected");
-    await expect(gateway.threadStart.startThread({ ephemeral })).rejects.toThrow("timed out");
+  it.each([false, true])("leaves no thread subscription after rejected creation (temporary=%s)", async (ephemeral) => {
+    const { gateway, transport, recordThreadSubscription } = await connectedGateway();
+    const starting = gateway.threadStart.startThread({ ephemeral });
+    transport.emitLine({ id: transport.lastRequest("thread/start").id, error: { code: -32000, message: "Start rejected" } });
+    await expect(starting).rejects.toThrow("Start rejected");
+    expect(recordThreadSubscription).not.toHaveBeenCalled();
   });
 
   it.each(["named", "sandbox"] as const)(
     "forks side chats with inherited %s permissions and a reference-history boundary",
     async (permissions) => {
-      const request = vi.fn(async (method: string, _params?: unknown) => {
-        if (method === "config/read") return { config: { developer_instructions: "Existing policy." } };
-        if (method === "thread/fork") return threadStartResponse("side");
-        return {};
-      });
-      const client = { request } as unknown as AppServerClient;
+      const { gateway, transport } = await connectedGateway();
       const inherited = permissions === "named" ? { permissions: "trusted" } : { sandbox: "workspace-write", approvalPolicy: "on-request" };
-      const result = await createTestGateway({ currentClient: () => client }).threadStart.forkSideChat(
+      const creating = gateway.threadStart.forkSideChat(
         "source",
         {
           model: "parent-model",
@@ -98,8 +90,11 @@ describe("chat app-server adapters", () => {
         },
         () => true,
       );
-      expect(request).toHaveBeenNthCalledWith(1, "config/read", { cwd: "/vault" });
-      expect(request).toHaveBeenNthCalledWith(2, "thread/fork", {
+      const config = transport.lastRequest("config/read");
+      expect(config.params).toEqual({ cwd: "/vault" });
+      transport.emitLine({ id: config.id, result: { config: { developer_instructions: "Existing policy." } } });
+      const fork = await vi.waitFor(() => transport.lastRequest("thread/fork"), { interval: 1 });
+      expect(fork.params).toEqual({
         threadId: "source",
         cwd: "/vault",
         ephemeral: true,
@@ -113,12 +108,14 @@ describe("chat app-server adapters", () => {
           "Existing policy.\n\nYou are in a side conversation, not the main thread.\n\nThe inherited fork history is reference context only.",
         ),
       });
-      expect(request.mock.calls[1]?.[1]).toMatchObject({
+      expect(fork.params).toMatchObject({
         developerInstructions: expect.stringContaining(
           "Follow explicit new requests, including edits, using the normal permissions and approval process. Do not use sub-agents.",
         ),
       });
-      expect(request).toHaveBeenNthCalledWith(3, "thread/inject_items", {
+      transport.emitLine({ id: fork.id, result: threadStartResponse("side") });
+      const boundary = await vi.waitFor(() => transport.lastRequest("thread/inject_items"), { interval: 1 });
+      expect(boundary.params).toEqual({
         threadId: "side",
         items: [
           {
@@ -135,13 +132,13 @@ describe("chat app-server adapters", () => {
           },
         ],
       });
-      expect(result).toMatchObject({ kind: "completed", value: { thread: { id: "side" } } });
+      transport.emitLine({ id: boundary.id, result: {} });
+      await expect(creating).resolves.toMatchObject({ kind: "completed", value: { thread: { id: "side" } } });
     },
   );
 
-  it("starts turns with wikilink and active file context in one app-server payload", async () => {
-    const { request, gateway } = gatewayWithResponse({ turn: { id: "turn-1" } });
-    const adapter = gateway.turn;
+  it("submits the prompt with vault context and receives its turn ID after the panel detaches", async () => {
+    const { gateway, transport, detach } = await connectedGateway();
     const text = "Compare [[Alpha]] with the active file.";
     const prepared = prepareComposerInput(
       text,
@@ -149,160 +146,90 @@ describe("chat app-server adapters", () => {
       (target) => (target === "Alpha" ? { name: "Alpha", path: "notes/Alpha.md" } : null),
     );
 
-    const outcome = await adapter.startTurn({
+    const starting = gateway.turn.startTurn({
       threadId: "thread",
       input: prepared.input,
       clientUserMessageId: "local-user-1-seed-1-1",
     });
 
-    expect(outcome).toEqual({ kind: "completed", value: { turnId: "turn-1" } });
-    expect(request).toHaveBeenCalledExactlyOnceWith(
-      "turn/start",
-      expect.objectContaining({
-        threadId: "thread",
-        cwd: "/vault",
-        clientUserMessageId: "local-user-1-seed-1-1",
-      }),
-    );
-    const [, params] = request.mock.calls[0] ?? [];
-    expect(params?.input).toEqual([{ type: "text", text, text_elements: [] }]);
-    expect(params?.additionalContext).toEqual({
-      "codex_panel.local-user-1-seed-1-1.00.codex_panel_obsidian_context.part_01_of_01": {
-        kind: "untrusted",
-        value:
-          "Codex Panel context part 1/1.\nSource: codex_panel_obsidian_context\n\nObsidian references for the current user input:\n- [[Alpha]] -> notes/Alpha.md\n- <active> -> notes/Alpha.md",
+    const sent = transport.lastRequest("turn/start");
+    expect(sent.params).toMatchObject({
+      threadId: "thread",
+      cwd: "/vault",
+      clientUserMessageId: "local-user-1-seed-1-1",
+      input: [{ type: "text", text, text_elements: [] }],
+      additionalContext: {
+        "codex_panel.local-user-1-seed-1-1.00.codex_panel_obsidian_context.part_01_of_01": {
+          kind: "untrusted",
+          value:
+            "Codex Panel context part 1/1.\nSource: codex_panel_obsidian_context\n\nObsidian references for the current user input:\n- [[Alpha]] -> notes/Alpha.md\n- <active> -> notes/Alpha.md",
+        },
       },
     });
-  });
-
-  it("returns completed turn starts after the current client changes", async () => {
-    const start = deferred<{ turn: { id: string } }>();
-    const firstClient = { request: vi.fn().mockReturnValue(start.promise) } as unknown as AppServerClient;
-    const secondClient = {} as unknown as AppServerClient;
-    let currentClient = firstClient;
-    const adapter = createTestGateway({
-      currentClient: () => currentClient,
-    }).turn;
-
-    const starting = adapter.startTurn({
-      threadId: "thread",
-      input: textInput("hello"),
-      clientUserMessageId: "local-user",
-    });
-    currentClient = secondClient;
-    start.resolve({ turn: { id: "turn-1" } });
-
+    detach();
+    transport.emitLine({ id: sent.id, result: { turn: { id: "turn-1" } } });
     await expect(starting).resolves.toEqual({ kind: "completed", value: { turnId: "turn-1" } });
   });
 
-  it("uses the steer client id to namespace bounded context", async () => {
-    const { request, gateway } = gatewayWithResponse({});
-    const adapter = gateway.turn;
+  it("propagates a rejected compaction and accepts the next successful request", async () => {
+    const { gateway, transport } = await connectedGateway();
+    const compacting = gateway.threadCommands.compactThread("thread");
+    const first = transport.lastRequest("thread/compact/start");
+    expect(first.params).toEqual({ threadId: "thread" });
+    transport.emitLine({ id: first.id, error: { code: -32000, message: "Thread is busy" } });
+    await expect(compacting).rejects.toThrow("Thread is busy");
 
-    await adapter.steerTurn({
-      threadId: "thread",
-      turnId: "turn",
-      input: [
-        { type: "text", text: "follow up" },
-        { type: "additionalContext", key: "codex_panel_web_context", kind: "untrusted", value: "page" },
-      ],
-      clientUserMessageId: "local-steer",
-    });
+    const retry = gateway.threadCommands.compactThread("thread");
+    transport.emitLine({ id: transport.lastRequest("thread/compact/start").id, result: {} });
+    await expect(retry).resolves.toEqual({ kind: "completed", value: undefined });
+  });
 
-    const [, params] = request.mock.calls[0] ?? [];
-    expect(params?.additionalContext).toEqual({
-      "codex_panel.local-steer.00.codex_panel_web_context.part_01_of_01": {
-        kind: "untrusted",
-        value: "Codex Panel context part 1/1.\nSource: codex_panel_web_context\n\npage",
+  it.each([
+    { name: "latest turn", options: {}, params: {} },
+    {
+      name: "selected turn inclusive",
+      options: { position: { kind: "through-turn", turnId: "turn-2" } },
+      params: { lastTurnId: "turn-2" },
+    },
+    {
+      name: "rollback with active overrides",
+      options: {
+        position: { kind: "before-turn", turnId: "turn-3" },
+        deferGoalContinuation: true,
+        runtime: {
+          model: "gpt-5.6",
+          reasoningEffort: "high",
+          serviceTier: "priority",
+          approvalPolicy: "never",
+          approvalsReviewer: "auto_review",
+          permissions: ":workspace",
+        },
       },
-    });
-    expect(params?.input).toEqual([{ type: "text", text: "follow up", text_elements: [] }]);
-  });
-
-  it("compacts threads through a connected app-server client", async () => {
-    const { request, gateway } = gatewayWithResponse({});
-    const adapter = gateway.threadCommands;
-
-    await expect(adapter.compactThread("thread")).resolves.toEqual({ kind: "completed", value: undefined });
-
-    expect(request).toHaveBeenCalledWith("thread/compact/start", { threadId: "thread" });
-  });
-
-  it("forks threads with the session vault path and returns panel threads", async () => {
-    const { request, gateway } = gatewayWithResponse({ thread: threadRecord("forked") });
-    const adapter = gateway.threadStart;
-
-    const outcome = await adapter.forkThread("source", {});
-
-    expect(request).toHaveBeenCalledWith("thread/fork", { threadId: "source", cwd: "/vault", excludeTurns: true });
-    expect(outcome).toMatchObject({
-      kind: "completed",
-      value: { thread: { id: "forked", preview: "Preview", archived: false } },
-    });
-  });
-
-  it("forks through a selected turn with an inclusive marker", async () => {
-    const { request, gateway } = gatewayWithResponse({ thread: threadRecord("forked") });
-    const adapter = gateway.threadStart;
-
-    await adapter.forkThread("source", { position: { kind: "through-turn", turnId: "turn-2" } });
-
-    expect(request).toHaveBeenCalledWith("thread/fork", {
-      threadId: "source",
-      cwd: "/vault",
-      excludeTurns: true,
-      lastTurnId: "turn-2",
-    });
-  });
-
-  it("applies active runtime overrides to a rollback fork", async () => {
-    const { request, gateway } = gatewayWithResponse({ thread: threadRecord("forked") });
-    const adapter = gateway.threadStart;
-
-    await adapter.forkThread("source", {
-      position: { kind: "before-turn", turnId: "turn-3" },
-      deferGoalContinuation: true,
-      runtime: {
+      params: {
+        beforeTurnId: "turn-3",
+        deferGoalContinuation: true,
         model: "gpt-5.6",
-        reasoningEffort: "high",
         serviceTier: "priority",
         approvalPolicy: "never",
         approvalsReviewer: "auto_review",
         permissions: ":workspace",
+        config: { model_reasoning_effort: "high" },
       },
-    });
-
-    expect(request).toHaveBeenCalledWith("thread/fork", {
-      threadId: "source",
-      cwd: "/vault",
-      excludeTurns: true,
-      beforeTurnId: "turn-3",
-      deferGoalContinuation: true,
-      model: "gpt-5.6",
-      serviceTier: "priority",
-      approvalPolicy: "never",
-      approvalsReviewer: "auto_review",
-      permissions: ":workspace",
-      config: { model_reasoning_effort: "high" },
-    });
-  });
-
-  it("preserves explicit default reasoning and service tier values on a rollback fork", async () => {
-    const { request, gateway } = gatewayWithResponse({ thread: threadRecord("forked") });
-    const adapter = gateway.threadStart;
-
-    await adapter.forkThread("source", {
-      position: { kind: "before-turn", turnId: "turn-3" },
-      runtime: { reasoningEffort: null, serviceTier: null },
-    });
-
-    expect(request).toHaveBeenCalledWith("thread/fork", {
-      threadId: "source",
-      cwd: "/vault",
-      excludeTurns: true,
-      beforeTurnId: "turn-3",
-      serviceTier: null,
-      config: { model_reasoning_effort: null },
+    },
+    {
+      name: "rollback with explicit defaults",
+      options: { position: { kind: "before-turn", turnId: "turn-3" }, runtime: { reasoningEffort: null, serviceTier: null } },
+      params: { beforeTurnId: "turn-3", serviceTier: null, config: { model_reasoning_effort: null } },
+    },
+  ] as const)("forks the conversation at the $name", async ({ options, params }) => {
+    const { gateway, transport } = await connectedGateway();
+    const creating = gateway.threadStart.forkThread("source", options);
+    const sent = transport.lastRequest("thread/fork");
+    expect(sent.params).toEqual({ threadId: "source", cwd: "/vault", excludeTurns: true, ...params });
+    transport.emitLine({ id: sent.id, result: threadStartResponse("forked") });
+    await expect(creating).resolves.toMatchObject({
+      kind: "completed",
+      value: { thread: { id: "forked", preview: "Preview", archived: false } },
     });
   });
 
@@ -311,28 +238,28 @@ describe("chat app-server adapters", () => {
     { timestamps: "equal", newer: 1, older: 1 },
     { timestamps: "missing", newer: null, older: 1 },
   ])("reads newest-first history in conversation order with $timestamps timestamps", async ({ newer, older }) => {
-    const request = vi.fn().mockResolvedValue({
-      data: [
-        turn([agentMessage("a2", "latest")], { id: "new", startedAt: newer }),
-        turn([], { id: "no-display-items" }),
-        turn([userMessage("u1", "prompt"), agentMessage("a1", "answer")], { id: "old", startedAt: older }),
-      ],
-      nextCursor: "older",
-    });
-    const client = { request } as unknown as AppServerClient;
-    const adapter = createTestGateway({
-      currentClient: () => client,
-    }).threadHistory;
-
-    const page = await adapter.readHistoryPage("thread", "cursor", 20);
-
-    expect(request).toHaveBeenCalledWith("thread/turns/list", {
+    const { gateway, transport } = await connectedGateway();
+    const reading = gateway.threadHistory.readHistoryPage("thread", "cursor", 20);
+    const sent = transport.lastRequest("thread/turns/list");
+    expect(sent.params).toEqual({
       threadId: "thread",
       cursor: "cursor",
       limit: 20,
       sortDirection: "desc",
       itemsView: "full",
     });
+    transport.emitLine({
+      id: sent.id,
+      result: {
+        data: [
+          turn([agentMessage("a2", "latest")], { id: "new", startedAt: newer }),
+          turn([], { id: "no-display-items" }),
+          turn([userMessage("u1", "prompt"), agentMessage("a1", "answer")], { id: "old", startedAt: older }),
+        ],
+        nextCursor: "older",
+      },
+    });
+    const page = await reading;
     expect(page?.nextCursor).toBe("older");
     expect(page?.turns).toMatchObject([
       {
@@ -348,16 +275,11 @@ describe("chat app-server adapters", () => {
   });
 
   it("resumes threads with the session vault path and projects initial history", async () => {
-    vi.stubGlobal("window", { clearTimeout, setTimeout });
-    onTestFinished(() => {
-      vi.unstubAllGlobals();
-    });
-    const { client, transport } = await connectedClient();
-    const adapter = createTestGateway({ currentClient: () => client }).threadResume;
+    const { gateway, transport } = await connectedGateway();
+    const adapter = gateway.threadResume;
     const adopt = vi.fn();
     const resuming = adapter.resumeThread("thread", adopt);
-    const sent = transport.sent.at(-1);
-    if (!sent || !("method" in sent && sent.method === "thread/resume")) throw new Error("Missing resume request");
+    const sent = transport.lastRequest("thread/resume");
     expect(sent.params).toMatchObject({
       threadId: "thread",
       cwd: "/vault",
@@ -401,64 +323,41 @@ describe("chat app-server adapters", () => {
   });
 
   it("returns no resume snapshot when no connected client is available", async () => {
-    const adapter = createTestGateway({
-      currentClient: () => null,
-    }).threadResume;
+    const { gateway, detach } = await connectedGateway();
+    detach();
+    const adapter = gateway.threadResume;
 
     const adopt = vi.fn();
     await adapter.resumeThread("thread", adopt);
     expect(adopt).not.toHaveBeenCalled();
   });
 
-  it("returns successful runtime settings updates after the current client changes", async () => {
-    const update = deferred<void>();
-    const request = vi.fn().mockReturnValue(update.promise);
-    const firstClient = { request } as unknown as AppServerClient;
-    const secondClient = {} as unknown as AppServerClient;
-    let currentClient = firstClient;
-    const adapter = createTestGateway({
-      currentClient: () => currentClient,
-    }).runtimeSettings;
-
-    const updating = adapter.updateThreadSettings("thread", { model: "gpt-5.5" });
-    currentClient = secondClient;
-    update.resolve(undefined);
-
-    await expect(updating).resolves.toEqual({ kind: "accepted" });
-    expect(request).toHaveBeenCalledWith("thread/settings/update", { threadId: "thread", model: "gpt-5.5" });
+  it("finishes an admitted file read after detachment and returns no data for later reads", async () => {
+    const { gateway, transport, detach } = await connectedGateway();
+    const reading = gateway.readFileBase64("/tmp/rollout.jsonl");
+    const request = transport.lastRequest("fs/readFile");
+    expect(request.params).toEqual({ path: "/tmp/rollout.jsonl" });
+    detach();
+    await expect(gateway.readFileBase64("/tmp/rollout.jsonl")).resolves.toBeNull();
+    transport.emitLine({ id: request.id, result: { dataBase64: "Y29tcGxldGVk" } });
+    await expect(reading).resolves.toBe("Y29tcGxldGVk");
   });
 
-  it("returns no file data while disconnected and completes an admitted read after a connection change", async () => {
-    const disconnected = createTestGateway({ currentClient: () => null });
-    await expect(disconnected.readFileBase64("/tmp/rollout.jsonl")).resolves.toBeNull();
-
-    const read = deferred<{ dataBase64: string }>();
-    const firstClient = { request: vi.fn().mockReturnValue(read.promise) } as unknown as AppServerClient;
-    const secondClient = {} as AppServerClient;
-    let currentClient = firstClient;
-    const gateway = createTestGateway({ currentClient: () => currentClient });
-
-    const reading = gateway.readFileBase64("/tmp/rollout.jsonl", { timeoutMs: 2_000 });
-    expect(firstClient.request).toHaveBeenCalledExactlyOnceWith("fs/readFile", { path: "/tmp/rollout.jsonl" }, { timeoutMs: 2_000 });
-    currentClient = secondClient;
-    read.resolve({ dataBase64: "Y29tcGxldGVk" });
-
-    await expect(reading).resolves.toBe("Y29tcGxldGVk");
+  it("rejects an unanswered file read at its requested deadline", async () => {
+    vi.useFakeTimers();
+    try {
+      vi.stubGlobal("window", { clearTimeout, setTimeout });
+      const { gateway } = await connectedGateway();
+      const reading = Promise.allSettled([gateway.readFileBase64("/tmp/rollout.jsonl", { timeoutMs: 20 })]);
+      await vi.advanceTimersByTimeAsync(20);
+      await expect(reading).resolves.toMatchObject([{ status: "rejected", reason: { message: expect.stringMatching(/timed out/i) } }]);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
 
 type AppServerThreadStartResponse = ClientResponseByMethod["thread/start"];
-
-function createTestGateway(
-  options: Pick<Parameters<typeof createChatAppServerGateway>[0], "currentClient"> &
-    Partial<Parameters<typeof createChatAppServerGateway>[0]>,
-) {
-  return createChatAppServerGateway({
-    vaultPath: options.vaultPath ?? "/vault",
-    recordThreadSubscription: vi.fn(),
-    ...options,
-  });
-}
 
 function threadRecord(id: string) {
   return appServerThreadFixture({
@@ -498,8 +397,18 @@ function threadStartResponse(threadId: string, overrides: Partial<AppServerThrea
   };
 }
 
-function gatewayWithResponse(response: unknown) {
-  const request = vi.fn().mockResolvedValue(response);
-  const client = { request } as unknown as AppServerClient;
-  return { request, gateway: createTestGateway({ currentClient: () => client }) };
+async function connectedGateway() {
+  const { client, transport } = await connectedClient();
+  let currentClient: AppServerClient | null = client;
+  const recordThreadSubscription = vi.fn();
+  const gateway = createChatAppServerGateway({ vaultPath: "/vault", currentClient: () => currentClient, recordThreadSubscription });
+  return {
+    client,
+    transport,
+    gateway,
+    recordThreadSubscription,
+    detach: () => {
+      currentClient = null;
+    },
+  };
 }

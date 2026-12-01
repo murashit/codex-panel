@@ -193,7 +193,7 @@ function completedTurnOutcome(status: Extract<ServerNotification, { method: "tur
   }
 }
 
-export function userVisibleNoticeItem(notification: UserVisibleNoticeNotification, id: string): SystemThreadStreamItem | null {
+function userVisibleNoticeItem(notification: UserVisibleNoticeNotification, id: string): SystemThreadStreamItem | null {
   switch (notification.method) {
     case "model/rerouted":
       return createStructuredSystemItem(id, `Model changed to ${notification.params.toModel}.`, [

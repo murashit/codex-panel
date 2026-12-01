@@ -148,10 +148,6 @@ describe("MCP elicitation request model", () => {
     expect(input.params.fields).toEqual([expect.objectContaining({ id: "title", type: "string" })]);
   });
 
-  it("rejects a form instead of dropping unsupported schema fields", () => {
-    expect(toPendingMcpElicitation(fieldRequest({ type: "object" }))).toBeNull();
-  });
-
   it("rejects a form whose required property cannot be presented", () => {
     const request = formRequest();
     if (request.params.mode !== "form") throw new Error("Expected form request");

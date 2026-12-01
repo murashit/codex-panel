@@ -4,11 +4,11 @@ import { ThreadSubscriptions } from "../../../../src/app-server/connection/threa
 import { createChatAppServerGateway } from "../../../../src/features/chat/app-server/session-gateway";
 import { connectedClient } from "../../../app-server/connection/fake-transport";
 import { appServerThreadFixture } from "../../../support/app-server-records";
-import { deferred, waitForAsyncWork } from "../../../support/async";
+
+beforeEach(() => vi.stubGlobal("window", { clearTimeout, setTimeout }));
+afterEach(() => vi.unstubAllGlobals());
 
 describe("steering through the app-server client", () => {
-  beforeEach(() => vi.stubGlobal("window", { clearTimeout, setTimeout }));
-  afterEach(() => vi.unstubAllGlobals());
   it("classifies input preparation failure before dispatch as definitive", async () => {
     const { client, transport } = await connectedClient();
     const adapters = gatewayWithClient(client);
@@ -34,6 +34,7 @@ describe("steering through the app-server client", () => {
   });
 
   it.each([
+    { event: "accepted", expected: { kind: "completed" } },
     { event: "exit", expected: { kind: "delivery-unknown" } },
     { event: "rpc-error", expected: { kind: "failed", error: { code: -32000, message: "old context rejected" } } },
   ])("classifies a dispatched steer after $event", async ({ event, expected }) => {
@@ -44,12 +45,28 @@ describe("steering through the app-server client", () => {
       recordThreadSubscription: vi.fn(),
       currentClient: () => currentClient,
     });
-    const outcome = gateway.turn.steerTurn(steerRequest());
-    const sent = transport.sent.at(-1);
-    if (!sent || !("method" in sent && sent.method === "turn/steer")) throw new Error("Missing steer request");
+    const outcome = gateway.turn.steerTurn({
+      ...steerRequest(),
+      input: [
+        { type: "text", text: "follow up" },
+        { type: "additionalContext", key: "codex_panel_web_context", kind: "untrusted", value: "page" },
+      ],
+    });
+    const sent = transport.lastRequest("turn/steer");
     expect(sent.params).toMatchObject({ threadId: "thread", expectedTurnId: "turn", clientUserMessageId: "local-steer" });
 
-    if (event === "exit") {
+    expect(sent.params).toMatchObject({
+      input: [{ type: "text", text: "follow up", text_elements: [] }],
+      additionalContext: {
+        "codex_panel.local-steer.00.codex_panel_web_context.part_01_of_01": {
+          kind: "untrusted",
+          value: "Codex Panel context part 1/1.\nSource: codex_panel_web_context\n\npage",
+        },
+      },
+    });
+    if (event === "accepted") {
+      transport.emitLine({ id: sent.id, result: { turnId: "turn" } });
+    } else if (event === "exit") {
       transport.emitExit();
     } else {
       transport.emitLine({ id: sent.id, error: { code: -32000, message: "old context rejected" } });
@@ -63,9 +80,8 @@ describe("chat app-server gateway", () => {
   it.each(["persistent-start", "temporary-start", "side-fork", "side-injection", "injection-failure"] as const)(
     "releases an unadopted root through the shared owner without interrupting (%s)",
     async (stage) => {
-      const pending = deferred<unknown>();
-      const reached = deferred<void>();
-      const heldMethod = stage.endsWith("start") ? "thread/start" : stage === "side-fork" ? "thread/fork" : "thread/inject_items";
+      const { client: original, transport } = await connectedClient();
+      const replacement = await connectedClient();
       const response = {
         thread: appServerThreadFixture({
           id: "created",
@@ -83,17 +99,6 @@ describe("chat app-server gateway", () => {
           turns: [],
         }),
       };
-      const request = vi.fn((method: string) => {
-        if (method === heldMethod) {
-          reached.resolve();
-          return pending.promise;
-        }
-        if (method === "config/read") return Promise.resolve({ config: {} });
-        if (method === "thread/fork") return Promise.resolve(response);
-        return Promise.resolve({});
-      });
-      const original = { request } as unknown as AppServerClient;
-      const replacement = { request: vi.fn() } as unknown as AppServerClient;
       let presented = true;
       const failure = vi.fn();
       const subscriptions = new ThreadSubscriptions(
@@ -103,7 +108,7 @@ describe("chat app-server gateway", () => {
       );
       const adapters = createChatAppServerGateway({
         vaultPath: "/vault",
-        currentClient: () => (presented ? original : replacement),
+        currentClient: () => (presented ? original : replacement.client),
         recordThreadSubscription: (id, client) => subscriptions.record(id, client),
       });
       const creating = subscriptions.activate(null, () =>
@@ -111,20 +116,40 @@ describe("chat app-server gateway", () => {
           ? adapters.threadStart.startThread({ ephemeral: stage === "temporary-start" })
           : adapters.threadStart.forkSideChat("parent", {}, () => presented),
       );
-      const result = Promise.allSettled([creating]);
-      await reached.promise;
-      // Close/replacement invalidates adoption while keeping shared connection bookkeeping alive.
-      presented = false;
-      if (stage === "injection-failure") pending.reject(new Error("boundary failed"));
-      else pending.resolve(heldMethod === "thread/inject_items" ? {} : response);
-      await expect(result).resolves.toMatchObject([
+      if (stage.startsWith("side") || stage === "injection-failure") {
+        const config = await vi.waitFor(() => transport.lastRequest("config/read"), { interval: 1 });
+        transport.emitLine({ id: config.id, result: { config: {} } });
+      }
+      const creation = await vi.waitFor(() => transport.lastRequest(stage.endsWith("start") ? "thread/start" : "thread/fork"), {
+        interval: 1,
+      });
+      if (stage === "side-injection" || stage === "injection-failure") {
+        transport.emitLine({ id: creation.id, result: response });
+        const injection = await vi.waitFor(() => transport.lastRequest("thread/inject_items"), { interval: 1 });
+        presented = false;
+        if (stage === "injection-failure") {
+          transport.emitLine({ id: injection.id, error: { code: -32000, message: "boundary failed" } });
+        } else {
+          transport.emitLine({ id: injection.id, result: {} });
+        }
+      } else {
+        presented = false;
+        transport.emitLine({ id: creation.id, result: response });
+      }
+
+      const outcome =
         stage === "injection-failure"
-          ? { status: "rejected", reason: new Error("boundary failed") }
-          : { status: "fulfilled", value: { kind: stage === "side-fork" ? "not-started" : "completed" } },
+          ? { status: "rejected", reason: { message: "boundary failed" } }
+          : { status: "fulfilled", value: { kind: stage === "side-fork" ? "not-started" : "completed" } };
+      await expect(Promise.allSettled([creating])).resolves.toMatchObject([outcome]);
+      const release = await vi.waitFor(() => transport.lastRequest("thread/unsubscribe"), { interval: 1 });
+      expect(release.params).toEqual({ threadId: "created" });
+      transport.emitLine({ id: release.id, result: { status: "unsubscribed" } });
+      expect(transport.sent).not.toContainEqual(expect.objectContaining({ method: "turn/interrupt" }));
+      expect(replacement.transport.sent.map((message) => ("method" in message ? message.method : null))).toEqual([
+        "initialize",
+        "initialized",
       ]);
-      await waitForAsyncWork(() => expect(request).toHaveBeenCalledWith("thread/unsubscribe", { threadId: "created" }, expect.anything()));
-      expect(request.mock.calls.some(([method]) => method === "turn/interrupt")).toBe(false);
-      expect(replacement.request).not.toHaveBeenCalled();
       expect(failure).not.toHaveBeenCalled();
     },
   );

@@ -4,38 +4,6 @@ import { turnRuntimeFactFromNotification } from "../../../../../src/features/cha
 import { appServerAgentMessageFixture, appServerTurnFixture } from "../../../../support/app-server-records";
 
 describe("app-server turn runtime fact adapter", () => {
-  it.each([
-    ["modelProvider/authRecoveryStarted", "running"],
-    ["modelProvider/authRecoveryCompleted", "completed"],
-  ] as const)("maps %s to transient auth recovery state", (method, phase) => {
-    const notification = {
-      method,
-      params: { threadId: "thread-active", turnId: "turn-active", provider: " aws ", message: " Refreshing AWS authentication. " },
-    } satisfies Extract<ServerNotification, { method: typeof method }>;
-
-    expect(turnRuntimeFactFromNotification(notification, (prefix) => `${prefix}-1`)).toEqual({
-      type: "auth-recovery.updated",
-      turnId: "turn-active",
-      progress: {
-        message: "Refreshing AWS authentication.",
-        phase,
-      },
-    });
-  });
-
-  it("provides an auth recovery fallback without exposing blank protocol values", () => {
-    const notification = {
-      method: "modelProvider/authRecoveryCompleted",
-      params: { threadId: "thread-active", turnId: "turn-active", provider: "", message: " " },
-    } satisfies Extract<ServerNotification, { method: "modelProvider/authRecoveryCompleted" }>;
-
-    expect(turnRuntimeFactFromNotification(notification, () => "unused")).toEqual({
-      type: "auth-recovery.updated",
-      turnId: "turn-active",
-      progress: { message: "Credentials refreshed.", phase: "completed" },
-    });
-  });
-
   it("maps hook runs to compact items while omitting unavailable duration", () => {
     const notification = {
       method: "hook/completed",

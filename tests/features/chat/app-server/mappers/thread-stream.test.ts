@@ -1,7 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { TurnItem, TurnRecord } from "../../../../../src/app-server/protocol/turn";
 import { agentThreadStreamItem } from "../../../../../src/features/chat/app-server/mappers/thread-stream/agent-items";
-import { collabAgentStateExecutionState } from "../../../../../src/features/chat/app-server/mappers/thread-stream/execution-state";
 import { hookRunThreadStreamItem } from "../../../../../src/features/chat/app-server/mappers/thread-stream/hook-run-items";
 import {
   createAutoReviewResultItem,
@@ -378,6 +377,7 @@ describe("turn item conversion preserves app-server semantics", () => {
   it.each([
     ["sendInput", "failed", "failed"],
     ["wait", "inProgress", "running"],
+    ["sendInput", "interrupted", "failed"],
   ] as const)("falls back to the %s tool-call status without agent states", (tool, status, executionState) => {
     expect(threadStreamItemFromTurnItem(collabAgentToolCall({ tool, status }), "t1")).toMatchObject({
       kind: "agent",
@@ -425,108 +425,41 @@ describe("turn item conversion preserves app-server semantics", () => {
     });
   });
 
-  it("labels parsed read commands separately from generic commands", () => {
-    expect(
-      commandExecutionItem({
-        command: "sed -n '1,20p' src/main.ts",
-        commandActions: [{ type: "read", command: "sed", name: "main.ts", path: "/vault/src/main.ts" }],
-        aggregatedOutput: "file contents",
-        exitCode: 0,
-        durationMs: 10,
-      }),
-    ).toMatchObject({
-      kind: "command",
-      commandTarget: { kind: "read", path: "/vault/src/main.ts", name: "main.ts" },
-      executionState: "completed",
-    });
-  });
-
-  it("summarizes zsh login wrapper commands without changing their command classification", () => {
-    expect(
-      commandExecutionItem({
-        command: "/bin/zsh -lc 'npm run check'",
-        commandActions: [{ type: "unknown", command: "zsh" }],
-        aggregatedOutput: "check output",
-        exitCode: 0,
-        durationMs: 10,
-      }),
-    ).toMatchObject({
-      kind: "command",
-      commandTarget: { kind: "command", commandLine: "npm run check" },
+  it.each([
+    {
+      command: "sed -n '1,20p' src/main.ts",
+      actions: [{ type: "read", command: "sed", name: "main.ts", path: "/vault/src/main.ts" }],
+      target: { kind: "read", path: "/vault/src/main.ts", name: "main.ts" },
+    },
+    {
       command: "/bin/zsh -lc 'npm run check'",
-      cwd: "/vault",
-      executionState: "completed",
-    });
-  });
-
-  it("labels parsed search commands and summarizes their query and path", () => {
-    expect(
-      commandExecutionItem({
-        command: "rg 'command target' src/display",
-        commandActions: [{ type: "search", command: "rg", query: "command target", path: "src/display" }],
-        aggregatedOutput: "search results",
-        exitCode: 0,
-        durationMs: 10,
-      }),
-    ).toMatchObject({
-      kind: "command",
-      commandTarget: { kind: "search", query: "command target", path: "src/display" },
-      command: "rg 'command target' src/display",
-      cwd: "/vault",
-      executionState: "completed",
-    });
-  });
-
-  it("labels parsed file listing commands and summarizes their path", () => {
-    expect(
-      commandExecutionItem({
-        command: "rg --files src/display",
-        commandActions: [{ type: "listFiles", command: "rg", path: "src/display" }],
-        aggregatedOutput: "src/display/thread-items.ts",
-        exitCode: 0,
-        durationMs: 10,
-      }),
-    ).toMatchObject({
-      kind: "command",
-      commandTarget: { kind: "listFiles", path: "src/display" },
-      executionState: "completed",
-    });
-  });
-
-  it("uses the representative command action for both label and summary", () => {
-    expect(
-      commandExecutionItem({
-        command: "cd src && rg target",
-        commandActions: [
-          { type: "unknown", command: "cd" },
-          { type: "search", command: "rg", query: "target", path: "src" },
-        ],
-        aggregatedOutput: "search results",
-        exitCode: 0,
-        durationMs: 10,
-      }),
-    ).toMatchObject({
-      kind: "command",
-      commandTarget: { kind: "search", query: "target", path: "src" },
-      executionState: "completed",
-    });
-  });
-
-  it("summarizes parsed workspace file listings without a path", () => {
-    expect(
-      commandExecutionItem({
-        command: "rg --files",
-        commandActions: [{ type: "listFiles", command: "rg", path: null }],
-        aggregatedOutput: "README.md",
-        exitCode: 0,
-        durationMs: 10,
-      }),
-    ).toMatchObject({
-      kind: "command",
-      commandTarget: { kind: "listFiles" },
-      executionState: "completed",
-    });
-  });
+      actions: [{ type: "unknown", command: "zsh" }],
+      target: { kind: "command", commandLine: "npm run check" },
+    },
+    {
+      command: "cd src && rg target",
+      actions: [
+        { type: "unknown", command: "cd" },
+        { type: "search", command: "rg", query: "target", path: "src" },
+      ],
+      target: { kind: "search", query: "target", path: "src" },
+    },
+    {
+      command: "rg --files src/display",
+      actions: [{ type: "listFiles", command: "rg", path: "src/display" }],
+      target: { kind: "listFiles", path: "src/display" },
+    },
+    { command: "rg --files", actions: [{ type: "listFiles", command: "rg", path: null }], target: { kind: "listFiles" } },
+  ] satisfies { command: string; actions: NonNullable<CommandExecutionOverrides["commandActions"]>; target: object }[])(
+    "summarizes $command while retaining the original command for details",
+    ({ command, actions, target }) => {
+      const item = commandExecutionItem({ command, commandActions: actions });
+      if (item?.kind !== "command") throw new Error("Expected a command activity");
+      expect(item.commandTarget).toEqual(target);
+      expect(item.command).toBe(command);
+      expect(item.cwd).toBe("/vault");
+    },
+  );
 
   it("uses structured command status instead of command or output text", () => {
     expect(
@@ -1009,11 +942,6 @@ describe("execution state uses typed status adapters before rendered text", () =
       executionState: "failed",
       statusLabel: "Stopped",
       resultLabel: "stopped",
-    });
-    expect(collabAgentStateExecutionState("inProgress")).toBe("running");
-    expect(collabAgentStateExecutionState("failed")).toBe("failed");
-    expect(threadStreamItemFromTurnItem(collabAgentToolCall({ status: "interrupted" }), "turn")).toMatchObject({
-      executionState: "failed",
     });
   });
 

@@ -1,11 +1,20 @@
 import { describe, expect, it } from "vitest";
 import type { UserVisibleNoticeNotification } from "../../../../../src/features/chat/app-server/inbound/notification-routing";
-import { userVisibleNoticeItem } from "../../../../../src/features/chat/app-server/inbound/runtime-fact-adapter";
+import { sessionFixture } from "../../support/state";
+import { sessionStreamItems } from "../../support/thread-stream";
+import { handlerForState } from "./handler-fixture";
+
+function receivedItems(notification: UserVisibleNoticeNotification) {
+  const handler = handlerForState(sessionFixture({ activeThread: { id: "routing-thread" }, activeTurn: { turnId: "routing-turn" } }));
+  handler.handleNotification(notification);
+  return sessionStreamItems(handler.currentState());
+}
 
 function visibleText(notification: UserVisibleNoticeNotification): string {
-  const item = userVisibleNoticeItem(notification, "notice-1");
+  const items = receivedItems(notification);
+  expect(items).toHaveLength(1);
+  const item = items[0];
   if (item?.kind !== "system") throw new Error("Expected a system notice");
-  expect(item.id).toBe("notice-1");
   return [
     item.text,
     ...(item.noticeSections ?? []).flatMap((section) => [
@@ -116,17 +125,14 @@ describe("user-visible server notices", () => {
       }),
     ).toBe("Windows sandbox setup failed.\nPermission was denied.");
     expect(
-      userVisibleNoticeItem(
-        {
-          method: "windowsSandbox/setupCompleted",
-          params: {
-            success: true,
-            mode: "unelevated",
-            error: null,
-          },
+      receivedItems({
+        method: "windowsSandbox/setupCompleted",
+        params: {
+          success: true,
+          mode: "unelevated",
+          error: null,
         },
-        "notice-1",
-      ),
-    ).toBeNull();
+      }),
+    ).toEqual([]);
   });
 });

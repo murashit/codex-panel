@@ -1,203 +1,112 @@
-import { describe, expect, it, vi } from "vitest";
-
-import type { AppServerClient, AppServerServerRequestResponder } from "../../../src/app-server/connection/client";
-import type { ConnectionManagerHandlers } from "../../../src/app-server/connection/connection-manager";
+import { setImmediate as nextTask } from "node:timers/promises";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   AppServerContextConnection,
+  type AppServerContextConnectionHandlers,
   type AppServerContextConnectionLeaseHandlers,
 } from "../../../src/app-server/connection/context-connection";
 import type { ServerNotification } from "../../../src/app-server/connection/rpc-messages";
-import type { ServerInitialization } from "../../../src/domain/runtime/metadata";
-import type { InitializeParams } from "../../../src/generated/app-server/InitializeParams";
-import { waitForAsyncWork } from "../../support/async";
+import { installAppServerTransport } from "../../support/app-server-transport";
+import { deferred, waitForAsyncWork } from "../../support/async";
 import { userInputRequestFixture } from "../../support/server-requests";
+import { type FakeTransport, TEST_INITIALIZE_PARAMS } from "./fake-transport";
 
-const INITIALIZE_PARAMS = {
-  clientInfo: { name: "test", title: "Test", version: "0" },
-  capabilities: { experimentalApi: true, requestAttestation: false },
-} satisfies InitializeParams;
+const threadName = { method: "thread/name/updated", params: { threadId: "thread", threadName: "Renamed" } } satisfies ServerNotification;
 
-const INITIALIZATION: ServerInitialization = {
-  codexHome: "/tmp/codex",
-  platformFamily: "unix",
-  platformOs: "macos",
-  userAgent: "test",
-};
+beforeEach(() => vi.stubGlobal("window", { setTimeout, clearTimeout }));
+afterEach(() => {
+  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
+});
 
 describe("AppServerContextConnection", () => {
-  it("fans unconsumed notifications out to connected panel leases", async () => {
-    const manager = managerFixture();
-    const onContextNotification = vi.fn(() => false);
-    const connection = contextConnection(manager, onContextNotification);
-    const first = leaseHandlers();
-    const second = leaseHandlers();
-    await connection.createLease().connect(first);
-    await connection.createLease().connect(second);
-    const notification = {
-      method: "thread/name/updated",
-      params: { threadId: "thread", threadName: "Renamed" },
-    } satisfies Extract<ServerNotification, { method: "thread/name/updated" }>;
-
-    manager.handlers?.onNotification(notification);
-
-    expect(first.onNotification).toHaveBeenCalledWith(notification);
-    expect(second.onNotification).toHaveBeenCalledWith(notification);
-    expect(onContextNotification).toHaveBeenCalledExactlyOnceWith(notification);
+  it("delivers only notifications left unconsumed by the context to all connected panels", async () => {
+    const archived = { method: "thread/archived", params: { threadId: "thread" } } satisfies ServerNotification;
+    const onNotification = vi.fn((notification: ServerNotification) => notification.method === "thread/archived");
+    const server = contextFixture({ onNotification });
+    const { firstHandlers, secondHandlers } = await connectedLeasePair(server.connection);
+    server.transport.emitLine(archived);
+    server.transport.emitLine(threadName);
+    expect(onNotification.mock.calls).toEqual([[archived], [threadName]]);
+    expect(firstHandlers.onNotification.mock.calls).toEqual([[threadName]]);
+    expect(secondHandlers.onNotification.mock.calls).toEqual([[threadName]]);
   });
 
-  it("does not fan context-owned lifecycle notifications out to panel leases", async () => {
-    const manager = managerFixture();
-    const onContextNotification = vi.fn(() => true);
-    const connection = contextConnection(manager, onContextNotification);
-    const panel = leaseHandlers();
-    await connection.createLease().connect(panel);
-    const notification = {
-      method: "thread/archived",
-      params: { threadId: "thread" },
-    } satisfies Extract<ServerNotification, { method: "thread/archived" }>;
-
-    manager.handlers?.onNotification(notification);
-
-    expect(onContextNotification).toHaveBeenCalledWith(notification);
-    expect(panel.onNotification).not.toHaveBeenCalled();
-  });
-
-  it("delivers inbound messages to a lease while its shared connect is settling", async () => {
-    const manager = managerFixture();
-    const connection = contextConnection(manager);
-    const handlers = leaseHandlers({ onServerRequest: vi.fn(() => true) });
-
-    const connecting = connection.createLease().connect(handlers);
-    const notification = {
-      method: "thread/archived",
-      params: { threadId: "descendant" },
-    } satisfies Extract<ServerNotification, { method: "thread/archived" }>;
-    const request = userInputRequestFixture(1, { isBlocking: true });
-    const responder = responderFixture();
-    manager.handlers?.onNotification(notification);
-    manager.handlers?.onServerRequest(request, responder);
-
-    expect(handlers.onNotification).toHaveBeenCalledWith(notification);
-    expect(handlers.onServerRequest).toHaveBeenCalledWith(request, responder);
-    expect(responder.reject).not.toHaveBeenCalled();
+  it("delivers inbound messages during initialization", async () => {
+    const initialize = deferred<void>();
+    const server = contextFixture({}, { initialize: initialize.promise });
+    const onNotification = vi.fn();
+    const connecting = server.connection.createLease().connect(leaseHandlers({ onNotification, onServerRequest: answerRequest("ready") }));
+    server.transport.emitLine(threadName);
+    server.transport.emitLine(userInputRequestFixture(17, { isBlocking: true }));
+    expect(onNotification).toHaveBeenCalledExactlyOnceWith(threadName);
+    expect(server.transport.sent.at(-1)).toEqual({ id: 17, result: { answers: { note: { answers: ["ready"] } } } });
+    initialize.resolve();
     await connecting;
   });
 
-  it("gives each server request to only the first panel that claims its scope", async () => {
-    const manager = managerFixture();
-    const connection = contextConnection(manager);
-    const inactive = leaseHandlers({ onServerRequest: vi.fn(() => false) });
-    const owner = leaseHandlers({ onServerRequest: vi.fn(() => true) });
-    const other = leaseHandlers({ onServerRequest: vi.fn(() => true) });
-    await connection.createLease().connect(inactive);
-    await connection.createLease().connect(owner);
-    await connection.createLease().connect(other);
-    const request = userInputRequestFixture(1, { isBlocking: true });
-    const responder = responderFixture();
-
-    manager.handlers?.onServerRequest(request, responder);
-
-    expect(inactive.onServerRequest).toHaveBeenCalledWith(request, responder);
-    expect(owner.onServerRequest).toHaveBeenCalledWith(request, responder);
-    expect(other.onServerRequest).not.toHaveBeenCalled();
-    expect(responder.reject).not.toHaveBeenCalled();
+  it("returns exactly the first claiming panel's answer and rejects unclaimed requests", async () => {
+    const server = contextFixture();
+    await server.connection.createLease().connect(leaseHandlers());
+    const owner = server.connection.createLease();
+    const other = server.connection.createLease();
+    await owner.connect(leaseHandlers({ onServerRequest: answerRequest("first") }));
+    await other.connect(leaseHandlers({ onServerRequest: answerRequest("second") }));
+    server.transport.emitLine(userInputRequestFixture(17, { isBlocking: true }));
+    expect(server.transport.sent.filter((message) => "id" in message && message.id === 17)).toEqual([
+      { id: 17, result: { answers: { note: { answers: ["first"] } } } },
+    ]);
+    owner.disconnect();
+    other.disconnect();
+    server.transport.emitLine(userInputRequestFixture(18, { isBlocking: true }));
+    expect(server.transport.sent.filter((message) => "id" in message && message.id === 18)).toEqual([
+      { id: 18, error: { code: -32601, message: expect.stringContaining("No Codex Panel view") } },
+    ]);
   });
 
-  it("expires every lease before invoking the first process-exit callback", async () => {
-    const manager = managerFixture();
-    const onContextExit = vi.fn();
-    const connection = contextConnection(
-      manager,
-      vi.fn(() => false),
-      onContextExit,
-    );
-    const first = connection.createLease();
-    const second = connection.createLease();
+  it("expires both panels before exit handlers run and reattaches only panels that reconnect", async () => {
+    const onExit = vi.fn();
+    const server = contextFixture({ onExit });
+    const first = server.connection.createLease();
+    const second = server.connection.createLease();
+    const expired = vi.fn();
     const firstHandlers = leaseHandlers({
-      onExit: vi.fn(() => {
-        expect(onContextExit).toHaveBeenCalledOnce();
-        expect(first.currentClient()).toBeNull();
-        expect(first.isConnected()).toBe(false);
-        expect(second.currentClient()).toBeNull();
-        expect(second.isConnected()).toBe(false);
-      }),
+      onExit: () =>
+        expired(onExit.mock.calls.length, first.currentClient(), second.currentClient(), first.isConnected(), second.isConnected()),
     });
     const secondHandlers = leaseHandlers();
     await first.connect(firstHandlers);
     await second.connect(secondHandlers);
-
-    manager.handlers?.onExit();
-
-    expect(firstHandlers.onExit).toHaveBeenCalledOnce();
+    server.transport.emitExit();
+    expect(expired).toHaveBeenCalledExactlyOnceWith(1, null, null, false, false);
     expect(secondHandlers.onExit).toHaveBeenCalledOnce();
-  });
 
-  it("does not reactivate exited panel leases when a context operation reconnects the process", async () => {
-    const manager = managerFixture();
-    const connection = contextConnection(manager);
-    const { first, second, firstHandlers, secondHandlers } = await connectedLeasePair(connection);
-    manager.exit();
+    await server.connection.withClient(async () => undefined);
+    server.transport.emitLine(threadName);
+    server.transport.emitLine(userInputRequestFixture(17, { isBlocking: true }));
+    expect(server.transport.sent.at(-1)).toMatchObject({ id: 17, error: { code: -32601 } });
+    expect(first.isConnected()).toBe(false);
+    expect(second.isConnected()).toBe(false);
 
-    await connection.withClient(async (client) => client);
-    const responder = responderFixture();
-    manager.handlers?.onNotification(threadNameNotification());
-    manager.handlers?.onServerRequest(userInputRequestFixture(1, { isBlocking: true }), responder);
-
-    expect(first.currentClient()).toBeNull();
-    expect(second.currentClient()).toBeNull();
+    const reconnected = leaseHandlers({ onServerRequest: answerRequest("reconnected") });
+    await first.connect(reconnected);
+    server.transport.emitLine(threadName);
+    server.transport.emitLine(userInputRequestFixture(18, { isBlocking: true }));
+    expect(first.isConnected()).toBe(true);
+    expect(second.isConnected()).toBe(false);
+    expect(reconnected.onNotification.mock.calls).toEqual([[threadName]]);
+    expect(server.transport.sent.at(-1)).toEqual({ id: 18, result: { answers: { note: { answers: ["reconnected"] } } } });
     expect(firstHandlers.onNotification).not.toHaveBeenCalled();
     expect(secondHandlers.onNotification).not.toHaveBeenCalled();
     expect(firstHandlers.onServerRequest).not.toHaveBeenCalled();
     expect(secondHandlers.onServerRequest).not.toHaveBeenCalled();
-    expect(responder.reject).toHaveBeenCalledOnce();
   });
 
-  it("reattaches only the panel lease that explicitly reconnects after process exit", async () => {
-    const manager = managerFixture();
-    const connection = contextConnection(manager);
-    const { first, second, firstHandlers, secondHandlers } = await connectedLeasePair(connection);
-    manager.exit();
-    const reconnectedHandlers = leaseHandlers({ onServerRequest: vi.fn(() => true) });
-
-    await first.connect(reconnectedHandlers);
-    const responder = responderFixture();
-    manager.handlers?.onNotification(threadNameNotification());
-    manager.handlers?.onServerRequest(userInputRequestFixture(1, { isBlocking: true }), responder);
-
-    expect(first.currentClient()).toBe(manager.client);
-    expect(second.currentClient()).toBeNull();
-    expect(reconnectedHandlers.onNotification).toHaveBeenCalledOnce();
-    expect(reconnectedHandlers.onServerRequest).toHaveBeenCalledOnce();
-    expect(firstHandlers.onNotification).not.toHaveBeenCalled();
-    expect(secondHandlers.onNotification).not.toHaveBeenCalled();
-    expect(secondHandlers.onServerRequest).not.toHaveBeenCalled();
-    expect(responder.reject).not.toHaveBeenCalled();
-  });
-
-  it("rejects an unclaimed server request once", async () => {
-    const manager = managerFixture();
-    const connection = contextConnection(manager);
-    await connection.createLease().connect(leaseHandlers({ onServerRequest: vi.fn(() => false) }));
-    const responder = responderFixture();
-
-    manager.handlers?.onServerRequest(userInputRequestFixture(1, { isBlocking: true }), responder);
-
-    expect(responder.reject).toHaveBeenCalledExactlyOnceWith(-32601, expect.stringContaining("No Codex Panel view"));
-  });
-
-  it.each([false, true])("cleans up acknowledged creation attachments without a panel consumer (ephemeral=%s)", async (ephemeral) => {
-    const manager = managerFixture();
-    const request = vi.mocked(manager.client.request).mockResolvedValue({ status: "unsubscribed" } as never);
-    const connection = contextConnection(manager);
-    await connection.withClient(async () => undefined);
-    manager.handlers?.onNotification({
-      method: "thread/started",
-      params: { thread: { id: "unowned", ephemeral } },
-    } as ServerNotification);
-    await waitForAsyncWork(() =>
-      expect(request).toHaveBeenCalledExactlyOnceWith("thread/unsubscribe", { threadId: "unowned" }, expect.anything()),
-    );
-    connection.dispose();
+  it.each([false, true])("releases an unowned creation attachment (ephemeral=%s)", async (ephemeral) => {
+    const server = contextFixture();
+    await server.connection.withClient(async () => undefined);
+    server.transport.emitLine({ method: "thread/started", params: { thread: { id: "unowned", ephemeral } } });
+    await waitForAsyncWork(() => expect(server.transport.lastRequest("thread/unsubscribe").params).toEqual({ threadId: "unowned" }));
   });
 
   const spawn = {
@@ -217,126 +126,97 @@ describe("AppServerContextConnection", () => {
     { method: "item/started", params: { ...spawn, startedAtMs: 1 }, resumes: false },
     { method: "item/completed", params: { ...spawn, completedAtMs: 2 }, resumes: true },
     { method: "item/started", params: { ...spawn, item: { ...spawn.item, kind: "interacted" }, startedAtMs: 3 }, resumes: true },
-  ] as const)("handles child subscription on $method ($params.item.kind)", async (notification) => {
-    const manager = managerFixture();
-    const connection = contextConnection(manager);
-    const panel = connection.createLease();
+  ] as const)("uses live child attachment when available on $method ($params.item.kind)", async ({ method, params, resumes }) => {
+    const server = contextFixture();
+    const panel = server.connection.createLease();
     await panel.connect(leaseHandlers({ onNotification: () => panel.updateThreadSubscriptions([{ threadId: "child", canResume: true }]) }));
-    manager.handlers?.onNotification(notification);
-    expect(vi.mocked(manager.client.request).mock.calls).toEqual(
-      notification.resumes ? [["thread/resume", { threadId: "child", excludeTurns: true }]] : [],
+    server.transport.emitLine({ method, params });
+    // Releasing the last presentation waits for any pending resume.
+    panel.disconnect();
+    await waitForAsyncWork(() => expect(server.transport.lastRequest("thread/unsubscribe").params).toEqual({ threadId: "child" }));
+    const paramsSent = server.transport.sent.flatMap((message) =>
+      "method" in message && message.method === "thread/resume" ? [message.params] : [],
     );
-    connection.dispose();
+    expect(paramsSent).toEqual(resumes ? [{ threadId: "child", excludeTurns: true }] : []);
   });
 
-  it.each([
-    { canResume: true, failCleanup: false },
-    { canResume: false, failCleanup: true },
-  ])(
-    "retains shared presentation until the last panel leaves ($canResume, cleanup failure=$failCleanup)",
-    async ({ canResume, failCleanup }) => {
-      const manager = managerFixture();
-      const failure = vi.fn();
-      const connection = contextConnection(
-        manager,
-        vi.fn(() => false),
-        vi.fn(),
-        failure,
-      );
-      const { first, second, firstHandlers, secondHandlers } = await connectedLeasePair(connection);
-      first.updateThreadSubscriptions([{ threadId: "child", canResume }]);
-      second.updateThreadSubscriptions([{ threadId: "child", canResume }]);
-      second.updateThreadSubscriptions([{ threadId: "child", canResume }]);
-      await waitForAsyncWork(() =>
-        expect(vi.mocked(manager.client.request).mock.calls).toEqual(
-          canResume ? [["thread/resume", { threadId: "child", excludeTurns: true }]] : [],
-        ),
-      );
-      if (failCleanup) vi.mocked(manager.client.request).mockRejectedValueOnce(new Error("unsubscribe failed"));
-
-      first.disconnect();
-      expect(manager.client.request).toHaveBeenCalledTimes(canResume ? 1 : 0);
-      manager.handlers?.onNotification({
-        method: "thread/archived",
-        params: { threadId: "thread" },
-      } satisfies Extract<ServerNotification, { method: "thread/archived" }>);
-
-      expect(firstHandlers.onNotification).not.toHaveBeenCalled();
-      expect(secondHandlers.onNotification).toHaveBeenCalledOnce();
-      expect(manager.disconnect).not.toHaveBeenCalled();
-
-      second.disconnect();
-      await waitForAsyncWork(() => expect(manager.client.request).toHaveBeenCalledTimes(canResume ? 2 : 1));
-      expect(manager.client.request).toHaveBeenLastCalledWith("thread/unsubscribe", { threadId: "child" }, expect.anything());
-      const cleanupError = expect.stringContaining("unsubscribe failed");
-      await waitForAsyncWork(() => expect(failure.mock.calls).toEqual(failCleanup ? [[cleanupError]] : []));
-      connection.dispose();
-      expect(manager.disconnect).toHaveBeenCalledOnce();
-    },
-  );
+  it.each([true, false])("keeps a shared subscription until the last panel leaves (resumable=%s)", async (canResume) => {
+    const onSubscriptionError = vi.fn();
+    const server = contextFixture({ onSubscriptionError }, { failCleanup: !canResume });
+    const { first, second, firstHandlers, secondHandlers } = await connectedLeasePair(server.connection);
+    const interests = [{ threadId: "child", canResume }];
+    first.updateThreadSubscriptions(interests);
+    second.updateThreadSubscriptions(interests);
+    second.updateThreadSubscriptions(interests);
+    first.disconnect();
+    await nextTask();
+    server.transport.emitLine(threadName);
+    expect(firstHandlers.onNotification).not.toHaveBeenCalled();
+    expect(secondHandlers.onNotification.mock.calls).toEqual([[threadName]]);
+    expect(server.transport.sent).not.toContainEqual(expect.objectContaining({ method: "thread/unsubscribe" }));
+    expect(server.transport.running).toBe(true);
+    second.disconnect();
+    await waitForAsyncWork(() => expect(server.transport.lastRequest("thread/unsubscribe").params).toEqual({ threadId: "child" }));
+    expect(server.transport.sent.filter((message) => "method" in message && message.method === "thread/resume")).toHaveLength(
+      canResume ? 1 : 0,
+    );
+    const cleanupError = expect.stringContaining("unsubscribe failed");
+    await waitForAsyncWork(() => expect(onSubscriptionError.mock.calls).toEqual(canResume ? [] : [[cleanupError]]));
+    server.connection.dispose();
+    expect(server.transport.running).toBe(false);
+  });
 });
 
-function contextConnection(
-  manager: ReturnType<typeof managerFixture>,
-  onNotification = vi.fn(() => false),
-  onExit = vi.fn(),
-  onSubscriptionError = vi.fn(),
-): AppServerContextConnection {
-  return new AppServerContextConnection(
-    "codex",
-    "/vault",
-    INITIALIZE_PARAMS,
-    { onNotification, onExit, onSubscriptionError },
-    manager as never,
-  );
-}
-
-function managerFixture() {
-  const client = { request: vi.fn(), disconnect: vi.fn() } as unknown as AppServerClient;
-  let handlers: ConnectionManagerHandlers | null = null;
-  let connected = false;
+function contextFixture(
+  handlers: Partial<AppServerContextConnectionHandlers> = {},
+  options: { initialize?: Promise<void>; failCleanup?: boolean } = {},
+) {
+  let transport: FakeTransport;
+  installAppServerTransport((_options, next) => {
+    transport = next;
+    return async (request) => {
+      switch (request.method) {
+        case "initialize":
+          await options.initialize;
+          return { codexHome: "/tmp/codex", platformFamily: "unix", platformOs: "linux", userAgent: "test" };
+        case "thread/resume":
+          return {};
+        case "thread/unsubscribe":
+          if (options.failCleanup) throw new Error("unsubscribe failed");
+          return { status: "unsubscribed" };
+        default:
+          throw new Error(`Unexpected request: ${request.method}`);
+      }
+    };
+  });
+  const connection = new AppServerContextConnection("codex", "/vault", TEST_INITIALIZE_PARAMS, {
+    onNotification: () => false,
+    onExit: () => undefined,
+    onSubscriptionError: () => undefined,
+    ...handlers,
+  });
   return {
-    client,
-    get handlers(): ConnectionManagerHandlers | null {
-      return handlers;
+    connection,
+    get transport() {
+      return transport;
     },
-    connect: vi.fn(async (nextHandlers: ConnectionManagerHandlers) => {
-      handlers ??= nextHandlers;
-      connected = true;
-      return INITIALIZATION;
-    }),
-    currentClient: vi.fn(() => (connected ? client : null)),
-    exit: () => {
-      connected = false;
-      handlers?.onExit();
-    },
-    disconnect: vi.fn(() => {
-      connected = false;
-    }),
   };
 }
 
-function leaseHandlers(
-  overrides: Partial<AppServerContextConnectionLeaseHandlers> = {},
-): AppServerContextConnectionLeaseHandlers & Record<"onNotification" | "onServerRequest" | "onLog" | "onExit", ReturnType<typeof vi.fn>> {
+function answerRequest(answer: string): AppServerContextConnectionLeaseHandlers["onServerRequest"] {
+  return (_request, responder) => {
+    responder.respond({ answers: { note: { answers: [answer] } } });
+    return true;
+  };
+}
+
+function leaseHandlers(overrides: Partial<AppServerContextConnectionLeaseHandlers> = {}) {
   return {
-    onNotification: vi.fn(),
-    onServerRequest: vi.fn(() => false),
-    onLog: vi.fn(),
-    onExit: vi.fn(),
-    ...overrides,
-  } as never;
-}
-
-function responderFixture(): AppServerServerRequestResponder & {
-  respond: ReturnType<typeof vi.fn<(result: unknown) => void>>;
-  reject: ReturnType<typeof vi.fn<(code: number, message: string) => void>>;
-} {
-  return { respond: vi.fn<(result: unknown) => void>(), reject: vi.fn<(code: number, message: string) => void>() };
-}
-
-function threadNameNotification(): Extract<ServerNotification, { method: "thread/name/updated" }> {
-  return { method: "thread/name/updated", params: { threadId: "thread", threadName: "Renamed" } };
+    onNotification: vi.fn(overrides.onNotification),
+    onServerRequest: vi.fn(overrides.onServerRequest ?? (() => false)),
+    onLog: vi.fn(overrides.onLog),
+    onExit: vi.fn(overrides.onExit),
+  };
 }
 
 async function connectedLeasePair(connection: AppServerContextConnection) {

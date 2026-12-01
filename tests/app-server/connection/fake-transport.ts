@@ -1,6 +1,7 @@
 import { AppServerClient, type AppServerClientHandlers } from "../../../src/app-server/connection/client";
 import type { RpcOutboundMessage } from "../../../src/app-server/connection/rpc-messages";
 import type { AppServerTransport, AppServerTransportHandlers } from "../../../src/app-server/connection/transport";
+import type { ClientRequest } from "../../../src/generated/app-server/ClientRequest";
 import type { InitializeParams } from "../../../src/generated/app-server/InitializeParams";
 import type { InitializeResponse } from "../../../src/generated/app-server/InitializeResponse";
 
@@ -30,6 +31,14 @@ export class FakeTransport implements AppServerTransport {
   send(message: RpcOutboundMessage): void {
     if (this.sendError) throw this.sendError;
     this.sent.push(message);
+  }
+
+  lastRequest(method: ClientRequest["method"]): ClientRequest {
+    const message = this.sent.at(-1);
+    if (!message || !("method" in message && "id" in message && message.method === method)) {
+      throw new Error(`Expected the latest outbound request to be ${method}.`);
+    }
+    return message;
   }
 
   stop(): void {
