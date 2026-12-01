@@ -22,7 +22,7 @@ interface TitleJob {
 }
 const generateTitle = fromPromise<undefined, TitleJob>(async ({ input: { host, threadId, context }, signal }) => {
   const title = await host.titlePort.generateTitle(context, signal);
-  if (title && !signal.aborted) await host.mutations.renameThread(threadId, title, { shouldStart: () => !signal.aborted });
+  if (title && !signal.aborted) await host.mutations.renameThread(threadId, title, signal);
 });
 
 export function createThreadAutoTitleWork(host: ThreadAutoTitleWorkHost): ThreadAutoTitleWork {

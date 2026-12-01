@@ -16,31 +16,55 @@ describe("ThreadMutationCommands", () => {
   it("renames a thread through the shared client", async () => {
     const { mutations, client } = operationsFixture();
 
-    await expect(mutations.renameThread("thread", "  Saved   title  ")).resolves.toBe(true);
+    await mutations.renameThread("thread", "  Saved   title  ");
 
     expect(client.request).toHaveBeenCalledWith("thread/name/set", { threadId: "thread", name: "Saved title" });
   });
 
-  it("evaluates rename admission after queued work reaches the front", async () => {
+  it("skips client acquisition when a queued rename was cancelled", async () => {
     const occupiedRename = deferred<object>();
     const client = clientMock();
     client.request.mockImplementationOnce(async (method: string) => {
       if (method !== "thread/name/set") throw new Error(`Unexpected app-server request: ${method}`);
       return occupiedRename.promise;
     });
-    const { mutations } = operationsFixture({ client });
-    let shouldStart = true;
+    const clientAccess: AppServerClientAccess = { withClient: (operation) => operation(client as unknown as AppServerClient) };
+    const acquire = vi.spyOn(clientAccess, "withClient");
+    const { mutations } = operationsFixture({ clientAccess });
+    const controller = new AbortController();
 
     const occupying = mutations.renameThread("thread", "Current title");
     await vi.waitFor(() => expect(client.request).toHaveBeenCalledOnce());
-    const queued = mutations.renameThread("thread", "Obsolete title", { shouldStart: () => shouldStart });
-    shouldStart = false;
+    const queued = mutations.renameThread("thread", "Obsolete title", controller.signal);
+    controller.abort();
     occupiedRename.resolve({});
 
-    await expect(occupying).resolves.toBe(true);
-    await expect(queued).resolves.toBe(false);
-    await expect(mutations.renameThread("thread", "   ")).resolves.toBe(false);
+    await Promise.all([occupying, queued]);
+    await mutations.renameThread("thread", "   ");
+    expect(acquire).toHaveBeenCalledOnce();
     expect(client.request).toHaveBeenCalledOnce();
+  });
+
+  it("skips a rename cancelled while the shared client is connecting", async () => {
+    const connected = deferred<void>();
+    const acquiring = deferred<void>();
+    const client = clientMock();
+    const { mutations } = operationsFixture({
+      clientAccess: {
+        withClient: async (operation) => {
+          acquiring.resolve();
+          await connected.promise;
+          return operation(client as unknown as AppServerClient);
+        },
+      },
+    });
+    const controller = new AbortController();
+    const save = mutations.renameThread("thread", "Old draft", controller.signal);
+    await acquiring.promise;
+    controller.abort();
+    connected.resolve();
+    await save;
+    expect(client.request).not.toHaveBeenCalled();
   });
 
   it("forwards repeated unpin requests without listing sections", async () => {

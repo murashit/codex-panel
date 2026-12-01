@@ -3,7 +3,7 @@ import { ToolbarIconAction, type ToolbarIconActionProps } from "../../shared/ui/
 import { NavRow } from "../../shared/ui/nav-row.dom";
 import { unmountUiRoot } from "../../shared/ui/preact-root.dom";
 import { renderObsidianUiRoot } from "../../shared/ui/preact-root.obsidian";
-import { ThreadActionControls, threadRenameControls } from "../threads/ui/thread-controls.dom";
+import { ThreadActionControls, type ThreadRenameControlActions, threadRenameControls } from "../threads/ui/thread-controls.dom";
 import type { ThreadsRowModel } from "./state";
 
 export interface ThreadsViewShellModel {
@@ -20,11 +20,7 @@ export interface ThreadsViewShellActions {
   openNewPanel: () => void;
   openThread: (threadId: string) => void;
   startRename: (threadId: string) => void;
-  updateRename: (threadId: string, value: string) => void;
-  saveRename: (threadId: string, value: string) => void;
-  cancelRename: (threadId: string) => void;
-  cancelAutoName: (threadId: string) => void;
-  autoNameThread: (threadId: string) => void;
+  rename: ThreadRenameControlActions;
   setThreadPinned: (threadId: string, isPinned: boolean) => void;
   startArchive: (threadId: string) => void;
   archiveThread: (threadId: string, saveMarkdown: boolean) => void;
@@ -57,28 +53,23 @@ function ThreadsViewShell({ model, actions }: { model: ThreadsViewShellModel; ac
         </div>
       </div>
       <div className="codex-panel-threads__list">
-        {model.rows.length === 0 ? (
-          <ThreadsViewState status={model.status} />
-        ) : (
-          <>
-            {model.rows.map((row, index) => (
-              <Fragment key={row.threadId}>
-                {!row.isPinned && model.rows[index - 1]?.isPinned ? <hr className="codex-panel-threads__group-divider" /> : null}
-                <ThreadRow row={row} actions={actions} />
-              </Fragment>
-            ))}
-            {model.hasMore ? (
-              <button
-                type="button"
-                className="codex-panel-ui__nav-item codex-panel-threads__load-more"
-                disabled={model.fetching ?? model.loading}
-                onClick={actions.loadMore}
-              >
-                {model.loading ? "Loading..." : "Load more threads"}
-              </button>
-            ) : null}
-          </>
-        )}
+        {model.rows.length === 0 && !model.hasMore ? <ThreadsViewState status={model.status} /> : null}
+        {model.rows.map((row, index) => (
+          <Fragment key={row.threadId}>
+            {!row.isPinned && model.rows[index - 1]?.isPinned ? <hr className="codex-panel-threads__group-divider" /> : null}
+            <ThreadRow row={row} actions={actions} />
+          </Fragment>
+        ))}
+        {model.hasMore ? (
+          <button
+            type="button"
+            className="codex-panel-ui__nav-item codex-panel-threads__load-more"
+            disabled={model.fetching ?? model.loading}
+            onClick={actions.loadMore}
+          >
+            {model.loading ? "Loading..." : "Load more threads"}
+          </button>
+        ) : null}
       </div>
     </>
   );
@@ -102,13 +93,7 @@ function ThreadRow({ row, actions }: { row: ThreadsRowModel; actions: ThreadsVie
         state: row.rename,
         classNames: { input: "codex-panel-threads__rename-input", action: "codex-panel-threads__row-button" },
         threadId: row.threadId,
-        actions: {
-          updateDraft: actions.updateRename,
-          save: actions.saveRename,
-          cancel: actions.cancelRename,
-          autoName: actions.autoNameThread,
-          cancelAutoName: actions.cancelAutoName,
-        },
+        actions: actions.rename,
       })
     : null;
   const rowClassName = [

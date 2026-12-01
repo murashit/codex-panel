@@ -60,10 +60,3 @@ export function threadTitleContextFromTurnTranscriptSummary(summary: TurnTranscr
 export function threadTitleContextPromptText(text: string): string {
   return truncate(text.replace(/\s+/g, " ").trim(), THREAD_TITLE_CONTEXT_MAX_CHARS);
 }
-
-type ThreadRenameAutoNameState = { kind: "checking" } | { kind: "unavailable" } | { kind: "ready"; context: ThreadTitleContext };
-
-export type ThreadRenameActiveState =
-  | { kind: "editing"; draft: string; autoName: ThreadRenameAutoNameState }
-  | { kind: "saving"; draft: string; autoName: ThreadRenameAutoNameState }
-  | { kind: "generating"; draft: string; autoName: Extract<ThreadRenameAutoNameState, { kind: "ready" }> };

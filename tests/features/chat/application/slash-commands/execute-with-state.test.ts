@@ -44,7 +44,7 @@ function createHost(overrides: PanelSlashCommandHostOverrides = {}) {
       rollbackThread: vi.fn().mockResolvedValue(undefined),
       compactThread,
       archiveThread: vi.fn().mockResolvedValue(undefined),
-      renameThread: vi.fn().mockResolvedValue(true),
+      renameThread: vi.fn().mockResolvedValue(undefined),
     },
     reconnect: vi.fn().mockResolvedValue(undefined),
     runtimeSettings: slashRuntimeSettingsFixture(),

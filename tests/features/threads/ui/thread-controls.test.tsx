@@ -35,7 +35,7 @@ function threadActionProps(overrides: Partial<ThreadActionControlsProps> = {}): 
 
 function renameProps(): Parameters<typeof threadRenameControls>[0] {
   return {
-    state: { draft: "Title", generating: false, saving: false, autoNameDisabled: false },
+    state: { draft: "Title", kind: "editing", canAutoName: true },
     classNames: { input: "surface-input", action: "surface-action" },
     threadId: "thread",
     actions: {
@@ -206,7 +206,7 @@ describe("shared thread controls", () => {
       expect(rowClick).not.toHaveBeenCalled();
       expect(props.actions.autoName).toHaveBeenCalledExactlyOnceWith("thread");
 
-      render({ generating: true, autoNameDisabled: true });
+      render({ kind: "generating", canAutoName: false });
       expect(input.disabled).toBe(true);
       const cancelAutoName = expectPresent(parent.querySelector<HTMLButtonElement>('[aria-label="Cancel auto-name"]'));
       expect(cancelAutoName.disabled).toBe(false);
@@ -218,7 +218,7 @@ describe("shared thread controls", () => {
       cancelAutoName.click();
       expect(props.actions.cancelAutoName).toHaveBeenCalledExactlyOnceWith("thread");
 
-      render({ generating: false, saving: true });
+      render({ kind: "saving" });
       expect(parent.querySelector<HTMLButtonElement>('[aria-label="Auto-name thread"]')?.disabled).toBe(true);
     } finally {
       unmountUiRoot(parent);

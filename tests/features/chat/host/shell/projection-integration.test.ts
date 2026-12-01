@@ -181,12 +181,14 @@ describe("chat panel projection integration", () => {
         toolbarPanel: "history",
       },
     });
-    const parent = renderToolbar(state, shared, toolbarSurfaceFixture(), toolbarActionsFixture(), new Set(), {
-      kind: "saving",
-      threadId: "thread",
-      draft: "Thread",
-      autoName: { kind: "unavailable" },
-    });
+    const parent = renderToolbar(
+      state,
+      shared,
+      toolbarSurfaceFixture(),
+      toolbarActionsFixture(),
+      new Set(),
+      new Map([["thread", { kind: "saving", draft: "Thread", canAutoName: false }]]),
+    );
 
     const renameButtons = [...parent.querySelectorAll<HTMLButtonElement>('[aria-label="Rename thread"]')];
     expect(renameButtons).toHaveLength(1);
@@ -428,7 +430,7 @@ describe("chat panel projection integration", () => {
     });
 
     const projection = projectChatPanelToolbar(
-      selectChatPanelToolbar(state, shared, { kind: "idle" }),
+      selectChatPanelToolbar(state, shared, new Map()),
       toolbarSurfaceFixture(),
       1_799_991_600_000,
       new Set(),
@@ -436,7 +438,7 @@ describe("chat panel projection integration", () => {
 
     expect(projection.rateLimit?.rows).toEqual([expect.objectContaining({ label: "5h", value: "72%", resetLabel: "reset in 2h 20m" })]);
     const later = projectChatPanelToolbar(
-      selectChatPanelToolbar(state, shared, { kind: "idle" }),
+      selectChatPanelToolbar(state, shared, new Map()),
       toolbarSurfaceFixture(),
       1_799_995_200_000,
       new Set(),
@@ -833,7 +835,7 @@ function renderToolbar(
   dependencies: ChatPanelToolbarDependencies = toolbarSurfaceFixture(),
   actions: ToolbarActions = toolbarActionsFixture(),
   archiveBlockedThreadIds: ReadonlySet<string> = new Set(),
-  rename: Parameters<typeof selectChatPanelToolbar>[2] = { kind: "idle" },
+  rename: Parameters<typeof selectChatPanelToolbar>[2] = new Map(),
 ): HTMLElement {
   const parent = document.createElement("div");
   const model = projectChatPanelToolbar(selectChatPanelToolbar(state, shared, rename), dependencies, 0, archiveBlockedThreadIds);

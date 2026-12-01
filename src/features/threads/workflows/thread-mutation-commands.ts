@@ -27,12 +27,8 @@ interface ArchiveThreadOptions {
   afterArchive?: () => void;
 }
 
-interface RenameThreadOptions {
-  shouldStart?: () => boolean;
-}
-
-export interface ThreadMutationCommands extends Pick<ThreadMutationPort, "setThreadPinned" | "restoreThread" | "deleteThread"> {
-  renameThread: (threadId: string, value: string, options?: RenameThreadOptions) => Promise<boolean>;
+export interface ThreadMutationCommands
+  extends Pick<ThreadMutationPort, "renameThread" | "setThreadPinned" | "restoreThread" | "deleteThread"> {
   archiveThread(threadId: string, options?: ArchiveThreadOptions): Promise<ArchiveThreadResult>;
 }
 
@@ -46,14 +42,9 @@ export function createThreadMutationCommands(
     restoreThread: (threadId) => host.port.restoreThread(threadId),
     deleteThread: (threadId) => host.port.deleteThread(threadId),
     archivingThreadIds,
-    async renameThread(threadId, value, options = {}) {
+    async renameThread(threadId, value, signal) {
       const name = normalizeExplicitThreadName(value);
-      if (!name) return false;
-      return nameMutations.run(threadId, async () => {
-        if (options.shouldStart && !options.shouldStart()) return false;
-        await host.port.renameThread(threadId, name);
-        return true;
-      });
+      if (name) await nameMutations.run(threadId, () => host.port.renameThread(threadId, name, signal));
     },
     async archiveThread(threadId, options = {}) {
       if (archivingThreadIds.has(threadId)) throw new Error("An operation is already in progress.");

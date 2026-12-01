@@ -1,12 +1,7 @@
 import type { Thread } from "../../../domain/threads/model";
-import { type ThreadRenameActiveState, threadDisplayTitle } from "../../../domain/threads/title";
+import { threadDisplayTitle } from "../../../domain/threads/title";
 
-export interface ThreadRowRenameProjection {
-  readonly draft: string;
-  readonly generating: boolean;
-  readonly saving: boolean;
-  readonly autoNameDisabled: boolean;
-}
+import type { ThreadRenameActiveState } from "../ui/thread-rename-editor";
 
 interface ThreadRowCoreArchiveConfirmProjection {
   readonly active: boolean;
@@ -19,7 +14,7 @@ export interface ThreadRowCoreProjection {
   readonly selected: boolean;
   readonly isPinned: boolean;
   readonly archiveDisabled: boolean;
-  readonly rename: ThreadRowRenameProjection | null;
+  readonly rename: ThreadRenameActiveState | null;
   readonly archiveConfirm: ThreadRowCoreArchiveConfirmProjection;
 }
 
@@ -31,21 +26,13 @@ export function threadRowCoreProjection(input: {
   readonly archiveConfirmActive: boolean;
   readonly defaultArchiveSaveMarkdown: boolean;
 }): ThreadRowCoreProjection {
-  const rename = input.renameState;
   return {
     threadId: input.thread.id,
     archiveDisabled: input.archiveBlockedThreadIds.has(input.thread.id),
     title: threadDisplayTitle(input.thread),
     selected: input.selected,
     isPinned: input.thread.isPinned === true,
-    rename: rename
-      ? {
-          draft: rename.draft,
-          generating: rename.kind === "generating",
-          saving: rename.kind === "saving",
-          autoNameDisabled: rename.autoName.kind !== "ready",
-        }
-      : null,
+    rename: input.renameState ?? null,
     archiveConfirm: {
       active: input.archiveConfirmActive,
       defaultSaveMarkdown: input.defaultArchiveSaveMarkdown,

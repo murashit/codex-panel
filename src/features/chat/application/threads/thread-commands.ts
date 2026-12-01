@@ -25,7 +25,7 @@ export interface ThreadCommandsHost {
 }
 
 interface ThreadManagementMutations {
-  renameThread(threadId: string, value: string): Promise<boolean>;
+  renameThread(threadId: string, value: string): Promise<void>;
   setThreadPinned(threadId: string, isPinned: boolean): Promise<void>;
   archiveThread(threadId: string, options?: { saveMarkdown?: boolean; afterArchive?: () => void }): Promise<boolean>;
 }
@@ -37,7 +37,7 @@ export interface ThreadCommands {
   setThreadPinned: (threadId: string, isPinned: boolean) => Promise<void>;
   forkThread: (threadId: string) => Promise<void>;
   forkThreadFromTurn: (threadId: string, turnId: string | null, archiveSource: boolean) => Promise<void>;
-  renameThread: (threadId: string, name: string) => Promise<boolean>;
+  renameThread: (threadId: string, name: string) => Promise<void>;
   rollbackThread: (threadId: string, options?: { adoptPanelTarget?: ComposerSubmissionAdoption["adoptPanelTarget"] }) => Promise<void>;
 }
 

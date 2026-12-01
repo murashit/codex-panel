@@ -22,7 +22,7 @@ describe("conversation header", () => {
             renameDisabled: false,
             archiveDisabled: false,
             archiveConfirm: { active: false, defaultSaveMarkdown: false },
-            rename: { draft: "Draft title", generating: false, saving: false, autoNameDisabled: false },
+            rename: { draft: "Draft title", kind: "editing", canAutoName: true },
           }}
         />,
       );

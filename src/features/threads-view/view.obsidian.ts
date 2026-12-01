@@ -51,4 +51,8 @@ export class CodexThreadsView extends RuntimeItemView<ThreadsViewSession> {
   refresh(): Promise<void> {
     return this.session?.refresh() ?? Promise.resolve();
   }
+
+  applyThreadUnavailable(threadId: string): void {
+    this.session?.applyThreadUnavailable(threadId);
+  }
 }

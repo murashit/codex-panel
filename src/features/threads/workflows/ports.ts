@@ -8,7 +8,7 @@ interface ArchiveSession {
 }
 
 export interface ThreadMutationPort {
-  renameThread(threadId: string, name: string): Promise<void>;
+  renameThread(threadId: string, name: string, signal?: AbortSignal): Promise<void>;
   setThreadPinned(threadId: string, isPinned: boolean): Promise<void>;
   withArchiveSession<T>(threadId: string, operation: (session: ArchiveSession) => Promise<T>): Promise<T>;
   restoreThread(threadId: string): Promise<Thread>;

@@ -3,7 +3,6 @@ import { Notice } from "obsidian";
 import { errorMessage } from "../../domain/text/error-message";
 import { EMPTY_THREAD_ACTIVITY, type ThreadListActivity } from "../../domain/threads/activity";
 import type { Thread } from "../../domain/threads/model";
-import { threadRenameDraftTitle } from "../../domain/threads/title";
 import { DeferredTask } from "../../shared/async/deferred-task";
 import type { ObservedPaginatedResult } from "../../shared/async/observed-result";
 import { OwnerLifetime } from "../../shared/async/owner-lifetime";
@@ -53,13 +52,9 @@ export class ThreadsViewSession {
   constructor(private readonly environment: ThreadsViewSessionEnvironment) {
     this.mutations = this.host.threadMutations;
     this.renameEditor = createThreadRenameEditor({
-      initialDraft: (threadId) => {
-        const thread = this.observation?.read().value?.find((item) => item.id === threadId);
-        return thread ? threadRenameDraftTitle(thread) : null;
-      },
-      renameThread: (threadId, value, shouldStart) => this.mutations.renameThread(threadId, value, { shouldStart }),
-      resolveTitleContext: (threadId) => this.host.threadTitlePort.persistedContext(threadId),
-      generateTitle: (context, signal) => this.host.threadTitlePort.generateTitle(context, signal),
+      threadById: (id) => this.observation?.read().value?.find((thread) => thread.id === id),
+      ...this.host.threadTitlePort,
+      renameThread: this.mutations.renameThread,
       reportError: (error) => {
         this.noticeError(error);
       },
@@ -157,17 +152,7 @@ export class ThreadsViewSession {
         this.archiveConfirmThreadId.value = null;
         this.renameEditor.start(threadId);
       },
-      updateRename: (threadId, value) => {
-        this.renameEditor.updateDraft(threadId, value);
-      },
-      saveRename: (threadId, value) => void this.renameEditor.save(threadId, value),
-      cancelRename: (threadId) => {
-        this.renameEditor.cancel(threadId);
-      },
-      cancelAutoName: (threadId) => {
-        this.renameEditor.cancelAutoName(threadId);
-      },
-      autoNameThread: (threadId) => void this.renameEditor.autoNameDraft(threadId),
+      rename: this.renameEditor,
       setThreadPinned: (threadId, isPinned) => void this.setThreadPinned(threadId, isPinned),
       startArchive: (threadId) => {
         this.startArchive(threadId);
@@ -218,6 +203,11 @@ export class ThreadsViewSession {
     this.archiveConfirmThreadId.value = null;
   }
 
+  applyThreadUnavailable(threadId: string): void {
+    if (this.archiveConfirmThreadId.value === threadId) this.archiveConfirmThreadId.value = null;
+    this.renameEditor.invalidate(threadId);
+  }
+
   private async archiveThread(threadId: string, saveMarkdown: boolean): Promise<void> {
     const viewLifetime = this.lifetime.signal();
     try {
@@ -228,10 +218,7 @@ export class ThreadsViewSession {
       if (result.exportedPath) new Notice(`Saved thread to ${result.exportedPath}.`);
       if (result.kind !== "archived") {
         new Notice(result.kind === "blocked" ? "Finish or interrupt the thread before archiving it." : result.message);
-        return;
       }
-      if (this.archiveConfirmThreadId.value === threadId) this.archiveConfirmThreadId.value = null;
-      this.renameEditor.invalidate(threadId);
     } catch (error) {
       if (!this.lifetime.isCurrent(viewLifetime)) return;
       this.noticeError(error);
