@@ -55,10 +55,11 @@ const test = it.extend<{ profile: { cwd: string; binary: string; holdNextRespons
       }
       const body = (await json(req)) as {
         text?: { format?: { schema?: unknown } };
-        tools?: { name?: string }[];
+        tools?: { type: string; name?: string; tools?: { type: string; name: string }[] }[];
         input?: { type: string; call_id?: string; output?: unknown }[];
       };
-      const tool = body.tools?.find((t) => t.name === "codex_panel");
+      const namespace = body.tools?.find((tool) => tool.type === "namespace" && tool.name === "codex_panel");
+      const backlinkTool = namespace?.tools?.find((tool) => tool.type === "function" && tool.name === "list_backlink_notes");
       const result = body.input?.find((i) => i.type === "function_call_output" && i.call_id === "panel_call");
       const answer = isDeepStrictEqual(body.text?.format?.schema, structuredStringOutput("answer").schema)
         ? '{"answer":"ready"}'
@@ -71,12 +72,12 @@ const test = it.extend<{ profile: { cwd: string; binary: string; holdNextRespons
         {
           type: "response.output_item.done",
           item:
-            tool && responseCount === 1
+            backlinkTool && responseCount === 1
               ? {
                   type: "function_call",
                   call_id: "panel_call",
-                  namespace: "codex_panel",
-                  name: "list_backlink_notes",
+                  namespace: namespace?.name,
+                  name: backlinkTool.name,
                   arguments: JSON.stringify({ notePath: "Target.md" }),
                 }
               : { type: "message", role: "assistant", id: "msg_1", content: [{ type: "output_text", text: answer }] },

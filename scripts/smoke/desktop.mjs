@@ -1,95 +1,85 @@
 import assert from "node:assert/strict";
-import { spawn } from "node:child_process";
-import { cp, mkdir, readFile, writeFile } from "node:fs/promises";
-import { setTimeout as delay } from "node:timers/promises";
+import { setTimeout as sleep } from "node:timers/promises";
 
-const vault = "/tmp/Vault";
-const profile = "/tmp/profile";
-const plugins = `${vault}/.obsidian`;
-await mkdir(process.env.HOME, { recursive: true });
-await mkdir(process.env.XDG_RUNTIME_DIR, { mode: 0o700 });
-await mkdir(profile);
-await mkdir(plugins, { recursive: true });
-await cp("/opt/panel", `${plugins}/plugins/codex-panel`, { recursive: true });
-await writeFile(`${plugins}/community-plugins.json`, JSON.stringify(["codex-panel"]));
-await writeFile(
-  `${profile}/obsidian.json`,
-  JSON.stringify({ vaults: { "123456789abcdeff": { path: vault, ts: Date.now(), open: true } }, updateDisabled: true }),
-);
-const app = spawn(
-  "/opt/obsidian/obsidian",
-  [
-    "--no-sandbox",
-    "--disable-gpu",
-    "--ozone-platform=x11",
-    "--enable-logging=stderr",
-    `--user-data-dir=${profile}`,
-    "--remote-debugging-port=0",
-    "--remote-debugging-address=127.0.0.1",
-  ],
-  { stdio: "inherit" },
-);
-async function until(description, check) {
+export const targets = async () => (await fetch(`${process.env.PANEL_CDP}/json/list`)).json();
+export async function until(check) {
   for (let i = 0; i < 150; i++) {
-    if (app.exitCode !== null || app.signalCode) throw Error(`Obsidian exited: ${app.exitCode ?? app.signalCode}`);
-    const result = await check();
-    if (result) return result;
-    await delay(200);
+    const value = await check();
+    if (value) return value;
+    await sleep(200);
   }
-  throw Error(`Timed out waiting for ${description}`);
+  throw Error(`Timed out: ${check}`);
 }
-let socket;
-try {
-  const port = await until("debug port", async () => {
-    try {
-      return (await readFile(`${profile}/DevToolsActivePort`, "utf8")).split("\n")[0];
-    } catch (error) {
-      if (error.code !== "ENOENT") throw error;
-    }
-  });
-  const page = await until("vault window", async () =>
-    (await (await fetch(`http://127.0.0.1:${port}/json/list`)).json()).find(
-      (t) => t.type === "page" && t.url.startsWith("app://obsidian.md/"),
-    ),
-  );
-  socket = new WebSocket(page.webSocketDebuggerUrl);
+export async function connect(target) {
+  const socket = new WebSocket(target.webSocketDebuggerUrl);
   await new Promise((resolve, reject) => {
     socket.onopen = resolve;
     socket.onerror = reject;
   });
-  let sequence = 0;
+  let seq = 0;
+  const pending = new Map();
+  socket.onmessage = ({ data }) => {
+    const reply = JSON.parse(data);
+    pending.get(reply.id)?.(reply);
+    pending.delete(reply.id);
+  };
   async function call(method, params) {
-    const id = ++sequence;
-    const reply = new Promise((resolve, reject) => {
-      socket.onmessage = (event) => {
-        const message = JSON.parse(event.data);
-        if (message.id === id) {
-          if (message.error) reject(Error(message.error.message));
-          else resolve(message.result);
-        }
-      };
-    });
+    const id = ++seq;
+    const reply = new Promise((resolve) => pending.set(id, resolve));
     socket.send(JSON.stringify({ id, method, params }));
-    return reply;
+    const result = await reply;
+    if (result.error) throw Error(JSON.stringify(result.error));
+    return result.result;
   }
   async function evaluate(expression) {
-    const reply = await call("Runtime.evaluate", { expression, awaitPromise: true, returnByValue: true });
-    if (reply.exceptionDetails) throw Error(reply.exceptionDetails.exception?.description ?? reply.exceptionDetails.text);
-    return reply.result.value;
+    const res = await call("Runtime.evaluate", { expression, awaitPromise: true, returnByValue: true });
+    if (res.exceptionDetails) throw Error(res.exceptionDetails.exception?.description ?? res.exceptionDetails.text);
+    return res.result.value;
   }
+  async function click(point) {
+    const [x, y] = point;
+    await call("Input.dispatchMouseEvent", { type: "mousePressed", x, y, button: "left", clickCount: 1 });
+    await call("Input.dispatchMouseEvent", { type: "mouseReleased", x, y, button: "left", clickCount: 1 });
+  }
+  return { call, evaluate, click, close: () => socket.close() };
+}
+export async function openPanelVault() {
+  const page = await until(async () => (await targets()).find((t) => t.type === "page" && t.url.startsWith("app://obsidian.md/")));
+  const source = await connect(page);
+  await until(() => source.evaluate("window.app?.workspace?.layoutReady"));
+  assert.equal(await source.evaluate("app.vault.adapter.getBasePath()"), process.env.PANEL_VAULT);
+  await until(() =>
+    source.evaluate(`(() => {
+    if (app.commands.commands["codex-panel:open-panel"]) return true;
+    [...document.querySelectorAll("button")].find(el => el.textContent.trim() === "Trust author and enable plugins")?.click();
+    return false;
+  })()`),
+  );
+  return { page, source };
+}
+
+if (import.meta.main) {
+  const { source } = await openPanelVault();
+  const { evaluate } = source;
   try {
-    await until("workspace", () => evaluate("window.app?.workspace?.layoutReady"));
-    assert.equal(await evaluate("app.vault.adapter.getBasePath()"), vault);
-    await until("Codex Panel plugin", () =>
-      evaluate(`(() => {
-      if(app.plugins.plugins["codex-panel"])return true;
-      [...document.querySelectorAll("button")].find(b=>b.textContent.trim()==="Trust author and enable plugins")?.click();
-      return false;
-    })()`),
-    );
     assert.equal(await evaluate("app.commands.executeCommandById('codex-panel:open-panel')"), true);
+    const rightPanel = ".mod-right-split .workspace-leaf-content[data-type='codex-panel-view']";
+    const panelVisible = () => evaluate(`document.querySelector(${JSON.stringify(rightPanel)})?.getBoundingClientRect().width > 0`);
+    await until(panelVisible);
+    await evaluate("app.workspace.getLeavesOfType('codex-panel-view')[0].detach()");
+    await until(() => evaluate(`!document.querySelector(${JSON.stringify(rightPanel)})`));
+    assert.equal(
+      await evaluate(`(() => {
+      const ribbon = [...document.querySelectorAll(".workspace-ribbon .clickable-icon")]
+        .find(el => el.getAttribute("aria-label")?.endsWith("Open panel"));
+      ribbon?.click();
+      return !!ribbon;
+    })()`),
+      true,
+    );
+    await until(panelVisible);
     let clicked = false;
-    await until("connected status", async () => {
+    await until(async () => {
       await evaluate("document.querySelector('[aria-label=\"Show status\"]')?.click()");
       if (await evaluate("[...document.querySelectorAll('.codex-panel__status-panel-item')].some(el=>el.textContent.trim()==='Reconnect')"))
         return true;
@@ -100,12 +90,7 @@ try {
       return false;
     });
     console.log("Codex Panel connected in the test vault.");
-  } catch (error) {
-    const screenshot = await call("Page.captureScreenshot", {});
-    await writeFile("/tmp/obsidian.png", Buffer.from(screenshot.data, "base64"));
-    throw error;
+  } finally {
+    source.close();
   }
-} finally {
-  socket?.close();
-  app.kill();
 }

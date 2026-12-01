@@ -1,5 +1,5 @@
 import { setImmediate as nextTask } from "node:timers/promises";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   AppServerContextConnection,
   type AppServerContextConnectionHandlers,
@@ -13,10 +13,8 @@ import { type FakeTransport, TEST_INITIALIZE_PARAMS } from "./fake-transport";
 
 const threadName = { method: "thread/name/updated", params: { threadId: "thread", threadName: "Renamed" } } satisfies ServerNotification;
 
-beforeEach(() => vi.stubGlobal("window", { setTimeout, clearTimeout }));
 afterEach(() => {
   vi.restoreAllMocks();
-  vi.unstubAllGlobals();
 });
 
 describe("AppServerContextConnection", () => {

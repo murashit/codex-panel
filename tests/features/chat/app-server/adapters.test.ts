@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import type { AppServerClient, ClientResponseByMethod } from "../../../../src/app-server/connection/client";
 import { createChatAppServerGateway } from "../../../../src/features/chat/app-server/session-gateway";
 import { prepareComposerInput } from "../../../../src/features/chat/application/composer/prepared-input";
@@ -10,9 +10,6 @@ import {
   appServerUserMessageFixture as userMessage,
 } from "../../../support/app-server-records";
 import { emptyComposerInputSnapshot } from "../support/composer-input";
-
-beforeEach(() => vi.stubGlobal("window", { clearTimeout, setTimeout }));
-afterEach(() => vi.unstubAllGlobals());
 
 describe("chat app-server adapters", () => {
   it.each([
@@ -346,7 +343,6 @@ describe("chat app-server adapters", () => {
   it("rejects an unanswered file read at its requested deadline", async () => {
     vi.useFakeTimers();
     try {
-      vi.stubGlobal("window", { clearTimeout, setTimeout });
       const { gateway } = await connectedGateway();
       const reading = Promise.allSettled([gateway.readFileBase64("/tmp/rollout.jsonl", { timeoutMs: 20 })]);
       await vi.advanceTimersByTimeAsync(20);

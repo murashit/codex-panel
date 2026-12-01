@@ -27,5 +27,5 @@ export interface PendingRequest {
   method: ClientRequestMethod;
   reject: (reason: Error) => void;
   resolve: (value: unknown) => void;
-  timeout: ReturnType<Window["setTimeout"]>;
+  timeout: ReturnType<typeof setTimeout>;
 }

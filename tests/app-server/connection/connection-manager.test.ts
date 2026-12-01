@@ -1,5 +1,5 @@
 import * as fc from "fast-check";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import { AppServerClient } from "../../../src/app-server/connection/client";
 import {
@@ -13,15 +13,6 @@ import { commandApprovalRequestFixture } from "../../support/server-requests";
 import { FakeTransport, TEST_INITIALIZE_PARAMS } from "./fake-transport";
 
 describe("ConnectionManager", () => {
-  beforeEach(() => {
-    vi.stubGlobal("window", {
-      clearTimeout,
-      setTimeout,
-    });
-  });
-
-  afterEach(() => vi.unstubAllGlobals());
-
   it("shares an in-flight connection attempt", async () => {
     const fixture = managerFixture();
 

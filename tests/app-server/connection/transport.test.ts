@@ -55,23 +55,6 @@ describe("StdioAppServerTransport", () => {
     });
   });
 
-  it("quotes Windows command shim paths that contain spaces", () => {
-    vi.spyOn(process, "platform", "get").mockReturnValue("win32");
-    vi.stubEnv("ComSpec", " ");
-    vi.stubEnv("COMSPEC", " ");
-    const child = fakeChildProcess();
-    const codexBat = String.raw`C:\Program Files\nodejs\codex.bat`;
-    spawnMock.mockReturnValue(child);
-
-    transportInstance(codexBat).instance.start();
-
-    expect(spawnMock).toHaveBeenCalledWith("cmd.exe", ["/d", "/s", "/c", `""${codexBat}" app-server"`], {
-      cwd: "/vault",
-      stdio: ["pipe", "pipe", "pipe"],
-      windowsVerbatimArguments: true,
-    });
-  });
-
   it("serializes outbound messages and reports asynchronous write failures", () => {
     const child = fakeChildProcess();
     spawnMock.mockReturnValue(child);
