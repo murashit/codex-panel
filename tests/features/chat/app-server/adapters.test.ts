@@ -5,13 +5,14 @@ import type { ThreadRecord } from "../../../../src/app-server/protocol/thread";
 import type { TurnRecord } from "../../../../src/app-server/protocol/turn";
 import type { CodexInput } from "../../../../src/domain/input/input";
 import { createChatAppServerGateway } from "../../../../src/features/chat/app-server/session-gateway";
-import { preparedUserInputWithWikiLinkReferencesSkillsAndContext } from "../../../../src/features/chat/application/composer/wikilink-context";
+import { prepareComposerInput } from "../../../../src/features/chat/application/composer/prepared-input";
 import {
   appServerAgentMessageFixture as agentMessage,
   appServerCompletedTurnFixture as turn,
   appServerUserMessageFixture as userMessage,
 } from "../../../support/app-server-records";
 import { deferred } from "../../../support/async";
+import { emptyComposerInputSnapshot } from "../support/composer-input";
 
 const textInput = (text: string): CodexInput => [{ type: "text", text }];
 
@@ -162,15 +163,10 @@ describe("chat app-server adapters", () => {
     const { request, gateway } = gatewayWithResponse({ turn: { id: "turn-1" } });
     const adapter = gateway.turn;
     const text = "Compare [[Alpha]] with the active file.";
-    const prepared = preparedUserInputWithWikiLinkReferencesSkillsAndContext(
+    const prepared = prepareComposerInput(
       text,
+      { ...emptyComposerInputSnapshot(), attachedActiveNote: { name: "Alpha", path: "notes/Alpha.md", linktext: "Alpha" } },
       (target) => (target === "Alpha" ? { name: "Alpha", path: "notes/Alpha.md" } : null),
-      [],
-      {
-        activeNote: { name: "Alpha", path: "notes/Alpha.md", linktext: "Alpha" },
-        selection: null,
-      },
-      { referenceActiveNoteOnSend: true },
     );
 
     await adapter.startTurn({

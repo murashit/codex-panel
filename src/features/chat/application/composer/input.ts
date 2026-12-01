@@ -31,7 +31,6 @@ import {
 import type { FuzzyMatcher } from "./fuzzy-search";
 import type { ComposerInputSnapshot } from "./input-snapshot";
 import type { NoteCandidateProvider } from "./note-context";
-import { composerContextReferences } from "./prepared-input";
 import { composerPrimaryAction } from "./primary-action";
 import { type ComposerSelection, collapsedComposerSelection } from "./selection";
 import { captureSelectionContext, selectionContextMatches } from "./selection-context";
@@ -158,8 +157,9 @@ export class ComposerInput {
     const threadCommandTarget = threadCommandTargetForDraft(this.draft, this.threadCommandTarget);
     return {
       availableSkills: this.options.sharedResources.skillsSnapshot() ?? [],
-      referenceActiveNoteOnSend: this.options.referenceActiveNoteOnSend(),
-      contextReferences: this.options.contextReferenceProvider.contextReferences(),
+      attachedActiveNote: this.options.referenceActiveNoteOnSend()
+        ? this.options.contextReferenceProvider.contextReferences().activeNote
+        : null,
       activeNoteSnapshots: [...this.activeNoteContextSnapshots],
       selectionSnapshots: this.selectionSnapshots(),
       attachments: [...this.attachments],
@@ -181,8 +181,7 @@ export class ComposerInput {
       text,
       {
         availableSkills: [],
-        referenceActiveNoteOnSend: false,
-        contextReferences: { activeNote: null, selection: null },
+        attachedActiveNote: null,
         activeNoteSnapshots: [],
         selectionSnapshots: [],
         attachments: [],
@@ -354,7 +353,7 @@ export class ComposerInput {
           const operation = activePanelOperationForSlashCommandSuggestion(command);
           return !operation || activePanelOperationDecision(state, operation).kind === "allowed";
         },
-        contextReferences: this.contextReferences(),
+        contextReferences: this.options.contextReferenceProvider.contextReferences(),
         dailyNoteReferences: () => this.options.noteCandidateProvider.dailyNoteReferences(),
         permissionProfiles: this.options.sharedResources.permissionProfilesSnapshot() ?? [],
         tagCandidates: () => this.options.noteCandidateProvider.tags(),
@@ -434,10 +433,6 @@ export class ComposerInput {
     return selection ? composerSuggestionSignature(selection.value, selection.start) : null;
   }
 
-  private contextReferences() {
-    return composerContextReferences(this.captureInputSnapshot());
-  }
-
   private rememberActiveNoteContextSnapshot(activeNote: ActiveNoteContextReference): void {
     const marker = activeNoteContextReferenceMarker(activeNote);
     this.activeNoteContextSnapshots = [
@@ -455,7 +450,7 @@ export class ComposerInput {
   }
 
   private pruneSelectionContextSnapshots(text: string): void {
-    const retained = new Set(selectionContextMatches(text, this.selectionSnapshots()).matches.map((match) => match.snapshot.marker));
+    const retained = new Set(selectionContextMatches(text, this.selectionSnapshots()).map((match) => match.snapshot.marker));
     for (const [marker, selection] of this.selectionContexts) {
       if (retained.has(marker)) continue;
       selection.emphasis?.release();

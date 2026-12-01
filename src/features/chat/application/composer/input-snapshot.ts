@@ -1,12 +1,11 @@
 import type { SkillMetadata } from "../../../../domain/runtime/catalog";
 import type { ThreadCommandTarget } from "../slash-commands/arguments";
 import type { ComposerAttachment } from "./attachments";
-import type { ActiveNoteContextReference, ComposerContextReferences, SelectionContextSnapshot } from "./context-references";
+import type { ActiveNoteContextReference, SelectionContextSnapshot } from "./context-references";
 
 export interface ComposerInputSnapshot {
   readonly availableSkills: readonly SkillMetadata[];
-  readonly referenceActiveNoteOnSend: boolean;
-  readonly contextReferences: ComposerContextReferences;
+  readonly attachedActiveNote: ActiveNoteContextReference | null;
   readonly activeNoteSnapshots: readonly ActiveNoteContextReference[];
   readonly selectionSnapshots: readonly SelectionContextSnapshot[];
   readonly attachments: readonly ComposerAttachment[];
