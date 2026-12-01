@@ -15,7 +15,6 @@ import {
   acknowledgeThreadReceipt,
   archiveThread,
   deleteThread,
-  forkThread,
   listPinnedThreads,
   listThreads,
   listThreadTurns,
@@ -30,6 +29,7 @@ import {
 } from "../../src/app-server/services/threads";
 import { interruptTurn, startTurn, steerTurn } from "../../src/app-server/services/turns";
 import { panelDynamicTools } from "../../src/features/chat/app-server/adapters/dynamic-tool-registration";
+import { createChatAppServerGateway } from "../../src/features/chat/app-server/session-gateway";
 import { executePanelDynamicTool } from "../../src/features/chat/application/dynamic-tools";
 
 const test = it.extend<{ profile: { cwd: string; binary: string; holdNextResponse: () => Promise<void>; client: AppServerClient } }>({
@@ -178,40 +178,62 @@ test("discovers profile skills and persists trust independently of hook enableme
   expect((await readHook()).enabled).toBe(false);
 });
 
-test("persists a chat turn through history, fork, and archive operations", async ({ profile: { client, cwd } }) => {
+test("pages chat history and forks the selected conversation prefix before archiving", async ({ profile: { client, cwd } }) => {
   const { thread } = await startThread(client, { cwd, dynamicTools: panelDynamicTools() });
   const id = thread.id;
-  const { turn } = await startTurn(client, {
-    cwd,
-    threadId: id,
-    clientUserMessageId: crypto.randomUUID(),
-    input: [{ type: "text", text: "Status?" }],
-  });
+  async function completeTurn(text: string) {
+    const { turn } = await startTurn(client, {
+      cwd,
+      threadId: id,
+      clientUserMessageId: crypto.randomUUID(),
+      input: [{ type: "text", text }],
+    });
+    await expect
+      .poll(async () => (await listThreadTurns(client, id)).data.find((t) => t.id === turn.id)?.status, { timeout: 10000 })
+      .toBe("completed");
+    return turn.id;
+  }
+  const first = await completeTurn("Status?");
   const messages = [
     { kind: "user", text: "Status?" },
     { kind: "assistant", text: "Found note.md" },
   ];
-  await expect.poll(async () => (await listThreadTurns(client, id)).data[0]?.status, { timeout: 10000 }).toBe("completed");
   expect((await readReferencedThreadTranscriptPage(client, id)).turns).toEqual([{ messages }]);
   expect((await readThreadForArchiveExport(client, id)).transcriptEntries).toMatchObject(messages);
   const receipt = await readThreadReceipt(client, id);
   if (!receipt) throw new Error("Expected a read receipt for the completed turn");
   expect((await acknowledgeThreadReceipt(client, id, receipt.revision)).unread).toBe(false);
   expect((await resumeThread(client, id, cwd)).initialTurnsPage?.data).toContainEqual(
-    expect.objectContaining({ id: turn.id, status: "completed" }),
+    expect.objectContaining({ id: first, status: "completed" }),
   );
-  const fork = await forkThread(client, id, cwd, { position: { kind: "through-turn", turnId: turn.id } });
-  expect(fork.thread.id).not.toBe(id);
-  expect((await readReferencedThreadTranscriptPage(client, fork.thread.id)).turns).toEqual([{ messages }]);
+  const second = await completeTurn("Second question");
+  const gateway = createChatAppServerGateway({ vaultPath: cwd, currentClient: () => client, recordThreadSubscription() {} });
+  const newest = await gateway.threadHistory.readHistoryPage(id, null, 1);
+  expect(newest?.turns.map((t) => t.id)).toEqual([second]);
+  if (!newest?.nextCursor) throw Error("Expected a second history page");
+  const older = await gateway.threadHistory.readHistoryPage(id, newest.nextCursor, 1);
+  expect(older?.turns.map((t) => t.id)).toEqual([first]);
+  expect(older?.nextCursor).toBeNull();
+
+  const conversation = (await readReferencedThreadTranscriptPage(client, id)).turns;
+  expect(conversation.map((t) => t.messages[0]?.text)).toEqual(["Status?", "Second question"]);
+  const latest = await gateway.threadStart.forkThread(id, {});
+  const selected = await gateway.threadStart.forkThread(id, { position: { kind: "through-turn", turnId: first } });
+  if (latest.kind !== "completed" || selected.kind !== "completed") throw Error("Expected both forks to complete");
+  const fork = selected.value.thread;
+  expect(new Set([id, latest.value.thread.id, fork.id]).size).toBe(3);
+  expect(fork.archived).toBe(false);
+  expect((await readReferencedThreadTranscriptPage(client, latest.value.thread.id)).turns).toEqual(conversation);
+  expect((await readReferencedThreadTranscriptPage(client, fork.id)).turns).toEqual([{ messages }]);
   await renameThread(client, id, "Panel smoke");
   await setThreadPinned(client, id, true);
   expect(await listPinnedThreads(client, cwd)).toContainEqual(expect.objectContaining({ id, name: "Panel smoke", isPinned: true }));
   await archiveThread(client, id);
   expect(await listThreads(client, cwd, { archived: true })).toContainEqual(expect.objectContaining({ id, archived: true }));
   expect((await restoreArchivedThread(client, id)).id).toBe(id);
-  await archiveThread(client, fork.thread.id);
-  await deleteThread(client, fork.thread.id);
-  expect((await listThreads(client, cwd, { archived: true })).map((t) => t.id)).not.toContain(fork.thread.id);
+  await archiveThread(client, fork.id);
+  await deleteThread(client, fork.id);
+  expect((await listThreads(client, cwd, { archived: true })).map((t) => t.id)).not.toContain(fork.id);
 });
 
 test("receives a structured answer without adding a chat to the catalog", async ({ profile: { client, cwd, binary } }) => {
