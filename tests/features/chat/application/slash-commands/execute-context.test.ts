@@ -135,7 +135,7 @@ describe("context slash commands", () => {
     await executeContextSlashCommand("goal", "resume", ctx);
     await executeContextSlashCommand("goal", "clear", ctx);
 
-    expect(ctx.goals.setObjective).toHaveBeenCalledWith("Ship this", null, ctx.submission);
+    expect(ctx.goals.setObjective).toHaveBeenCalledWith("Ship this", ctx.submission);
     expect(ctx.goals.setStatus).toHaveBeenCalledWith("thread-1", "paused");
     expect(ctx.goals.setStatus).toHaveBeenCalledWith("thread-1", "active");
     expect(ctx.goals.clear).toHaveBeenCalledWith("thread-1");

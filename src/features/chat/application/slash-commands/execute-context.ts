@@ -83,9 +83,8 @@ async function executeGoalCommand(args: string, context: ContextSlashCommandCont
     else context.addStructuredSystemMessage("Thread goal", goalDetails(goal));
     return;
   }
-  const goal = context.goals.activeGoal();
   if (parsed.kind === "set") {
-    await context.goals.setObjective(parsed.objective, goal?.tokenBudget ?? null, context.submission);
+    await context.goals.setObjective(parsed.objective, context.submission);
     return;
   }
   const threadId = context.activeThreadId;
@@ -93,6 +92,7 @@ async function executeGoalCommand(args: string, context: ContextSlashCommandCont
     context.addSystemMessage("No active thread for goal management.");
     return;
   }
+  const goal = context.goals.activeGoal();
   if (!goal) {
     context.addSystemMessage("No goal set.");
     return;

@@ -254,7 +254,7 @@ describe("ChatPanelShell", () => {
     await renderToolbar(true);
     await act(async () => {
       store.send({ type: "ui.panel-set", panel: "history" });
-      store.send({ type: "ui.goal-editor-started", threadId: null, objective: "A goal", tokenBudget: null });
+      store.send({ type: "ui.goal-editor-started", objective: "A goal" });
       await settleShellEffects();
     });
     const toolbar = container.querySelector(".codex-panel__toolbar");

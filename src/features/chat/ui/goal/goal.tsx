@@ -8,7 +8,7 @@ import { observeElementResize } from "../../../../shared/ui/resize-observer.meas
 import { syncTextareaHeight } from "../../../../shared/ui/textarea-autogrow.measure";
 
 export interface GoalPanelActions {
-  onSave: (objective: string, tokenBudget: number | null) => void;
+  onSave: (objective: string) => void;
   onPause: () => void;
   onResume: () => void;
   onClear: () => void;
@@ -20,7 +20,6 @@ export interface GoalPanelActions {
 
 export interface GoalPanelEditorState {
   objectiveDraft: string;
-  tokenBudgetDraft: number | null;
 }
 
 export interface GoalPanelState {
@@ -44,7 +43,6 @@ export function GoalPanel({ goal, actions, sendShortcut, editor, readOnly, objec
   const goalObjective = goal?.objective ?? "";
   const editing = editor !== null && !readOnly;
   const objective = editor?.objectiveDraft ?? goal?.objective ?? "";
-  const tokenBudget = editor ? editor.tokenBudgetDraft : (goal?.tokenBudget ?? null);
 
   useLayoutEffect(() => {
     if (editing) syncGoalObjectiveHeight(objectiveRef.current);
@@ -89,7 +87,7 @@ export function GoalPanel({ goal, actions, sendShortcut, editor, readOnly, objec
   const saveDisabled = objective.trim().length === 0;
   const saveObjective = () => {
     if (saveDisabled) return;
-    actions.onSave(objective, tokenBudget);
+    actions.onSave(objective);
   };
 
   return (

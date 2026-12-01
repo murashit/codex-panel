@@ -457,7 +457,7 @@ describe("submitComposer", () => {
       ensureRestoredThreadLoaded: host.ensureRestoredThreadLoaded,
       addSystemMessage: host.status.addSystemMessage,
     });
-    goals.startEditing(panel === "existing" ? "thread" : null, "Inline draft", null);
+    goals.startEditing("Inline draft");
     input.setDraft("/goal set Ship this");
     execute.mockImplementation((_command, args, inputSnapshot, submission) =>
       executeContextSlashCommand("goal", args, {
@@ -473,9 +473,7 @@ describe("submitComposer", () => {
       }),
     );
     const pending = submitComposer(host);
-    await vi.waitFor(() =>
-      expect(setThreadGoal).toHaveBeenCalledWith("thread", { objective: "Ship this", status: "active", tokenBudget: null }),
-    );
+    await vi.waitFor(() => expect(setThreadGoal).toHaveBeenCalledWith("thread", { objective: "Ship this" }));
     input.setDraft("Next input");
     if (outcome === "saved") saving.resolve({ kind: "completed", value: undefined });
     else saving.reject(new Error("save failed"));

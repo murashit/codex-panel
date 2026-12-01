@@ -717,8 +717,6 @@ describe("CodexChatView connection lifecycle", () => {
         origin: "user",
         threadId: "thread-new",
         objective: "Ship the feature",
-        status: "active",
-        tokenBudget: null,
       });
     });
     expectRequestTimes(client, "thread/start", 1);

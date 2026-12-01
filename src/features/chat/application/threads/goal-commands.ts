@@ -28,12 +28,12 @@ export interface GoalCommandsHost {
 
 export interface GoalCommands {
   activeGoal: () => ThreadGoal | null;
-  saveObjective: (objective: string, tokenBudget: number | null) => Promise<boolean>;
-  setObjective: (objective: string, tokenBudget: number | null, submission?: ComposerSubmissionAdoption) => Promise<boolean>;
+  saveObjective: (objective: string) => Promise<boolean>;
+  setObjective: (objective: string, submission?: ComposerSubmissionAdoption) => Promise<boolean>;
   setStatus: (threadId: string, status: ThreadGoalStatus) => Promise<boolean>;
   clear: (threadId: string) => Promise<boolean>;
   startEditingCurrent: () => void;
-  startEditing: (threadId: string | null, objective: string, tokenBudget: number | null) => void;
+  startEditing: (objective: string) => void;
   updateObjectiveDraft: (objective: string) => void;
   closeEditor: () => void;
   setObjectiveExpanded: (threadId: string, expanded: boolean) => void;
@@ -42,16 +42,16 @@ export interface GoalCommands {
 export function createGoalCommands(host: GoalCommandsHost): GoalCommands {
   return {
     activeGoal: () => currentGoal(host),
-    saveObjective: async (objective, tokenBudget) => {
+    saveObjective: async (objective) => {
       const editor = host.sessionActor.getSnapshot().context.ui.goalEditor;
-      const saved = await saveObjective(host, objective, tokenBudget);
+      const saved = await saveObjective(host, objective);
       if (saved && editor) {
         host.sessionActor.send({ type: "goal.saved", draft: editor });
       }
       return saved;
     },
-    startEditing: (threadId, objective, tokenBudget) => {
-      host.sessionActor.send({ type: "ui.goal-editor-started", threadId, objective, tokenBudget });
+    startEditing: (objective) => {
+      host.sessionActor.send({ type: "ui.goal-editor-started", objective });
     },
     updateObjectiveDraft: (objective) => {
       host.sessionActor.send({ type: "ui.goal-editor-draft-updated", objective });
@@ -62,7 +62,7 @@ export function createGoalCommands(host: GoalCommandsHost): GoalCommands {
     setObjectiveExpanded: (threadId, expanded) => {
       host.sessionActor.send({ type: "ui.disclosure-set", bucket: "goalObjectiveExpanded", id: threadId, open: expanded });
     },
-    setObjective: (objective, tokenBudget, submission) => saveObjective(host, objective, tokenBudget, submission),
+    setObjective: (objective, submission) => saveObjective(host, objective, submission),
     setStatus: (threadId, status) => setGoal(host, threadId, { status }),
     clear: (threadId) => executeGoalEffect(host, threadId, () => host.effects.clearThreadGoal(threadId)),
     startEditingCurrent: () => {
@@ -71,26 +71,7 @@ export function createGoalCommands(host: GoalCommandsHost): GoalCommands {
   };
 }
 
-async function setNormalizedObjective(
-  host: GoalCommandsHost,
-  threadId: string,
-  objective: string,
-  tokenBudget: number | null,
-): Promise<boolean> {
-  const current = currentGoal(host);
-  return setGoal(host, threadId, {
-    objective,
-    status: current?.status ?? "active",
-    tokenBudget,
-  });
-}
-
-async function saveObjective(
-  host: GoalCommandsHost,
-  objective: string,
-  tokenBudget: number | null,
-  submission?: ComposerSubmissionAdoption,
-): Promise<boolean> {
+async function saveObjective(host: GoalCommandsHost, objective: string, submission?: ComposerSubmissionAdoption): Promise<boolean> {
   const panelTarget = capturePanelTargetLease(host.sessionActor.getSnapshot());
   if (!(await prepareGoalMutation(host)) || !panelTargetLeaseIsCurrent(host.sessionActor.getSnapshot(), panelTarget)) return false;
   if (submission && !submission.isCurrent()) return false;
@@ -100,8 +81,8 @@ async function saveObjective(
     return false;
   }
   const threadId = activeThreadId(host.sessionActor.getSnapshot());
-  if (!threadId) return startThreadAndSaveObjective(host, normalized, tokenBudget, submission);
-  return setNormalizedObjective(host, threadId, normalized, tokenBudget);
+  if (!threadId) return startThreadAndSaveObjective(host, normalized, submission);
+  return setGoal(host, threadId, { objective: normalized });
 }
 
 function setGoal(host: GoalCommandsHost, threadId: string, params: ThreadGoalUpdate): Promise<boolean> {
@@ -130,9 +111,7 @@ async function startEditingCurrent(host: GoalCommandsHost): Promise<void> {
   const goal = currentGoal(host);
   host.sessionActor.send({
     type: "ui.goal-editor-started",
-    threadId: goal?.threadId ?? null,
     objective: goal?.objective ?? "",
-    tokenBudget: goal?.tokenBudget ?? null,
   });
 }
 
@@ -155,7 +134,6 @@ function reportGoalMutationDecision(host: GoalCommandsHost, decision: ActivePane
 async function startThreadAndSaveObjective(
   host: GoalCommandsHost,
   objective: string,
-  tokenBudget: number | null,
   submission?: ComposerSubmissionAdoption,
 ): Promise<boolean> {
   const panelTarget = capturePanelTargetLease(host.sessionActor.getSnapshot());
@@ -165,7 +143,7 @@ async function startThreadAndSaveObjective(
     if (submission && !submission.isCurrent()) return false;
     const outcome = await host.startThread(objective);
     if (outcome.kind !== "created-activated" || !panelTargetLeaseIsCurrent(host.sessionActor.getSnapshot(), outcome.target)) return false;
-    return await setNormalizedObjective(host, outcome.target.threadId, objective, tokenBudget);
+    return await setGoal(host, outcome.target.threadId, { objective });
   } catch (error) {
     if (panelTargetLeaseIsCurrent(host.sessionActor.getSnapshot(), panelTarget)) host.addSystemMessage(errorMessage(error));
     return false;
