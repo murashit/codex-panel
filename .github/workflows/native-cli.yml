@@ -5,13 +5,16 @@ on:
     paths:
       - .gitmodules
       - upstream/codex
-      - src/app-server/services/catalog.ts
-      - src/app-server/protocol/catalog.ts
-      - src/app-server/connection/**
-      - src/app-server/compatibility.json
-      - scripts/app-server/compatibility.mjs
-      - tests/app-server/connection/transport.test.ts
-      - scripts/smoke/cli.*
+      - src/app-server/**
+      - src/domain/**
+      - src/features/chat/app-server/**
+      - src/features/chat/application/dynamic-tools.ts
+      - src/generated/app-server/**
+      - scripts/app-server/**
+      - scripts/smoke/*.smoke.ts
+      - scripts/smoke/cli.config.mts
+      - tests/app-server/**
+      - package.json
       - scripts/smoke/install-cli.sh
       - .github/workflows/native-cli.yml
       - .node-version
@@ -36,4 +39,7 @@ jobs:
           cache: npm
       - run: npm ci
       - run: bash scripts/smoke/install-cli.sh
-      - run: npm run test:cli
+      - if: runner.os == 'Linux'
+        run: npm run test:cli
+      - if: runner.os != 'Linux'
+        run: npm run test:cli -- scripts/smoke/cli.smoke.ts

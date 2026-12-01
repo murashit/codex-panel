@@ -1,13 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import type { ClientResponseByMethod } from "../../../src/app-server/connection/client";
 import { hookItemsFromCatalogHooks } from "../../../src/app-server/protocol/catalog";
-import {
-  listHookCatalog,
-  listModelMetadata,
-  listSkillCatalog,
-  setHookItemEnabled,
-  trustHookItem,
-} from "../../../src/app-server/services/catalog";
+import { listHookCatalog, listModelMetadata, listSkillCatalog, setHookItemEnabled } from "../../../src/app-server/services/catalog";
 import type { AppServerRequestClient } from "../../../src/app-server/services/request-client";
 import type { HookMetadata } from "../../../src/generated/app-server/v2/HookMetadata";
 import type { Model } from "../../../src/generated/app-server/v2/Model";
@@ -119,58 +113,6 @@ describe("app-server catalog adapters", () => {
     });
     expect(request).toHaveBeenCalledWith("hooks/list", { cwds: ["/vault"] });
     await expect(listHookCatalog({ request }, "/missing")).resolves.toEqual({ hooks: [], warnings: [], errors: [] });
-  });
-
-  it("writes trusted hook state through config batch updates", async () => {
-    const client = {
-      request: vi.fn().mockResolvedValue({}),
-    } as unknown as AppServerRequestClient;
-    const hook = hookItemsFromCatalogHooks([
-      hookFixture({ key: "hook-trust", currentHash: "newhash", enabled: false, trustStatus: "modified" }),
-    ])[0];
-    if (!hook) throw new Error("Expected mapped hook");
-
-    await trustHookItem(client, hook);
-
-    expect(client.request).toHaveBeenCalledWith("config/batchWrite", {
-      edits: [
-        {
-          keyPath: "hooks.state",
-          value: {
-            "hook-trust": {
-              trusted_hash: "newhash",
-            },
-          },
-          mergeStrategy: "upsert",
-        },
-      ],
-      reloadUserConfig: true,
-    });
-  });
-
-  it("updates hook enablement without rewriting independently managed trust state", async () => {
-    const client = {
-      request: vi.fn().mockResolvedValue({}),
-    } as unknown as AppServerRequestClient;
-    const hook = hookItemsFromCatalogHooks([hookFixture({ key: "hook-enabled", currentHash: "trustedhash", trustStatus: "trusted" })])[0];
-    if (!hook) throw new Error("Expected mapped hook");
-
-    await setHookItemEnabled(client, hook, false);
-
-    expect(client.request).toHaveBeenCalledWith("config/batchWrite", {
-      edits: [
-        {
-          keyPath: "hooks.state",
-          value: {
-            "hook-enabled": {
-              enabled: false,
-            },
-          },
-          mergeStrategy: "upsert",
-        },
-      ],
-      reloadUserConfig: true,
-    });
   });
 
   it("rejects enablement changes for untrusted hook revisions", async () => {

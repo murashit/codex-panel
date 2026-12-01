@@ -34,7 +34,7 @@ As a rule, omit dedicated permanent tests for development scripts and source pol
 
 Run `npm test -- <test-file>` for a single pass. Both Vitest projects work offline with installed dependencies. Use the `.obsidian.test.ts` or `.obsidian.test.tsx` suffix for suites that load the simulated Obsidian runtime. Other suites resolve their regular dependencies.
 
-To exercise the production transport locally, set `PANEL_CODEX_BINARY` to the absolute path of the native executable for the version in `src/app-server/compatibility.json` and run `npm run test:cli`. The smoke test uses a temporary profile. On Windows it also exercises command scripts in a path containing spaces. The Native CLI workflow runs this check on Linux, macOS and Windows for changes affecting startup, skill discovery, or the upstream baseline. It verifies that Panel can discover an enabled skill from the temporary profile.
+Set `PANEL_CODEX_BINARY` to the absolute path of the native executable for the version in `src/app-server/compatibility.json` and run `npm run test:cli`. The suite uses temporary profiles. A loopback Responses provider supplies deterministic model output for dynamic tool calls, chat history, forks, archive operations, interruption, and ephemeral structured turns. Catalog tests exercise skill discovery and persisted hook settings. The Native CLI workflow runs these contracts on Linux for PRs affecting the integration, its dependencies, or its test harness, and on manual dispatch. Linux, macOS, and Windows also exercise process startup and shutdown, including Windows command scripts in a path containing spaces.
 
 ## Review and simplify a change
 
