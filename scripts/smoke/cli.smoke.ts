@@ -7,10 +7,9 @@ import { expect, it } from "vitest";
 import compatibility from "../../src/app-server/compatibility.json";
 import { AppServerClient } from "../../src/app-server/connection/client";
 import { codexPanelAppServerInitializeParams } from "../../src/app-server/connection/client-profile";
-import { listSkillCatalog } from "../../src/app-server/services/catalog";
 
 const windows = process.platform === "win32";
-it.each(windows ? ["exe", "cmd", "bat"] : ["native"])("discovers profile skills and stops the %s launch", async (kind) => {
+it.each(windows ? ["exe", "cmd", "bat"] : ["native"])("starts and stops the %s launch", async (kind) => {
   const source = process.env["PANEL_CODEX_BINARY"];
   if (!source) throw new Error("Set PANEL_CODEX_BINARY to the supported native Codex executable.");
   const directory = realpathSync.native(await mkdtemp(join(tmpdir(), "Panel smoke ")));
@@ -20,9 +19,7 @@ it.each(windows ? ["exe", "cmd", "bat"] : ["native"])("discovers profile skills 
   let client: AppServerClient | undefined;
   try {
     process.env["CODEX_HOME"] = join(directory, "profile");
-    const skill = join(process.env["CODEX_HOME"], "skills", "panel-smoke");
-    await mkdir(skill, { recursive: true });
-    await writeFile(join(skill, "SKILL.md"), "---\nname: panel-smoke\ndescription: Test profile skill\n---\nSample instructions.\n");
+    await mkdir(process.env["CODEX_HOME"]);
     await copyFile(resolve(source), binary);
     expect(execFileSync(binary, ["--version"], { encoding: "utf8" }).trim()).toBe(
       `codex-cli ${compatibility.codexAppServer.testedCliVersion}`,
@@ -36,11 +33,6 @@ it.each(windows ? ["exe", "cmd", "bat"] : ["native"])("discovers profile skills 
       requestTimeoutMs: 8000,
     });
     await client.connect();
-    expect((await client.request("thread/list", { limit: 1 })).data).toEqual([]);
-    const catalog = await listSkillCatalog(client, directory);
-    expect(catalog.skills).toContainEqual(
-      expect.objectContaining({ name: "panel-smoke", description: "Test profile skill", enabled: true }),
-    );
     expect(findServers(binary)).toHaveLength(1);
     client.disconnect();
     await expect.poll(() => findServers(binary), { timeout: 8000 }).toEqual([]);

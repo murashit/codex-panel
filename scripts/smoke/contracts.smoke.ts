@@ -1,0 +1,249 @@
+import { once } from "node:events";
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { createServer } from "node:http";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { json } from "node:stream/consumers";
+import { isDeepStrictEqual } from "node:util";
+import { expect, it } from "vitest";
+import { AppServerClient } from "../../src/app-server/connection/client";
+import { codexPanelAppServerInitializeParams } from "../../src/app-server/connection/client-profile";
+import { listHookCatalog, listSkillCatalog, setHookItemEnabled, trustHookItem } from "../../src/app-server/services/catalog";
+import { runEphemeralStructuredTurn, structuredStringOutput } from "../../src/app-server/services/ephemeral-structured-turn";
+import { readEffectiveConfig } from "../../src/app-server/services/runtime-metadata";
+import {
+  acknowledgeThreadReceipt,
+  archiveThread,
+  deleteThread,
+  forkThread,
+  listPinnedThreads,
+  listThreads,
+  listThreadTurns,
+  readReferencedThreadTranscriptPage,
+  readThreadForArchiveExport,
+  readThreadReceipt,
+  renameThread,
+  restoreArchivedThread,
+  resumeThread,
+  setThreadPinned,
+  startThread,
+} from "../../src/app-server/services/threads";
+import { interruptTurn, startTurn, steerTurn } from "../../src/app-server/services/turns";
+import { panelDynamicTools } from "../../src/features/chat/app-server/adapters/dynamic-tool-registration";
+import { executePanelDynamicTool } from "../../src/features/chat/application/dynamic-tools";
+
+const test = it.extend<{ profile: { cwd: string; binary: string; holdNextResponse: () => Promise<void>; client: AppServerClient } }>({
+  profile: async ({ task }, use) => {
+    const binary = process.env["PANEL_CODEX_BINARY"];
+    if (!binary) throw new Error(`Set PANEL_CODEX_BINARY to run "${task.name}" with the supported native Codex executable.`);
+    const cwd = await mkdtemp(join(tmpdir(), "panel-contract-"));
+    const home = join(cwd, "profile");
+    const previous = process.env["CODEX_HOME"];
+    let responseCount = 0;
+    let responseStarted: (() => void) | undefined;
+    const model = createServer(async (req, res) => {
+      if (req.method !== "POST" || req.url !== "/v1/responses") {
+        res.writeHead(404).end();
+        return;
+      }
+      // Keep a turn in flight until the client interrupts it.
+      if (responseStarted) {
+        res.writeHead(200, { "Content-Type": "text/event-stream" });
+        res.write('data: {"type":"response.created","response":{"id":"pending"}}\n\n');
+        responseStarted();
+        return;
+      }
+      const body = (await json(req)) as {
+        text?: { format?: { schema?: unknown } };
+        tools?: { name?: string }[];
+        input?: { type: string; call_id?: string; output?: unknown }[];
+      };
+      const tool = body.tools?.find((t) => t.name === "codex_panel");
+      const result = body.input?.find((i) => i.type === "function_call_output" && i.call_id === "panel_call");
+      const answer = isDeepStrictEqual(body.text?.format?.schema, structuredStringOutput("answer").schema)
+        ? '{"answer":"ready"}'
+        : JSON.stringify(result?.output ?? "").includes("Found note.md")
+          ? "Found note.md"
+          : "Ready.";
+      const responseId = `resp_${++responseCount}`;
+      const events = [
+        { type: "response.created", response: { id: responseId } },
+        {
+          type: "response.output_item.done",
+          item:
+            tool && responseCount === 1
+              ? {
+                  type: "function_call",
+                  call_id: "panel_call",
+                  namespace: "codex_panel",
+                  name: "list_backlink_notes",
+                  arguments: JSON.stringify({ notePath: "Target.md" }),
+                }
+              : { type: "message", role: "assistant", id: "msg_1", content: [{ type: "output_text", text: answer }] },
+        },
+        { type: "response.completed", response: { id: responseId } },
+      ];
+      res.writeHead(200, { "Content-Type": "text/event-stream" }).end(events.map((event) => `data: ${JSON.stringify(event)}\n\n`).join(""));
+    });
+    const client = new AppServerClient({
+      codexPath: binary,
+      cwd,
+      initializeParams: codexPanelAppServerInitializeParams(),
+      handlers: {
+        onNotification() {},
+        onExit() {},
+        onLog() {},
+        onServerRequest(request, responder) {
+          if (request.method !== "item/tool/call") return responder.reject(-32601, "Unexpected server request");
+          responder.respond(
+            executePanelDynamicTool(request.params, {
+              listNotes: (direction, args) =>
+                direction === "backlink" && isDeepStrictEqual(args, { notePath: "Target.md" }) ? ["Found note.md"] : [],
+              resolveWikilinks: () => [],
+            }),
+          );
+        },
+      },
+      requestTimeoutMs: 10000,
+    });
+    try {
+      model.listen(0, "127.0.0.1");
+      await once(model, "listening");
+      const address = model.address();
+      if (!address || typeof address === "string") throw new Error("Expected a loopback TCP address");
+      process.env["CODEX_HOME"] = home;
+      const skill = join(home, "skills", "panel-smoke");
+      await mkdir(skill, { recursive: true });
+      await writeFile(join(skill, "SKILL.md"), "---\nname: panel-smoke\ndescription: Test profile skill\n---\nSample instructions.\n");
+      await writeFile(
+        join(home, "config.toml"),
+        `model = "gpt-5.5"
+model_provider = "fixture"
+[model_providers.fixture]
+name = "Fixture"
+base_url = "http://127.0.0.1:${address.port}/v1"
+wire_api = "responses"
+requires_openai_auth = false
+request_max_retries = 0
+stream_max_retries = 0
+[[hooks.PreToolUse]]
+matcher = "Bash"
+[[hooks.PreToolUse.hooks]]
+type = "command"
+command = "echo panel-smoke"
+`,
+      );
+      await client.connect();
+      await use({
+        cwd,
+        binary,
+        client,
+        holdNextResponse: () =>
+          new Promise<void>((resolve) => {
+            responseStarted = resolve;
+          }),
+      });
+    } finally {
+      client.disconnect();
+      if (previous === undefined) delete process.env["CODEX_HOME"];
+      else process.env["CODEX_HOME"] = previous;
+      model.closeAllConnections();
+      await new Promise<void>((resolve) => model.close(() => resolve()));
+      await rm(cwd, { recursive: true, force: true, maxRetries: 5 });
+    }
+  },
+});
+
+test("discovers profile skills and persists trust independently of hook enablement", async ({ profile: { client, cwd } }) => {
+  expect((await readEffectiveConfig(client, cwd)).config.model_provider).toBe("fixture");
+  expect((await listSkillCatalog(client, cwd)).skills).toContainEqual(
+    expect.objectContaining({ name: "panel-smoke", description: "Test profile skill", enabled: true }),
+  );
+  const readHook = async () => {
+    const hook = (await listHookCatalog(client, cwd)).hooks.find((h) => h.handlerSummary === "echo panel-smoke");
+    if (!hook) throw new Error("Expected the profile hook");
+    return hook;
+  };
+  const initial = await readHook();
+  expect(initial.enabled).toBe(true);
+  expect(initial.trustStatus).not.toBe("trusted");
+  await trustHookItem(client, initial);
+  const trusted = await readHook();
+  expect(trusted.trustStatus).toBe("trusted");
+  await setHookItemEnabled(client, trusted, false);
+  const disabled = await readHook();
+  expect(disabled).toMatchObject({ enabled: false, trustStatus: "trusted", currentHash: trusted.currentHash });
+  await trustHookItem(client, disabled);
+  expect((await readHook()).enabled).toBe(false);
+});
+
+test("persists a chat turn through history, fork, and archive operations", async ({ profile: { client, cwd } }) => {
+  const { thread } = await startThread(client, { cwd, dynamicTools: panelDynamicTools() });
+  const id = thread.id;
+  const { turn } = await startTurn(client, {
+    cwd,
+    threadId: id,
+    clientUserMessageId: crypto.randomUUID(),
+    input: [{ type: "text", text: "Status?" }],
+  });
+  const messages = [
+    { kind: "user", text: "Status?" },
+    { kind: "assistant", text: "Found note.md" },
+  ];
+  await expect.poll(async () => (await listThreadTurns(client, id)).data[0]?.status, { timeout: 10000 }).toBe("completed");
+  expect((await readReferencedThreadTranscriptPage(client, id)).turns).toEqual([{ messages }]);
+  expect((await readThreadForArchiveExport(client, id)).transcriptEntries).toMatchObject(messages);
+  const receipt = await readThreadReceipt(client, id);
+  if (!receipt) throw new Error("Expected a read receipt for the completed turn");
+  expect((await acknowledgeThreadReceipt(client, id, receipt.revision)).unread).toBe(false);
+  expect((await resumeThread(client, id, cwd)).initialTurnsPage?.data).toContainEqual(
+    expect.objectContaining({ id: turn.id, status: "completed" }),
+  );
+  const fork = await forkThread(client, id, cwd, { position: { kind: "through-turn", turnId: turn.id } });
+  expect(fork.thread.id).not.toBe(id);
+  expect((await readReferencedThreadTranscriptPage(client, fork.thread.id)).turns).toEqual([{ messages }]);
+  await renameThread(client, id, "Panel smoke");
+  await setThreadPinned(client, id, true);
+  expect(await listPinnedThreads(client, cwd)).toContainEqual(expect.objectContaining({ id, name: "Panel smoke", isPinned: true }));
+  await archiveThread(client, id);
+  expect(await listThreads(client, cwd, { archived: true })).toContainEqual(expect.objectContaining({ id, archived: true }));
+  expect((await restoreArchivedThread(client, id)).id).toBe(id);
+  await archiveThread(client, fork.thread.id);
+  await deleteThread(client, fork.thread.id);
+  expect((await listThreads(client, cwd, { archived: true })).map((t) => t.id)).not.toContain(fork.thread.id);
+});
+
+test("receives a structured answer without adding a chat to the catalog", async ({ profile: { client, cwd, binary } }) => {
+  const answer = await runEphemeralStructuredTurn({
+    codexPath: binary,
+    cwd,
+    serviceName: "panel-smoke",
+    developerInstructions: "Return the requested JSON.",
+    prompt: "Status?",
+    outputSchema: structuredStringOutput("answer").schema,
+    runtimeSettings: { model: null, effort: null },
+    timeoutMs: 15000,
+    serverRequestRejectionMessage: "Unexpected server request",
+    exitedMessage: "Server exited",
+    timedOutMessage: "Turn timed out",
+  });
+  expect(answer).toBe('{"answer":"ready"}');
+  expect(await listThreads(client, cwd)).toEqual([]);
+});
+
+test("steers and interrupts an active turn", async ({ profile: { client, cwd, holdNextResponse } }) => {
+  const pending = holdNextResponse();
+  const { thread } = await startThread(client, { cwd });
+  const { turn } = await startTurn(client, {
+    cwd,
+    threadId: thread.id,
+    clientUserMessageId: crypto.randomUUID(),
+    input: [{ type: "text", text: "Wait for more instructions" }],
+  });
+  await pending;
+  const steering = steerTurn(client, thread.id, turn.id, [{ type: "text", text: "Stop here" }], crypto.randomUUID());
+  if (steering.kind === "not-dispatched") throw steering.error;
+  await expect(steering.completion).resolves.toMatchObject({ turnId: turn.id });
+  await interruptTurn(client, thread.id, turn.id);
+  await expect.poll(async () => (await listThreadTurns(client, thread.id)).data[0]?.status).toBe("interrupted");
+});
