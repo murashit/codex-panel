@@ -182,6 +182,8 @@ describe("thread start commands", () => {
         activationFixture(threadFixture("started"), {
           model: "gpt-5",
           serviceTier: "fast",
+          reasoningEffort: "medium",
+          approvalsReviewer: "user",
         }),
       ),
     );
@@ -197,7 +199,14 @@ describe("thread start commands", () => {
       permissions: ":workspace",
       serviceTier: undefined,
     });
-    expect(sessionActor.getSnapshot().context.runtime.active.model).toBe("gpt-5");
+    expect(activeThreadId(sessionActor.getSnapshot())).toBe("started");
+    expect(sessionActor.getSnapshot().context.runtime.active).toMatchObject({
+      model: "gpt-5",
+      reasoningEffort: "medium",
+      serviceTier: "fast",
+      approvalsReviewer: "user",
+      collaborationMode: null,
+    });
     expect(sessionActor.getSnapshot().context.runtime.pending).toEqual(reservedRuntimeSettings);
   });
 

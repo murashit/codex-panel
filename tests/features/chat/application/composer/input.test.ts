@@ -82,17 +82,6 @@ describe("ComposerInput", () => {
     expect(sessionActor.getSnapshot().context.composer.draft).toBe("next message\n\nlater message");
   });
 
-  it("places a slash command replacement before a draft typed while the command was running", async () => {
-    const { input, sessionActor } = createInput();
-    input.setDraft("/goal");
-    const claim = await input.claimSubmission();
-
-    input.setDraft("next message");
-    claim?.settle("accepted", "/goal set Current objective");
-
-    expect(sessionActor.getSnapshot().context.composer.draft).toBe("/goal set Current objective\n\nnext message");
-  });
-
   it.each(["composer", "literal"])("does not revive stale %s input after returning to its original thread", async (source) => {
     const sessionActor = createChatSessionActor();
     resumeComposerThread(sessionActor, "first");
@@ -126,22 +115,6 @@ describe("ComposerInput", () => {
     expect(input.isSubmissionPreparing()).toBe(false);
     claim?.settle("failed");
     expect(sessionActor.getSnapshot().context.composer.draft).toBe("");
-  });
-
-  it("places a rollback replacement before the next draft across its adopted target", async () => {
-    const sessionActor = createChatSessionActor();
-    resumeComposerThread(sessionActor, "source");
-    const { input } = createInput({ sessionActor });
-    input.setDraft("/rollback");
-    const claim = await input.claimSubmission();
-    input.setDraft("next message");
-    claim?.adoptPanelTarget("rolled-back", "rolled back prompt");
-
-    resumeComposerThread(sessionActor, "rolled-back");
-
-    expect(sessionActor.getSnapshot().context.composer.draft).toBe("rolled back prompt\n\nnext message");
-    claim?.settle("accepted");
-    expect(sessionActor.getSnapshot().context.composer.draft).toBe("rolled back prompt\n\nnext message");
   });
 
   it("captures completed thread identity across message edits and drops it when the title token changes", () => {

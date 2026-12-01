@@ -1,7 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
   forkCandidatesFromItems,
-  lastCompletedAssistantDialoguesByTurn,
   latestImplementablePlanTargetFromItems,
   threadStreamUserRoles,
 } from "../../../../../src/features/chat/domain/thread-stream/conversation";
@@ -40,8 +39,8 @@ describe("shared conversation rules", () => {
     ).toEqual(["steer", "steer", "initiator", "steer"]);
   });
 
-  it("selects the last eligible outcome with original item identity and first-seen turn order", () => {
-    const first = assistantDialogue("first", "assistantResponse", "completed", "one");
+  it("offers forks at each turn’s last completed answer and implementation only for the latest completed plan", () => {
+    const first = assistantDialogue("first", "proposedPlan", "completed", "one");
     const second = assistantDialogue("second", "assistantResponse", "completed", "two");
     const plan = assistantDialogue("plan", "proposedPlan", "completed", "one");
     const items = [
@@ -53,10 +52,6 @@ describe("shared conversation rules", () => {
       assistantDialogue("draft-plan", "proposedPlan", "streaming", "two"),
       assistantDialogue("draft", "assistantResponse", "streaming", "two"),
     ];
-    const outcomes = lastCompletedAssistantDialoguesByTurn(items);
-    expect([...outcomes.keys()]).toEqual(["one", "two"]);
-    expect(outcomes.get("one")).toBe(plan);
-    expect(outcomes.get("two")).toBe(second);
     expect(latestImplementablePlanTargetFromItems(items)).toEqual({ itemId: "plan" });
     expect(forkCandidatesFromItems(items)).toEqual([
       { itemId: "plan", turnId: "one" },

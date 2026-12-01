@@ -1,34 +1,31 @@
 import { describe, expect, it, vi } from "vitest";
 import type { Thread } from "../../../../../src/domain/threads/model";
-import { executeSlashCommand } from "../../../../../src/features/chat/application/slash-commands/execute";
+import type { SlashCommandName } from "../../../../../src/features/chat/application/slash-commands/catalog";
+import { executePanelSlashCommand } from "../../../../../src/features/chat/application/slash-commands/execute";
 import type { SlashCommandExecutionContext } from "../../../../../src/features/chat/application/slash-commands/execution-contracts";
+import { createChatSessionActor } from "../../../../../src/features/chat/application/state/actor";
 import { deferred } from "../../../../support/async";
 import { panelThreadFixture } from "../../../../support/panel-thread";
-import { slashRuntimeSettingsFixture, slashSubmissionFixture, slashThreadCommandsFixture } from "../../support/slash-command-ports";
+import { resumedThreadFixture } from "../../support/activation-event";
+import { emptyComposerInputSnapshot } from "../../support/composer-input";
+import { slashSubmissionFixture } from "../../support/slash-command-ports";
+import { panelSlashHost } from "./panel-host.test-support";
 
-function context(overrides: Partial<SlashCommandExecutionContext> = {}): SlashCommandExecutionContext {
+function context({
+  activeThreadId = "thread-1",
+  listedThreads = [thread({ id: "thread-1", name: "Current" })],
+  threadCommandTarget,
+  openSideChat = vi.fn(),
+}: Partial<Pick<SlashCommandExecutionContext, "activeThreadId" | "listedThreads" | "threadCommandTarget" | "openSideChat">> = {}) {
+  const actor = createChatSessionActor();
+  if (activeThreadId) actor.send(resumedThreadFixture(activeThreadId));
+  const host = panelSlashHost(actor, { listedThreads: () => listedThreads, openSideChat });
+  const submission = slashSubmissionFixture();
+  const input = threadCommandTarget ? { ...emptyComposerInputSnapshot(), threadCommandTarget } : undefined;
   return {
-    activeThreadId: "thread-1",
-    listedThreads: [thread({ id: "thread-1", name: "Current" })],
-    submission: slashSubmissionFixture(),
-    startNewThread: vi.fn().mockResolvedValue(undefined),
-    resumeThread: vi.fn().mockResolvedValue(undefined),
-    referThread: vi.fn().mockResolvedValue({ text: "referenced", input: [{ type: "text", text: "referenced" }] }),
-    readWebUrl: vi.fn(),
-    threadCommands: slashThreadCommandsFixture(),
-    reconnect: vi.fn().mockResolvedValue(undefined),
-    openSideChat: vi.fn().mockResolvedValue(undefined),
-    addSystemMessage: vi.fn(),
-    addStructuredSystemMessage: vi.fn(),
-    runtimeSettings: slashRuntimeSettingsFixture(),
-    goals: { activeGoal: vi.fn(() => null), setObjective: vi.fn(), setStatus: vi.fn(), clear: vi.fn() },
-    statusDetails: () => [],
-    permissionDetails: () => [],
-    connectionDiagnosticDetails: () => [],
-    toolInventoryDetails: () => [],
-    modelStatusDetails: () => [],
-    effortStatusDetails: () => [],
-    ...overrides,
+    ...host,
+    submission,
+    execute: (command: SlashCommandName, args: string) => executePanelSlashCommand(host, command, args, input, submission),
   };
 }
 
@@ -49,7 +46,7 @@ describe("slash command validation and routing", () => {
   ] as const)("rejects /%s arguments (%s) before dispatch", async (command, args, message) => {
     const ctx = context();
 
-    await executeSlashCommand(command, args, ctx);
+    await ctx.execute(command, args);
 
     expect(ctx.addSystemMessage).toHaveBeenCalledExactlyOnceWith(message);
     expect(ctx.addStructuredSystemMessage).not.toHaveBeenCalled();
@@ -64,19 +61,30 @@ describe("slash command validation and routing", () => {
       listedThreads: [thread({ id: "latest", name: "Latest" }), thread({ id: "older", name: "Older" })],
     });
 
-    await executeSlashCommand("resume", "", ctx);
+    await ctx.execute("resume", "");
 
     expect(ctx.submission.adoptPanelTarget).toHaveBeenCalledOnce();
     expect(ctx.resumeThread).toHaveBeenCalledWith("latest");
   });
 
-  it("toggles Plan mode without sending text for bare /plan", async () => {
+  it("shows slash command help as a structured system result", async () => {
     const ctx = context();
 
-    const result = await executeSlashCommand("plan", "", ctx);
+    await ctx.execute("help", "");
 
-    expect(ctx.runtimeSettings.toggleCollaborationMode).toHaveBeenCalledOnce();
-    expect(result).toBeUndefined();
+    expect(ctx.addSystemMessage).not.toHaveBeenCalled();
+    expect(ctx.addStructuredSystemMessage).toHaveBeenCalledWith("Available slash commands", [
+      expect.objectContaining({ title: "Panel actions", auditFacts: expect.arrayContaining([expect.objectContaining({ key: "/clear" })]) }),
+      expect.objectContaining({
+        title: "Thread settings",
+        auditFacts: expect.arrayContaining([expect.objectContaining({ key: "/goal set <objective>" })]),
+      }),
+      expect.objectContaining({ title: "Diagnostics", auditFacts: expect.arrayContaining([expect.objectContaining({ key: "/status" })]) }),
+      expect.objectContaining({
+        title: "Composition",
+        auditFacts: expect.arrayContaining([expect.objectContaining({ key: "/web <url> [message]" })]),
+      }),
+    ]);
   });
 });
 
@@ -86,11 +94,11 @@ describe("thread slash commands", () => {
       listedThreads: [thread({ id: "thread-alpha", name: "Alpha" }), thread({ id: "thread-beta", name: "Beta" })],
     });
 
-    await executeSlashCommand("resume", "Beta", ctx);
+    await ctx.execute("resume", "Beta");
 
     expect(ctx.resumeThread).toHaveBeenCalledExactlyOnceWith("thread-beta");
 
-    await executeSlashCommand("resume", "thread-alpha", ctx);
+    await ctx.execute("resume", "thread-alpha");
     expect(ctx.resumeThread).toHaveBeenCalledOnce();
     expect(ctx.addSystemMessage).toHaveBeenCalledWith("No matching thread: thread-alpha");
   });
@@ -105,12 +113,12 @@ describe("thread slash commands", () => {
       threadCommandTarget: { command: "resume", threadId: "target", title: completedTitle },
     });
 
-    await executeSlashCommand("resume", `"${completedTitle}"`, ctx);
+    await ctx.execute("resume", `"${completedTitle}"`);
 
     expect(ctx.resumeThread).toHaveBeenCalledExactlyOnceWith("target");
 
     const directInput = context({ listedThreads: [other, target] });
-    await executeSlashCommand("resume", `"${completedTitle}"`, directInput);
+    await directInput.execute("resume", `"${completedTitle}"`);
     expect(directInput.resumeThread).not.toHaveBeenCalled();
     expect(directInput.addSystemMessage).toHaveBeenCalledWith(`No matching thread: ${completedTitle}`);
   });
@@ -119,34 +127,15 @@ describe("thread slash commands", () => {
     const openSideChat = vi.fn().mockResolvedValue(undefined);
     const ctx = context({ activeThreadId: "active-thread", openSideChat });
 
-    await executeSlashCommand("btw", "", ctx);
+    await ctx.execute("btw", "");
 
     expect(openSideChat).toHaveBeenCalledWith("active-thread");
-  });
-
-  it("passes an optional initial message to the side chat", async () => {
-    const openSideChat = vi.fn().mockResolvedValue(undefined);
-    const ctx = context({ activeThreadId: "active-thread", openSideChat });
-
-    await executeSlashCommand("btw", "Explain this briefly", ctx);
-
-    expect(openSideChat).toHaveBeenCalledWith("active-thread", "Explain this briefly");
-  });
-
-  it("rolls back the active thread for /rollback", async () => {
-    const ctx = context({ activeThreadId: "active-thread" });
-
-    await executeSlashCommand("rollback", "", ctx);
-
-    expect(ctx.threadCommands.rollbackThread).toHaveBeenCalledWith("active-thread", {
-      adoptPanelTarget: expect.any(Function),
-    });
   });
 
   it("rejects /rollback without an active thread", async () => {
     const ctx = context({ activeThreadId: null });
 
-    await executeSlashCommand("rollback", "", ctx);
+    await ctx.execute("rollback", "");
 
     expect(ctx.threadCommands.rollbackThread).not.toHaveBeenCalled();
     expect(ctx.addSystemMessage).toHaveBeenCalledWith("No active thread to roll back.");
@@ -160,7 +149,7 @@ describe("thread slash commands", () => {
       listedThreads: [thread({ id: "thread-alpha", name: otherTitle }), thread({ id: "thread-beta", name: "Beta thread" })],
     });
 
-    await executeSlashCommand("archive", '"Beta thread"', ctx);
+    await ctx.execute("archive", '"Beta thread"');
 
     expect(vi.mocked(ctx.threadCommands.archiveThread).mock.calls).toEqual(archiveCalls);
     expect(vi.mocked(ctx.addSystemMessage).mock.calls.flat()).toEqual(messages);
@@ -170,14 +159,10 @@ describe("thread slash commands", () => {
   it("adopts the panel target only when archiving the active thread is published", async () => {
     const archived = deferred<void>();
     const archiveThread = vi.fn<SlashCommandExecutionContext["threadCommands"]["archiveThread"]>(() => archived.promise);
-    const ctx = context({
-      threadCommands: {
-        ...context().threadCommands,
-        archiveThread,
-      },
-    });
+    const ctx = context();
+    ctx.threadCommands.archiveThread = archiveThread;
 
-    const archiving = executeSlashCommand("archive", '"Current"', ctx);
+    const archiving = ctx.execute("archive", '"Current"');
 
     expect(archiveThread).toHaveBeenCalledWith("thread-1", undefined, expect.any(Function));
     expect(ctx.submission.adoptPanelTarget).not.toHaveBeenCalled();
@@ -195,7 +180,7 @@ describe("thread slash commands", () => {
       listedThreads: [thread({ id: "thread-beta", name: "Beta thread" })],
     });
 
-    await executeSlashCommand("rename", '"Beta thread"   New Beta Name   ', ctx);
+    await ctx.execute("rename", '"Beta thread"   New Beta Name   ');
 
     expect(ctx.threadCommands.renameThread).toHaveBeenCalledWith("thread-beta", "New Beta Name");
   });

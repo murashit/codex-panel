@@ -12,7 +12,7 @@ import { executeRuntimeSlashCommand } from "./execute-runtime";
 import { executeThreadSlashCommand } from "./execute-thread";
 import type { SlashCommandExecutionContext, SlashCommandExecutionPorts, SlashCommandExecutionResult } from "./execution-contracts";
 
-export async function executeSlashCommand(
+async function executeSlashCommand(
   command: SlashCommandName,
   args: string,
   context: SlashCommandExecutionContext,

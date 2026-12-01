@@ -9,6 +9,8 @@ import {
   type RuntimeSettingsUpdateResult,
 } from "../../../../../src/features/chat/application/runtime/settings-commands";
 import { runtimeSettingsForSession } from "../../../../../src/features/chat/application/runtime/snapshot";
+import { executePanelSlashCommand } from "../../../../../src/features/chat/application/slash-commands/execute";
+import type { RuntimeSlashCommandName } from "../../../../../src/features/chat/application/slash-commands/execute-runtime";
 import { createChatSessionActor } from "../../../../../src/features/chat/application/state/actor";
 import { activeThreadId, type ChatSessionSnapshot } from "../../../../../src/features/chat/application/state/model";
 import { sideChatDraft } from "../../../../../src/features/chat/application/threads/fork-draft";
@@ -22,6 +24,7 @@ import { modelMetadataFixture } from "../../../../support/model-metadata";
 import { runtimeConfigFixture } from "../../../../support/runtime-config";
 import { resumedThreadFixture } from "../../support/activation-event";
 import { sessionFixture } from "../../support/state";
+import { panelSlashHost } from "../slash-commands/panel-host.test-support";
 
 describe("createChatRuntimeSettingsCommands", () => {
   it("does not publish Fast intent or send settings for an unsupported model", async () => {
@@ -198,21 +201,39 @@ describe("createChatRuntimeSettingsCommands", () => {
       ],
     );
 
-    await expect(commands.requestPermissionProfile(":workspace")).resolves.toBe(true);
+    const slash = settingsSlashCommand(store, commands, messages);
+    await slash("permissions", ":workspace");
     expect(store.getSnapshot().context.runtime.active).toMatchObject({
       activePermissionProfile: { id: ":workspace", extends: null },
       permissionProfileKnown: true,
       sandboxPolicy: null,
       sandboxPolicyKnown: true,
     });
-    await expect(commands.resetPermissionProfileToConfig()).resolves.toBe(true);
+    await slash("permissions", "default");
 
     expect(port.updateThreadSettings).toHaveBeenNthCalledWith(1, "thread", { permissions: ":workspace" });
     expect(port.updateThreadSettings).toHaveBeenNthCalledWith(2, "thread", { permissions: ":read-only" });
     expect(store.getSnapshot().context.runtime.pending.permissionProfile).toEqual({ kind: "unchanged" });
     expect(store.getSnapshot().context.runtime.active.activePermissionProfile).toEqual({ id: ":read-only", extends: null });
     expect(store.getSnapshot().context.runtime.active.permissionProfileKnown).toBe(true);
-    expect(messages).toEqual([]);
+    expect(messages).toEqual([
+      "Permission profile set to :workspace for subsequent turns.",
+      "Permission profile reset to default for subsequent turns.",
+    ]);
+  });
+
+  it.each([
+    ["permissions", ":workspace", { permissions: ":workspace" }],
+    ["model", "gpt-5.5", { model: "gpt-5.5" }],
+    ["reasoning", "high", { effort: "high" }],
+  ] as const)("reports the server rejection without confirming /%s %s", async (name, args, update) => {
+    const store = createChatSessionActor(sessionFixture({ activeThread: { id: "thread" } }));
+    const port = settingsPortFixture({ updateThreadSettings: vi.fn().mockResolvedValue({ kind: "rejected", message: "Not allowed." }) });
+    const messages: string[] = [];
+    const commands = runtimeCommandsFixture(store, port, messages);
+    await settingsSlashCommand(store, commands, messages)(name, args);
+    expect(port.updateThreadSettings).toHaveBeenCalledExactlyOnceWith("thread", update);
+    expect(messages).toEqual(["Codex did not accept the settings change: Not allowed."]);
   });
 
   it("blocks all thread setting changes for subagent threads", async () => {
@@ -251,10 +272,12 @@ describe("createChatRuntimeSettingsCommands", () => {
     await expect(commands.requestModel("gpt-5.5")).resolves.toBe(true);
     await expect(commands.requestPermissionProfile(":workspace")).resolves.toBe(true);
     await expect(commands.requestReasoningEffort("high")).resolves.toBe(true);
-    await commands.toggleFastMode();
-    await commands.toggleAutoReview();
-    await expect(commands.setCollaborationMode("plan")).resolves.toBe(true);
-    commands.requestDefaultCollaborationModeForNextTurn();
+    const slash = settingsSlashCommand(store, commands, messages);
+    await expect(slash("fast")).resolves.toBeUndefined();
+    await expect(slash("auto-review")).resolves.toBeUndefined();
+    await expect(slash("plan", "Review the draft")).resolves.toEqual({ sendText: "Review the draft" });
+    expect(store.getSnapshot().context.runtime.pending.collaborationMode).toEqual(setCollaborationModeIntent("plan"));
+    await expect(slash("plan")).resolves.toBeUndefined();
 
     expect(port.updateThreadSettings).not.toHaveBeenCalled();
     expect(store.getSnapshot().context.runtime.pending.model).toEqual({ kind: "set", value: "gpt-5.5" });
@@ -267,6 +290,7 @@ describe("createChatRuntimeSettingsCommands", () => {
       "Fast mode on for subsequent turns.",
       "Auto-review on for subsequent turns.",
       "Plan mode on for subsequent turns.",
+      "Plan mode off for subsequent turns.",
     ]);
   });
 
@@ -703,30 +727,42 @@ describe("createChatRuntimeSettingsCommands", () => {
   });
 
   it.each([
-    ["model", "resetModelToConfig", "model"],
-    ["reasoning effort", "resetReasoningEffortToConfig", "reasoningEffort"],
-    ["permission profile", "resetPermissionProfileToConfig", "permissionProfile"],
-  ] as const)("handles unknown configured %s reset for active threads, fork drafts, and empty panels", async (label, command, field) => {
-    for (const target of ["active", "fork-draft", "empty"] as const) {
-      const store = createChatSessionActor(target === "active" ? sessionFixture({ activeThread: { id: "thread" } }) : sessionFixture());
-      if (target === "fork-draft") store.send({ type: "panel.fork-draft-applied", preparation: sideChatDraft("parent", "Parent") });
-      store.send({ type: "runtime.pending-intent-patched", patch: { [field]: resetRuntimeIntentToConfig() } });
-      const port = settingsPortFixture();
-      const messages: string[] = [];
-      const commands = runtimeCommandsFixture(store, port, messages, { runtimeConfig: runtimeConfigFixture() });
-      await expect(commands[command](), target).resolves.toBe(target === "empty");
-      expect(store.getSnapshot().context.runtime.pending[field], target).toEqual(
-        target === "empty" ? { kind: "unchanged" } : { kind: "resetToConfig" },
-      );
-      expect(port.updateThreadSettings, target).not.toHaveBeenCalled();
-      expect(messages, target).toEqual(
-        target === "empty"
-          ? []
-          : [`Cannot reset ${label}: no configured value is available. Choose an explicit value or start a new thread.`],
-      );
-    }
-  });
+    ["model", "model", "model", "Model reset to default for subsequent turns."],
+    ["reasoning effort", "reasoning", "reasoningEffort", "Reasoning effort reset to default for subsequent turns."],
+    ["permission profile", "permissions", "permissionProfile", "Permission profile reset to default for subsequent turns."],
+  ] as const)(
+    "handles unknown configured %s reset for active threads, fork drafts, and empty panels",
+    async (label, command, field, confirmation) => {
+      for (const target of ["active", "fork-draft", "empty"] as const) {
+        const store = createChatSessionActor(target === "active" ? sessionFixture({ activeThread: { id: "thread" } }) : sessionFixture());
+        if (target === "fork-draft") store.send({ type: "panel.fork-draft-applied", preparation: sideChatDraft("parent", "Parent") });
+        store.send({ type: "runtime.pending-intent-patched", patch: { [field]: resetRuntimeIntentToConfig() } });
+        const port = settingsPortFixture();
+        const messages: string[] = [];
+        const commands = runtimeCommandsFixture(store, port, messages, { runtimeConfig: runtimeConfigFixture() });
+        await settingsSlashCommand(store, commands, messages)(command, "default");
+        expect(store.getSnapshot().context.runtime.pending[field], target).toEqual(
+          target === "empty" ? { kind: "unchanged" } : { kind: "resetToConfig" },
+        );
+        expect(port.updateThreadSettings, target).not.toHaveBeenCalled();
+        expect(messages, target).toEqual(
+          target === "empty"
+            ? [confirmation]
+            : [`Cannot reset ${label}: no configured value is available. Choose an explicit value or start a new thread.`],
+        );
+      }
+    },
+  );
 });
+
+function settingsSlashCommand(
+  store: ReturnType<typeof createChatSessionActor>,
+  runtimeSettings: ChatRuntimeSettingsCommands,
+  messages: string[],
+) {
+  const host = panelSlashHost(store, { runtimeSettings, addSystemMessage: (text) => messages.push(text) });
+  return (name: RuntimeSlashCommandName, args = "") => executePanelSlashCommand(host, name, args);
+}
 
 function runtimeCommandsFixture(
   store: ReturnType<typeof createChatSessionActor>,
