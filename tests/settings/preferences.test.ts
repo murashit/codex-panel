@@ -1,18 +1,14 @@
 import { describe, expect, it } from "vitest";
 
-import { type CodexPanelSettings, DEFAULT_SETTINGS, normalizeSettings, settingsMatchStoredSettings } from "../../src/settings/preferences";
+import { type CodexPanelSettings, normalizeSettings, settingsMatchStoredSettings } from "../../src/settings/preferences";
 
 describe("settings preferences", () => {
-  it("normalizes empty settings", () => {
-    expect(normalizeSettings(null)).toEqual(DEFAULT_SETTINGS);
-  });
-
-  it("persists only panel-owned settings, not Codex runtime policy", () => {
-    const storedSettings = {
+  it("retains customized panel settings across a save and discards legacy and runtime fields", () => {
+    const customized: CodexPanelSettings = {
       codexPath: "/usr/local/bin/codex",
-      threadNamingModel: "gpt-5.4-mini",
+      threadNamingModel: "naming-model",
       threadNamingEffort: "low",
-      rewriteSelectionModel: "gpt-5.4-mini",
+      rewriteSelectionModel: "rewrite-model",
       rewriteSelectionEffort: "minimal",
       showToolbar: false,
       newConversationsEphemeral: true,
@@ -20,125 +16,82 @@ describe("settings preferences", () => {
       scrollThreadFromComposerEdges: true,
       referenceActiveNoteOnSend: true,
       attachmentFolder: "Codex Uploads",
-      clipFolder: "Codex Clippings",
-      clipFilenameTemplate: "{{title}}.md",
-      clipTags: "web, clipping",
       archiveExportEnabled: true,
       archiveExportFolderTemplate: "Codex Archives/{{date}}",
       archiveExportFilenameTemplate: "{{title}} {{shortId}}.md",
       archiveExportTags: "codex, archive",
+    };
+    const stored = {
+      ...customized,
+      clipFolder: "Codex Clippings",
+      clipFilenameTemplate: "{{title}}.md",
+      clipTags: "web, clipping",
       model: "gpt-5.5",
       sandboxMode: "workspace-write",
       hooks: [{ event: "postToolUse" }],
       extraPanelState: { threadId: "thread-1" },
     };
-    const normalized: CodexPanelSettings = {
-      codexPath: "/usr/local/bin/codex",
-      threadNamingModel: "gpt-5.4-mini",
-      threadNamingEffort: "low",
-      rewriteSelectionModel: "gpt-5.4-mini",
-      rewriteSelectionEffort: "minimal",
-      showToolbar: false,
-      newConversationsEphemeral: true,
-      sendShortcut: "mod-enter",
-      scrollThreadFromComposerEdges: true,
-      referenceActiveNoteOnSend: true,
-      attachmentFolder: "Codex Uploads",
-      archiveExportEnabled: true,
-      archiveExportFolderTemplate: "Codex Archives/{{date}}",
-      archiveExportFilenameTemplate: "{{title}} {{shortId}}.md",
-      archiveExportTags: "codex, archive",
-    };
+    const normalized = normalizeSettings(stored);
 
-    expect(normalizeSettings(storedSettings)).toEqual(normalized);
-    expect(settingsMatchStoredSettings(storedSettings, normalized)).toBe(false);
+    expect(normalized).toEqual(customized);
+    expect(settingsMatchStoredSettings(stored, normalized)).toBe(false);
+    expect(settingsMatchStoredSettings({ ...customized, codexPath: " codex " }, normalized)).toBe(false);
+    expect(settingsMatchStoredSettings({ ...normalized }, normalized)).toBe(true);
   });
 
-  it("uses the default codex path when the stored path is empty", () => {
-    expect(normalizeSettings({ codexPath: "   " }).codexPath).toBe(DEFAULT_SETTINGS.codexPath);
-  });
+  it.each([null, {}, { showToolbar: "no", newConversationsEphemeral: "true", sendShortcut: "invalid" }])(
+    "loads safe defaults for missing or malformed controls",
+    (stored) => {
+      expect(normalizeSettings(stored)).toMatchObject({ showToolbar: true, newConversationsEphemeral: false, sendShortcut: "enter" });
+    },
+  );
 
-  it("detects when normalized settings need to be written back", () => {
-    const settings = { ...DEFAULT_SETTINGS, codexPath: "/usr/local/bin/codex" };
-    expect(settingsMatchStoredSettings({ ...settings }, settings)).toBe(true);
-    expect(settingsMatchStoredSettings({ ...settings, extraPanelState: {} }, settings)).toBe(false);
-    expect(settingsMatchStoredSettings({ ...settings, codexPath: "   " }, settings)).toBe(false);
-  });
-
-  it("normalizes thread naming helper preferences", () => {
-    expect(normalizeSettings({ threadNamingModel: " gpt-5.4-mini ", threadNamingEffort: "low" })).toMatchObject({
-      threadNamingModel: "gpt-5.4-mini",
-      threadNamingEffort: "low",
+  it.each([
+    ["threadNamingModel", "threadNamingEffort"],
+    ["rewriteSelectionModel", "rewriteSelectionEffort"],
+  ] as const)("trims %s and preserves custom %s names", (model, effort) => {
+    expect(normalizeSettings({ [model]: " gpt-5.4-mini ", [effort]: "custom" })).toMatchObject({
+      [model]: "gpt-5.4-mini",
+      [effort]: "custom",
     });
-    expect(normalizeSettings({ threadNamingModel: 1, threadNamingEffort: "invalid" })).toMatchObject({
-      threadNamingModel: DEFAULT_SETTINGS.threadNamingModel,
-      threadNamingEffort: "invalid",
-    });
+    expect(normalizeSettings({ [model]: 1 })[model]).toBeNull();
   });
 
-  it("normalizes selection rewrite helper preferences", () => {
-    expect(normalizeSettings({ rewriteSelectionModel: " gpt-5.4-mini ", rewriteSelectionEffort: "minimal" })).toMatchObject({
-      rewriteSelectionModel: "gpt-5.4-mini",
-      rewriteSelectionEffort: "minimal",
-    });
-    expect(normalizeSettings({ rewriteSelectionModel: 1, rewriteSelectionEffort: "invalid" })).toMatchObject({
-      rewriteSelectionModel: DEFAULT_SETTINGS.rewriteSelectionModel,
-      rewriteSelectionEffort: "invalid",
-    });
-  });
-
-  it("normalizes the send shortcut", () => {
-    expect(normalizeSettings({ sendShortcut: "mod-enter" }).sendShortcut).toBe("mod-enter");
-    expect(normalizeSettings({ sendShortcut: "invalid" }).sendShortcut).toBe(DEFAULT_SETTINGS.sendShortcut);
-  });
-
-  it("shows the chat toolbar by default", () => {
-    expect(normalizeSettings({}).showToolbar).toBe(true);
-    expect(normalizeSettings({ showToolbar: false }).showToolbar).toBe(false);
-    expect(normalizeSettings({ showToolbar: "no" }).showToolbar).toBe(DEFAULT_SETTINGS.showToolbar);
-  });
-
-  it("requires an explicit opt-in for temporary conversations", () => {
-    expect(normalizeSettings({}).newConversationsEphemeral).toBe(false);
-    expect(normalizeSettings({ newConversationsEphemeral: true }).newConversationsEphemeral).toBe(true);
-    expect(normalizeSettings({ newConversationsEphemeral: "true" }).newConversationsEphemeral).toBe(false);
-  });
-
-  it("normalizes the attachment folder", () => {
-    expect(normalizeSettings({ attachmentFolder: " Files/Codex " }).attachmentFolder).toBe("Files/Codex");
-    expect(normalizeSettings({ attachmentFolder: "   " }).attachmentFolder).toBe(DEFAULT_SETTINGS.attachmentFolder);
-    expect(normalizeSettings({ attachmentFolder: 1 }).attachmentFolder).toBe(DEFAULT_SETTINGS.attachmentFolder);
-  });
-
-  it("normalizes archive export settings", () => {
+  it("trims stored paths, templates and tags", () => {
     expect(
       normalizeSettings({
-        archiveExportEnabled: true,
+        codexPath: " /opt/codex ",
+        attachmentFolder: " Files/Codex ",
         archiveExportFolderTemplate: " Exports ",
         archiveExportFilenameTemplate: " {{title}}.md ",
         archiveExportTags: ' #codex, "archive" ',
       }),
     ).toMatchObject({
-      archiveExportEnabled: true,
+      codexPath: "/opt/codex",
+      attachmentFolder: "Files/Codex",
       archiveExportFolderTemplate: "Exports",
       archiveExportFilenameTemplate: "{{title}}.md",
       archiveExportTags: '#codex, "archive"',
     });
+  });
+
+  it.each(["   ", 1])("recovers empty or malformed export and path settings", (invalid) => {
     expect(
       normalizeSettings({
+        codexPath: invalid,
+        attachmentFolder: invalid,
         archiveExportEnabled: "yes",
-        archiveExportFolderTemplate: "   ",
-        archiveExportFilenameTemplate: "   ",
-        archiveExportTags: 1,
+        archiveExportFolderTemplate: invalid,
+        archiveExportFilenameTemplate: invalid,
+        archiveExportTags: invalid,
       }),
     ).toMatchObject({
-      archiveExportEnabled: DEFAULT_SETTINGS.archiveExportEnabled,
-      archiveExportFolderTemplate: DEFAULT_SETTINGS.archiveExportFolderTemplate,
-      archiveExportFilenameTemplate: DEFAULT_SETTINGS.archiveExportFilenameTemplate,
-      archiveExportTags: DEFAULT_SETTINGS.archiveExportTags,
+      codexPath: "codex",
+      attachmentFolder: "Codex Attachments",
+      archiveExportEnabled: false,
+      archiveExportFolderTemplate: "Codex Archives",
+      archiveExportFilenameTemplate: "{{date}} {{time}} {{title}} {{shortId}}.md",
+      archiveExportTags: "",
     });
-    expect(normalizeSettings({ archiveExportFolderTemplate: 1 }).archiveExportFolderTemplate).toBe(
-      DEFAULT_SETTINGS.archiveExportFolderTemplate,
-    );
   });
 });
