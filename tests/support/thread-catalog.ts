@@ -26,30 +26,34 @@ export function threadListRecord(input: Pick<AppServerThread, "id"> & Partial<Ap
   });
 }
 
-export type ThreadListReader = (archived: boolean) => Promise<readonly AppServerThread[]>;
+export type ThreadListReader = (
+  archived: boolean,
+  cursor?: string | null,
+) => Promise<readonly AppServerThread[] | Pick<ThreadListResponse, "data" | "nextCursor">>;
+
+export function threadListClient(read: ThreadListReader, pinned: readonly AppServerThread[] = []) {
+  return {
+    async request(method: string, params: ClientRequestParams<"thread/list">): Promise<ThreadListResponse> {
+      if (method !== "thread/list") throw new Error(`Unexpected request: ${method}`);
+      const page =
+        params.sectionId === BUILT_IN_PINNED_THREAD_SECTION_ID ? pinned : await read(params.archived ?? false, params.cursor ?? null);
+      return {
+        ...("data" in page ? page : { data: [...page], nextCursor: null }),
+        readStates: null,
+        backwardsCursor: null,
+      };
+    },
+  };
+}
 
 export function threadCatalogFixture(
   read: ThreadListReader,
   options: { pinned?: readonly AppServerThread[]; onPublishedFacts?: (facts: readonly ThreadFact[]) => void } = {},
 ) {
+  const client = threadListClient(read, options.pinned);
   const scope = new AppServerQueryScope(
     { codexPath: "codex", vaultPath: "/vault" },
-    {
-      withClient: async (operation) =>
-        operation({
-          request: async (method: string, params: ClientRequestParams<"thread/list">) => {
-            if (method !== "thread/list") throw new Error(`Unexpected request: ${method}`);
-            const rows =
-              params.sectionId === BUILT_IN_PINNED_THREAD_SECTION_ID ? (options.pinned ?? []) : await read(params.archived ?? false);
-            return {
-              data: [...rows],
-              readStates: null,
-              backwardsCursor: null,
-              nextCursor: null,
-            } satisfies ThreadListResponse;
-          },
-        } as never),
-    },
+    { withClient: (operation) => operation(client as never) },
   );
   onTestFinished(() => scope.dispose());
   return { scope, catalog: new ThreadCatalog(scope, options.onPublishedFacts) };

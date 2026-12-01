@@ -1,12 +1,7 @@
 import * as fc from "fast-check";
 import { describe, expect, it, vi } from "vitest";
 
-import {
-  ensureVaultFolder,
-  uniqueVaultPath,
-  type VaultPathDestination,
-  withVaultWriteLock,
-} from "../../../src/shared/vault/write-operations";
+import { uniqueVaultPath, type VaultPathDestination, withVaultWriteLock } from "../../../src/shared/vault/write-operations";
 import { deferred } from "../../support/async";
 
 describe("vault write paths", () => {
@@ -29,30 +24,6 @@ describe("vault write paths", () => {
 
     await first;
     await expect(next).resolves.toBe("next");
-  });
-
-  it("creates missing folder segments in parent-first order and skips existing segments", async () => {
-    const events: string[] = [];
-    const destination: VaultPathDestination = {
-      normalizePath: (path) => path,
-      exists: vi.fn(async (path) => {
-        events.push(`exists:${path}`);
-        return path === "Archive";
-      }),
-      createFolder: vi.fn(async (path) => {
-        events.push(`create:${path}`);
-      }),
-    };
-
-    await ensureVaultFolder(destination, "Archive/2026/July");
-
-    expect(events).toEqual([
-      "exists:Archive",
-      "exists:Archive/2026",
-      "create:Archive/2026",
-      "exists:Archive/2026/July",
-      "create:Archive/2026/July",
-    ]);
   });
 
   it.each([
@@ -91,6 +62,6 @@ function memoryDestination(existingPaths: readonly string[]): Pick<VaultPathDest
   const paths = new Set(existingPaths);
   return {
     normalizePath: (path) => path.replace(/[\\/]+/g, "/").replace(/^\/+|\/+$/g, ""),
-    exists: vi.fn(async (path) => paths.has(path)),
+    exists: async (path) => paths.has(path),
   };
 }

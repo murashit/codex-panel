@@ -1,3 +1,4 @@
+import { setImmediate as nextTurn } from "node:timers/promises";
 import { describe, expect, it, vi } from "vitest";
 import type { ThreadFact } from "../../../../src/domain/threads/facts";
 import { createThreadAutoTitleWork } from "../../../../src/features/threads/workflows/thread-auto-title-work";
@@ -17,7 +18,7 @@ describe("thread auto-title work", () => {
     fixture.work.dispose();
     expect(signal?.aborted).toBe(true);
     generation.resolve("Stale title");
-    await flushPromises();
+    await nextTurn();
 
     expect(fixture.renameThread).not.toHaveBeenCalled();
   });
@@ -47,7 +48,7 @@ describe("thread auto-title work", () => {
     await vi.waitFor(() => expect(fixture.generateTitle).toHaveBeenCalledOnce());
     fixture.work.applyThreadFact(fact);
     generation.resolve("Generated title");
-    await flushPromises();
+    await nextTurn();
 
     expect(fixture.renameThread).not.toHaveBeenCalled();
   });
@@ -64,27 +65,20 @@ describe("thread auto-title work", () => {
     expect(fixture.generateTitle).not.toHaveBeenCalled();
   });
 
-  it("ignores empty generated titles and generation failures", async () => {
-    const empty = workFixture(() => Promise.resolve(""));
-    empty.work.submit("thread", titleContext());
-    await vi.waitFor(() => expect(empty.generateTitle).toHaveBeenCalledOnce());
-    await flushPromises();
-    expect(empty.renameThread).not.toHaveBeenCalled();
-
-    const failed = workFixture(() => Promise.reject(new Error("unavailable")));
-    failed.work.submit("thread", titleContext());
-    await vi.waitFor(() => expect(failed.generateTitle).toHaveBeenCalledOnce());
-    await flushPromises();
-    expect(failed.renameThread).not.toHaveBeenCalled();
-  });
-
-  it("treats rename failures as best-effort work", async () => {
-    const fixture = workFixture(() => Promise.resolve("Generated title"));
-    fixture.renameThread.mockRejectedValueOnce(new Error("rename failed"));
+  it.each(["empty", "generation failure", "rename failure"])("can name the same thread after %s", async (outcome) => {
+    const fixture = workFixture(() => Promise.resolve("Retry title"));
+    if (outcome === "empty") fixture.generateTitle.mockResolvedValueOnce("");
+    else if (outcome === "generation failure") fixture.generateTitle.mockRejectedValueOnce(new Error("Generation failed"));
+    else {
+      fixture.generateTitle.mockResolvedValueOnce("First title");
+      fixture.renameThread.mockRejectedValueOnce(new Error("Rename failed"));
+    }
 
     fixture.work.submit("thread", titleContext());
-    await vi.waitFor(() => expect(fixture.renameThread).toHaveBeenCalledOnce());
-    await flushPromises();
+    await nextTurn();
+    expect(fixture.renameThread).toHaveBeenCalledTimes(outcome === "rename failure" ? 1 : 0);
+    fixture.work.submit("thread", titleContext());
+    await vi.waitFor(() => expect(fixture.renameThread).toHaveBeenLastCalledWith("thread", "Retry title", expect.any(AbortSignal)));
   });
 
   it("lets the shared rename owner recheck staleness before starting", async () => {
@@ -104,7 +98,7 @@ describe("thread auto-title work", () => {
     expect(signal?.aborted).toBe(true);
 
     rename.resolve();
-    await flushPromises();
+    await nextTurn();
   });
 });
 
@@ -126,11 +120,4 @@ function titleContext() {
     userRequest: "Name this thread.",
     assistantResponse: "Generated from its first completed turn.",
   };
-}
-
-async function flushPromises(): Promise<void> {
-  await Promise.resolve();
-  await Promise.resolve();
-  await Promise.resolve();
-  await Promise.resolve();
 }
