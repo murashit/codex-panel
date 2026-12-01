@@ -3,37 +3,33 @@
 import { Setting, type SettingDefinition, type SettingDefinitionItem } from "obsidian";
 import { act } from "preact/test-utils";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { modelMetadataFromCatalogModels } from "../../../src/app-server/protocol/catalog";
 import { CodexPanelSettingTab } from "../../../src/settings/host/tab.obsidian";
 import { DEFAULT_SETTINGS } from "../../../src/settings/preferences";
 import { notices } from "../../mocks/obsidian";
 import { deferred } from "../../support/async";
 import { installObsidianDomShims } from "../../support/dom";
 import {
-  expectRequestTimes,
+  appServerThread,
   flushPromises,
   hook,
   model,
-  panelThread,
-  requestMethods,
   type SettingsTabHostOptions,
   settingsClient,
-  settingsContextClientMock,
+  settingsResources,
   settingsTabHost,
-  useContextClients,
 } from "../test-support";
 
 installObsidianDomShims();
 
 describe("settings tab", () => {
   beforeEach(() => {
-    settingsContextClientMock.mockReset();
     notices.length = 0;
   });
 
   it("publishes searchable native preferences through their declared control keys without loading dynamic data", async () => {
     const saveSettings = vi.fn().mockResolvedValue(undefined);
-    const tab = newSettingsTab({ saveSettings });
+    const client = settingsClient();
+    const tab = newSettingsTab({ saveSettings, client });
     const definitions = tab.getSettingDefinitions();
 
     const changes = [
@@ -59,19 +55,19 @@ describe("settings tab", () => {
     }
 
     expect(saveSettings).toHaveBeenCalledTimes(changes.length);
-    expect(settingsContextClientMock).not.toHaveBeenCalled();
+    expect(client.request).not.toHaveBeenCalled();
   });
 
   it("publishes model and effort changes from a representative declarative helper renderer", async () => {
     const saveSettings = vi.fn().mockResolvedValue(undefined);
-    useContextClients(settingsClient());
     const tab = newSettingsTab({
       saveSettings,
-      modelsSnapshot: modelMetadataFromCatalogModels([model("gpt-5.5", false, false, ["extreme"])]),
+      client: settingsClient({ models: [model("gpt-5.5", ["extreme"])] }),
     });
     const helper = declarativeDefinitionByName(tab.getSettingDefinitions(), "Automatic thread naming");
     const container = renderDeclarativeDefinition(helper, "Automatic thread naming");
 
+    await flushPromises();
     const modelSelect = container.querySelectorAll("select")[0];
     if (!modelSelect) throw new Error("Missing declarative helper model dropdown");
     modelSelect.value = "gpt-5.5";
@@ -115,7 +111,6 @@ describe("settings tab", () => {
     },
   ])("normalizes and publishes the declarative $name field", async ({ name, key, inputValue, value }) => {
     const saveSettings = vi.fn().mockResolvedValue(undefined);
-    useContextClients(settingsClient());
     const tab = newSettingsTab({ saveSettings });
     const definition = declarativeDefinitionByName(tab.getSettingDefinitions(), name);
     const container = renderDeclarativeDefinition(definition, name);
@@ -139,12 +134,10 @@ describe("settings tab", () => {
 
   it("restores a thread through the declarative archived threads callback", async () => {
     const client = settingsClient();
-    useContextClients(client);
-    const tab = newSettingsTab({
-      archivedSnapshot: [panelThread({ id: "thread-archived", preview: "Archived thread", archived: true })],
-    });
+    const tab = newSettingsTab({ client });
     const archived = declarativeDefinitionByName(tab.getSettingDefinitions(), "Archived threads content");
     const container = renderDeclarativeDefinition(archived, "Archived threads content");
+    await flushPromises();
     const restore = container.querySelector<HTMLElement>('[aria-label="Restore thread"]');
     if (!restore) throw new Error("Missing declarative archived-thread restore action");
 
@@ -156,28 +149,19 @@ describe("settings tab", () => {
 
   it("auto-loads dynamic sections once and keeps one global refresh button", async () => {
     const client = settingsClient();
-    const fetchModels = vi.fn().mockResolvedValue(modelMetadataFromCatalogModels([model("gpt-5.5")]));
-    useContextClients(client);
-    const tab = newSettingsTab({ fetchModels });
-
+    const tab = newSettingsTab({ client });
+    tab.display();
+    await flushPromises();
     tab.display();
     await flushPromises();
 
-    expect(settingsContextClientMock).toHaveBeenCalledTimes(1);
-    expect(fetchModels).toHaveBeenCalledTimes(1);
-    expectRequestTimes(client, "hooks/list", 1);
-
-    tab.display();
-    await flushPromises();
-
-    expect(settingsContextClientMock).toHaveBeenCalledTimes(1);
-    expect(buttonLabels(tab)).toContain("Refresh Codex details");
-    expect(settingElement(tab, "Codex hooks")).not.toBeNull();
-    expect(settingElement(tab, "Archived threads")).not.toBeNull();
+    expect(client.requestHandlers["model/list"]).toHaveBeenCalledOnce();
+    expect(client.requestHandlers["hooks/list"]).toHaveBeenCalledOnce();
+    expect(client.requestHandlers["thread/list"]).toHaveBeenCalledOnce();
+    expect(buttonLabels(tab).filter((label) => label === "Refresh Codex details")).toHaveLength(1);
   });
 
   it("finishes a pending settings save without remounting a hidden tab", async () => {
-    useContextClients(settingsClient());
     const save = deferred<void>();
     const saveSettings = vi.fn(() => save.promise);
     const tab = newSettingsTab({ saveSettings });
@@ -200,11 +184,10 @@ describe("settings tab", () => {
 
   it("binds the replacement executable data source when a hidden tab is shown again", async () => {
     const save = deferred<void>();
-    const fetchModels = vi.fn().mockResolvedValue(modelMetadataFromCatalogModels([model("replacement")]));
-    useContextClients(settingsClient(), settingsClient());
+    const client = settingsClient({ models: [model("replacement")] });
     const host = settingsTabHost({
       saveSettings: vi.fn(() => save.promise),
-      replacementResources: settingsTabHost({ fetchModels }).resources,
+      replacementResources: settingsResources(client),
     });
     const tab = new CodexPanelSettingTab({} as never, {} as never, host);
 
@@ -218,7 +201,7 @@ describe("settings tab", () => {
 
     save.resolve(undefined);
     await flushPromises();
-    expect(fetchModels).not.toHaveBeenCalled();
+    expect(client.request).not.toHaveBeenCalled();
     tab.display();
     await flushPromises();
 
@@ -227,7 +210,6 @@ describe("settings tab", () => {
   });
 
   it("keeps the latest native control value while an earlier save is pending", async () => {
-    useContextClients(settingsClient());
     const firstSave = deferred<void>();
     const saveSettings = vi.fn().mockReturnValueOnce(firstSave.promise).mockResolvedValueOnce(undefined);
     const tab = newSettingsTab({ saveSettings });
@@ -252,7 +234,6 @@ describe("settings tab", () => {
   });
 
   it("rolls back only the failed mutation after an earlier queued save succeeds", async () => {
-    useContextClients(settingsClient());
     const saveSettings = vi.fn().mockResolvedValueOnce(undefined).mockRejectedValueOnce(new Error("disk full"));
     const tab = newSettingsTab({ saveSettings });
 
@@ -279,11 +260,10 @@ describe("settings tab", () => {
     { name: "Selection rewrite", index: 1, original: "medium", edited: "high" },
     { name: "Codex executable", index: 0, original: DEFAULT_SETTINGS.codexPath, edited: "/retry/codex" },
   ])("restores $name control $index after a failed save and allows retry", async ({ name, index, original, edited }) => {
-    useContextClients(settingsClient());
     const saveSettings = vi.fn().mockRejectedValueOnce(new Error("disk full")).mockResolvedValueOnce(undefined);
     const tab = newSettingsTab({
       saveSettings,
-      modelsSnapshot: modelMetadataFromCatalogModels([model("gpt-5.4", false, false, ["medium", "high"]), model("gpt-5.5")]),
+      client: settingsClient({ models: [model("gpt-5.4", ["medium", "high"]), model("gpt-5.5")] }),
       settings: {
         threadNamingModel: "gpt-5.4",
         threadNamingEffort: "medium",
@@ -327,16 +307,16 @@ describe("settings tab", () => {
   });
 
   it("keeps a pending preference edit while model metadata finishes loading", async () => {
-    useContextClients(settingsClient());
-    const models = deferred<ReturnType<typeof modelMetadataFromCatalogModels>>();
+    const models = deferred<{ data: ReturnType<typeof model>[] }>();
     const save = deferred<void>();
-    const fetchModels = vi.fn(() => models.promise);
+    const client = settingsClient();
+    client.requestHandlers["model/list"].mockReturnValueOnce(models.promise);
     const saveSettings = vi.fn(() => save.promise);
-    const tab = newSettingsTab({ fetchModels, saveSettings });
+    const tab = newSettingsTab({ client, saveSettings });
     tab.display();
     try {
       await flushPromises();
-      expect(fetchModels).toHaveBeenCalledOnce();
+      expect(client.requestHandlers["model/list"]).toHaveBeenCalledOnce();
       const toggle = inputForSetting(tab, "Show chat toolbar");
       if (!toggle) throw new Error("Missing toolbar toggle");
       toggle.checked = false;
@@ -344,7 +324,7 @@ describe("settings tab", () => {
       await flushPromises();
       expect(saveSettings).toHaveBeenCalledOnce();
 
-      models.resolve(modelMetadataFromCatalogModels([model("gpt-5.5")]));
+      models.resolve({ data: [model("gpt-5.5")] });
       await flushPromises();
 
       expect(toolbarVisibilityToggle(tab).checked).toBe(false);
@@ -357,64 +337,49 @@ describe("settings tab", () => {
       expect(tab.getControlValue("showToolbar")).toBe(false);
     } finally {
       save.resolve(undefined);
-      models.resolve([]);
+      models.resolve({ data: [] });
       await flushPromises();
       tab.hide();
     }
   });
 
   it("refreshes models, hooks, and archived threads from the global refresh button", async () => {
-    const firstClient = settingsClient({ models: [model("gpt-5.4")] });
-    const secondClient = settingsClient({ models: [model("gpt-5.5")] });
-    useContextClients(firstClient, secondClient);
-    const fetchModels = vi.fn().mockResolvedValue(modelMetadataFromCatalogModels([model("gpt-5.4")]));
-    const refreshModels = vi.fn().mockResolvedValue(modelMetadataFromCatalogModels([model("gpt-5.5")]));
-    const refreshArchived = vi
-      .fn()
-      .mockResolvedValueOnce([panelThread({ id: "thread-old", preview: "Old", archived: true })])
-      .mockResolvedValueOnce([panelThread({ id: "thread-new", preview: "New", archived: true })]);
-    const tab = newSettingsTab({
-      modelsSnapshot: modelMetadataFromCatalogModels([model("gpt-cached")]),
-      fetchModels,
-      refreshModels,
-      refreshArchived,
-    });
-
+    const hooks = [hook({ command: "old hook" })];
+    const threads = [appServerThread("old", "Old archive")];
+    const models = [model("gpt-5.4")];
+    const tab = newSettingsTab({ client: settingsClient({ hooks, threads, models }) });
     tab.display();
-    expect(tab.containerEl.textContent).toContain("gpt-cached");
     await flushPromises();
     expect(tab.containerEl.textContent).toContain("gpt-5.4");
+    expect(tab.containerEl.textContent).toContain("old hook");
+    expect(tab.containerEl.textContent).toContain("Old archive");
+
+    hooks[0] = hook({ command: "new hook" });
+    threads[0] = appServerThread("new", "New archive");
+    models[0] = model("gpt-5.5");
     clickButtonByLabel(tab, "Refresh Codex details");
     await flushPromises();
 
-    expect(settingsContextClientMock).toHaveBeenCalledTimes(2);
-    expect(fetchModels).toHaveBeenCalledOnce();
-    expect(refreshModels).toHaveBeenCalledOnce();
-    expect(refreshArchived).toHaveBeenCalledTimes(2);
     expect(tab.containerEl.textContent).toContain("gpt-5.5");
-    expect(tab.containerEl.textContent).toContain("New");
-    expect(tab.containerEl.textContent).not.toContain("Old");
+    expect(tab.containerEl.textContent).toContain("new hook");
+    expect(tab.containerEl.textContent).toContain("New archive");
+    expect(tab.containerEl.textContent).not.toContain("Old archive");
   });
 
   it("loads replacement dynamic sections automatically when the Codex executable changes", async () => {
     const saveSettings = vi.fn().mockResolvedValue(undefined);
     const oldClient = settingsClient({
       models: [model("gpt-old")],
+      threads: [appServerThread("old", "Old archived")],
       hooks: [hook({ key: "hook-old", command: "old hook", currentHash: "oldhash" })],
     });
     const newClient = settingsClient({
-      models: [model("gpt-new")],
+      threads: [appServerThread("new", "New archived")],
       hooks: [hook({ key: "hook-new", command: "new hook", currentHash: "newhash" })],
     });
-    useContextClients(oldClient, newClient);
-    const fetchModels = vi.fn().mockResolvedValue(modelMetadataFromCatalogModels([model("gpt-old")]));
-    const replacementModels = deferred<ReturnType<typeof modelMetadataFromCatalogModels>>();
-    const refreshArchived = vi
-      .fn()
-      .mockResolvedValueOnce([panelThread({ id: "thread-old", preview: "Old archived", archived: true })])
-      .mockResolvedValueOnce([panelThread({ id: "thread-new", preview: "New archived", archived: true })]);
-    const replacementResources = settingsTabHost({ fetchModels: () => replacementModels.promise, refreshArchived }).resources;
-    const tab = newSettingsTab({ saveSettings, fetchModels, refreshArchived, replacementResources });
+    const replacementModels = deferred<{ data: ReturnType<typeof model>[] }>();
+    newClient.requestHandlers["model/list"].mockReturnValueOnce(replacementModels.promise);
+    const tab = newSettingsTab({ saveSettings, client: oldClient, replacementResources: settingsResources(newClient) });
 
     tab.display();
     await flushPromises();
@@ -436,30 +401,22 @@ describe("settings tab", () => {
     await flushPromises();
 
     expect(saveSettings).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ codexPath: "/opt/codex" }));
-    expect(settingsContextClientMock).toHaveBeenCalledTimes(2);
+    expect(tab.containerEl.textContent).toContain("new hook");
     expect(tab.containerEl.textContent).not.toContain("gpt-old");
     expect(tab.containerEl.textContent).not.toContain("Old archived");
 
-    replacementModels.resolve(modelMetadataFromCatalogModels([model("gpt-new")]));
+    replacementModels.resolve({ data: [model("gpt-new")] });
     await flushPromises();
 
-    expect(settingsContextClientMock).toHaveBeenCalledTimes(2);
     expect(tab.containerEl.textContent).toContain("gpt-new");
     expect(tab.containerEl.textContent).toContain("New archived");
   });
 
   it("validates a queued helper save with the last visible model efforts, then reads the updated catalog on reopen", async () => {
-    useContextClients(settingsClient());
     const save = deferred<void>();
-    const host = settingsTabHost({
-      saveSettings: vi.fn().mockReturnValueOnce(save.promise),
-      settings: { threadNamingEffort: "extreme" },
-      modelsSnapshot: modelMetadataFromCatalogModels([model("custom")]),
-      refreshModels: vi
-        .fn()
-        .mockResolvedValueOnce(modelMetadataFromCatalogModels([model("custom", false, false, ["extreme"])]))
-        .mockResolvedValueOnce(modelMetadataFromCatalogModels([model("custom", false, false, ["low"])])),
-    });
+    const models = [model("custom")];
+    const client = settingsClient({ models });
+    const host = settingsTabHost({ client, saveSettings: () => save.promise, settings: { threadNamingEffort: "extreme" } });
     const tab = new CodexPanelSettingTab({} as never, {} as never, host);
     tab.display();
     await flushPromises();
@@ -468,8 +425,10 @@ describe("settings tab", () => {
     if (!select) throw new Error("Missing model control");
     select.value = "custom";
     select.dispatchEvent(new Event("change"));
+    models[0] = model("custom", ["extreme"]);
     await host.resources.queries.refreshModels();
     tab.hide();
+    models[0] = model("custom", ["low"]);
     await host.resources.queries.refreshModels();
     save.resolve(undefined);
     await first;
@@ -482,12 +441,10 @@ describe("settings tab", () => {
   });
 
   it("replaces stale cached model options with an empty successful refresh while preserving saved values", async () => {
-    const fetchModels = vi.fn().mockResolvedValue([]);
-    const client = settingsClient({ models: [] });
-    useContextClients(client);
+    const models = [model("gpt-cached")];
+    const client = settingsClient({ models });
     const tab = newSettingsTab({
-      modelsSnapshot: modelMetadataFromCatalogModels([model("gpt-cached")]),
-      fetchModels,
+      client,
       settings: {
         threadNamingModel: "gpt-saved",
         rewriteSelectionModel: "gpt-cached",
@@ -496,6 +453,7 @@ describe("settings tab", () => {
     });
 
     tab.display();
+    await flushPromises();
 
     expect(selectOptions(tab, "Automatic thread naming")).toEqual(["Codex default", "gpt-saved (saved)", "gpt-cached"]);
     expect(selectOptions(tab, "Selection rewrite")).toEqual(["Codex default", "gpt-cached"]);
@@ -506,10 +464,11 @@ describe("settings tab", () => {
     if (!rewriteModel) throw new Error("Missing selection rewrite model dropdown");
     document.body.append(tab.containerEl);
     try {
+      models.length = 0;
       rewriteModel.focus();
+      clickButtonByLabel(tab, "Refresh Codex details");
       await flushPromises();
 
-      expect(fetchModels).toHaveBeenCalledOnce();
       expect(selectOptions(tab, "Automatic thread naming")).toEqual(["Codex default", "gpt-saved (saved)"]);
       expect(selectOptions(tab, "Selection rewrite")).toEqual(["Codex default", "gpt-cached (saved)"]);
       expect(selectForSetting(tab, "Automatic thread naming")?.value).toBe("gpt-saved");
@@ -524,9 +483,8 @@ describe("settings tab", () => {
   });
 
   it("uses model-provided reasoning efforts in helper settings while preserving saved unknown values", async () => {
-    useContextClients(settingsClient());
     const tab = newSettingsTab({
-      modelsSnapshot: modelMetadataFromCatalogModels([model("gpt-5.5", false, false, ["extreme"])]),
+      client: settingsClient({ models: [model("gpt-5.5", ["extreme"])] }),
       settings: {
         threadNamingModel: "gpt-5.5",
         threadNamingEffort: "saved-custom-effort",
@@ -536,6 +494,7 @@ describe("settings tab", () => {
     });
 
     tab.display();
+    await flushPromises();
 
     expect(selectOptions(tab, "Automatic thread naming", 1)).toEqual(["Codex default", "saved-custom-effort (saved)", "extreme"]);
     expect(selectOptions(tab, "Selection rewrite", 1)).toEqual(["Codex default", "extreme"]);
@@ -546,8 +505,7 @@ describe("settings tab", () => {
       models: [model("gpt-5.4")],
       hooksError: new Error("hooks unavailable"),
     });
-    useContextClients(client);
-    const tab = newSettingsTab({ archivedThreads: [panelThread({ preview: "Archived thread", archived: true })] });
+    const tab = newSettingsTab({ client });
 
     tab.display();
     await flushPromises();
@@ -558,19 +516,15 @@ describe("settings tab", () => {
   });
 
   it("keeps last-known hooks and archived threads visible when refresh fails", async () => {
-    const firstClient = settingsClient({
+    const client = settingsClient({
       hooks: [hook({ key: "hook-cached", command: "cached hook", trustStatus: "trusted" })],
+      threads: [appServerThread("cached", "Cached archived thread")],
     });
-    const secondClient = settingsClient({ hooksError: new Error("hooks unavailable") });
-    useContextClients(firstClient, secondClient);
-    const refreshArchived = vi
-      .fn()
-      .mockResolvedValueOnce([panelThread({ id: "thread-cached", preview: "Cached archived thread", archived: true })])
-      .mockRejectedValueOnce(new Error("archive unavailable"));
-    const tab = newSettingsTab({ refreshArchived });
-
+    const tab = newSettingsTab({ client });
     tab.display();
     await flushPromises();
+    client.requestHandlers["hooks/list"].mockRejectedValue(new Error("hooks unavailable"));
+    client.requestHandlers["thread/list"].mockRejectedValue(new Error("archive unavailable"));
     clickButtonByLabel(tab, "Refresh Codex details");
     await flushPromises();
 
@@ -597,8 +551,7 @@ describe("settings tab", () => {
         },
       ],
     });
-    useContextClients(client);
-    const tab = newSettingsTab({ archivedThreads: [panelThread({ id: "thread-archived", preview: "Archived thread", archived: true })] });
+    const tab = newSettingsTab({ client });
 
     tab.display();
     await flushPromises();
@@ -616,17 +569,13 @@ describe("settings tab", () => {
 
   it("confirms archived thread deletion inline and cancels from outside clicks", async () => {
     const client = settingsClient();
-    useContextClients(client);
-    const tab = newSettingsTab({ archivedThreads: [panelThread({ id: "thread-archived", preview: "Archived thread", archived: true })] });
+    const tab = newSettingsTab({ client });
 
     tab.display();
     await flushPromises();
 
-    const description = vi.spyOn(Setting.prototype, "setDesc");
     clickButtonByLabel(tab, "Delete thread");
 
-    expect(description).not.toHaveBeenCalled();
-    description.mockRestore();
     expect(tab.containerEl.querySelector(".codex-panel-settings__archived-row--delete-confirming")).not.toBeNull();
 
     act(() => {
@@ -634,16 +583,15 @@ describe("settings tab", () => {
     });
 
     expect(tab.containerEl.querySelector(".codex-panel-settings__archived-row--delete-confirming")).toBeNull();
-    expect(requestMethods(client)).not.toContain("thread/delete");
+    expect(client.requestHandlers["thread/delete"]).not.toHaveBeenCalled();
   });
 
   it("preserves an in-progress Codex executable edit while dynamic sections update", async () => {
     const saveSettings = vi.fn().mockResolvedValue(undefined);
     const client = settingsClient();
-    useContextClients(client);
     const tab = newSettingsTab({
       saveSettings,
-      archivedThreads: [panelThread({ id: "thread-archived", preview: "Archived thread", archived: true })],
+      client,
     });
 
     tab.display();
@@ -681,12 +629,10 @@ describe("settings tab", () => {
   it("retries a rejected hook toggle and refreshes its controls after enabling and disabling", async () => {
     const hooks = [hook({ enabled: false })];
     const client = settingsClient({ hooks });
-    useContextClients(client);
-    const tab = newSettingsTab();
+    const tab = newSettingsTab({ client });
     tab.display();
     await flushPromises();
     const write = client.requestHandlers["config/batchWrite"];
-    if (!write) throw new Error("Missing hook write handler");
     const hookButton = () => {
       const button = tab.containerEl.querySelector<HTMLButtonElement>(".codex-panel-settings__hook-row button");
       if (!button) throw new Error("Missing hook toggle");
@@ -721,18 +667,17 @@ describe("settings tab", () => {
 
   it("shows a hook refresh failure without reporting a successful trust operation as failed", async () => {
     const client = settingsClient({ hooks: [hook({ trustStatus: "untrusted" })] });
-    useContextClients(client);
-    const tab = newSettingsTab();
+    const tab = newSettingsTab({ client });
     tab.display();
     await flushPromises();
-    client.requestHandlers["hooks/list"]?.mockRejectedValue(new Error("catalog unavailable"));
+    client.requestHandlers["hooks/list"].mockRejectedValue(new Error("catalog unavailable"));
     const trust = Array.from(tab.containerEl.querySelectorAll("button")).find((button) => button.textContent === "Trust");
     if (!trust) throw new Error("Missing trust button");
 
     trust.click();
     await flushPromises();
 
-    expect(requestMethods(client)).toContain("config/batchWrite");
+    expect(client.requestHandlers["config/batchWrite"]).toHaveBeenCalledOnce();
     expect(tab.containerEl.textContent).toContain("Could not load hooks: catalog unavailable");
     expect(tab.containerEl.querySelector(".codex-panel-settings__hook-row")).not.toBeNull();
     expect(notices).toEqual([]);
@@ -740,10 +685,9 @@ describe("settings tab", () => {
 
   it("notifies a rejected deletion once with its reason, preserves the list, and permits retry", async () => {
     const client = settingsClient();
-    useContextClients(client);
     const deletion = client.requestHandlers["thread/delete"];
-    deletion?.mockRejectedValueOnce(new Error("cannot delete thread thread-archived: forked history still references it"));
-    const tab = newSettingsTab({ archivedThreads: [panelThread({ id: "thread-archived", preview: "Archived thread", archived: true })] });
+    deletion.mockRejectedValueOnce(new Error("cannot delete thread thread-archived: forked history still references it"));
+    const tab = newSettingsTab({ client });
     tab.display();
     await flushPromises();
     const list = tab.containerEl.querySelector(".codex-panel-settings__archived-list");
@@ -768,15 +712,9 @@ describe("settings tab", () => {
 
   it("permanently deletes an archived thread from the confirmed settings row", async () => {
     const client = settingsClient();
-    useContextClients(client);
     const deleteRequest = deferred<undefined>();
-    client.requestHandlers["thread/delete"]?.mockReturnValue(deleteRequest.promise);
-    const host = settingsTabHost({
-      refreshArchived: vi
-        .fn()
-        .mockResolvedValueOnce([panelThread({ id: "thread-archived", archived: true })])
-        .mockResolvedValue([]),
-    });
+    client.requestHandlers["thread/delete"].mockReturnValue(deleteRequest.promise);
+    const host = settingsTabHost({ client });
     const tab = new CodexPanelSettingTab({} as never, {} as never, host);
 
     tab.display();
@@ -792,7 +730,7 @@ describe("settings tab", () => {
     expect(buttonByLabel(tab, "Delete thread").ariaDisabled).toBe("true");
 
     deleteRequest.resolve(undefined);
-    await host.resources.threadCatalog.refreshArchivedThreads();
+    host.resources.threadCatalog.facts.apply({ type: "thread-deleted", threadId: "thread-archived" });
     await flushPromises();
 
     expect(tab.containerEl.querySelector(".codex-panel-settings__archived-list .codex-panel-settings__status-row")).not.toBeNull();
