@@ -12,13 +12,12 @@ import type { ArchiveThreadResult } from "../../../src/features/threads/workflow
 import type { ThreadsViewHost } from "../../../src/features/threads-view/session";
 import type { CodexThreadsView } from "../../../src/features/threads-view/view.obsidian";
 import { DEFAULT_SETTINGS } from "../../../src/settings/preferences";
-import type { ObservedPaginatedResult } from "../../../src/shared/async/observed-result";
 import { notices } from "../../mocks/obsidian";
 import { deferred, waitForAsyncWork } from "../../support/async";
 import { mountAuthoredStyles } from "../../support/authored-styles";
 import { changeInputValue, installObsidianDomShims } from "../../support/dom";
 import { panelThreadFixture } from "../../support/panel-thread";
-import { threadCatalogFixture as realCatalogFixture, type ThreadListReader, threadListRecord } from "../../support/thread-catalog";
+import { type ThreadListReader, threadCatalogFixture, threadListRecord } from "../../support/thread-catalog";
 import { noThreadActivity, threadMutationCommandsMock } from "../../support/thread-mutations";
 
 const openViews: CodexThreadsView[] = [];
@@ -39,22 +38,18 @@ describe("CodexThreadsView", () => {
     }
   });
 
-  it("ignores stale refresh results after close", async () => {
-    const pending = deferred<void>();
-    const catalog = catalogFixture();
-    catalog.catalog.refreshActiveThreads.mockReturnValue(pending.promise);
-    const view = await threadsView(threadsHost({ threadCatalog: catalog.catalog }));
-
+  it("keeps the view closed when an outstanding refresh delivers a late thread", async () => {
+    const pending = deferred<ReturnType<typeof threadListRecord>[]>();
+    const { catalog } = threadCatalogFixture(() => pending.promise);
+    const view = await threadsView(threadsHost({ threadCatalog: catalog }));
     const refresh = view.refresh();
-    await waitForAsyncWork(() => {
-      expect(catalog.catalog.refreshActiveThreads).toHaveBeenCalled();
-    });
-    await view.onClose();
-    catalog.publish(queryResult([threadFixture({ preview: "Late thread" })]));
-    pending.resolve();
-    await refresh;
+    await vi.waitFor(() => expect(view.containerEl.querySelector('[role="status"]')?.textContent).toBe("Loading threads..."));
+    expect(view.containerEl.textContent).not.toContain("No threads");
 
-    expect(view.containerEl.textContent).not.toContain("Late thread");
+    await view.onClose();
+    pending.resolve([threadListRecord({ id: "late", preview: "Late thread" })]);
+    await refresh;
+    expect(view.containerEl.childElementCount).toBe(0);
   });
 
   it("shows an initial list failure and recovers when Refresh is clicked", async () => {
@@ -62,7 +57,7 @@ describe("CodexThreadsView", () => {
       .fn<ThreadListReader>()
       .mockRejectedValueOnce(new Error("Codex app-server stopped."))
       .mockResolvedValue([threadListRecord({ id: "recovered", preview: "Recovered thread" })]);
-    const { catalog } = realCatalogFixture(read);
+    const { catalog } = threadCatalogFixture(read);
     const view = await threadsView(threadsHost({ threadCatalog: catalog }));
 
     await vi.waitFor(() => expect(view.containerEl.querySelector('[role="status"]')?.textContent).toBe("Codex app-server stopped."));
@@ -74,16 +69,17 @@ describe("CodexThreadsView", () => {
   });
 
   it("keeps existing threads and notifies when an explicit refresh fails", async () => {
-    const catalog = catalogFixture(queryResult([threadFixture({ preview: "Cached thread" })]));
-    catalog.catalog.refreshActiveThreads.mockResolvedValueOnce(undefined).mockRejectedValueOnce(new Error("Refresh failed."));
-    const view = await threadsView(threadsHost({ threadCatalog: catalog.catalog }));
-    await waitForAsyncWork(() => expect(view.containerEl.textContent).toContain("Cached thread"));
-
-    await view.refresh();
-
+    const read = vi
+      .fn<ThreadListReader>()
+      .mockResolvedValueOnce([threadListRecord({ id: "cached", preview: "Cached thread" })])
+      .mockRejectedValueOnce(new Error("Refresh failed."));
+    const { catalog } = threadCatalogFixture(read);
+    const view = await threadsView(threadsHost({ threadCatalog: catalog }));
+    await vi.waitFor(() => expect(view.containerEl.textContent).toContain("Cached thread"));
+    view.containerEl.querySelector<HTMLButtonElement>('[aria-label="Refresh threads"]')?.click();
+    await vi.waitFor(() => expect(notices).toContain("Refresh failed."));
     expect(view.containerEl.textContent).toContain("Cached thread");
     expect(view.containerEl.querySelector(".codex-panel-threads__status")).toBeNull();
-    expect(notices).toContain("Refresh failed.");
   });
 
   it("renders fetched pinned and recent threads in catalog order and excludes subagents", async () => {
@@ -92,7 +88,7 @@ describe("CodexThreadsView", () => {
       preview: "Pinned thread",
       section: { id: BUILT_IN_PINNED_THREAD_SECTION_ID, name: "Pinned", appearance: null },
     });
-    const { catalog } = realCatalogFixture(
+    const { catalog } = threadCatalogFixture(
       async () => [
         threadListRecord({ id: "updated-newer", preview: "Updated newer", updatedAt: 20, recencyAt: 10 }),
         threadListRecord({ id: "child", preview: "Child", parentThreadId: "recent" }),
@@ -100,14 +96,17 @@ describe("CodexThreadsView", () => {
       ],
       { pinned: [pinned] },
     );
-    const view = await threadsView(threadsHost({ threadCatalog: catalog }));
-
+    const host = threadsHost({ threadCatalog: catalog });
+    const view = await threadsView(host);
     await view.refresh();
 
     expect(
       [...view.containerEl.querySelectorAll<HTMLElement>(".codex-panel-threads__row-title")].map((title) => title.textContent),
     ).toEqual(["Pinned thread", "Recent activity", "Updated newer"]);
-    expect(view.containerEl.querySelector('[aria-label="Unpin thread"]')).not.toBeNull();
+    const unpin = view.containerEl.querySelector<HTMLButtonElement>('.codex-panel-threads__row [aria-label="Unpin thread"]:last-child');
+    expect(unpin?.getAttribute("aria-pressed")).toBe("true");
+    unpin?.click();
+    expect(host.threadMutations.setThreadPinned).toHaveBeenCalledExactlyOnceWith("pinned", false);
     expect(view.containerEl.querySelectorAll(".codex-panel-threads__group-divider")).toHaveLength(1);
   });
 
@@ -178,28 +177,10 @@ describe("CodexThreadsView", () => {
     }
   });
 
-  it("opens a new panel from the threads view toolbar", async () => {
-    const host = threadsHost({
-      openNewPanel: vi.fn().mockResolvedValue(undefined),
-    });
-    const view = await threadsView(host);
-
-    await view.refresh();
-    view.containerEl.querySelector<HTMLButtonElement>('[aria-label="Open new panel"]')?.click();
-
-    await waitForAsyncWork(() => {
-      expect(host.openNewPanel).toHaveBeenCalledOnce();
-    });
-    expect(host.openThreadInAvailableView).not.toHaveBeenCalled();
-  });
-
   it.each(["thread", "new-panel"])("reports %s navigation failure only while the view is open", async (target) => {
     const pending = deferred<void>();
     const navigate = vi.fn().mockRejectedValueOnce(new Error("Could not open panel")).mockReturnValueOnce(pending.promise);
-    const host = threadsHost({
-      openThreadInAvailableView: navigate,
-      openNewPanel: navigate,
-    });
+    const host = threadsHost(target === "thread" ? { openThreadInAvailableView: navigate } : { openNewPanel: navigate });
     const view = await threadsView(host);
     await view.refresh();
     const selector = target === "thread" ? ".codex-panel-threads__row-main" : '[aria-label="Open new panel"]';
@@ -209,56 +190,76 @@ describe("CodexThreadsView", () => {
     });
     view.containerEl.querySelector<HTMLElement>(selector)?.click();
     await view.onClose();
-    pending.reject(new Error("Closed view navigation failed"));
-    await waitForAsyncWork(() => {
-      expect(navigate).toHaveBeenCalledTimes(2);
-    });
+    await act(async () => pending.reject(new Error("Closed view navigation failed")));
+    expect(navigate).toHaveBeenCalledTimes(2);
+    const other = target === "thread" ? host.openNewPanel : host.openThreadInAvailableView;
+    expect(other).not.toHaveBeenCalled();
     expect(notices).toEqual(["Could not open panel"]);
   });
 
   it.each([false, true])("loads a requested next page with an empty first page: %s", async (empty) => {
-    const firstPage = empty ? [] : [threadFixture({ id: "first", preview: "First page" })];
-    const second = threadFixture({ id: "second", preview: "Second page" });
-    const catalog = catalogFixture(queryResult(firstPage, null, true));
-    catalog.catalog.loadMoreActiveThreads.mockImplementation(async () => {
-      catalog.publish(queryResult([...firstPage, second]));
+    const firstPage = empty ? [] : [threadListRecord({ id: "first", preview: "First page" })];
+    const next = deferred<ReturnType<typeof threadListRecord>[]>();
+    const { catalog } = threadCatalogFixture(async (_archived, cursor) => {
+      if (cursor === "more") return next.promise;
+      return { data: firstPage, nextCursor: "more" };
     });
-    const view = await threadsView(threadsHost({ threadCatalog: catalog.catalog }));
+    const view = await threadsView(threadsHost({ threadCatalog: catalog }));
 
-    await view.refresh();
+    const loadMore = () => view.containerEl.querySelector<HTMLButtonElement>(".codex-panel-threads__load-more");
+    await vi.waitFor(() => expect(loadMore()?.textContent).toBe("Load more threads"));
     expect(view.containerEl.textContent).not.toContain("No threads");
-    expect(view.containerEl.textContent).not.toContain("Second page");
-
-    view.containerEl.querySelector<HTMLButtonElement>(".codex-panel-threads__load-more")?.click();
-    await waitForAsyncWork(() => {
-      expect(catalog.catalog.loadMoreActiveThreads).toHaveBeenCalledOnce();
-      expect(view.containerEl.textContent).toContain("Second page");
-    });
-    expect(view.containerEl.querySelector(".codex-panel-threads__load-more")).toBeNull();
+    loadMore()?.click();
+    await vi.waitFor(() => expect(loadMore()?.disabled).toBe(true));
+    next.resolve([threadListRecord({ id: "second", preview: "Second page" })]);
+    await vi.waitFor(() => expect(view.containerEl.textContent).toContain("Second page"));
+    expect(Array.from(view.containerEl.querySelectorAll(".codex-panel-threads__row-title"), (el) => el.textContent)).toEqual(
+      empty ? ["Second page"] : ["First page", "Second page"],
+    );
+    expect(loadMore()).toBeNull();
   });
 
-  it("keeps existing threads and notifies when loading another page fails", async () => {
-    const catalog = catalogFixture(queryResult([threadFixture({ id: "first", preview: "First page" })], null, true));
-    catalog.catalog.loadMoreActiveThreads.mockRejectedValue(new Error("Load more failed."));
-    const view = await threadsView(threadsHost({ threadCatalog: catalog.catalog }));
-
-    view.containerEl.querySelector<HTMLButtonElement>(".codex-panel-threads__load-more")?.click();
-    await waitForAsyncWork(() => expect(notices).toContain("Load more failed."));
-
-    expect(view.containerEl.textContent).toContain("First page");
-    expect(view.containerEl.querySelector(".codex-panel-threads__status")).toBeNull();
-  });
-
-  it("renders cached thread lists before refreshing", async () => {
-    const pending = deferred<void>();
-    const catalog = catalogFixture(queryResult([threadFixture({ id: "cached", preview: "Cached thread" })]));
-    catalog.catalog.refreshActiveThreads.mockReturnValue(pending.promise);
-    const view = await threadsView(threadsHost({ threadCatalog: catalog.catalog }));
-
+  it("disables expansion of cached rows while the shared catalog refreshes", async () => {
+    const firstPage = { data: [threadListRecord({ id: "cached", name: "Cached thread" })], nextCursor: "more" };
+    const fresh = deferred<typeof firstPage>();
+    const read = vi.fn<ThreadListReader>().mockResolvedValueOnce(firstPage).mockReturnValue(fresh.promise);
+    const { catalog } = threadCatalogFixture(read);
+    await catalog.fetchActiveThreads();
+    const view = await threadsView(threadsHost({ threadCatalog: catalog }));
+    const loadMore = () => view.containerEl.querySelector<HTMLButtonElement>(".codex-panel-threads__load-more");
+    await vi.waitFor(() => expect(loadMore()?.disabled).toBe(true));
     expect(view.containerEl.textContent).toContain("Cached thread");
-    expect(catalog.catalog.refreshActiveThreads).toHaveBeenCalledOnce();
-    await view.onClose();
-    pending.resolve();
+    expect(loadMore()?.textContent).toBe("Load more threads");
+    fresh.resolve(firstPage);
+    await vi.waitFor(() => expect(loadMore()?.disabled).toBe(false));
+  });
+
+  it("keeps the current page and lets the user retry a failed expansion", async () => {
+    const first = threadListRecord({ id: "first", preview: "First page" });
+    const next = vi.fn<ThreadListReader>().mockRejectedValueOnce(new Error("Load more failed.")).mockResolvedValue([]);
+    const { catalog } = threadCatalogFixture(async (archived, cursor) =>
+      cursor === "more" ? next(archived, cursor) : { data: [first], nextCursor: "more" },
+    );
+    const view = await threadsView(threadsHost({ threadCatalog: catalog }));
+    const loadMore = () => view.containerEl.querySelector<HTMLButtonElement>(".codex-panel-threads__load-more");
+    await vi.waitFor(() => expect(loadMore()?.disabled).toBe(false));
+    loadMore()?.click();
+    await vi.waitFor(() => expect(notices).toContain("Load more failed."));
+    expect(view.containerEl.textContent).toContain("First page");
+    expect(view.containerEl.querySelector('[role="status"]')).toBeNull();
+    loadMore()?.click();
+    await vi.waitFor(() => expect(loadMore()).toBeNull());
+  });
+
+  it("shows an empty list only after an initial read succeeds", async () => {
+    const initial = deferred<ReturnType<typeof threadListRecord>[]>();
+    const { catalog } = threadCatalogFixture(() => initial.promise);
+    const view = await threadsView(threadsHost({ threadCatalog: catalog }));
+    await vi.waitFor(() => expect(view.containerEl.querySelector('[role="status"]')?.textContent).toBe("Loading threads..."));
+    expect(view.containerEl.textContent).not.toContain("No threads");
+    initial.resolve([]);
+    await vi.waitFor(() => expect(view.containerEl.textContent).toContain("No threads"));
+    expect(view.containerEl.querySelector('[role="status"]')).toBeNull();
   });
 
   it("lets a completed archive settle after the threads view closes", async () => {
@@ -304,6 +305,7 @@ describe("CodexThreadsView", () => {
     { panel: { pending: true, unread: true }, status: "pending", blocked: true },
     { panel: { pending: true, turnBusy: true, unread: true }, status: "pending", blocked: true },
     { panel: { turnBusy: true, unread: true }, status: "running", blocked: true },
+    { panel: { lastFocused: true, unread: true }, status: "unread", blocked: false },
     { panel: {}, status: "open", blocked: false },
     { panel: { threadId: null, turnBusy: true }, status: null, blocked: false },
   ])("renders $panel with status $status and archive blocked=$blocked", async ({ panel, status, blocked }) => {
@@ -318,6 +320,7 @@ describe("CodexThreadsView", () => {
       row?.classList.contains(`codex-panel-threads__row--${name}`),
     );
     expect(statuses).toEqual(status ? [status] : []);
+    expect(view.containerEl.querySelector(".is-selected") !== null).toBe(panel.lastFocused === true);
     const archive = view.containerEl.querySelector<HTMLButtonElement>('[aria-label="Archive thread"]');
     expect(archive?.disabled).toBe(blocked);
     act(() => {
@@ -330,7 +333,7 @@ describe("CodexThreadsView", () => {
     const source = threadFixture({ id: "source", preview: "Source" });
     const replacement = threadFixture({ id: "replacement", preview: "Replacement" });
     let serverThreads = [threadListRecord({ id: source.id, preview: source.preview })];
-    const { catalog } = realCatalogFixture(async (archived) => (archived ? [] : serverThreads));
+    const { catalog } = threadCatalogFixture(async (archived) => (archived ? [] : serverThreads));
     await catalog.fetchActiveThreads();
     let activities: readonly PanelThreadActivity[] = [
       { threadId: "source", lastFocused: true, pending: false, turnBusy: false, unread: false },
@@ -386,24 +389,27 @@ describe("CodexThreadsView", () => {
   });
 
   it("retires pending row edits and confirmation only when the thread is known to be unavailable", async () => {
-    const thread = threadFixture();
-    const catalog = catalogFixture(queryResult([thread]));
+    const thread = threadListRecord({ id: "thread", preview: "Thread" });
+    let rows = [thread];
+    const { catalog } = threadCatalogFixture(async () => rows);
     const generated = deferred<string | null>();
     const titlePort = titlePortFixture();
     titlePort.persistedContext.mockResolvedValue({ userRequest: "Question", assistantResponse: "Answer" });
     titlePort.generateTitle.mockReturnValue(generated.promise);
-    const view = await threadsView(threadsHost({ threadCatalog: catalog.catalog, threadTitlePort: titlePort }));
+    const view = await threadsView(threadsHost({ threadCatalog: catalog, threadTitlePort: titlePort }));
     await openRenameEditor(view);
     await startAutoName(view);
     const signal = titlePort.generateTitle.mock.calls[0]?.[1];
-    act(() => catalog.publish(queryResult([], null, true)));
+    rows = [];
+    await view.refresh();
     view.applyThreadUnavailable("other");
     expect(signal?.aborted).toBe(false);
 
     view.applyThreadUnavailable(thread.id);
     expect(signal?.aborted).toBe(true);
     generated.resolve("Late name");
-    act(() => catalog.publish(queryResult([thread])));
+    rows = [thread];
+    await view.refresh();
     expect(view.containerEl.querySelector(".codex-panel-threads__rename-input")).toBeNull();
 
     openArchiveConfirmation(view);
@@ -423,6 +429,7 @@ describe("CodexThreadsView", () => {
     const view = await threadsView(host);
     document.body.append(view.containerEl);
 
+    await view.refresh();
     const button = view.containerEl.querySelector<HTMLButtonElement>('[aria-label="Rename thread"]');
     if (!button) throw new Error("Missing rename button");
     button.focus();
@@ -454,12 +461,11 @@ describe("CodexThreadsView", () => {
     expect(view.containerEl.querySelector<HTMLInputElement>(".codex-panel-threads__rename-input")?.disabled).toBe(true);
 
     saved.reject(new Error("Rename failed."));
-    for (let index = 0; index < 10; index += 1) await Promise.resolve();
+    await vi.waitFor(() => expect(notices).toContain("Rename failed."));
 
     expect(view.containerEl.querySelector<HTMLInputElement>(".codex-panel-threads__rename-input")?.value).toBe("  Saved   title  ");
     expect(view.containerEl.querySelector<HTMLInputElement>(".codex-panel-threads__rename-input")?.disabled).toBe(false);
     expect(view.containerEl.querySelector(".codex-panel-threads__status")).toBeNull();
-    expect(notices).toContain("Rename failed.");
 
     renameInput(view).blur();
     await waitForAsyncWork(() => expect(renameThreadRequest).toHaveBeenCalledTimes(2));
@@ -590,7 +596,9 @@ describe("CodexThreadsView", () => {
     await view.onClose();
     expect(generationSignal?.aborted).toBe(true);
     generatedTitle.resolve("Late title");
-    for (let index = 0; index < 10; index += 1) await Promise.resolve();
+    await act(async () => {
+      await generatedTitle.promise;
+    });
 
     expect(view.containerEl.childElementCount).toBe(0);
     expect(view.containerEl.textContent).not.toContain("Late title");
@@ -632,7 +640,9 @@ describe("CodexThreadsView", () => {
     expect(editableInput?.value).toBe("My title draft");
     expect(document.activeElement).toBe(editableInput);
     generatedTitle.resolve("Generated title");
-    for (let index = 0; index < 10; index += 1) await Promise.resolve();
+    await act(async () => {
+      await generatedTitle.promise;
+    });
 
     expect(renameInput(view).value).toBe("My title draft");
     expect(view.containerEl.textContent).not.toContain("Generated title");
@@ -652,44 +662,37 @@ describe("CodexThreadsView", () => {
   });
 
   it("accepts a replacement runtime after an observer fails during detachment", async () => {
-    const unsubscribe = vi.fn(() => {
-      throw new Error("observer cleanup failed");
+    const original = threadCatalogFixture(async () => [threadListRecord({ id: "old", name: "Old runtime" })]);
+    const watch = original.catalog.watchActiveThreads.bind(original.catalog);
+    vi.spyOn(original.catalog, "watchActiveThreads").mockImplementationOnce((changed) => {
+      const observation = watch(changed);
+      return {
+        read: observation.read,
+        close() {
+          observation.close();
+          throw new Error("observer cleanup failed");
+        },
+      };
     });
-    const view = await threadsView(
-      threadsHost({
-        threadCatalog: { ...catalogFixture().catalog, watchActiveThreads: () => ({ read: () => queryResult(null), close: unsubscribe }) },
-      }),
-    );
-
-    expect(() => view.detachRuntime()).not.toThrow();
-    expect(unsubscribe).toHaveBeenCalledOnce();
-
-    const refresh = vi.fn<ThreadsViewHost["threadCatalog"]["refreshActiveThreads"]>().mockResolvedValue(undefined);
-    expect(() =>
-      view.attachRuntime(
-        threadsHost({
-          threadCatalog: { ...catalogFixture().catalog, refreshActiveThreads: refresh },
-        }),
-      ),
-    ).not.toThrow();
-    await vi.waitFor(() => expect(refresh).toHaveBeenCalledOnce());
-    await view.refresh();
-    expect(refresh).toHaveBeenCalledTimes(2);
-    await view.onClose();
-  });
-
-  it("ignores refresh requests while detached from an execution runtime", async () => {
-    const view = await threadsView();
+    const view = await threadsView(threadsHost({ threadCatalog: original.catalog }));
+    await vi.waitFor(() => expect(view.containerEl.textContent).toContain("Old runtime"));
     view.detachRuntime();
 
-    await expect(view.refresh()).resolves.toBeUndefined();
+    const oldRefresh = vi.spyOn(original.catalog, "refreshActiveThreads");
+    await view.refresh();
+    expect(oldRefresh).not.toHaveBeenCalled();
+    const { catalog } = threadCatalogFixture(async () => [threadListRecord({ id: "new", name: "New runtime" })]);
+    view.attachRuntime(threadsHost({ threadCatalog: catalog }));
+    await vi.waitFor(() => expect(view.containerEl.textContent).toContain("New runtime"));
+    expect(view.containerEl.textContent).not.toContain("Old runtime");
   });
 });
 
 function threadsHost(overrides: Partial<ThreadsViewHost> = {}) {
   return {
     settings: () => DEFAULT_SETTINGS,
-    threadCatalog: catalogFixture(queryResult([threadFixture({ preview: "Thread preview" })])).catalog,
+    threadCatalog:
+      overrides.threadCatalog ?? threadCatalogFixture(async () => [threadListRecord({ id: "thread", preview: "Thread preview" })]).catalog,
     threadActivity: noThreadActivity,
     threadMutations: threadMutationCommandsMock(),
     threadTitlePort: titlePortFixture(),
@@ -697,31 +700,6 @@ function threadsHost(overrides: Partial<ThreadsViewHost> = {}) {
     openThreadInAvailableView: vi.fn<ThreadsViewHost["openThreadInAvailableView"]>().mockResolvedValue(undefined),
     ...overrides,
   } satisfies ThreadsViewHost;
-}
-
-function catalogFixture(initial = queryResult(null)) {
-  let result = initial;
-  let observer: (() => void) | null = null;
-  return {
-    publish(next: ObservedPaginatedResult<readonly Thread[]>) {
-      result = next;
-      observer?.();
-    },
-    catalog: {
-      refreshActiveThreads: vi.fn<ThreadsViewHost["threadCatalog"]["refreshActiveThreads"]>().mockResolvedValue(undefined),
-      loadMoreActiveThreads: vi.fn<ThreadsViewHost["threadCatalog"]["loadMoreActiveThreads"]>().mockResolvedValue(undefined),
-      visibleThreadId: (_threads: readonly Thread[], id: string | null) => id,
-      watchActiveThreads: (listener: () => void) => {
-        observer = listener;
-        return {
-          read: () => result,
-          close: () => {
-            observer = null;
-          },
-        };
-      },
-    } satisfies ThreadsViewHost["threadCatalog"],
-  };
 }
 
 function titlePortFixture() {
@@ -753,20 +731,6 @@ async function threadsView(host = threadsHost()) {
   view.load();
   await view.onOpen();
   return view;
-}
-
-function queryResult(
-  value: readonly Thread[] | null,
-  error: Error | null = null,
-  hasMore = false,
-): ObservedPaginatedResult<readonly Thread[]> {
-  return {
-    value,
-    error,
-    isFetching: false,
-    hasMore,
-    isFetchingNextPage: false,
-  };
 }
 
 function threadFixture(overrides: Partial<Thread> = {}): Thread {
