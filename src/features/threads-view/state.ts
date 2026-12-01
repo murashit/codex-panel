@@ -1,7 +1,7 @@
 import type { PanelThreadActivity, ThreadListActivity } from "../../domain/threads/activity";
 import type { Thread } from "../../domain/threads/model";
-import type { ThreadRenameActiveState } from "../../domain/threads/title";
 import { type ThreadRowCoreProjection, threadRowCoreProjection } from "../threads/list/row-projection";
+import type { ThreadRenameActiveState } from "../threads/ui/thread-rename-editor";
 
 type ThreadsLiveStatus = "pending" | "running" | "unread" | "open";
 

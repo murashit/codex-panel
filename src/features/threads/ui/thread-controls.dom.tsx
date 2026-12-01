@@ -8,7 +8,9 @@ import type {
 } from "preact";
 import { useLayoutEffect, useRef } from "preact/hooks";
 import { IconButton } from "../../../shared/ui/icon.dom";
-import type { ThreadRowCoreProjection, ThreadRowRenameProjection } from "../list/row-projection";
+import type { ThreadRowCoreProjection } from "../list/row-projection";
+
+import type { ThreadRenameActiveState, ThreadRenameEditor } from "./thread-rename-editor";
 
 type ButtonProps = ButtonHTMLAttributes & { disabled?: boolean | undefined };
 
@@ -119,13 +121,7 @@ export function ThreadActionControls({
   );
 }
 
-export interface ThreadRenameControlActions {
-  updateDraft: (threadId: string, value: string) => void;
-  save: (threadId: string, value: string) => void;
-  cancel: (threadId: string) => void;
-  autoName: (threadId: string) => void;
-  cancelAutoName: (threadId: string) => void;
-}
+export type ThreadRenameControlActions = Pick<ThreadRenameEditor, "updateDraft" | "save" | "cancel" | "autoName" | "cancelAutoName">;
 
 export function threadRenameControls({
   threadId,
@@ -134,7 +130,7 @@ export function threadRenameControls({
   actions,
 }: {
   threadId: string;
-  state: ThreadRowRenameProjection;
+  state: ThreadRenameActiveState;
   classNames: { input: string; action: string };
   actions: ThreadRenameControlActions;
 }): {
@@ -143,7 +139,8 @@ export function threadRenameControls({
   onFocusOut: (event: TargetedFocusEvent<HTMLElement>) => void;
   onKeyDown: (event: TargetedKeyboardEvent<HTMLElement>) => void;
 } {
-  const busy = state.generating || state.saving;
+  const busy = state.kind !== "editing";
+  const generating = state.kind === "generating";
   const save = (value: string) => {
     actions.save(threadId, value);
   };
@@ -161,17 +158,17 @@ export function threadRenameControls({
     ),
     action: (
       <ThreadControlButton
-        icon={state.generating ? "x" : "sparkles"}
-        label={state.generating ? "Cancel auto-name" : "Auto-name thread"}
+        icon={generating ? "x" : "sparkles"}
+        label={generating ? "Cancel auto-name" : "Auto-name thread"}
         data-thread-rename-control=""
         className={classNames.action}
-        disabled={state.saving || (!state.generating && state.autoNameDisabled)}
+        disabled={state.kind === "saving" || (!generating && !state.canAutoName)}
         onPointerDown={(event) => {
           event.preventDefault();
           event.stopPropagation();
         }}
         onAction={() => {
-          if (state.generating) actions.cancelAutoName(threadId);
+          if (generating) actions.cancelAutoName(threadId);
           else actions.autoName(threadId);
         }}
       />

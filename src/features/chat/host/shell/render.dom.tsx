@@ -142,7 +142,7 @@ function ChatPanelIdentityRegion({
   actions: ToolbarActions;
 }): UiNode {
   const archiveBlockedThreadIds = display.blocked.value;
-  const rename = display.rename.value;
+  const renameDrafts = display.renameDrafts.value;
   const resource = display.threads.value;
   const model = useMemo(
     () =>
@@ -166,7 +166,7 @@ function ChatPanelIdentityRegion({
     thread && !thread.ephemeral && !thread.archived
       ? toolbarThreadRow(
           thread,
-          { ...model, rename },
+          { ...model, renameDrafts },
           {
             selected: true,
             archiveBlockedThreadIds,

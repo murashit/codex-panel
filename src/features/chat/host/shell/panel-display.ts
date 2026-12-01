@@ -7,7 +7,6 @@ import { activeThreadId } from "../../application/state/model";
 import { selectChatPanelComposer } from "../composer/view-projection";
 import type { ChatThreadGoalQueries } from "../contracts";
 import { selectChatPanelGoal } from "../goal/view-projection";
-import { chatRenameState } from "../session/rename-editor";
 import { selectChatPanelThreadStream } from "../thread-stream/view-projection";
 import { selectChatPanelToolbar } from "../toolbar/view-projection";
 import {
@@ -29,7 +28,6 @@ export function createPanelDisplay(
   goals: ChatThreadGoalQueries,
 ) {
   const session = observeSelection(actor.select((state) => state));
-  const rename = computed(() => chatRenameState(renameEditor.drafts.value));
   const toolTarget = computed(() => {
     const state = session.value;
     return state.context.connection.phase.kind === "connected" && state.context.ui.toolbarPanel === "status-panel"
@@ -56,7 +54,7 @@ export function createPanelDisplay(
   }));
   return {
     session,
-    rename,
+    renameDrafts: renameEditor.drafts,
     threads: resources.threads,
     stream,
     blocked: computed(() => threadActivity.value.archiveBlockedThreadIds),
@@ -78,7 +76,7 @@ export function createPanelDisplay(
           metadataDiagnostics: diagnostics.value,
           toolInventory: tools.value,
         },
-        rename.value,
+        renameEditor.drafts.value,
       ),
     ),
   };

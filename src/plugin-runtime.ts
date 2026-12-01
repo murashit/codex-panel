@@ -190,6 +190,7 @@ export class CodexPanelRuntime implements ChatViewRuntimeOwner, ThreadsViewRunti
         case "thread-archived":
         case "thread-deleted":
           this.panels.applyThreadUnavailable(fact.threadId);
+          for (const view of this.threadsViews()) view.applyThreadUnavailable(fact.threadId);
           break;
         case "thread-renamed":
           this.applyThreadRenamed(fact.threadId, fact.name);

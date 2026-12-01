@@ -15,7 +15,7 @@ export function completedTurnTitleContext(
   return threadTitleContextFromThreadStreamItems(turnId, items) ?? (summary ? threadTitleContextFromTurnTranscriptSummary(summary) : null);
 }
 
-export function threadTitleContextFromThreadStreamItems(turnId: string, items: readonly ThreadStreamItem[]): ThreadTitleContext | null {
+function threadTitleContextFromThreadStreamItems(turnId: string, items: readonly ThreadStreamItem[]): ThreadTitleContext | null {
   const turnItems = items.filter((item) => item.turnId === turnId);
   const userRequest = turnItems.find(isUserThreadStreamDialogueItem)?.text.trim() ?? precedingUnscopedTitleSeed(turnId, items) ?? "";
   const assistantResponse = lastCompletedAssistantDialoguesByTurn(turnItems).get(turnId)?.text.trim() ?? "";
@@ -24,17 +24,6 @@ export function threadTitleContextFromThreadStreamItems(turnId: string, items: r
     userRequest: threadTitleContextPromptText(userRequest),
     assistantResponse: threadTitleContextPromptText(assistantResponse),
   };
-}
-
-export function firstThreadTitleContextFromThreadStreamItems(items: readonly ThreadStreamItem[]): ThreadTitleContext | null {
-  const turnIds = new Set<string>();
-  for (const item of items) {
-    if (!item.turnId || turnIds.has(item.turnId)) continue;
-    turnIds.add(item.turnId);
-    const context = threadTitleContextFromThreadStreamItems(item.turnId, items);
-    if (context) return context;
-  }
-  return null;
 }
 
 function isUserThreadStreamDialogueItem(item: ThreadStreamItem): item is ThreadStreamDialogueItem & { role: "user" } {

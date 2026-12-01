@@ -163,24 +163,7 @@ export function createToolbarUiActions(deps: ToolbarUiActionDependencies): Toolb
           deps.runPanelAction(() => deps.toolbarPanel.archiveThread(threadId, saveMarkdown));
         },
       },
-      rename: {
-        start: (threadId) => deps.rename.start(threadId),
-        updateDraft: (threadId, value) => {
-          deps.rename.updateDraft(threadId, value);
-        },
-        save: (threadId, value) => {
-          void deps.rename.save(threadId, value);
-        },
-        cancel: (threadId) => {
-          deps.rename.cancel(threadId);
-        },
-        cancelAutoName: (threadId) => {
-          deps.rename.cancelAutoName(threadId);
-        },
-        autoName: (threadId) => {
-          void deps.rename.autoNameDraft(threadId);
-        },
-      },
+      rename: deps.rename,
     },
   };
 }

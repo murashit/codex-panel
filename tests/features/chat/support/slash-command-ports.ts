@@ -25,7 +25,7 @@ export function slashThreadCommandsFixture(): SlashCommandExecutionContext["thre
     rollbackThread: vi.fn().mockResolvedValue(undefined),
     compactThread: vi.fn().mockResolvedValue(undefined),
     archiveThread: vi.fn().mockResolvedValue(undefined),
-    renameThread: vi.fn().mockResolvedValue(true),
+    renameThread: vi.fn().mockResolvedValue(undefined),
   };
 }
 

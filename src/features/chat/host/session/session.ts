@@ -178,7 +178,7 @@ export class ChatPanelSession implements ChatPanelHandle {
   }
 
   applyThreadUnavailable(threadId: string): void {
-    this.runtime.thread.identity.applyThreadUnavailableToActiveIdentity(threadId);
+    this.runtime.thread.applyThreadUnavailable(threadId);
   }
 
   applyThreadRenamed(threadId: string, name: string | null): void {

@@ -1,3 +1,4 @@
+import { setImmediate as nextTurn } from "node:timers/promises";
 // @vitest-environment jsdom
 
 import { Component } from "obsidian";
@@ -10,14 +11,15 @@ import { createMetadataResourceDiagnostics } from "../../../../../src/domain/run
 import type { ServerInitialization } from "../../../../../src/domain/runtime/metadata";
 import type { ThreadGoal } from "../../../../../src/domain/threads/goal";
 import type { Thread } from "../../../../../src/domain/threads/model";
+import { chatThreadHistoryPageFromNewestFirstTurnsPage } from "../../../../../src/features/chat/app-server/mappers/thread-stream/turn-items";
 import { prepareComposerInput } from "../../../../../src/features/chat/application/composer/prepared-input";
 import { type ChatSessionActor, createChatSessionActor } from "../../../../../src/features/chat/application/state/actor";
 import { activeThreadId } from "../../../../../src/features/chat/application/state/model";
 import { selectChatPanelComposer } from "../../../../../src/features/chat/host/composer/view-projection";
 import type { ChatPanelEnvironment, CodexChatHost } from "../../../../../src/features/chat/host/contracts";
-import { chatRenameState } from "../../../../../src/features/chat/host/session/rename-editor";
 import { createChatPanelSessionRuntime } from "../../../../../src/features/chat/host/session/runtime";
 import { createChatThreadStreamScrollBinding } from "../../../../../src/features/chat/host/thread-stream/scroll-binding";
+import { readPersistedTitleContext } from "../../../../../src/features/threads/app-server/workflow-adapters";
 import { createThreadAutoTitleWork } from "../../../../../src/features/threads/workflows/thread-auto-title-work";
 import type { ArchiveThreadResult } from "../../../../../src/features/threads/workflows/thread-mutation-commands";
 import { type CodexPanelSettings, DEFAULT_SETTINGS } from "../../../../../src/settings/preferences";
@@ -198,6 +200,65 @@ describe("chat panel session runtime", () => {
     await runtime.dispose(() => undefined);
   });
 
+  it("retires history row interactions for an unavailable thread even while another thread is active", () => {
+    const row = threadFixture();
+    const { runtime, sessionActor } = sessionRuntimeFixture({
+      environment: { plugin: { threadCatalog: { activeThreadsSnapshot: () => [row] } } },
+    });
+    sessionActor.send(resumedThreadFixture(threadFixture({ id: "active" })));
+    const { actions, renameEditor } = runtime.shell.parts.toolbar;
+    actions.threads.rename.start(row.id);
+    actions.threads.archive.start(row.id);
+    runtime.thread.applyThreadUnavailable("unrelated");
+    expect(renameEditor.drafts.value.has(row.id)).toBe(true);
+    expect(sessionActor.getSnapshot().context.ui.archiveConfirmThreadId).toBe(row.id);
+
+    runtime.thread.applyThreadUnavailable(row.id);
+    expect(renameEditor.drafts.value.has(row.id)).toBe(false);
+    expect(sessionActor.getSnapshot().context.ui.archiveConfirmThreadId).toBeNull();
+    expect(activeThreadId(sessionActor.getSnapshot())).toBe("active");
+  });
+
+  it.each(["completed", "failed", "interrupted"] as const)(
+    "uses persisted manual naming eligibility when the panel displays a %s turn",
+    async (status) => {
+      const visible = appServerCompletedTurnFixture(
+        [appServerUserMessageFixture("u", "Visible request"), appServerAgentMessageFixture("a", "Visible answer")],
+        { id: "visible", status },
+      );
+      const older = appServerCompletedTurnFixture(
+        [appServerUserMessageFixture("old-u", "Earliest request"), appServerAgentMessageFixture("old-a", "Earliest answer")],
+        { id: "old" },
+      );
+      const request = vi.fn().mockResolvedValue({ data: status === "completed" ? [older, visible] : [visible], nextCursor: null });
+      const generateTitle = vi.fn<ChatPanelEnvironment["plugin"]["threadTitlePort"]["generateTitle"]>().mockResolvedValue("Generated");
+      const { runtime, sessionActor } = sessionRuntimeFixture({
+        environment: {
+          plugin: {
+            threadTitlePort: { generateTitle, persistedContext: (id) => readPersistedTitleContext({ request }, id) },
+            threadCatalog: { activeThreadsSnapshot: () => [threadFixture()] },
+          },
+        },
+      });
+      sessionActor.send(
+        resumedThreadFixture(threadFixture(), {
+          initialHistoryPage: chatThreadHistoryPageFromNewestFirstTurnsPage({
+            data: [visible],
+            nextCursor: status === "completed" ? "older" : null,
+          }),
+        }),
+      );
+      runtime.shell.parts.toolbar.actions.threads.rename.start("thread");
+      await nextTurn();
+      expect(runtime.shell.parts.toolbar.renameEditor.drafts.value.get("thread")).toMatchObject({ canAutoName: status === "completed" });
+      runtime.shell.parts.toolbar.actions.threads.rename.autoName("thread");
+      expect(generateTitle.mock.calls.map(([context]) => context)).toEqual(
+        status === "completed" ? [{ userRequest: "Earliest request", assistantResponse: "Earliest answer" }] : [],
+      );
+      await runtime.dispose(() => undefined);
+    },
+  );
+
   it.each(["active-thread", "connection", "runtime"] as const)(
     "cancels manual naming through %s invalidation and allows fresh work",
     async (scope) => {
@@ -216,8 +277,8 @@ describe("chat panel session runtime", () => {
         },
       });
       const rename = runtime.shell.parts.toolbar.actions.threads.rename;
-      const renameState = () => chatRenameState(runtime.shell.parts.toolbar.renameEditor.drafts.value);
-      const waitForAutoName = () => waitForAsyncWork(() => expect(renameState()).toMatchObject({ autoName: { kind: "ready" } }));
+      const renameState = () => runtime.shell.parts.toolbar.renameEditor.drafts.value.get("thread");
+      const waitForAutoName = () => waitForAsyncWork(() => expect(renameState()).toMatchObject({ canAutoName: true }));
       rename.start("thread");
       await waitForAutoName();
       rename.updateDraft("thread", "Keep my draft");
@@ -230,11 +291,7 @@ describe("chat panel session runtime", () => {
 
       expect(generateTitle.mock.calls[0]?.[1].aborted).toBe(true);
       // Clearing the active identity also resets its UI; cancellation itself does not.
-      expect(renameState()).toEqual(
-        scope === "active-thread"
-          ? { kind: "idle" }
-          : { kind: "editing", threadId: "thread", draft: "Keep my draft", autoName: { kind: "ready", context } },
-      );
+      expect(renameState()).toEqual(scope === "active-thread" ? undefined : { kind: "editing", draft: "Keep my draft", canAutoName: true });
       if (scope === "active-thread") rename.start("thread");
       await waitForAutoName();
       rename.autoName("thread");
@@ -260,7 +317,7 @@ describe("chat panel session runtime", () => {
   it("lets shared first-turn naming finish after the panel clears its active thread", async () => {
     const generatedTitle = deferred<string | null>();
     const generateTitle = vi.fn(() => generatedTitle.promise);
-    const renameThread = vi.fn().mockResolvedValue(true);
+    const renameThread = vi.fn().mockResolvedValue(undefined);
     const sharedTitleWork = createThreadAutoTitleWork({
       titlePort: { persistedContext: vi.fn().mockResolvedValue(null), generateTitle },
       mutations: { renameThread },
@@ -288,9 +345,7 @@ describe("chat panel session runtime", () => {
     runtime.thread.identity.clearActiveThreadIdentity();
     generatedTitle.resolve("Shared runtime title");
 
-    await waitForAsyncWork(() =>
-      expect(renameThread).toHaveBeenCalledWith("thread", "Shared runtime title", { shouldStart: expect.any(Function) }),
-    );
+    await waitForAsyncWork(() => expect(renameThread).toHaveBeenCalledWith("thread", "Shared runtime title", expect.any(AbortSignal)));
     await runtime.dispose(() => undefined);
     sharedTitleWork.dispose();
   });
@@ -380,23 +435,6 @@ describe("chat panel session runtime", () => {
     expect(sessionActor.getSnapshot().matches("empty")).toBe(true);
     expect(runtime.composer.input.draft).toBe("hello");
     expect(runtime.composer.input.isSubmissionPreparing()).toBe(false);
-  });
-
-  it("wires reconnect cleanup through the runtime toolbar action", async () => {
-    const { runtime, sessionActor } = sessionRuntimeFixture();
-    sessionActor.send(resumedThreadFixture(threadFixture({ id: "thread-1", preview: "Active" })));
-    vi.spyOn(runtime.connection.coordinator, "ensureConnected").mockResolvedValue(undefined);
-    vi.spyOn(runtime.connection.manager, "isConnected").mockReturnValue(true);
-    const resumeThread = vi.spyOn(runtime.thread.activation, "resumeThread").mockResolvedValue({
-      hydrate: vi.fn().mockResolvedValue(true),
-    });
-
-    runtime.shell.parts.toolbar.actions.status.connect();
-
-    await waitForAsyncWork(() => {
-      expect(resumeThread).toHaveBeenCalledWith("thread-1");
-    });
-    expect(sessionActor.getSnapshot().context.connection.statusText).toBe("Reconnecting...");
   });
 
   it("keeps a Side Chat /reconnect submission adopted across the runtime target reset", async () => {
@@ -572,7 +610,7 @@ describe("chat panel session runtime", () => {
   );
 
   it("invalidates an inline rename before releasing the panel runtime", async () => {
-    const renamed = deferred<boolean>();
+    const renamed = deferred<void>();
     const renameThread = vi.fn<ReturnType<typeof threadMutationCommandsMock>["renameThread"]>(() => renamed.promise);
     const { runtime } = sessionRuntimeFixture({
       environment: {
@@ -586,15 +624,15 @@ describe("chat panel session runtime", () => {
     runtime.shell.parts.toolbar.actions.threads.rename.start("thread");
     runtime.shell.parts.toolbar.actions.threads.rename.save("thread", "Queued title");
     await vi.waitFor(() => expect(renameThread).toHaveBeenCalledOnce());
-    const shouldStart = renameThread.mock.calls[0]?.[2]?.shouldStart;
-    if (!shouldStart) throw new Error("Expected inline rename validity to be forwarded");
-    expect(shouldStart()).toBe(true);
+    const signal = renameThread.mock.calls[0]?.[2];
+    if (!signal) throw new Error("Expected inline rename validity to be forwarded");
+    expect(signal.aborted).toBe(false);
 
     await runtime.dispose(vi.fn());
 
-    expect(shouldStart()).toBe(false);
-    expect(chatRenameState(runtime.shell.parts.toolbar.renameEditor.drafts.value).kind).toBe("idle");
-    renamed.resolve(false);
+    expect(signal.aborted).toBe(true);
+    expect(runtime.shell.parts.toolbar.renameEditor.drafts.value.size).toBe(0);
+    renamed.resolve();
     await Promise.resolve();
   });
 

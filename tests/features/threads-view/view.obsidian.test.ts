@@ -216,17 +216,17 @@ describe("CodexThreadsView", () => {
     expect(notices).toEqual(["Could not open panel"]);
   });
 
-  it("loads another thread page only after the user requests it", async () => {
-    const first = threadFixture({ id: "first", preview: "First page" });
+  it.each([false, true])("loads a requested next page with an empty first page: %s", async (empty) => {
+    const firstPage = empty ? [] : [threadFixture({ id: "first", preview: "First page" })];
     const second = threadFixture({ id: "second", preview: "Second page" });
-    const catalog = catalogFixture(queryResult([first], null, true));
+    const catalog = catalogFixture(queryResult(firstPage, null, true));
     catalog.catalog.loadMoreActiveThreads.mockImplementation(async () => {
-      catalog.publish(queryResult([first, second]));
+      catalog.publish(queryResult([...firstPage, second]));
     });
     const view = await threadsView(threadsHost({ threadCatalog: catalog.catalog }));
 
     await view.refresh();
-    expect(view.containerEl.textContent).toContain("First page");
+    expect(view.containerEl.textContent).not.toContain("No threads");
     expect(view.containerEl.textContent).not.toContain("Second page");
 
     view.containerEl.querySelector<HTMLButtonElement>(".codex-panel-threads__load-more")?.click();
@@ -385,12 +385,40 @@ describe("CodexThreadsView", () => {
     await waitForAsyncWork(() => expectActiveRow("Renamed"));
   });
 
+  it("retires pending row edits and confirmation only when the thread is known to be unavailable", async () => {
+    const thread = threadFixture();
+    const catalog = catalogFixture(queryResult([thread]));
+    const generated = deferred<string | null>();
+    const titlePort = titlePortFixture();
+    titlePort.persistedContext.mockResolvedValue({ userRequest: "Question", assistantResponse: "Answer" });
+    titlePort.generateTitle.mockReturnValue(generated.promise);
+    const view = await threadsView(threadsHost({ threadCatalog: catalog.catalog, threadTitlePort: titlePort }));
+    await openRenameEditor(view);
+    await startAutoName(view);
+    const signal = titlePort.generateTitle.mock.calls[0]?.[1];
+    act(() => catalog.publish(queryResult([], null, true)));
+    view.applyThreadUnavailable("other");
+    expect(signal?.aborted).toBe(false);
+
+    view.applyThreadUnavailable(thread.id);
+    expect(signal?.aborted).toBe(true);
+    generated.resolve("Late name");
+    act(() => catalog.publish(queryResult([thread])));
+    expect(view.containerEl.querySelector(".codex-panel-threads__rename-input")).toBeNull();
+
+    openArchiveConfirmation(view);
+    view.applyThreadUnavailable("other");
+    expect(view.containerEl.querySelector(".codex-panel-threads__archive-confirm")).not.toBeNull();
+    act(() => view.applyThreadUnavailable(thread.id));
+    expect(view.containerEl.querySelector(".codex-panel-threads__archive-confirm")).toBeNull();
+  });
+
   it("locks a rename save, restores its draft on failure, and closes after a successful retry", async () => {
-    const saved = deferred<boolean>();
+    const saved = deferred<void>();
     const renameThreadRequest = vi
       .fn<ThreadsViewHost["threadMutations"]["renameThread"]>()
       .mockReturnValueOnce(saved.promise)
-      .mockResolvedValueOnce(true);
+      .mockResolvedValueOnce(undefined);
     const host = threadsHost({ threadMutations: threadMutationCommandsMock({ renameThread: renameThreadRequest }) });
     const view = await threadsView(host);
     document.body.append(view.containerEl);
@@ -418,7 +446,7 @@ describe("CodexThreadsView", () => {
     changeInputValue(firstInput, "  Saved   title  ");
     firstInput.blur();
     await waitForAsyncWork(() =>
-      expect(renameThreadRequest).toHaveBeenCalledExactlyOnceWith("thread", "  Saved   title  ", { shouldStart: expect.any(Function) }),
+      expect(renameThreadRequest).toHaveBeenCalledExactlyOnceWith("thread", "  Saved   title  ", expect.any(AbortSignal)),
     );
 
     firstInput.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
@@ -435,7 +463,7 @@ describe("CodexThreadsView", () => {
 
     renameInput(view).blur();
     await waitForAsyncWork(() => expect(renameThreadRequest).toHaveBeenCalledTimes(2));
-    expect(renameThreadRequest).toHaveBeenLastCalledWith("thread", "  Saved   title  ", { shouldStart: expect.any(Function) });
+    expect(renameThreadRequest).toHaveBeenLastCalledWith("thread", "  Saved   title  ", expect.any(AbortSignal));
     await waitForAsyncWork(() => expect(view.containerEl.querySelector(".codex-panel-threads__rename-input")).toBeNull());
   });
 
@@ -490,9 +518,7 @@ describe("CodexThreadsView", () => {
     expect(document.activeElement).toBe(input);
     input.blur();
     await waitForAsyncWork(() =>
-      expect(host.threadMutations.renameThread).toHaveBeenCalledExactlyOnceWith("thread", "Threads rename UI", {
-        shouldStart: expect.any(Function),
-      }),
+      expect(host.threadMutations.renameThread).toHaveBeenCalledExactlyOnceWith("thread", "Threads rename UI", expect.any(AbortSignal)),
     );
   });
 
@@ -516,7 +542,7 @@ describe("CodexThreadsView", () => {
 
   it("keeps loading auto-name history while a rename save is in flight", async () => {
     const history = deferred<ThreadTitleContext | null>();
-    const saved = deferred<boolean>();
+    const saved = deferred<void>();
     const titlePort = titlePortFixture();
     titlePort.persistedContext.mockReturnValue(history.promise);
     titlePort.generateTitle.mockResolvedValue("Generated title");

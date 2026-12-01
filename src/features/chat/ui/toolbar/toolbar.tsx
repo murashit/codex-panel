@@ -345,7 +345,7 @@ function ThreadListRow({ thread, actions }: { thread: ToolbarThreadRow; actions:
       ]
         .filter(Boolean)
         .join(" ")}
-      persistentActions={thread.rename?.generating === true || archiveConfirm.active}
+      persistentActions={thread.rename?.kind === "generating" || archiveConfirm.active}
       main={
         rename ? (
           <ToolbarPanelItem

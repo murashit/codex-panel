@@ -6,6 +6,7 @@ import type { ToolInventorySnapshot } from "../../../../domain/runtime/tool-inve
 import type { RateLimitSnapshot } from "../../../../domain/runtime/usage";
 import type { Thread } from "../../../../domain/threads/model";
 import { threadRowCoreProjection } from "../../../threads/list/row-projection";
+import type { ThreadRenameActiveState } from "../../../threads/ui/thread-rename-editor";
 import { activePanelOperationDecision } from "../../application/panel-operation-policy";
 import { activeThreadState, type ChatSessionSnapshot, panelThreadProvenance } from "../../application/state/model";
 import type { RuntimeSettingsSnapshot } from "../../domain/runtime/state";
@@ -14,8 +15,6 @@ import { runtimePermissionSections } from "../../ui/runtime/permissions";
 import { rateLimitSummary } from "../../ui/runtime/status";
 import { toolInventoryDiagnosticSections } from "../../ui/runtime/tool-inventory";
 import type { ToolbarThreadRow, ToolbarViewModel } from "../../ui/toolbar/model";
-
-import type { ChatRenameState } from "../session/rename-editor";
 
 export interface ChatPanelToolbarDependencies {
   connection: {
@@ -77,7 +76,7 @@ export function projectChatPanelToolbar(
 
 export function toolbarThreadRow(
   thread: Thread,
-  model: Pick<ChatPanelToolbarModel, "rename" | "archiveConfirmThreadId">,
+  model: Pick<ChatPanelToolbarModel, "renameDrafts" | "archiveConfirmThreadId">,
   options: { selected: boolean; archiveBlockedThreadIds: ReadonlySet<string>; archiveExportEnabled: boolean },
 ): ToolbarThreadRow {
   return {
@@ -85,11 +84,11 @@ export function toolbarThreadRow(
       thread,
       selected: options.selected,
       archiveBlockedThreadIds: options.archiveBlockedThreadIds,
-      renameState: model.rename.kind !== "idle" && model.rename.threadId === thread.id ? model.rename : undefined,
+      renameState: model.renameDrafts.get(thread.id),
       archiveConfirmActive: model.archiveConfirmThreadId === thread.id,
       defaultArchiveSaveMarkdown: options.archiveExportEnabled,
     }),
-    renameDisabled: model.rename.kind === "saving",
+    renameDisabled: model.renameDrafts.values().next().value?.kind === "saving",
   };
 }
 
@@ -129,13 +128,13 @@ export interface ChatPanelToolbarModel extends RuntimeSettingsSnapshot {
   readonly toolInventory: ToolInventorySnapshot | null;
   readonly toolbarPanel: ChatSessionSnapshot["context"]["ui"]["toolbarPanel"];
   readonly archiveConfirmThreadId: ChatSessionSnapshot["context"]["ui"]["archiveConfirmThreadId"];
-  readonly rename: ChatRenameState;
+  readonly renameDrafts: ReadonlyMap<string, ThreadRenameActiveState>;
 }
 
 export function selectChatPanelToolbar(
   state: ChatSessionSnapshot,
   shared: ChatPanelToolbarSharedValues,
-  rename: ChatRenameState,
+  renameDrafts: ReadonlyMap<string, ThreadRenameActiveState>,
 ): ChatPanelToolbarModel {
   const activeThread = activeThreadState(state);
   const threads = shared.activeThreads;
@@ -162,6 +161,6 @@ export function selectChatPanelToolbar(
     toolInventory: shared.toolInventory,
     toolbarPanel: state.context.ui.toolbarPanel,
     archiveConfirmThreadId: state.context.ui.archiveConfirmThreadId,
-    rename,
+    renameDrafts,
   };
 }

@@ -1,4 +1,5 @@
 import { Notice } from "obsidian";
+import { errorMessage } from "../../../../domain/text/error-message";
 import type { ThreadMutationCommands } from "../../../threads/workflows/thread-mutation-commands";
 import { recoverRolloutTokenUsage } from "../../app-server/mappers/rollout-token-usage";
 import type { ChatAppServerGateway } from "../../app-server/session-gateway";
@@ -18,7 +19,7 @@ import { completedTurnTitleContext } from "../../application/threads/title-conte
 import type { ChatComposerController } from "../composer/controller";
 import type { ChatPanelEnvironment } from "../contracts";
 import { createToolbarPanelActions, type ToolbarPanelActions } from "../toolbar/actions";
-import { activeThreadRenameTitleContext, createThreadRenameEditorActions, type ThreadRenameEditorActions } from "./rename-editor";
+import { createThreadRenameEditorActions, type ThreadRenameEditorActions } from "./rename-editor";
 
 export interface SessionThreadLifecycle {
   activation: ThreadActivation;
@@ -118,16 +119,13 @@ export function createSessionThreadFoundation(host: SessionThreadHost, input: Se
 
 export function createSessionThreadFeatures(host: SessionThreadHost, input: SessionThreadFeaturesInput): SessionThreadFeatures {
   const { appServer, ensureConnected, status, threadStart, foundation, notifyActiveThreadIdentityChanged } = input;
-  const rename = createThreadRenameEditorActions({
-    sessionActor: host.sessionActor,
-    threadById: (threadId) => host.environment.plugin.threadCatalog.activeThreadsSnapshot()?.find((item) => item.id === threadId),
-    ensureConnected,
-    addSystemMessage: status.addSystemMessage,
+  const rename = createThreadRenameEditorActions(host.sessionActor, {
+    ...host.environment.plugin.threadTitlePort,
+    threadById: (id) => host.environment.plugin.threadCatalog.activeThreadsSnapshot()?.find((thread) => thread.id === id),
     renameThread: foundation.threadMutations.renameThread,
-    resolveThreadTitleContext: async (threadId) =>
-      activeThreadRenameTitleContext(host.sessionActor.getSnapshot(), threadId) ??
-      host.environment.plugin.threadTitlePort.persistedContext(threadId),
-    generateThreadTitle: (context, signal) => host.environment.plugin.threadTitlePort.generateTitle(context, signal),
+    reportError: (error) => {
+      status.addSystemMessage(errorMessage(error));
+    },
   });
   const invalidateActiveThreadWork = (): void => {
     foundation.history.invalidate();

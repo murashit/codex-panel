@@ -14,7 +14,7 @@ export function threadMutationCommandsMock(overrides: Partial<ThreadMutationComm
     preview: "Restored thread",
   });
   return {
-    renameThread: vi.fn<ThreadMutationCommands["renameThread"]>().mockResolvedValue(true),
+    renameThread: vi.fn<ThreadMutationCommands["renameThread"]>().mockResolvedValue(undefined),
     setThreadPinned: vi.fn<ThreadMutationCommands["setThreadPinned"]>().mockResolvedValue(undefined),
     archiveThread: vi.fn<ThreadMutationCommands["archiveThread"]>().mockResolvedValue({ kind: "archived", exportedPath: null }),
     restoreThread: vi.fn<ThreadMutationCommands["restoreThread"]>().mockResolvedValue(restored),

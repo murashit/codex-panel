@@ -30,9 +30,7 @@ describe("thread auto-title work", () => {
     await vi.waitFor(() => expect(fixture.renameThread).toHaveBeenCalledOnce());
 
     expect(fixture.generateTitle).toHaveBeenCalledOnce();
-    expect(fixture.renameThread).toHaveBeenCalledWith("thread", "Generated title", {
-      shouldStart: expect.any(Function),
-    });
+    expect(fixture.renameThread).toHaveBeenCalledWith("thread", "Generated title", expect.any(AbortSignal));
   });
 
   it.each([
@@ -91,28 +89,28 @@ describe("thread auto-title work", () => {
 
   it("lets the shared rename owner recheck staleness before starting", async () => {
     const fixture = workFixture(() => Promise.resolve("Generated title"));
-    const rename = deferred<boolean>();
-    let shouldStart: (() => boolean) | undefined;
+    const rename = deferred<void>();
+    let signal: AbortSignal | undefined;
     fixture.renameThread.mockImplementationOnce((_threadId, _title, options) => {
-      shouldStart = options?.shouldStart;
+      signal = options;
       return rename.promise;
     });
 
     fixture.work.submit("thread", titleContext());
     await vi.waitFor(() => expect(fixture.renameThread).toHaveBeenCalledOnce());
 
-    expect(shouldStart?.()).toBe(true);
+    expect(signal?.aborted).toBe(false);
     fixture.work.applyThreadFact({ type: "thread-renamed", threadId: "thread", name: "Manual title" });
-    expect(shouldStart?.()).toBe(false);
+    expect(signal?.aborted).toBe(true);
 
-    rename.resolve(false);
+    rename.resolve();
     await flushPromises();
   });
 });
 
 function workFixture(generate: () => Promise<string | null>) {
   const generateTitle = vi.fn((_context, _signal: AbortSignal) => generate());
-  const renameThread = vi.fn<ThreadMutationCommands["renameThread"]>().mockResolvedValue(true);
+  const renameThread = vi.fn<ThreadMutationCommands["renameThread"]>().mockResolvedValue(undefined);
   const work = createThreadAutoTitleWork({
     titlePort: {
       persistedContext: vi.fn().mockResolvedValue(null),

@@ -359,6 +359,13 @@ export function createChatPanelSessionRuntime(host: ChatPanelSessionRuntimeHost)
     thread: {
       activation: threadFeatures.activation,
       identity: threadFeatures.identity,
+      applyThreadUnavailable(threadId: string) {
+        threadFeatures.rename.invalidate(threadId);
+        if (sessionActor.getSnapshot().context.ui.archiveConfirmThreadId === threadId) {
+          sessionActor.send({ type: "ui.archive-confirm-set", threadId: null });
+        }
+        threadFeatures.identity.applyThreadUnavailableToActiveIdentity(threadId);
+      },
       ensureRestoredThreadLoaded: threadFeatures.ensureRestoredThreadLoaded,
     },
     composer: {

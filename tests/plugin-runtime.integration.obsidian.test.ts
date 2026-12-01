@@ -360,12 +360,17 @@ describe("CodexPanelPlugin runtime integration", () => {
       .spyOn((secondLeaf.view as CodexChatView).surface, "applyThreadUnavailable")
       .mockImplementation(() => undefined);
     const secondRefresh = vi.spyOn((secondLeaf.view as CodexChatView).surface, "refreshSharedThreads").mockResolvedValue(undefined);
-    const plugin = await pluginWithLeaves([restoredMatchingLeaf, firstLeaf, secondLeaf]);
+    const threadsView = Object.create(CodexThreadsView.prototype) as CodexThreadsView;
+    const threadsUnavailable = vi.spyOn(threadsView, "applyThreadUnavailable");
+    const threadsLeaf = leaf();
+    threadsLeaf.view = threadsView;
+    const plugin = await pluginWithLeaves([restoredMatchingLeaf, firstLeaf, secondLeaf], { threadsLeaves: [threadsLeaf] });
 
     threadFacts(plugin).apply({ type: "thread-archived", threadId: "thread-1" });
     await flushMicrotasks();
 
     expect(fetchArchivedThreads).toHaveBeenCalledOnce();
+    expect(threadsUnavailable).toHaveBeenCalledWith("thread-1");
     expect(firstUnavailable).toHaveBeenCalledWith("thread-1");
     expect(secondUnavailable).toHaveBeenCalledWith("thread-1");
     expect(firstRefresh).not.toHaveBeenCalled();

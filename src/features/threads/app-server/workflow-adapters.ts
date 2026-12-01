@@ -16,7 +16,12 @@ import { generateThreadTitleWithCodex, type ThreadTitleRuntimeSettings } from ".
 
 export function createThreadMutationAdapter(clientAccess: AppServerClientAccess): ThreadMutationPort {
   return {
-    renameThread: (threadId, name) => clientAccess.withClient((client) => renameThread(client, threadId, name)),
+    async renameThread(threadId, name, signal) {
+      if (signal?.aborted) return;
+      await clientAccess.withClient(async (client) => {
+        if (!signal?.aborted) await renameThread(client, threadId, name);
+      });
+    },
     setThreadPinned: (threadId, isPinned) => clientAccess.withClient((client) => setThreadPinned(client, threadId, isPinned)),
     withArchiveSession: (threadId, operation) =>
       clientAccess.withClient((client) =>
