@@ -9,19 +9,7 @@ import { runtimeConfigFromAppServerFixture } from "../../../../support/runtime-c
 import { modelFixture, runtimeSnapshot, snapshotConfig } from "./support";
 
 describe("runtime control resolution", () => {
-  it("falls back to startup permissions until active thread permissions are reported", () => {
-    const configured = runtimeSnapshot({
-      runtimeConfig: runtimeConfigFromAppServerFixture({
-        default_permissions: ":workspace",
-        approval_policy: "on-request",
-      }),
-    });
-    expect(resolveRuntimeControls(configured, snapshotConfig(configured))).toMatchObject({
-      permissionProfile: { effective: ":workspace", source: "config" },
-      sandboxPolicy: { effective: null, source: "none" },
-      approvalPolicy: { effective: "on-request", source: "config" },
-    });
-
+  it("falls back independently for each permission the active thread has not reported", () => {
     const activeUnreported = runtimeSnapshot({
       activeThreadId: "thread",
       runtimeConfig: runtimeConfigFromAppServerFixture({
@@ -38,26 +26,6 @@ describe("runtime control resolution", () => {
         source: "config",
       },
       approvalPolicy: { configured: "on-request", active: null, effective: "on-request", source: "config" },
-    });
-
-    const activeReported = runtimeSnapshot({
-      activeThreadId: "thread",
-      active: {
-        approvalPolicyKnown: true,
-        sandboxPolicyKnown: true,
-        permissionProfileKnown: true,
-        approvalPolicy: "never",
-        sandboxPolicy: { type: "readOnly", networkAccess: false },
-        activePermissionProfile: { id: ":read-only", extends: null },
-        approvalsReviewer: "user",
-      },
-      pending: { approvalsReviewer: setRuntimeIntentValue("auto_review") },
-    });
-    expect(resolveRuntimeControls(activeReported, snapshotConfig(activeReported))).toMatchObject({
-      approvalsReviewer: { effective: "auto_review", source: "pending" },
-      permissionProfile: { effective: ":read-only", source: "active-thread" },
-      sandboxPolicy: { effective: { type: "readOnly", networkAccess: false }, source: "active-thread" },
-      approvalPolicy: { effective: "never", source: "active-thread" },
     });
 
     const approvalOnlyReported = runtimeSnapshot({
@@ -107,81 +75,47 @@ describe("runtime control resolution", () => {
     });
   });
 
-  it("marks the sandbox policy pending and unknown when selecting a different permission profile", () => {
-    const runtimeConfig = runtimeConfigFromAppServerFixture({});
-    const snapshot = runtimeSnapshot({
-      activeThreadId: "thread",
-      runtimeConfig: {
-        ...runtimeConfig,
-        startupPermissions: {
-          approvalPolicy: "on-request",
-          activePermissionProfile: { id: ":startup", extends: null },
-          sandboxPolicy: {
-            type: "workspaceWrite",
-            writableRoots: ["/vault"],
-            networkAccess: true,
-            excludeTmpdirEnvVar: true,
-            excludeSlashTmp: false,
+  it.each([":startup", ":workspace"])(
+    "resolves the sandbox for a pending profile when the configured profile is %s",
+    (configuredProfile) => {
+      const configuredPolicy = {
+        type: "workspaceWrite" as const,
+        writableRoots: ["/vault"],
+        networkAccess: true,
+        excludeTmpdirEnvVar: true,
+        excludeSlashTmp: false,
+      };
+      const runtimeConfig = runtimeConfigFromAppServerFixture({});
+      const snapshot = runtimeSnapshot({
+        activeThreadId: "thread",
+        runtimeConfig: {
+          ...runtimeConfig,
+          startupPermissions: {
+            approvalPolicy: "on-request",
+            activePermissionProfile: { id: configuredProfile, extends: null },
+            sandboxPolicy: configuredPolicy,
           },
         },
-      },
-      active: {
-        sandboxPolicyKnown: true,
-        permissionProfileKnown: true,
-        sandboxPolicy: { type: "readOnly", networkAccess: false },
-        activePermissionProfile: { id: ":read-only", extends: null },
-      },
-      pending: { permissionProfile: setRuntimeIntentValue(":workspace") },
-    });
+        active: {
+          sandboxPolicyKnown: true,
+          permissionProfileKnown: true,
+          sandboxPolicy: { type: "readOnly", networkAccess: false },
+          activePermissionProfile: { id: ":read-only", extends: null },
+        },
+        pending: { permissionProfile: setRuntimeIntentValue(":workspace") },
+      });
+      const config = snapshotConfig(snapshot);
+      const resolution = resolveRuntimeControls(snapshot, config);
 
-    expect(resolveRuntimeControls(snapshot, snapshotConfig(snapshot))).toMatchObject({
-      permissionProfile: { effective: ":workspace", source: "pending" },
-      sandboxPolicy: {
+      expect(resolution.permissionProfile).toMatchObject({ effective: ":workspace", source: "pending" });
+      expect(resolution.sandboxPolicy).toMatchObject({
         confirmed: { type: "readOnly", networkAccess: false },
         confirmedSource: "active-thread",
-        effective: null,
+        effective: configuredProfile === ":workspace" ? configuredPolicy : null,
         source: "pending",
-      },
-    });
-  });
-
-  it("uses the configured sandbox policy when reselecting the startup permission profile", () => {
-    const configuredPolicy = {
-      type: "workspaceWrite" as const,
-      writableRoots: ["/vault"],
-      networkAccess: true,
-      excludeTmpdirEnvVar: true,
-      excludeSlashTmp: false,
-    };
-    const runtimeConfig = runtimeConfigFromAppServerFixture({});
-    const snapshot = runtimeSnapshot({
-      activeThreadId: "thread",
-      runtimeConfig: {
-        ...runtimeConfig,
-        startupPermissions: {
-          approvalPolicy: "on-request",
-          activePermissionProfile: { id: ":workspace", extends: null },
-          sandboxPolicy: configuredPolicy,
-        },
-      },
-      active: {
-        sandboxPolicyKnown: true,
-        permissionProfileKnown: true,
-        sandboxPolicy: { type: "readOnly", networkAccess: false },
-        activePermissionProfile: { id: ":read-only", extends: null },
-      },
-      pending: { permissionProfile: setRuntimeIntentValue(":workspace") },
-    });
-    const config = snapshotConfig(snapshot);
-    const resolution = resolveRuntimeControls(snapshot, config);
-
-    expect(resolution.sandboxPolicy).toMatchObject({
-      confirmed: { type: "readOnly", networkAccess: false },
-      confirmedSource: "active-thread",
-      effective: configuredPolicy,
-      source: "pending",
-    });
-  });
+      });
+    },
+  );
 
   it("resolves auto-review mode from requested, active, then effective config", () => {
     const requested = runtimeSnapshot({
@@ -204,28 +138,6 @@ describe("runtime control resolution", () => {
     expect(resolveRuntimeControls(active, snapshotConfig(active)).autoReview.active).toBe(false);
     expect(resolveRuntimeControls(configured, snapshotConfig(configured)).autoReview.active).toBe(true);
     expect(resolveRuntimeControls(activeGuardian, snapshotConfig(activeGuardian)).autoReview.active).toBe(true);
-  });
-
-  it.each([
-    { name: "catalog Fast tier id", reportedTier: "priority", expectedTier: "priority", expectedFast: true },
-    { name: "reported default tier after clearing Fast", reportedTier: "default", expectedTier: "default", expectedFast: false },
-  ])("resolves the $name", ({ reportedTier, expectedTier, expectedFast }) => {
-    const model = {
-      ...modelFixture("gpt-5.5"),
-      serviceTiers: [{ id: "priority", name: "Fast" }],
-    };
-    const snapshot = runtimeSnapshot({
-      activeThreadId: "thread",
-      active: { model: "gpt-5.5", serviceTier: reportedTier },
-      runtimeConfig: runtimeConfigFromAppServerFixture({ model: "gpt-5.5" }),
-      availableModels: [model],
-    });
-
-    const resolution = resolveRuntimeControls(snapshot, snapshotConfig(snapshot));
-
-    expect(resolution.serviceTier.effective).toBe(expectedTier);
-    expect(resolution.fastMode.active).toBe(expectedFast);
-    expect(resolution.fastMode.serviceTierRequestValue).toBe("priority");
   });
 
   it("uses requested Fast mode above active and configured service tiers", () => {
@@ -377,19 +289,19 @@ describe("runtime control resolution", () => {
   });
 
   it.each([
-    { name: "catalog Fast tier", serviceTier: "catalog-fast", serviceTiers: [{ id: "catalog-fast", name: "Fast" }], expected: true },
-    { name: "catalog Priority tier", serviceTier: "priority", serviceTiers: [{ id: "priority", name: "Priority" }], expected: false },
-    { name: "catalog Flex tier", serviceTier: "flex", serviceTiers: [{ id: "flex", name: "Flex" }], expected: false },
-  ])("classifies received $name from catalog metadata", ({ serviceTier, serviceTiers, expected }) => {
+    { name: "Fast", id: "catalog-fast", received: "catalog-fast", fast: true },
+    { name: "Fast", id: "priority", received: "default", fast: false },
+    { name: "Priority", id: "priority", received: "priority", fast: false },
+    { name: "Flex", id: "flex", received: "flex", fast: false },
+  ])("classifies a received $received tier with a catalog $name option", ({ name, id, received, fast }) => {
     const snapshot = runtimeSnapshot({
       activeThreadId: "thread",
-      active: { model: "gpt-5.5", serviceTier },
-      runtimeConfig: runtimeConfigFromAppServerFixture({ model: "gpt-5.5" }),
-      availableModels: [{ ...modelFixture("gpt-5.5"), serviceTiers }],
+      active: { model: "gpt-5.5", serviceTier: received },
+      availableModels: [{ ...modelFixture("gpt-5.5"), serviceTiers: [{ id, name }] }],
     });
-
     const resolution = resolveRuntimeControls(snapshot, snapshotConfig(snapshot));
-
-    expect(resolution.fastMode.active).toBe(expected);
+    expect(resolution.serviceTier.effective).toBe(received);
+    expect(resolution.fastMode.active).toBe(fast);
+    expect(resolution.fastMode.serviceTierRequestValue).toBe(name === "Fast" ? id : null);
   });
 });

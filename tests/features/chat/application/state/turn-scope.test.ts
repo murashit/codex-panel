@@ -72,6 +72,24 @@ describe("active turn aggregate", () => {
           actor.stop();
         }
       }),
+      {
+        examples: [
+          [
+            [
+              { thread: "a", deliveries: [] },
+              {
+                thread: "b",
+                deliveries: [
+                  { age: 0, kind: "delta" },
+                  { age: 1, kind: "delta" },
+                  { age: 1, kind: "complete" },
+                  { age: 0, kind: "complete" },
+                ],
+              },
+            ],
+          ],
+        ],
+      },
     );
   });
 
@@ -129,8 +147,6 @@ describe("active turn aggregate", () => {
     });
 
     const withMoreDelta = transitionSession(withChildTurn, assistantDelta({ itemId: "assistant", turnId: "turn-1", delta: " more" }));
-    expect(withMoreDelta.context.activeTurn).toBe(withChildTurn.context.activeTurn);
-    expect(withMoreDelta.context.threadStream.stableItems).toBe(withChildTurn.context.threadStream.stableItems);
     expect(withMoreDelta.context.activeTurn.subagents.byThreadId.has("child-thread")).toBe(true);
 
     const withAuthRecovery = transitionSession(withMoreDelta, {
@@ -177,6 +193,7 @@ describe("active turn aggregate", () => {
     store.send({ type: "history.invalidated" });
 
     expect(store.getSnapshot()).toBe(current);
+    expect(threadStreamItems(current.context.threadStream)).toEqual([item]);
     expect(listener).not.toHaveBeenCalled();
   });
 

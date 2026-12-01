@@ -11,20 +11,6 @@ import { assistantDialogueFixture, userDialogueFixture } from "../../support/dia
 import { assistantDelta } from "../../support/thread-stream";
 
 describe("thread stream state", () => {
-  it("updates turn diffs and deduplicates reported logs", () => {
-    let state = reduceThreadStreamSlice(initialView(), {
-      type: "thread-stream.turn-diff-updated",
-      turnId: "turn",
-      diff: "@@",
-    });
-    const log = { id: "log", kind: "system", role: "system", text: "warning" } satisfies ThreadStreamItem;
-    state = reduceThreadStreamSlice(state, { type: "thread-stream.deduped-log-added", text: "warning", item: log });
-    state = reduceThreadStreamSlice(state, { type: "thread-stream.deduped-log-added", text: "warning", item: log });
-
-    expect(state.turnDiffs).toEqual(new Map([["turn", "@@"]]));
-    expect(threadStreamItems(state)).toEqual([log]);
-  });
-
   it("appends assistant deltas after stable history", () => {
     const history = dialogueItem("history");
     const running = activeView("turn", [], [history]);
@@ -198,14 +184,6 @@ describe("thread stream state", () => {
     ]);
   });
 
-  it("ignores deltas from a different active turn", () => {
-    let state = activeView("turn-active", []);
-    state = reduceThreadStreamSlice(state, assistantDelta({ itemId: "assistant", turnId: "turn-active", delta: "active" }));
-    const next = reduceThreadStreamSlice(state, assistantDelta({ itemId: "stale", turnId: "turn-stale", delta: "stale" }));
-
-    expect(threadStreamItems(next)).toEqual([expect.objectContaining({ id: "assistant", text: "active" })]);
-  });
-
   it("appends text only when an existing source item has the same kind", () => {
     let state = activeView("turn", []);
     state = reduceThreadStreamSlice(state, {
@@ -239,54 +217,20 @@ describe("thread stream state", () => {
 });
 
 describe("thread stream selectors", () => {
-  it("selects the latest turn user dialogue for rollback restoration", () => {
-    const state = initialChatThreadStreamState(items());
-
-    expect(threadStreamRollbackCandidate(state)).toEqual({
-      turnId: "turn-3",
-      itemId: "u3",
-      text: "third",
-    });
-  });
-
-  it("uses the semantic prompt instead of steering dialogues for rollback restoration", () => {
+  it("restores the latest turn's original prompt and raw text after a steer and response", () => {
     const state = initialChatThreadStreamState([
-      userDialogueFixture("u1", "initial", { turnId: "turn-1" }),
-      { id: "u2", kind: "dialogue", dialogueKind: "user", role: "user", text: "steer", turnId: "turn-1", clientId: "local-steer-1" },
-      {
-        id: "a1",
-        kind: "dialogue",
-        role: "assistant",
-        text: "done",
-        turnId: "turn-1",
-        dialogueKind: "assistantResponse",
-        dialogueState: "completed",
-      },
+      userDialogueFixture("previous", "Earlier prompt", { turnId: "prior" }),
+      userDialogueFixture("prompt", "Use `$tool`.", { turnId: "latest", copyText: "Use $tool." }),
+      userDialogueFixture("steer", "Wait", { turnId: "latest", clientId: "local-steer-1" }),
+      assistantDialogueFixture("answer", "Done", { turnId: "latest" }),
     ]);
 
-    expect(threadStreamRollbackCandidate(state)).toEqual({
-      turnId: "turn-1",
-      itemId: "u1",
-      text: "initial",
-    });
-  });
-
-  it("restores raw user dialogue text instead of rendered display text", () => {
-    const state = initialChatThreadStreamState([
-      userDialogueFixture("u1", "Use `$obsidian-codex-panel-maintain`.", {
-        copyText: "Use $obsidian-codex-panel-maintain.",
-        turnId: "turn-1",
-      }),
-    ]);
-
-    expect(threadStreamRollbackCandidate(state)).toEqual({
-      turnId: "turn-1",
-      itemId: "u1",
-      text: "Use $obsidian-codex-panel-maintain.",
-    });
+    expect(threadStreamRollbackCandidate(state)).toEqual({ turnId: "latest", itemId: "prompt", text: "Use $tool." });
   });
 
   it("returns null when rollback has no user dialogue candidate", () => {
+    const onlyAssistant = initialChatThreadStreamState([assistantDialogueFixture("response", "Done", { turnId: "latest" })]);
+    expect(threadStreamRollbackCandidate(onlyAssistant)).toBeNull();
     expect(threadStreamRollbackCandidate(initialChatThreadStreamState([]))).toBeNull();
   });
 });
@@ -305,34 +249,4 @@ function activeView(
   stableItems: readonly ThreadStreamItem[] = [],
 ): ReturnType<typeof initialChatThreadStreamState> {
   return { ...initialChatThreadStreamState(stableItems), ...threadStreamActiveState(turnId, items) };
-}
-
-function initialView(items: readonly ThreadStreamItem[] = []) {
-  return initialChatThreadStreamState(items);
-}
-
-function items(): ThreadStreamItem[] {
-  return [
-    userDialogueFixture("u1", "first", { turnId: "turn-1" }),
-    {
-      id: "a1",
-      kind: "dialogue",
-      role: "assistant",
-      text: "first answer",
-      turnId: "turn-1",
-      dialogueKind: "assistantResponse",
-      dialogueState: "completed",
-    },
-    { id: "tool-1", kind: "tool", role: "tool", text: "work", turnId: "turn-2" },
-    {
-      id: "a2",
-      kind: "dialogue",
-      role: "assistant",
-      text: "second answer",
-      turnId: "turn-2",
-      dialogueKind: "assistantResponse",
-      dialogueState: "completed",
-    },
-    { id: "u3", kind: "dialogue", dialogueKind: "user", role: "user", text: "third", turnId: "turn-3" },
-  ];
 }

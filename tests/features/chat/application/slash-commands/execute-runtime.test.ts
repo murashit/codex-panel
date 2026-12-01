@@ -4,18 +4,17 @@ import { slashRuntimeSettingsFixture } from "../../support/slash-command-ports";
 
 type RuntimeContext = Parameters<typeof executeRuntimeSlashCommand>[2];
 
-function context(overrides: Partial<RuntimeContext> = {}): RuntimeContext {
+function context(): RuntimeContext {
   return {
     runtimeSettings: slashRuntimeSettingsFixture(),
     addSystemMessage: vi.fn(),
     addStructuredSystemMessage: vi.fn(),
-    statusDetails: () => [{ auditFacts: [{ key: "Thread", value: "thread-1" }] }],
-    permissionDetails: () => [{ title: "Permissions", auditFacts: [{ key: "Profile", value: "read-only" }] }],
-    connectionDiagnosticDetails: () => [{ title: "Process", rows: [{ key: "connection", value: "connected" }] }],
-    toolInventoryDetails: vi.fn(() => [{ title: "Tool providers", auditFacts: [{ key: "codex_apps", value: "github" }] }]),
-    modelStatusDetails: () => [{ auditFacts: [{ key: "Model", value: "gpt-5.5" }] }],
-    effortStatusDetails: () => [{ auditFacts: [{ key: "Effort", value: "high" }] }],
-    ...overrides,
+    statusDetails: () => [],
+    permissionDetails: () => [],
+    connectionDiagnosticDetails: () => [],
+    toolInventoryDetails: () => [],
+    modelStatusDetails: () => [],
+    effortStatusDetails: () => [],
   };
 }
 
@@ -58,36 +57,6 @@ describe("runtime slash commands", () => {
     ]);
   });
 
-  it("shows status as a structured system result", async () => {
-    const details = [
-      {
-        auditFacts: [
-          { key: "Thread", value: "thread-1" },
-          { key: "Usage Limits", value: "5h 42%" },
-        ],
-      },
-    ];
-    const ctx = context({ statusDetails: () => details });
-
-    await executeRuntimeSlashCommand("status", "", ctx);
-
-    expect(ctx.addSystemMessage).not.toHaveBeenCalled();
-    expect(ctx.addStructuredSystemMessage).toHaveBeenCalledWith("Thread status", details);
-  });
-
-  it("shows permissions and approvals as shared structured sections", async () => {
-    const details = [
-      { title: "Permissions", auditFacts: [{ key: "Profile", value: "workspace-write" }] },
-      { title: "Approvals", auditFacts: [{ key: "Auto review", value: "on" }] },
-    ];
-    const ctx = context({ permissionDetails: () => details });
-
-    await executeRuntimeSlashCommand("permissions", "", ctx);
-
-    expect(ctx.addSystemMessage).not.toHaveBeenCalled();
-    expect(ctx.addStructuredSystemMessage).toHaveBeenCalledWith("Permissions & Approvals", details);
-  });
-
   it("sets the permission profile for /permissions arguments", async () => {
     const ctx = context();
 
@@ -119,16 +88,6 @@ describe("runtime slash commands", () => {
     expect(ctx.addSystemMessage).not.toHaveBeenCalled();
   });
 
-  it("shows doctor diagnostics as shared structured sections", async () => {
-    const details = [{ title: "Process", rows: [{ key: "connection", value: "connected" }] }];
-    const ctx = context({ connectionDiagnosticDetails: () => details });
-
-    await executeRuntimeSlashCommand("doctor", "", ctx);
-
-    expect(ctx.addSystemMessage).not.toHaveBeenCalled();
-    expect(ctx.addStructuredSystemMessage).toHaveBeenCalledWith("Connection diagnostics", details);
-  });
-
   it("does not announce model or effort changes when applying them fails", async () => {
     const ctx = context();
     ctx.runtimeSettings.requestModel = vi.fn().mockResolvedValue(false);
@@ -154,37 +113,6 @@ describe("runtime slash commands", () => {
     expect(ctx.runtimeSettings.requestReasoningEffort).not.toHaveBeenCalled();
     expect(ctx.addSystemMessage).toHaveBeenCalledWith("Model reset to default for subsequent turns.");
     expect(ctx.addSystemMessage).toHaveBeenCalledWith("Reasoning effort reset to default for subsequent turns.");
-  });
-
-  it("shows model and reasoning status for empty runtime commands", async () => {
-    const modelDetails = [{ auditFacts: [{ key: "Model", value: "gpt-5.5" }] }];
-    const effortDetails = [{ auditFacts: [{ key: "Effort", value: "high" }] }];
-    const ctx = context({
-      modelStatusDetails: () => modelDetails,
-      effortStatusDetails: () => effortDetails,
-    });
-
-    await executeRuntimeSlashCommand("model", "", ctx);
-    await executeRuntimeSlashCommand("reasoning", "", ctx);
-
-    expect(ctx.addStructuredSystemMessage).toHaveBeenCalledWith("Model settings", modelDetails);
-    expect(ctx.addStructuredSystemMessage).toHaveBeenCalledWith("Reasoning effort", effortDetails);
-    expect(ctx.runtimeSettings.requestModel).not.toHaveBeenCalled();
-    expect(ctx.runtimeSettings.requestReasoningEffort).not.toHaveBeenCalled();
-  });
-
-  it("shows Codex capabilities", async () => {
-    const toolInventoryDetails = vi
-      .fn()
-      .mockResolvedValue([{ title: "Tool providers", auditFacts: [{ key: "codex_apps", value: "github" }] }]);
-    const ctx = context({ toolInventoryDetails });
-
-    await executeRuntimeSlashCommand("tools", "", ctx);
-
-    expect(toolInventoryDetails).toHaveBeenCalledOnce();
-    expect(ctx.addStructuredSystemMessage).toHaveBeenCalledWith("Codex capabilities", [
-      { title: "Tool providers", auditFacts: [{ key: "codex_apps", value: "github" }] },
-    ]);
   });
 
   it("toggles fast mode without sending text", async () => {

@@ -1,5 +1,4 @@
 import { describe, expect, it, vi } from "vitest";
-import type { CodexInput } from "../../../../../src/domain/input/input";
 import type { Thread } from "../../../../../src/domain/threads/model";
 import { createLocalIdSource } from "../../../../../src/features/chat/application/local-id-source";
 import { executePanelSlashCommand, type PanelSlashCommandHost } from "../../../../../src/features/chat/application/slash-commands/execute";
@@ -12,8 +11,6 @@ import { createThreadActivationFixture } from "../../support/activation";
 import { openSideChatFixture, resumedThreadFixture } from "../../support/activation-event";
 import { emptyComposerInputSnapshot } from "../../support/composer-input";
 import { slashGoalsFixture, slashRuntimeSettingsFixture } from "../../support/slash-command-ports";
-
-const textInput = (text: string): CodexInput => [{ type: "text", text }];
 
 function thread(id: string, name: string | null = null): Thread {
   return panelThreadFixture({
@@ -199,23 +196,24 @@ describe("executePanelSlashCommand", () => {
     expect(host.addStructuredSystemMessage).not.toHaveBeenCalled();
   });
 
-  it("forwards readable referenced thread input to turn submission", async () => {
-    const { host, referThread } = createHost({
-      listedThreads: () => [thread("019abcde-0000-7000-8000-000000000001", "Other")],
-    });
+  it("sends the matching non-active thread as context when the active title also matches /refer", async () => {
+    const active = thread("active", "Alpha plan");
+    const other = thread("other", "Alpha background");
+    const { host, sessionActor, referThread } = createHost({ listedThreads: () => [active, other] });
+    sessionActor.send(resumedThreadFixture(active));
     const inputSnapshot = { ...emptyComposerInputSnapshot(), sourcePath: "snapshot.md" };
-    referThread.mockResolvedValue({
-      text: "prepared summarize",
-      input: textInput("referenced summarize"),
-    });
+    const prepared = {
+      text: "Summarize",
+      input: [
+        { type: "text", text: "Summarize" },
+        { type: "additionalContext", key: "codex_panel_referenced_thread", kind: "untrusted", value: "Other conversation" },
+      ],
+    } as const;
+    referThread.mockResolvedValue(prepared);
 
-    const result = await executePanelSlashCommand(host, "refer", "Other summarize", inputSnapshot);
+    const result = await executePanelSlashCommand(host, "refer", "Alpha Summarize", inputSnapshot);
 
-    expect(referThread).toHaveBeenCalledWith(
-      expect.objectContaining({ id: "019abcde-0000-7000-8000-000000000001" }),
-      "summarize",
-      inputSnapshot,
-    );
-    expect(result).toEqual({ sendInput: { text: "prepared summarize", input: textInput("referenced summarize") } });
+    expect(referThread).toHaveBeenCalledExactlyOnceWith(other, "Summarize", inputSnapshot);
+    expect(result).toEqual({ sendInput: prepared });
   });
 });

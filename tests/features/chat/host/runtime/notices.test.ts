@@ -1,14 +1,16 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import type { ModelMetadata, SkillMetadata } from "../../../../../src/domain/runtime/catalog";
 import { createMetadataResourceDiagnostics } from "../../../../../src/domain/runtime/diagnostics";
 import type { ToolInventorySnapshot } from "../../../../../src/domain/runtime/tool-inventory";
+import { executeRuntimeSlashCommand } from "../../../../../src/features/chat/application/slash-commands/execute-runtime";
 import { createChatPanelRuntimeNotices } from "../../../../../src/features/chat/host/runtime/notices";
 import { modelMetadataFixture } from "../../../../support/model-metadata";
 import { runtimeConfigFromAppServerFixture } from "../../../../support/runtime-config";
+import { slashRuntimeSettingsFixture } from "../../support/slash-command-ports";
 import { sessionFixture } from "../../support/state";
 
 describe("createChatPanelRuntimeNotices", () => {
-  it("builds slash-command runtime details from panel state and shared resources", () => {
+  it("shows thread status, model and effort from panel state and shared resources", async () => {
     const state = sessionFixture({ activeThread: { id: "thread-1" }, runtime: { active: { modelProvider: "saved-provider" } } });
     const runtimeConfig = runtimeConfigFromAppServerFixture({
       model: "gpt-5.5",
@@ -23,7 +25,7 @@ describe("createChatPanelRuntimeNotices", () => {
     });
     const projection = noticesFixture(() => state, shared);
 
-    expect(projection.statusDetails()).toEqual([
+    expect(await diagnosticNotice(projection, "status", "Thread status")).toEqual([
       {
         auditFacts: [
           { key: "Thread", value: "thread-1" },
@@ -32,7 +34,7 @@ describe("createChatPanelRuntimeNotices", () => {
         ],
       },
     ]);
-    expect(projection.modelStatusDetails()).toEqual([
+    expect(await diagnosticNotice(projection, "model", "Model settings")).toEqual([
       {
         auditFacts: [
           { key: "Model", value: "gpt-5.5" },
@@ -44,7 +46,7 @@ describe("createChatPanelRuntimeNotices", () => {
         ],
       },
     ]);
-    expect(projection.effortStatusDetails()).toEqual([
+    expect(await diagnosticNotice(projection, "reasoning", "Reasoning effort")).toEqual([
       {
         auditFacts: [
           { key: "Effort", value: "high" },
@@ -55,7 +57,7 @@ describe("createChatPanelRuntimeNotices", () => {
     ]);
   });
 
-  it("builds slash-command permission details from chat state", () => {
+  it("shows permissions and approvals for the active thread", async () => {
     const state = sessionFixture({
       activeThread: { id: "thread-1" },
       runtime: {
@@ -75,7 +77,7 @@ describe("createChatPanelRuntimeNotices", () => {
     });
     const projection = noticesFixture(() => state, noticesSharedFixture());
 
-    expect(projection.permissionDetails()).toEqual([
+    expect(await diagnosticNotice(projection, "permissions", "Permissions & Approvals")).toEqual([
       {
         title: "Permissions",
         auditFacts: [
@@ -151,7 +153,7 @@ describe("createChatPanelRuntimeNotices", () => {
     ]);
   });
 
-  it("projects connection and tool inventory diagnostics into runtime notices", () => {
+  it("shows connection and tool inventory diagnostics through /doctor and /tools", async () => {
     const inventory: ToolInventorySnapshot = {
       plugins: [],
       pluginsError: null,
@@ -188,14 +190,14 @@ describe("createChatPanelRuntimeNotices", () => {
     });
     const projection = noticesFixture(() => state, noticesSharedFixture({ toolInventorySnapshot: () => inventory }));
 
-    expect(projection.connectionDiagnosticDetails()[0]).toMatchObject({
+    expect((await diagnosticNotice(projection, "doctor", "Connection diagnostics"))[0]).toMatchObject({
       title: "Process",
       auditFacts: expect.arrayContaining([
         { key: "connection", value: "connected" },
         { key: "Codex App Server", value: "codex-cli/test" },
       ]),
     });
-    const toolSections = projection.toolInventoryDetails();
+    const toolSections = await diagnosticNotice(projection, "tools", "Codex capabilities");
     expect(toolSections.map((section) => section.title)).toEqual(["Plugins", "Tool providers", "Skills"]);
     expect(toolSections.slice(0, 2)).toEqual([
       { title: "Plugins", auditFacts: [{ key: "Plugins", value: "(none)" }] },
@@ -203,6 +205,23 @@ describe("createChatPanelRuntimeNotices", () => {
     ]);
   });
 });
+
+async function diagnosticNotice(
+  notices: ReturnType<typeof createChatPanelRuntimeNotices>,
+  command: "status" | "model" | "reasoning" | "permissions" | "doctor" | "tools",
+  title: string,
+) {
+  const addStructuredSystemMessage = vi.fn<Parameters<typeof executeRuntimeSlashCommand>[2]["addStructuredSystemMessage"]>();
+  const addSystemMessage = vi.fn();
+  const runtimeSettings = slashRuntimeSettingsFixture();
+  await executeRuntimeSlashCommand(command, "", { ...notices, runtimeSettings, addSystemMessage, addStructuredSystemMessage });
+
+  expect(addSystemMessage).not.toHaveBeenCalled();
+  expect(runtimeSettings.requestModel).not.toHaveBeenCalled();
+  expect(runtimeSettings.requestReasoningEffort).not.toHaveBeenCalled();
+  expect(addStructuredSystemMessage).toHaveBeenCalledExactlyOnceWith(title, expect.any(Array));
+  return addStructuredSystemMessage.mock.calls[0]?.[1] ?? [];
+}
 
 type NoticesSharedResources = Parameters<typeof createChatPanelRuntimeNotices>[0]["sharedResources"];
 

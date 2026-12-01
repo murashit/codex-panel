@@ -14,14 +14,8 @@ function context(overrides: Partial<ContextCommandContext> = {}): ContextCommand
     activeThreadId: "thread-1",
     listedThreads: [thread({ id: "thread-1", name: "Current" })],
     submission: slashSubmissionFixture(),
-    referThread: vi.fn().mockResolvedValue({ text: "referenced", input: [{ type: "text", text: "referenced" }] }),
-    readWebUrl: vi.fn().mockResolvedValue({
-      text: "https://example.com/article Summarize this",
-      input: [
-        { type: "text", text: "https://example.com/article Summarize this" },
-        { type: "additionalContext", key: "codex_panel_web_context", kind: "untrusted", value: "Readable article" },
-      ],
-    }),
+    referThread: vi.fn(),
+    readWebUrl: vi.fn(),
     goals: slashGoalsFixture(),
     addSystemMessage: vi.fn(),
     addStructuredSystemMessage: vi.fn(),
@@ -64,56 +58,23 @@ describe("context slash commands", () => {
     expect(ctx.addSystemMessage).toHaveBeenCalledWith("Use the current thread directly instead of referencing it.");
   });
 
-  it("does not let the active thread shadow a non-active /refer match", async () => {
-    const target = thread({ id: "alpha-thread", name: "Alpha other thread" });
-    const input = [{ type: "text" as const, text: "A question" }];
+  it.each(["", "Summarize this"])("returns the fetched input for /web (message=%j)", async (message) => {
     const inputSnapshot = { ...emptyComposerInputSnapshot(), sourcePath: "snapshot.md" };
-    const ctx = context({
-      activeThreadId: "thread-current",
-      inputSnapshot,
-      listedThreads: [thread({ id: "thread-current", name: "Alpha plan" }), target],
-      referThread: vi.fn().mockResolvedValue({ text: "A question", input }),
-    });
+    const url = "https://example.com/article";
+    const text = [url, message].filter(Boolean).join(" ");
+    const prepared = {
+      text,
+      input: [
+        { type: "text" as const, text },
+        { type: "additionalContext" as const, key: "codex_panel_web_context", kind: "untrusted" as const, value: "Readable article" },
+      ],
+    };
+    const ctx = context({ inputSnapshot, readWebUrl: vi.fn().mockResolvedValue(prepared) });
 
-    const result = await executeContextSlashCommand("refer", "alpha A question", ctx);
+    const result = await executeContextSlashCommand("web", text, ctx);
 
-    expect(ctx.referThread).toHaveBeenCalledWith(target, "A question", inputSnapshot);
-    expect(ctx.addSystemMessage).not.toHaveBeenCalledWith("Use the current thread directly instead of referencing it.");
-    expect(result).toEqual({ sendInput: { text: "A question", input: input } });
-  });
-
-  it("returns fetched web context input for /web", async () => {
-    const inputSnapshot = { ...emptyComposerInputSnapshot(), sourcePath: "snapshot.md" };
-    const input = [
-      { type: "text" as const, text: "https://example.com/article Summarize this" },
-      { type: "additionalContext" as const, key: "codex_panel_web_context", kind: "untrusted" as const, value: "Readable article" },
-    ];
-    const ctx = context({
-      inputSnapshot,
-      readWebUrl: vi.fn().mockResolvedValue({ text: "https://example.com/article Summarize this", input }),
-    });
-
-    const result = await executeContextSlashCommand("web", "https://example.com/article Summarize this", ctx);
-
-    expect(ctx.readWebUrl).toHaveBeenCalledWith("https://example.com/article", "Summarize this", inputSnapshot, ctx.submission.isCurrent);
-    expect(result).toEqual({ sendInput: { text: "https://example.com/article Summarize this", input: input } });
-  });
-
-  it("returns fetched web context input for /web without a message", async () => {
-    const inputSnapshot = { ...emptyComposerInputSnapshot(), sourcePath: "snapshot.md" };
-    const input = [
-      { type: "text" as const, text: "https://example.com/article" },
-      { type: "additionalContext" as const, key: "codex_panel_web_context", kind: "untrusted" as const, value: "Readable article" },
-    ];
-    const ctx = context({
-      inputSnapshot,
-      readWebUrl: vi.fn().mockResolvedValue({ text: "https://example.com/article", input }),
-    });
-
-    const result = await executeContextSlashCommand("web", "https://example.com/article", ctx);
-
-    expect(ctx.readWebUrl).toHaveBeenCalledWith("https://example.com/article", "", inputSnapshot, ctx.submission.isCurrent);
-    expect(result).toEqual({ sendInput: { text: "https://example.com/article", input: input } });
+    expect(ctx.readWebUrl).toHaveBeenCalledExactlyOnceWith(url, message, inputSnapshot, ctx.submission.isCurrent);
+    expect(result).toEqual({ sendInput: prepared });
   });
 
   it("rejects /web when no composer input snapshot is available", async () => {

@@ -408,32 +408,27 @@ describe("TurnSubmissionCommand", () => {
     expect(sessionActor.getSnapshot().context.threadStream.pendingSteers).toEqual([]);
   });
 
-  it("removes the optimistic web message when starting its turn returns no response", async () => {
-    const { host, startTurn, sessionActor } = createHost();
-    resumeThread(sessionActor);
-    startTurn.mockResolvedValue(notStarted());
-    const pending = queuePendingWebSubmission(sessionActor, "thread");
-    const commands = claimedCommand(host);
+  it.each(["client unavailable", "request rejected"] as const)(
+    "removes the optimistic web prompt after a failed start (%s)",
+    async (failure) => {
+      const { host, startTurn, sessionActor } = createHost();
+      resumeThread(sessionActor);
+      const reply = deferred<EffectOutcome<{ turnId: string }>>();
+      startTurn.mockReturnValue(reply.promise);
+      const pending = queuePendingWebSubmission(sessionActor, "thread");
+      const sending = claimedCommand(host).sendTurnText(webSubmissionRequest(pending));
+      await vi.waitFor(() => expect(startTurn).toHaveBeenCalledOnce());
+      expect(sessionStreamItems(sessionActor.getSnapshot())).toEqual([expect.objectContaining({ id: pending.id, text: pending.text })]);
 
-    await expect(commands.sendTurnText(webSubmissionRequest(pending))).resolves.toBe(false);
+      if (failure === "request rejected") reply.reject(new Error("offline"));
+      else reply.resolve(notStarted());
 
-    expect(sessionActor.getSnapshot().context.pendingSubmission).toBeNull();
-    expect(sessionStreamItems(sessionActor.getSnapshot())).toEqual([]);
-  });
-
-  it("removes the optimistic web message and reports a turn-start failure", async () => {
-    const { host, startTurn, sessionActor } = createHost();
-    resumeThread(sessionActor);
-    startTurn.mockRejectedValue(new Error("offline"));
-    const pending = queuePendingWebSubmission(sessionActor, "thread");
-    const commands = claimedCommand(host);
-
-    await expect(commands.sendTurnText(webSubmissionRequest(pending))).resolves.toBe(false);
-
-    expect(host.addSystemMessage).toHaveBeenCalledWith("offline");
-    expect(sessionActor.getSnapshot().context.pendingSubmission).toBeNull();
-    expect(sessionStreamItems(sessionActor.getSnapshot())).toEqual([]);
-  });
+      await expect(sending).resolves.toBe(false);
+      expect(vi.mocked(host.addSystemMessage).mock.calls).toEqual(failure === "request rejected" ? [["offline"]] : []);
+      expect(sessionActor.getSnapshot().context.pendingSubmission).toBeNull();
+      expect(sessionStreamItems(sessionActor.getSnapshot())).toEqual([]);
+    },
+  );
 
   it("preserves a turn that starts on the same thread while settings are pending", async () => {
     const settings = deferred<boolean>();

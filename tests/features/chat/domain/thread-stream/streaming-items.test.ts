@@ -9,63 +9,48 @@ import {
 import { assistantDialogueFixture } from "../../support/dialogue";
 
 describe("streaming item deltas", () => {
-  it("appends assistant text to an item matched by source identity", () => {
-    const current = assistantDialogueFixture("rendered-assistant", "hello", {
-      sourceItemId: "assistant",
-      dialogueState: "streaming",
-      turnId: "turn",
-    }) satisfies ThreadStreamItem;
-
-    expect(
-      appendDialogueDelta(current, { dialogueKind: "assistantResponse", itemId: "assistant", turnId: "turn", delta: " world" }),
-    ).toMatchObject({
-      id: "rendered-assistant",
-      text: "hello world",
-    });
-  });
-
-  it("creates a new streamed item when the current preview belongs to another source", () => {
-    const current = toolItem("previous", "previous output");
-
-    expect(
-      appendDialogueDelta(current, {
-        dialogueKind: "proposedPlan",
-        itemId: "plan",
-        turnId: "turn",
-        delta: "<proposed_plan>\nWork\n</proposed_plan>",
-      }),
-    ).toMatchObject({
-      id: "plan",
-      sourceItemId: "plan",
-      kind: "dialogue",
-      dialogueKind: "proposedPlan",
-      text: "<proposed_plan>\nWork\n</proposed_plan>",
-    });
-  });
-
   it("preserves assistant, plan, and tool output across arbitrary chunk boundaries", () => {
     const chunk = fc.string({ unit: fc.constantFrom("<", ">", "/", "\n", "a", " ", "あ", "😀"), maxLength: 20 });
     fc.assert(
       fc.property(fc.array(chunk, { minLength: 1, maxLength: 10 }), (chunks) => {
         const expected = chunks.join("");
+        const preview = assistantDialogueFixture("rendered-assistant", "start", {
+          sourceItemId: "assistant",
+          dialogueState: "streaming",
+          turnId: "turn",
+        });
         const assistant = chunks.reduce<ThreadStreamItem | null>(
           (current, delta) =>
             appendDialogueDelta(current, { dialogueKind: "assistantResponse", itemId: "assistant", turnId: "turn", delta }),
-          null,
+          preview,
         );
         const plan = chunks.reduce<ThreadStreamItem | null>(
           (current, delta) => appendDialogueDelta(current, { dialogueKind: "proposedPlan", itemId: "plan", turnId: "turn", delta }),
-          null,
+          toolItem("previous", "previous output"),
         );
         const tool = chunks.reduce<ThreadStreamItem | null>(
           (current, delta) => appendToolOutputStreamingDelta(current, "tool", "turn", delta, "tool"),
           null,
         );
 
-        expect(assistant).toMatchObject({ text: expected, turnId: "turn" });
-        expect(plan).toMatchObject({ text: expected, turnId: "turn" });
+        expect(assistant).toMatchObject({
+          id: "rendered-assistant",
+          sourceItemId: "assistant",
+          dialogueKind: "assistantResponse",
+          text: `start${expected}`,
+          turnId: "turn",
+        });
+        expect(plan).toMatchObject({
+          id: "plan",
+          sourceItemId: "plan",
+          kind: "dialogue",
+          dialogueKind: "proposedPlan",
+          text: expected,
+          turnId: "turn",
+        });
         expect(tool).toMatchObject({ output: expected, turnId: "turn" });
       }),
+      { examples: [[["<proposed_", "plan>\nWork", "\n</proposed_plan>"]]] },
     );
   });
 

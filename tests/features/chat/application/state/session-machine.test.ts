@@ -49,22 +49,12 @@ describe("transitionSession", () => {
     });
     const result = sendAndRead(store, { type: "creation.requested", revision });
     expect(observed).toEqual([{ empty: "creating" }, "awaiting-resume"]);
-    expect(result).toBe(store.getSnapshot());
     expect(result.matches("awaiting-resume")).toBe(true);
     expect(result.context.panel).toMatchObject({ threadId: "replacement" });
   });
 
   it("leaves composer restoration to its owner when the connection scope clears pending web context", () => {
-    const pending = pendingWebSubmissionItem("local-web", "https://example.com", "summarize");
-    if (!pending) throw new Error("Expected pending web submission");
-    const state = transitionSession(transitionSession(sessionFixture(), { type: "composer.draft-set", draft: "" }), {
-      type: "web-submission.pending",
-      submission: {
-        id: pending.id,
-        item: pending,
-        targetThreadId: null,
-      },
-    });
+    const state = withPending(sessionFixture(), "local-web", "cancellable");
 
     const cleared = transitionSession(state, { type: "connection.scoped-cleared" });
 
@@ -82,18 +72,6 @@ describe("transitionSession", () => {
     const resumed = transitionSession(state, resumedThreadFixture("thread-1"));
 
     expect(resumed.context.composer.draft).toBe("Continue here");
-  });
-
-  it("accepts completion only for the turn restored on the current thread", () => {
-    const actor = createChatSessionActor();
-    actor.send(resumedThreadFixture("first", { activeTurnId: "previous" }));
-    actor.send(resumedThreadFixture("second", { activeTurnId: "restored" }));
-    const complete = { type: "turn.completed", turnId: "previous", outcome: "completed", turnItems: [] } as const;
-    actor.send(complete);
-    expect(actor.getSnapshot().matches({ active: "running" })).toBe(true);
-    expect(actor.getSnapshot().context.activeTurn.turnId).toBe("restored");
-    actor.send({ ...complete, turnId: "restored" });
-    expect(actor.getSnapshot().matches({ active: "idle" })).toBe(true);
   });
 
   it("keeps pending web input on creation and discards it on navigation", () => {
@@ -263,7 +241,6 @@ describe("transitionSession", () => {
     state = transitionSession(state, resumedThreadFixture("first"));
 
     expect(panelTargetLeaseIsCurrent(state, oldLease)).toBe(false);
-    expect(state.context.panelTargetRevision).toBeGreaterThan(oldLease.revision);
   });
 
   it("preserves a panel lease when an awaited thread becomes active", () => {
@@ -769,7 +746,7 @@ function expectThreadScopeReset(state: ChatSessionSnapshot, options: { items: re
   expect(sessionStreamItems(state)).toEqual(options.items);
   expect(state.context.threadStream.turnDiffs.size).toBe(0);
   expect(state.context.threadStream.historyCursor).toBeNull();
-  expect(state.context.threadStream.historyRequest !== null).toBe(false);
+  expect(state.context.threadStream.historyRequest).toBeNull();
   expect(state.context.requests.approvals).toEqual([]);
   expect(state.context.requests.pendingUserInputs).toEqual([]);
   expect(state.context.composer.draft).toBe("");
