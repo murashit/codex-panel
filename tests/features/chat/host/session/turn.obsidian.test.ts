@@ -2,6 +2,7 @@
 
 import { FileView } from "obsidian";
 import { describe, expect, it, vi } from "vitest";
+import type { TurnStartParams } from "../../../../../src/generated/app-server/v2/TurnStartParams";
 import { notices } from "../../../../mocks/obsidian";
 import { appServerCompletedTurnFixture } from "../../../../support/app-server-records";
 import { deferred, waitForAsyncWork } from "../../../../support/async";
@@ -144,6 +145,27 @@ describe("chat submissions", () => {
       }),
     );
     expect(composerElement(view).value).toBe("Revised draft");
+  });
+
+  it("submits wikilinks relative to the vault even with another note active", async () => {
+    const client = connectedClient();
+    const view = await openedChatView(client);
+    const active = markdownFileFixture("topics/Source.md");
+    const rootTarget = markdownFileFixture("Target.md");
+    const nearbyTarget = markdownFileFixture("topics/Target.md");
+    vi.mocked(view.app.workspace.getActiveFile).mockReturnValue(active);
+    vi.mocked(view.app.metadataCache.getFirstLinkpathDest).mockImplementation((target, source) => {
+      if (target !== "Target") return null;
+      return source === "" ? rootTarget : nearbyTarget;
+    });
+    view.surface.setComposerText("Inspect [[Target]]");
+    await submitComposerByEnter(view);
+    await waitForAsyncWork(() => expectRequestTimes(client, "turn/start", 1));
+    const params = client.requestHandlers["turn/start"]?.mock.calls[0]?.[0] as TurnStartParams;
+    expect(params).toMatchObject({ input: [{ type: "text", text: "Inspect [[Target]]" }] });
+    expect(Object.values(params.additionalContext ?? {})).toContainEqual(
+      expect.objectContaining({ value: expect.stringContaining("[[Target]] -> Target.md") }),
+    );
   });
 
   it("shows a referenced thread's history error without starting a turn", async () => {

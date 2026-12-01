@@ -462,7 +462,6 @@ describe("panel thread stream item rendering", () => {
       projectedThreadStream({
         activeTurnId: "turn",
         items: [item],
-        renderMarkdown: (element, text) => element.createDiv({ text }),
       }),
     );
 
@@ -476,7 +475,6 @@ describe("panel thread stream item rendering", () => {
       runningParent,
       projectedThreadStream({
         items: [item],
-        renderMarkdown: (element, text) => element.createDiv({ text }),
       }),
     );
 

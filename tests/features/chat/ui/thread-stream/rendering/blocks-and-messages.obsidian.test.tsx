@@ -3,8 +3,10 @@
 import { Component, MarkdownRenderer } from "obsidian";
 import { act } from "preact/test-utils";
 import { describe, expect, it, onTestFinished, vi } from "vitest";
+import { createChatSessionActor } from "../../../../../../src/features/chat/application/state/actor";
 import { pendingWebSubmissionItem } from "../../../../../../src/features/chat/application/submission/web-submission";
 import type { ThreadStreamItem } from "../../../../../../src/features/chat/domain/thread-stream/items";
+import { createChatThreadStreamDependencies } from "../../../../../../src/features/chat/host/thread-stream/context.obsidian";
 import {
   renderStreamMarkdown,
   ThreadStreamMarkdownRenderer,
@@ -12,17 +14,19 @@ import {
 import { deferred } from "../../../../../support/async";
 import { textContents, topLevelDetailsSummaries } from "../../../../../support/dom";
 import { assistantDialogueFixture, planDialogueFixture, userDialogueFixture } from "../../../support/dialogue";
+import { sessionFixture } from "../../../support/state";
+import { projectThreadStream, serverRequestActionsFixture, threadStreamActionsFixture } from "../../../support/thread-stream-dependencies";
 import { commandItemFixture } from "./fixtures";
 import { setupThreadStreamRendering } from "./setup";
 
 setupThreadStreamRendering();
 
 import {
+  actEvent,
   expectPresent,
   projectedThreadStream,
   renderThreadStreamBlockElement,
   renderThreadStreamBlocksInAct,
-  testDisclosures,
   unmountUiRootInAct,
   withStreamItemContentScrollHeight,
 } from "./test-helpers";
@@ -123,7 +127,6 @@ describe("panel thread stream rendering and action menu", () => {
   });
 
   it("renders structured system result details as visible selectable meta rows", () => {
-    const renderMarkdown = vi.fn((parent: HTMLElement, text: string) => parent.createDiv({ text: `markdown:${text}` }));
     const { blocks, context } = projectedThreadStream({
       items: [
         {
@@ -146,14 +149,12 @@ describe("panel thread stream rendering and action menu", () => {
           ],
         },
       ],
-      renderMarkdown,
     });
 
     const element = renderThreadStreamBlockElement(expectPresent(blocks[0]), context);
 
     expect(element.classList.contains("codex-panel__stream-item--system")).toBe(true);
     expect(element.querySelector(".codex-panel__stream-item-content")?.textContent).toBe("Available slash commands");
-    expect(renderMarkdown).not.toHaveBeenCalled();
     expect(element.querySelector("details")).toBeNull();
     expect(element.querySelector(".codex-panel__output-title")).toBeNull();
     expect(element.querySelector(".codex-panel__meta-grid")).toBeNull();
@@ -180,7 +181,6 @@ describe("panel thread stream rendering and action menu", () => {
           objective: "Ship the feature",
         },
       ],
-      renderMarkdown: (element, text) => element.createDiv({ text }),
     });
 
     const element = renderThreadStreamBlockElement(expectPresent(blocks[0]), context);
@@ -195,34 +195,17 @@ describe("panel thread stream rendering and action menu", () => {
   });
 
   it("renders rollback only for the eligible user dialogue", () => {
-    const onRollback = vi.fn();
-    const items = [
+    const { parent, actions } = renderConversation([
       userDialogueFixture("u1", "older", { turnId: "turn-1" }),
-      {
-        id: "a1",
-        kind: "dialogue",
-        role: "assistant",
-        text: "older answer",
-        turnId: "turn-1",
-        dialogueKind: "assistantResponse",
-        dialogueState: "completed",
-      },
-      { id: "u2", kind: "dialogue", dialogueKind: "user", role: "user", text: "latest", copyText: "latest", turnId: "turn-2" },
-    ] as const;
-    const { blocks, context } = projectedThreadStream({
-      items: [...items],
-      textActionTargetsByItemId: new Map([["u2", { rollback: true }]]),
-      onRollback,
-    });
-
-    const rendered = blocks.map((block) => renderThreadStreamBlockElement(block, context));
-
-    expect(expectPresent(rendered[0]).querySelector(".codex-panel__rollback-turn")).toBeNull();
-    expect(expectPresent(rendered[1]).querySelector(".codex-panel__rollback-turn")).toBeNull();
-    const button = expectPresent(rendered[2]).querySelector<HTMLButtonElement>(".codex-panel__rollback-turn");
-    expect(button?.getAttribute("aria-label")).toBe("Roll back latest turn");
-    button?.click();
-    expect(onRollback).toHaveBeenCalledWith();
+      assistantDialogueFixture("a1", "older answer", { turnId: "turn-1" }),
+      userDialogueFixture("u2", "latest", { turnId: "turn-2" }),
+    ]);
+    const buttons = parent.querySelectorAll<HTMLButtonElement>('[aria-label="Roll back latest turn"]');
+    expect(buttons).toHaveLength(1);
+    const button = expectPresent(buttons[0]);
+    expect(button.closest("[data-codex-panel-block-key]")?.getAttribute("data-codex-panel-block-key")).toBe("item:u2");
+    button.click();
+    expect(actions.rollbackThread).toHaveBeenCalledExactlyOnceWith("thread");
   });
 
   it("renders copy actions for copyable messages", () => {
@@ -256,208 +239,96 @@ describe("panel thread stream rendering and action menu", () => {
   });
 
   it("expands assistant fork actions in the copy region and dispatches both fork choices", () => {
-    const onForkMenuToggle = vi.fn();
-    const onFork = vi.fn();
-    const item: ThreadStreamItem = assistantDialogueFixture("a1", "answer", { turnId: "turn-1" });
-
-    const { blocks: closedBlocks, context: closedContext } = projectedThreadStream({
-      items: [item],
-      onForkMenuToggle,
-      copyText: vi.fn(),
-      textActionTargetsByItemId: new Map([["a1", { fork: { itemId: "a1", turnId: "turn-1" } }]]),
-      onFork,
-    });
-
-    const closedElement = renderThreadStreamBlockElement(expectPresent(closedBlocks[0]), closedContext);
-    expect(closedElement.querySelector(".codex-panel__copy-dialogue")).not.toBeNull();
-    const initialFork = expectPresent(closedElement.querySelector<HTMLButtonElement>(".codex-panel__fork-dialogue"));
-    expect(initialFork.getAttribute("aria-label")).toBe("Fork from here");
-    expect(initialFork.getAttribute("data-icon")).toBe("lucide-split");
-    initialFork.click();
-    expect(onForkMenuToggle).toHaveBeenCalledWith("a1");
-
-    const { blocks: openBlocks, context: openContext } = projectedThreadStream({
-      items: [item],
-      forkMenuItemId: "a1",
-      onForkMenuToggle,
-      copyText: vi.fn(),
-      textActionTargetsByItemId: new Map([["a1", { fork: { itemId: "a1", turnId: "turn-1" } }]]),
-      onFork,
-    });
-
-    const openElement = renderThreadStreamBlockElement(expectPresent(openBlocks[0]), openContext);
-    document.body.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true }));
-    expect(onForkMenuToggle).toHaveBeenLastCalledWith(null);
-    expect(openElement.querySelector(".codex-panel__copy-dialogue")).toBeNull();
-    expect(openElement.querySelector<HTMLButtonElement>(".codex-panel__fork-and-archive-dialogue")?.getAttribute("aria-label")).toBe(
-      "Fork and archive",
-    );
-    const openFork = expectPresent(openElement.querySelector<HTMLButtonElement>(".codex-panel__fork-dialogue"));
-    expect(openFork.getAttribute("aria-label")).toBe("Fork");
-    expect(openFork.getAttribute("data-icon")).toBe("file-plus-corner");
-    openFork.click();
-    expect(onFork).toHaveBeenNthCalledWith(1, { itemId: "a1", turnId: "turn-1" }, false);
-    expectPresent(openElement.querySelector<HTMLButtonElement>(".codex-panel__fork-and-archive-dialogue")).click();
-    expect(onFork).toHaveBeenNthCalledWith(2, { itemId: "a1", turnId: "turn-1" }, true);
-  });
-
-  it("updates text item content when a streaming plan delta completes", () => {
-    const parent = document.createElement("div");
-    const copyText = vi.fn();
-    const baseContext = {
-      copyText,
-      renderMarkdown: (element: HTMLElement, text: string) => element.createDiv({ text: `markdown:${text}` }),
+    const { parent, render, actions } = renderConversation([assistantDialogueFixture("a1", "answer", { turnId: "turn-1" })]);
+    const button = (label: string) => expectPresent(parent.querySelector<HTMLButtonElement>(`[aria-label="${label}"]`));
+    const openMenu = () => {
+      button("Fork from here").click();
+      render();
     };
-
-    renderThreadStreamBlocksInAct(
-      parent,
-      projectedThreadStream({
-        ...baseContext,
-        items: [
-          planDialogueFixture("a1", "<proposed_plan>\n**answer** [[Note]]\n</proposed_plan>", {
-            turnId: "turn-1",
-            dialogueState: "streaming",
-          }),
-        ],
-      }),
-    );
-    expect(parent.querySelector(".codex-panel__stream-item-content")?.textContent).toBe("**answer** [[Note]]");
-    expect(parent.querySelector(".codex-panel__stream-item-content a")).toBeNull();
-    parent.querySelector<HTMLButtonElement>('[aria-label="Copy message"]')?.click();
-    expect(copyText).toHaveBeenCalledWith("**answer** [[Note]]");
-
-    renderThreadStreamBlocksInAct(
-      parent,
-      projectedThreadStream({
-        ...baseContext,
-        items: [assistantDialogueFixture("a1", "**answer**", { turnId: "turn-1" })],
-      }),
-    );
-    expect(parent.querySelector(".codex-panel__stream-item-content")?.textContent).toBe("markdown:**answer**");
-    unmountUiRootInAct(parent);
+    expect(parent.querySelector('[aria-label="Copy message"]')).not.toBeNull();
+    openMenu();
+    expect(parent.querySelector('[aria-label="Copy message"]')).toBeNull();
+    document.body.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true }));
+    render();
+    expect(parent.querySelector('[aria-label="Fork and archive"]')).toBeNull();
+    openMenu();
+    button("Fork").click();
+    expect(actions.forkThreadFromTurn).toHaveBeenCalledExactlyOnceWith("thread", "turn-1", false);
+    render();
+    openMenu();
+    button("Fork and archive").click();
+    expect(actions.forkThreadFromTurn).toHaveBeenLastCalledWith("thread", "turn-1", true);
   });
 
-  it("keeps rendered markdown content while replacement rendering is pending", async () => {
+  it.each(["response", "plan"] as const)("keeps a streaming %s inert and renders Obsidian links after completion", async (kind) => {
     const parent = document.createElement("div");
-    const secondRender = deferred<undefined>();
-    const renderMarkdown = vi.spyOn(MarkdownRenderer, "render");
-    renderMarkdown
-      .mockImplementationOnce((_app, text: string, element: HTMLElement) => {
-        element.textContent = `rendered:${text}`;
-        return Promise.resolve();
-      })
-      .mockImplementationOnce((_app, text: string, element: HTMLElement) =>
-        secondRender.promise.then(() => {
-          element.textContent = `rendered:${text}`;
+    const markdown = "**Answer** [[Note]]";
+    // The host owns wiki-link resolution. Supply its rendered link at the Obsidian API boundary.
+    const hostRender = vi.spyOn(MarkdownRenderer, "render").mockImplementationOnce((_app, body, element) => {
+      expect(body).toBe(markdown);
+      element.createEl("a", { text: "Note", attr: { href: "Note.md" } });
+      return Promise.resolve();
+    });
+    onTestFinished(() => hostRender.mockRestore());
+    const renderer = markdownRendererFixture();
+    const render = (item: ThreadStreamItem, activeTurnId: string | null) =>
+      renderThreadStreamBlocksInAct(
+        parent,
+        projectedThreadStream({
+          items: [item],
+          activeTurnId,
+          renderStreamMarkdown,
+          renderObsidianMarkdown: (element, body) => renderer.renderObsidianMarkdown(element, body),
         }),
       );
-    const markdownRenderer = markdownRendererFixture();
-    const baseContext = {
-      renderMarkdown: (element: HTMLElement, text: string) => {
-        markdownRenderer.renderObsidianMarkdown(element, text);
-      },
-    };
-
-    renderThreadStreamBlocksInAct(
-      parent,
-      projectedThreadStream({
-        ...baseContext,
-        items: [assistantDialogueFixture("a1", "old", { turnId: "turn-1" })],
-      }),
+    const item =
+      kind === "plan"
+        ? planDialogueFixture("a1", markdown, { turnId: "turn" })
+        : assistantDialogueFixture("a1", markdown, { turnId: "turn" });
+    render(
+      { ...item, text: kind === "plan" ? `<proposed_plan>\n${markdown}\n</proposed_plan>` : markdown, dialogueState: "streaming" },
+      "turn",
     );
-    await Promise.resolve();
-    const content = expectPresent(parent.querySelector<HTMLElement>(".codex-panel__stream-item-content"));
-    expect(content.textContent).toBe("rendered:old");
-
-    renderThreadStreamBlocksInAct(
-      parent,
-      projectedThreadStream({
-        ...baseContext,
-        items: [assistantDialogueFixture("a1", "new", { turnId: "turn-1" })],
-      }),
-    );
-    const contentAfterUpdate = expectPresent(parent.querySelector<HTMLElement>(".codex-panel__stream-item-content"));
-    expect(contentAfterUpdate.textContent).toBe("rendered:old");
-
-    secondRender.resolve(undefined);
-    await Promise.resolve();
-    await Promise.resolve();
-
-    expect(contentAfterUpdate.textContent).toBe("rendered:new");
-    renderMarkdown.mockRestore();
-    unmountUiRootInAct(parent);
+    const content = () => expectPresent(parent.querySelector(".codex-panel__stream-item-content"));
+    expect(content().querySelector("a")).toBeNull();
+    expect(content().textContent).toBe(kind === "plan" ? markdown : "Answer [[Note]]");
+    expect(content().querySelector("strong")?.textContent).toBe(kind === "plan" ? undefined : "Answer");
+    expect(parent.querySelector('[aria-label="Copy message"]')).toBeNull();
+    render(item, "turn");
+    await vi.waitFor(() => expect(content().querySelector("a")?.getAttribute("href")).toBe("Note.md"));
+    expect(parent.querySelector('[aria-label="Copy message"]')).toBeNull();
+    render(item, null);
+    expect(parent.querySelector('[aria-label="Copy message"]')).not.toBeNull();
   });
 
-  it("keeps streaming responses inert and switches to Obsidian rendering when the item completes", () => {
+  it("keeps the last rendered message while edits render and ignores a late result for an older edit", async () => {
     const parent = document.createElement("div");
-    const baseContext = {
-      renderObsidianMarkdown: vi.fn(),
-      renderStreamMarkdown: (element: HTMLElement, text: string) => renderStreamMarkdown(element, text),
-    };
-    const response = assistantDialogueFixture("a1", "**Streaming answer** [Note](/vault/Note.md) ![Image](https://example.com/image.png)", {
-      turnId: "turn-1",
-      dialogueState: "streaming",
-    }) satisfies ThreadStreamItem;
-    renderThreadStreamBlocksInAct(parent, projectedThreadStream({ ...baseContext, items: [response] }));
-    expect(parent.querySelector(".codex-panel__stream-item-content strong")?.textContent).toBe("Streaming answer");
-    expect(baseContext.renderObsidianMarkdown).not.toHaveBeenCalled();
-    renderThreadStreamBlocksInAct(parent, projectedThreadStream({ ...baseContext, items: [{ ...response, dialogueState: "completed" }] }));
-    expect(baseContext.renderObsidianMarkdown).toHaveBeenCalledWith(expect.any(HTMLElement), response.text);
-    unmountUiRootInAct(parent);
-  });
-
-  it("ignores stale async markdown renders targeting the same connected content element", async () => {
-    const parent = document.createElement("div");
-    document.body.appendChild(parent);
-    const firstRender = deferred<undefined>();
-    const renderMarkdown = vi.spyOn(MarkdownRenderer, "render");
-    renderMarkdown
-      .mockImplementationOnce((_app, text: string, element: HTMLElement) =>
-        firstRender.promise.then(() => {
-          element.textContent = `stale:${text}`;
-        }),
-      )
-      .mockImplementation((_app, text: string, element: HTMLElement) => {
-        element.textContent = `fresh:${text}`;
-        return Promise.resolve();
-      });
-    const markdownRenderer = markdownRendererFixture();
-
-    markdownRenderer.renderObsidianMarkdown(parent, "old");
-    markdownRenderer.renderObsidianMarkdown(parent, "new");
-    await Promise.resolve();
-    expect(parent.textContent).toBe("fresh:new");
-
-    firstRender.resolve(undefined);
-    await Promise.resolve();
-    await Promise.resolve();
-
-    expect(parent.textContent).toBe("fresh:new");
-    renderMarkdown.mockRestore();
-    parent.remove();
-  });
-
-  it("hides copy action for the active assistant dialogue while a turn is running", () => {
-    const item = assistantDialogueFixture("a-running", "partial", { sourceItemId: "a-running", turnId: "turn-1" });
-    const context = {
-      activeTurnId: "turn-1",
-      items: [item],
-      renderMarkdown: (parent: HTMLElement, text: string) => parent.createDiv({ text }),
-      copyText: vi.fn(),
-    };
-
-    const { blocks: runningBlocks, context: runningContext } = projectedThreadStream(context);
-    const { blocks: completedBlocks, context: completedContext } = projectedThreadStream({
-      ...context,
-      activeTurnId: null,
+    const slow = deferred<void>();
+    const renderMarkdown = vi.spyOn(MarkdownRenderer, "render").mockImplementation(async (_app, text, element) => {
+      if (text === "second") await slow.promise;
+      element.textContent = text;
     });
-
-    expect(
-      renderThreadStreamBlockElement(expectPresent(runningBlocks[0]), runningContext).querySelector(".codex-panel__copy-dialogue"),
-    ).toBeNull();
-    expect(
-      renderThreadStreamBlockElement(expectPresent(completedBlocks[0]), completedContext).querySelector(".codex-panel__copy-dialogue"),
-    ).not.toBeNull();
+    onTestFinished(() => renderMarkdown.mockRestore());
+    const renderer = markdownRendererFixture();
+    const render = (text: string) =>
+      renderThreadStreamBlocksInAct(
+        parent,
+        projectedThreadStream({
+          items: [assistantDialogueFixture("a1", text, { turnId: "turn-1" })],
+          renderObsidianMarkdown: (element, body) => renderer.renderObsidianMarkdown(element, body),
+        }),
+      );
+    const content = () => parent.querySelector(".codex-panel__stream-item-content")?.textContent;
+    render("first");
+    await vi.waitFor(() => expect(content()).toBe("first"));
+    render("second");
+    expect(content()).toBe("first");
+    render("latest");
+    await vi.waitFor(() => expect(content()).toBe("latest"));
+    slow.resolve();
+    // Flush the host render and its continuation before checking the final DOM.
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(content()).toBe("latest");
   });
 
   it("does not render copy actions for tool items", () => {
@@ -472,7 +343,6 @@ describe("panel thread stream rendering and action menu", () => {
           toolName: "web search",
         },
       ],
-      copyText: vi.fn(),
     });
 
     expect(renderThreadStreamBlockElement(expectPresent(blocks[0]), context).querySelector(".codex-panel__copy-dialogue")).toBeNull();
@@ -480,20 +350,11 @@ describe("panel thread stream rendering and action menu", () => {
 
   it("collapses tall user dialogues without changing the copy payload", () => {
     withStreamItemContentScrollHeight(500, () => {
-      const parent = document.createElement("div");
-      const copyText = vi.fn();
-      const onDisclosureToggle = vi.fn();
-      const render = (expanded = false) => {
-        const blocksProjection = projectedThreadStream({
-          items: [userDialogueFixture("u1", "visible text", { copyText: "full copied text", turnId: "turn-1" })],
-          disclosures: testDisclosures({ userDialogueExpanded: expanded ? ["u1"] : [] }),
-          onDisclosureToggle,
-          copyText,
-        });
-        renderThreadStreamBlocksInAct(parent, blocksProjection);
-      };
-      render();
-
+      const writeText = vi.fn().mockResolvedValue(undefined);
+      vi.stubGlobal("navigator", Object.create(navigator, { clipboard: { value: { writeText } } }));
+      const { parent, render } = renderConversation([
+        userDialogueFixture("u1", "visible text", { copyText: "full copied text", turnId: "turn-1" }),
+      ]);
       const content = () => parent.querySelector<HTMLElement>(".codex-panel__stream-item-content");
       const details = () => parent.querySelector<HTMLDetailsElement>(".codex-panel__stream-item-collapse-details");
 
@@ -501,28 +362,24 @@ describe("panel thread stream rendering and action menu", () => {
       expect(details()?.hidden).toBe(false);
       expect(details()?.querySelector("summary")?.textContent).toBe("Show more");
 
-      const showMore = details();
-      if (showMore) {
-        void act(() => {
-          showMore.open = true;
-          showMore.dispatchEvent(new Event("toggle"));
-        });
-      }
-      expect(onDisclosureToggle).toHaveBeenCalledWith("userDialogueExpanded", "u1", true);
-      render(true);
+      const showMore = expectPresent(details());
+      actEvent(() => {
+        showMore.open = true;
+        showMore.dispatchEvent(new Event("toggle"));
+      });
+      render();
       expect(content()?.classList.contains("codex-panel__stream-item-content--collapsed")).toBe(false);
       expect(details()?.hidden).toBe(true);
 
       void act(() => {
         document.body.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true }));
       });
-      expect(onDisclosureToggle).toHaveBeenCalledWith("userDialogueExpanded", "u1", false);
       render();
       expect(content()?.classList.contains("codex-panel__stream-item-content--collapsed")).toBe(true);
       expect(details()?.hidden).toBe(false);
 
       parent.querySelector<HTMLButtonElement>(".codex-panel__copy-dialogue")?.click();
-      expect(copyText).toHaveBeenCalledWith("full copied text");
+      expect(writeText).toHaveBeenCalledExactlyOnceWith("full copied text");
       unmountUiRootInAct(parent);
       parent.remove();
     });
@@ -643,6 +500,7 @@ describe("panel thread stream rendering and action menu", () => {
     const input = {
       workspaceRoot: "/vault/project",
       items: [
+        assistantDialogueFixture("draft", "Work in progress", { turnId: "turn" }),
         {
           id: "patch-1",
           kind: "fileChange",
@@ -650,6 +508,18 @@ describe("panel thread stream rendering and action menu", () => {
           turnId: "turn",
           statusLabel: "Completed",
           changes: [{ kind: "update", path: "/vault/project/src/main.ts", diff: "@@\n-old\n+new" }],
+        },
+        {
+          id: "patch-2",
+          kind: "fileChange",
+          role: "tool",
+          turnId: "turn",
+          statusLabel: "Completed",
+          changes: [
+            { kind: "update", path: "/tmp/outside.txt", diff: "" },
+            { kind: "update", path: "/vault/project/styles.css", diff: "" },
+            { kind: "update", path: "/vault/project/src/main.ts", diff: "" },
+          ],
         },
         assistantDialogueFixture("a1", "Done", { turnId: "turn" }),
       ] satisfies ThreadStreamItem[],
@@ -662,7 +532,7 @@ describe("panel thread stream rendering and action menu", () => {
     const button = assistant.querySelector<HTMLButtonElement>(".codex-panel__open-turn-diff");
     const summary = assistant.querySelector<HTMLElement>(".codex-panel__edited-files summary");
 
-    expect(assistant.querySelector(".codex-panel__edited-files")?.textContent).toContain("Edited 1 file");
+    expect(assistant.querySelector(".codex-panel__edited-files")?.textContent).toContain("Edited 3 files");
     expect(summary?.tabIndex).toBe(-1);
     expect(button?.getAttribute("aria-label")).toBe("View diff");
     expect(button?.tabIndex).toBe(0);
@@ -671,7 +541,7 @@ describe("panel thread stream rendering and action menu", () => {
     expect(openTurnDiff).toHaveBeenCalledWith({
       threadId: "thread",
       turnId: "turn",
-      files: ["src/main.ts"],
+      files: ["/tmp/outside.txt", "src/main.ts", "styles.css"],
       diff: "diff --git a/src/main.ts b/src/main.ts\n@@\n-old\n+new",
     });
 
@@ -680,7 +550,7 @@ describe("panel thread stream rendering and action menu", () => {
       expectPresent(withoutDiff.blocks.find((block) => block.key === "item:a1")),
       withoutDiff.context,
     );
-    expect(withoutDiffElement.querySelector(".codex-panel__edited-files")?.textContent).toContain("Edited 1 file");
+    expect(withoutDiffElement.querySelector(".codex-panel__edited-files")?.textContent).toContain("Edited 3 files");
     expect(withoutDiffElement.querySelector(".codex-panel__open-turn-diff")).toBeNull();
   });
 
@@ -720,6 +590,31 @@ describe("panel thread stream rendering and action menu", () => {
   });
 });
 
+function renderConversation(items: ThreadStreamItem[]) {
+  const sessionActor = createChatSessionActor(sessionFixture({ activeThread: { id: "thread" }, threadStream: { stableItems: items } }));
+  const owner = new Component();
+  owner.load();
+  onTestFinished(() => {
+    sessionActor.stop();
+    owner.unload();
+  });
+  const actions = threadStreamActionsFixture();
+  const dependencies = createChatThreadStreamDependencies({
+    app: {} as never,
+    owner,
+    vaultPath: "/vault",
+    panelId: "panel",
+    sessionActor,
+    actions,
+    loadOlderTurns: () => {},
+    requests: { actions: serverRequestActionsFixture(), consumeAutoFocus: () => false },
+  });
+  const parent = document.createElement("div");
+  const render = () => renderThreadStreamBlocksInAct(parent, projectThreadStream(sessionActor.getSnapshot(), dependencies));
+  render();
+  return { parent, render, actions };
+}
+
 function markdownRendererFixture() {
   const owner = new Component();
   owner.load();
@@ -727,7 +622,7 @@ function markdownRendererFixture() {
     owner.unload();
   });
   return new ThreadStreamMarkdownRenderer({
-    app: { workspace: { getActiveFile: vi.fn(() => null) } } as never,
+    app: {} as never,
     owner,
     vaultPath: "/vault",
     openThread: vi.fn(),

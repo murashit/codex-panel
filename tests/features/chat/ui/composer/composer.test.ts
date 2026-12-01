@@ -3,9 +3,10 @@
 import { h } from "preact";
 import { afterEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import type { ComposerMetaViewModel, ComposerShellProps } from "../../../../../src/features/chat/ui/composer/composer";
-import { ComposerShell, scrollComposerSuggestionIntoView, syncComposerHeight } from "../../../../../src/features/chat/ui/composer/composer";
+import { ComposerShell, scrollComposerSuggestionIntoView } from "../../../../../src/features/chat/ui/composer/composer";
 import { renderUiRoot, unmountUiRoot } from "../../../../../src/shared/ui/preact-root.dom";
 import { waitForAsyncWork } from "../../../../support/async";
+import { mountAuthoredStyles } from "../../../../support/authored-styles";
 import { changeInputValue, composerSuggestionScrollFixture, installObsidianDomShims } from "../../../../support/dom";
 import { composerCallbacks, composerMetaFixture, composerPropsFixture } from "../../support/composer-shell";
 
@@ -208,26 +209,24 @@ describe("ComposerShell decisions", () => {
   });
 
   it("hides only the needed composer meta fields for measured overflow and restores them when space returns", async () => {
-    const parent = document.createElement("div");
-
-    mountComposerShell(parent, {
-      meta: {
-        ...activeComposerMetaFixture(),
-        modelChoices: [],
-        effortChoices: [],
-      },
-    });
+    mountAuthoredStyles();
+    const parent = document.body.appendChild(document.createElement("div"));
+    mountComposerShell(parent, { meta: activeComposerMetaFixture() });
 
     const status = parent.querySelector<HTMLElement>(".codex-panel__composer-meta-status");
-    if (!status) throw new Error("Expected composer meta status to render.");
+    const visual = parent.querySelector<HTMLElement>(".codex-panel__composer-meta-status-visual");
+    const effort = parent.querySelector<HTMLElement>(".codex-panel__composer-meta-field--effort");
+    const model = parent.querySelector<HTMLElement>(".codex-panel__composer-meta-field--model");
+    if (!status || !visual || !effort || !model) throw new Error("Expected composer status with model and effort.");
+
     let availableWidth = 160;
-    Object.defineProperty(status, "clientWidth", { configurable: true, get: () => availableWidth });
+    Object.defineProperty(status, "clientWidth", { get: () => availableWidth });
+    // jsdom has no layout. Give the always-present controls 80px and count only fields that occupy space.
+    const fieldWidth = (element: HTMLElement, width: number) => (getComputedStyle(element).display === "none" ? 0 : width);
     Object.defineProperty(status, "scrollWidth", {
-      configurable: true,
-      get: () => (status.classList.contains("is-model-hidden") ? 80 : status.classList.contains("is-effort-hidden") ? 120 : 140),
+      get: () => 80 + fieldWidth(model, 40) + fieldWidth(effort, 20),
     });
 
-    // Supply measurement outcomes to exercise the hiding policy; jsdom does not lay out text.
     for (const [width, effortHidden, modelHidden, statusHidden] of [
       [160, false, false, false],
       [130, true, false, false],
@@ -240,9 +239,9 @@ describe("ComposerShell decisions", () => {
       await new Promise<void>((resolve) => {
         window.requestAnimationFrame(() => resolve());
       });
-      expect(status.classList.contains("is-effort-hidden")).toBe(effortHidden);
-      expect(status.classList.contains("is-model-hidden")).toBe(modelHidden);
-      expect(status.classList.contains("is-status-hidden")).toBe(statusHidden);
+      expect(getComputedStyle(effort).display === "none").toBe(effortHidden);
+      expect(getComputedStyle(model).display === "none").toBe(modelHidden);
+      expect(getComputedStyle(visual).visibility === "hidden").toBe(statusHidden);
     }
   });
 
@@ -292,27 +291,15 @@ describe("ComposerShell decisions", () => {
     expect(suggestions.hidden).toBe(true);
   });
 
-  it("reports composer draft changes from the controlled input", () => {
-    const parent = document.createElement("div");
-    const callbacks = composerCallbacks();
-    const { composer } = mountComposerShell(parent, { callbacks });
-
-    changeInputValue(composer, "Draft text");
-
-    expect(callbacks.onInput).toHaveBeenCalledWith("Draft text");
-  });
-
   it("grows on input and shrinks when the controlled draft clears after send", () => {
     const parent = document.createElement("div");
     onTestFinished(() => unmountUiRoot(parent));
     const callbacks = composerCallbacks();
-    const stableComposerRef = vi.fn();
     const measuredHeight = vi.spyOn(HTMLTextAreaElement.prototype, "scrollHeight", "get").mockReturnValue(120);
 
     const props = composerPropsFixture({
       draft: "line one\nline two",
       callbacks,
-      onComposer: stableComposerRef,
     });
     renderUiRoot(parent, h(ComposerShell, props));
     const composer = parent.querySelector<HTMLTextAreaElement>(".codex-panel__composer-input");
@@ -321,6 +308,7 @@ describe("ComposerShell decisions", () => {
 
     measuredHeight.mockReturnValue(160);
     changeInputValue(composer, "line one\nline two\nline three");
+    expect(callbacks.onInput).toHaveBeenCalledWith("line one\nline two\nline three");
     expect(composer.style.height).toBe("160px");
     expect(composer.style.overflowY).toBe("hidden");
 
@@ -373,19 +361,11 @@ describe("ComposerShell decisions", () => {
   });
 
   it("honors the smaller viewport branch of the composer max-height CSS", () => {
-    const composer = document.createElement("textarea");
-    vi.spyOn(window, "getComputedStyle").mockReturnValue({
-      minHeight: "76px",
-      maxHeight: "min(208px, 40vh)",
-      boxSizing: "border-box",
-      width: "240px",
-      getPropertyValue: () => "",
-    } as unknown as CSSStyleDeclaration);
+    mountAuthoredStyles();
     vi.spyOn(window, "innerHeight", "get").mockReturnValue(400);
     vi.spyOn(HTMLTextAreaElement.prototype, "scrollHeight", "get").mockReturnValue(280);
-
-    syncComposerHeight(composer);
-
+    const parent = document.body.appendChild(document.createElement("div"));
+    const { composer } = mountComposerShell(parent, { draft: "Long message" });
     expect(composer.style.height).toBe("160px");
     expect(composer.style.overflowY).toBe("auto");
   });

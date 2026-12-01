@@ -1,21 +1,16 @@
 import type { ComponentChild as UiNode } from "preact";
 import { act } from "preact/test-utils";
-import { onTestFinished, vi } from "vitest";
+import { onTestFinished } from "vitest";
 import type { PendingApproval, PendingUserInput } from "../../../../../../src/features/chat/domain/pending-requests/model";
 import type { ThreadStreamItem } from "../../../../../../src/features/chat/domain/thread-stream/items";
 import { threadStreamViewBlocks } from "../../../../../../src/features/chat/ui/thread-stream/blocks";
 import type {
   PendingRequestBlockActions,
-  PendingRequestBlockContext,
   ThreadStreamContext,
   ThreadStreamDisclosureState,
 } from "../../../../../../src/features/chat/ui/thread-stream/context";
 import type { ThreadStreamScrollPortBinding } from "../../../../../../src/features/chat/ui/thread-stream/flow-scroll";
-import type {
-  PendingRequestBlockSnapshot,
-  ThreadStreamTextActionTargets,
-  ThreadStreamViewBlock,
-} from "../../../../../../src/features/chat/ui/thread-stream/model";
+import type { ThreadStreamViewBlock } from "../../../../../../src/features/chat/ui/thread-stream/model";
 import { pendingRequestBlockNode } from "../../../../../../src/features/chat/ui/thread-stream/pending-request-block.dom";
 import { pendingRequestBlockSnapshotFromState } from "../../../../../../src/features/chat/ui/thread-stream/pending-requests";
 import { ThreadStreamViewport } from "../../../../../../src/features/chat/ui/thread-stream/stream-blocks";
@@ -23,63 +18,34 @@ import { renderUiRoot, unmountUiRoot } from "../../../../../../src/shared/ui/pre
 import { serverRequestActionsFixture } from "../../../support/thread-stream-dependencies";
 
 interface TestThreadStreamProjection {
-  blocks: ThreadStreamViewBlock[];
+  blocks: readonly ThreadStreamViewBlock[];
   context: ThreadStreamContext;
 }
 
 export function projectedThreadStream(context: TestThreadStreamContext): TestThreadStreamProjection {
-  const normalized = normalizeThreadStreamContext(context);
+  const { items, activeTurnId = null, workspaceRoot = "/vault", turnDiffs = new Map(), ...overrides } = context;
   const blocks = threadStreamViewBlocks({
-    activeThreadId: normalized.activeThreadId,
-    activeTurnId: normalized.activeTurnId ?? null,
-    historyCursor: normalized.historyCursor,
-    loadingHistory: normalized.loadingHistory,
-    items: normalized.items,
-    workspaceRoot: normalized.workspaceRoot,
-    turnDiffs: normalized.turnDiffs ?? new Map(),
-    textActionTargetsByItemId: normalized.textActionTargetsByItemId ?? new Map(),
-    pendingRequests: pendingRequestBlockInput(normalized),
+    activeThreadId: "thread",
+    activeTurnId,
+    workspaceRoot,
+    items,
+    turnDiffs,
+    historyCursor: null,
+    loadingHistory: false,
+    textActionTargetsByItemId: new Map(),
+    pendingRequests: null,
     subagentActivities: new Map(),
     authRecovery: null,
   });
-  return { blocks, context: normalized };
+  return { blocks, context: renderingContext(overrides) };
 }
 
-function pendingRequestBlockInput(context: TestThreadStreamContext): { signature: string; snapshot: PendingRequestBlockSnapshot } | null {
-  const pendingRequests = context.pendingRequests;
-  const signature = pendingRequests?.signature;
-  if (!signature) return null;
-  return {
-    signature,
-    snapshot: pendingRequests.snapshot(),
-  };
-}
-
-type TestThreadStreamContext = Partial<Omit<ThreadStreamContext, "pendingRequests">> & {
-  renderMarkdown?: (parent: HTMLElement, text: string) => void;
+type TestThreadStreamContext = Partial<ThreadStreamContext> & {
   activeTurnId?: string | null;
-  historyCursor?: string | null;
-  loadingHistory?: boolean;
   items: readonly ThreadStreamItem[];
   workspaceRoot?: string;
   turnDiffs?: ReadonlyMap<string, string>;
-  textActionTargetsByItemId?: ReadonlyMap<string, ThreadStreamTextActionTargets>;
-  pendingRequests?: TestPendingRequestContext;
 };
-
-interface TestPendingRequestContext extends PendingRequestBlockContext {
-  signature: string;
-  snapshot: () => PendingRequestBlockSnapshot;
-}
-
-type NormalizedTestThreadStreamContext = ThreadStreamContext &
-  Omit<TestThreadStreamContext, "activeThreadId" | "historyCursor" | "loadingHistory" | "loadOlderTurns"> & {
-    activeThreadId: string | null;
-    historyCursor: string | null;
-    loadingHistory: boolean;
-    loadOlderTurns: () => void;
-    workspaceRoot: string;
-  };
 
 export function testDisclosures(
   overrides: Partial<Record<keyof ThreadStreamDisclosureState, readonly string[]>> = {},
@@ -92,42 +58,27 @@ export function testDisclosures(
   };
 }
 
-function normalizeThreadStreamContext(context: TestThreadStreamContext): NormalizedTestThreadStreamContext {
-  const renderObsidianMarkdown =
-    context.renderObsidianMarkdown ??
-    context.renderMarkdown ??
-    ((parent: HTMLElement, text: string) => {
-      parent.createDiv({ text });
-    });
-  const renderStreamMarkdown = context.renderStreamMarkdown ?? context.renderMarkdown ?? renderObsidianMarkdown;
+function renderingContext(overrides: Partial<ThreadStreamContext>): ThreadStreamContext {
+  const renderText = (parent: HTMLElement, text: string) => {
+    parent.textContent = text;
+  };
   return {
-    ...context,
-    activeThreadId: context.activeThreadId ?? "thread",
-    historyCursor: context.historyCursor ?? null,
-    loadingHistory: context.loadingHistory ?? false,
-    loadOlderTurns: context.loadOlderTurns ?? vi.fn(),
-    workspaceRoot: context.workspaceRoot ?? "/vault",
-    disclosures: context.disclosures ?? testDisclosures(),
-    forkMenuItemId: context.forkMenuItemId ?? null,
-    onDisclosureToggle: context.onDisclosureToggle ?? vi.fn(),
-    onForkMenuToggle: context.onForkMenuToggle ?? vi.fn(),
-    copyText: context.copyText ?? vi.fn(),
-    onImplementPlan: context.onImplementPlan ?? vi.fn(),
-    onRollback: context.onRollback ?? vi.fn(),
-    onFork: context.onFork ?? vi.fn(),
-    openTurnDiff: context.openTurnDiff ?? vi.fn(),
-    openThreadInNewView: context.openThreadInNewView ?? vi.fn(),
-    pendingRequests:
-      context.pendingRequests ??
-      ({
-        signature: "",
-        snapshot: emptyPendingRequestSnapshot,
-        controlNamespace: "test-panel",
-        actions: pendingRequestActions(),
-        consumeAutoFocus: () => false,
-      } satisfies TestPendingRequestContext),
-    renderObsidianMarkdown,
-    renderStreamMarkdown,
+    activeThreadId: "thread",
+    disclosures: testDisclosures(),
+    forkMenuItemId: null,
+    loadOlderTurns: () => {},
+    onDisclosureToggle: () => {},
+    onForkMenuToggle: () => {},
+    copyText: () => {},
+    onImplementPlan: () => {},
+    onRollback: () => {},
+    onFork: () => {},
+    openTurnDiff: () => {},
+    openThreadInNewView: () => {},
+    renderObsidianMarkdown: renderText,
+    renderStreamMarkdown: renderText,
+    pendingRequests: { controlNamespace: "test-panel", actions: pendingRequestActions(), consumeAutoFocus: () => false },
+    ...overrides,
   };
 }
 
@@ -148,8 +99,6 @@ export function actEvent(action: () => void): void {
 }
 
 export function renderThreadStreamBlocksInAct(parent: HTMLElement, { blocks, context }: TestThreadStreamProjection): void {
-  parent.addClass("codex-panel__thread-stream");
-  installThreadStreamViewportMetrics(parent);
   if (!parent.isConnected) document.body.appendChild(parent);
   renderUiRootInAct(
     parent,
@@ -166,24 +115,6 @@ export function renderThreadStreamBlocksInAct(parent: HTMLElement, { blocks, con
 const noOpThreadStreamScrollPortBinding: ThreadStreamScrollPortBinding = {
   mountScrollPort: () => () => undefined,
 };
-
-function installThreadStreamViewportMetrics(
-  element: HTMLElement,
-  metrics: { clientHeight?: number; clientWidth?: number; scrollHeight?: number } = {},
-): void {
-  const clientHeight = metrics.clientHeight ?? 320;
-  const clientWidth = metrics.clientWidth ?? 240;
-  const scrollHeight = metrics.scrollHeight ?? element.scrollHeight;
-  Object.defineProperty(element, "scrollHeight", { value: scrollHeight, configurable: true });
-  Object.defineProperty(element, "clientHeight", { value: clientHeight, configurable: true });
-  Object.defineProperty(element, "offsetHeight", { value: clientHeight, configurable: true });
-  Object.defineProperty(element, "clientWidth", { value: clientWidth, configurable: true });
-  Object.defineProperty(element, "offsetWidth", { value: clientWidth, configurable: true });
-  element.scrollTo = ((optionsOrX?: ScrollToOptions | number, y?: number) => {
-    const top = typeof optionsOrX === "number" ? (y ?? element.scrollTop) : (optionsOrX?.top ?? element.scrollTop);
-    element.scrollTop = Math.max(0, top);
-  }) as typeof element.scrollTo;
-}
 
 function renderUiRootInAct(parent: HTMLElement, node: UiNode): void {
   onTestFinished(() => {
@@ -235,15 +166,6 @@ export function pendingRequestActions(overrides: Partial<PendingRequestBlockActi
     ...serverRequestActionsFixture(),
     ...overrides,
   };
-}
-
-function emptyPendingRequestSnapshot(): PendingRequestBlockSnapshot {
-  return pendingRequestBlockSnapshotFromState({
-    approvals: [],
-    pendingUserInputs: [],
-    pendingMcpElicitations: [],
-    approvalDetails: new Set(),
-  });
 }
 
 export function withStreamItemContentScrollHeight<T>(scrollHeight: number, fn: () => T): T {

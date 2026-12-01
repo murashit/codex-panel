@@ -57,7 +57,7 @@ export interface TextItemContext extends TextItemContentContext, TextItemActionC
 
 export interface ThreadStreamContext extends ThreadStreamRenderContext, TextItemContext {}
 
-export interface PendingRequestBlockContext {
+interface PendingRequestBlockContext {
   controlNamespace: string;
   actions: PendingRequestBlockActions;
   consumeAutoFocus: () => boolean;

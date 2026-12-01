@@ -70,125 +70,54 @@ describe("VaultNoteCandidateProvider", () => {
     expect(input.draft).toBe("Review [[Journal/2026/07/2026-07-09]]");
   });
 
-  it("builds note candidates from markdown files", () => {
+  it("preserves link text and file extensions in composer candidates", () => {
     const app = appFixture({
       files: [
-        { basename: "Alpha", path: "notes/Alpha.md", stat: { mtime: 100 } },
-        { basename: "Beta", path: "Beta.md", stat: { mtime: 200 } },
-        { basename: "Daily", path: "Personal/Daily Notes/Daily.md", stat: { mtime: 300 } },
-        { basename: "Projects", path: "Bases/Projects.base", stat: { mtime: 400 } },
-        { basename: "Paper", path: "References/Paper.pdf", stat: { mtime: 500 } },
-        { basename: "Diagram", path: "Assets/Diagram.png", stat: { mtime: 600 } },
-        { basename: "LICENSE", path: "Attachments/LICENSE", stat: { mtime: 700 } },
+        { basename: "Daily", path: "Work/Daily.md", stat: { mtime: 100 } },
+        { basename: "Paper", path: "References/Paper.pdf", stat: { mtime: 200 } },
+        { basename: "Diagram", path: "Assets/Diagram.png", stat: { mtime: 300 } },
+        { basename: "LICENSE", path: "Attachments/LICENSE", stat: { mtime: 400 } },
       ],
-      lastOpenFiles: ["Beta.md"],
       linktexts: new Map([
-        ["notes/Alpha.md", "Alpha"],
-        ["Personal/Daily Notes/Daily.md", "Personal/Daily Notes/Daily"],
-        ["Bases/Projects.base", "Bases/Projects"],
-        ["References/Paper.pdf", "References/Paper"],
+        ["Work/Daily.md", "Work/Daily"],
+        ["References/Paper.pdf", "Paper"],
         ["Assets/Diagram.png", "Assets/Diagram.png"],
-        ["Attachments/LICENSE", "Attachments/LICENSE"],
       ]),
-      headings: new Map([["Beta.md", [{ heading: "Overview", level: 1 }]]]),
     });
     const provider = new VaultNoteCandidateProvider(app);
-
-    expect(provider.candidates()).toEqual([
-      { basename: "Alpha", displayName: "Alpha", path: "notes/Alpha.md", mtime: 100, linktext: "Alpha", headings: [], recentIndex: null },
-      {
-        basename: "Beta",
-        displayName: "Beta",
-        path: "Beta.md",
-        mtime: 200,
-        linktext: "Beta",
-        headings: [{ heading: "Overview", linkHeading: "Overview", level: 1 }],
-        recentIndex: 0,
-      },
-      {
-        basename: "Daily",
-        displayName: "Daily",
-        path: "Personal/Daily Notes/Daily.md",
-        mtime: 300,
-        linktext: "Personal/Daily Notes/Daily",
-        headings: [],
-        recentIndex: null,
-      },
-      {
-        basename: "Projects",
-        displayName: "Projects.base",
-        path: "Bases/Projects.base",
-        mtime: 400,
-        linktext: "Bases/Projects.base",
-        headings: [],
-        recentIndex: null,
-      },
-      {
-        basename: "Paper",
-        displayName: "Paper.pdf",
-        path: "References/Paper.pdf",
-        mtime: 500,
-        linktext: "References/Paper.pdf",
-        headings: [],
-        recentIndex: null,
-      },
-      {
-        basename: "Diagram",
-        displayName: "Diagram.png",
-        path: "Assets/Diagram.png",
-        mtime: 600,
-        linktext: "Assets/Diagram.png",
-        headings: [],
-        recentIndex: null,
-      },
-      {
-        basename: "LICENSE",
-        displayName: "LICENSE",
-        path: "Attachments/LICENSE",
-        mtime: 700,
-        linktext: "Attachments/LICENSE",
-        headings: [],
-        recentIndex: null,
-      },
+    onTestFinished(() => provider.dispose());
+    expect(provider.candidates().map(({ displayName, linktext }) => [displayName, linktext])).toEqual([
+      ["Daily", "Work/Daily"],
+      ["Paper.pdf", "Paper.pdf"],
+      ["Diagram.png", "Assets/Diagram.png"],
+      ["LICENSE", "Attachments/LICENSE"],
     ]);
-  });
-
-  it("caches file candidates with an empty source path", () => {
-    const getFiles = vi.fn(() => vaultFiles([{ basename: "Alpha", path: "notes/Alpha.md", stat: { mtime: 100 } }]));
-    const fileToLinktext = vi.fn((file: TFile, sourcePath: string) => `${sourcePath}:${file.basename}`);
-    const provider = new VaultNoteCandidateProvider(appFixture({ getFiles, fileToLinktext }));
-    expect(provider.candidates()[0]?.linktext).toBe(":Alpha");
-    expect(provider.candidates()[0]?.linktext).toBe(":Alpha");
-    expect(getFiles).toHaveBeenCalledOnce();
-    expect(fileToLinktext).toHaveBeenCalledOnce();
   });
 
   it("updates recent-file order after navigation without rereading the vault metadata", () => {
     const recent = ["Alpha.md"];
+    const headings = new Map<string, { heading: string; level: number }[]>();
     const app = appFixture({
       files: [
         { basename: "Alpha", path: "Alpha.md", stat: { mtime: 1 } },
         { basename: "Beta", path: "Beta.md", stat: { mtime: 2 } },
       ],
       lastOpenFiles: recent,
+      headings,
     });
-    const resolveLink = vi.spyOn(app.metadataCache, "fileToLinktext");
     const readMetadata = vi.spyOn(app.metadataCache, "getFileCache");
     const provider = new VaultNoteCandidateProvider(app);
     onTestFinished(() => provider.dispose());
     expect(provider.candidates().map((note) => note.recentIndex)).toEqual([0, null]);
+    readMetadata.mockClear();
     recent[0] = "Beta.md";
-    resolveLink.mockImplementation((file) => file.path);
     app.triggerEvent("workspace", "file-open");
-    app.triggerEvent("workspace", "active-leaf-change");
     expect(provider.candidates().map((note) => note.recentIndex)).toEqual([null, 0]);
-    expect(readMetadata).toHaveBeenCalledTimes(2);
-    expect(provider.candidates()[0]?.linktext).toBe("Alpha.md");
-    expect(resolveLink).toHaveBeenCalledTimes(4);
+    expect(readMetadata).not.toHaveBeenCalled();
+
+    headings.set("Alpha.md", [{ heading: "New section", level: 1 }]);
     app.triggerEvent("metadata", "changed");
-    provider.candidates();
-    expect(readMetadata).toHaveBeenCalledTimes(4);
-    expect(resolveLink).toHaveBeenCalledTimes(6);
+    expect(provider.candidates()[0]?.headings).toMatchObject([{ heading: "New section" }]);
   });
 
   it("returns normalized Obsidian tag candidates from file metadata", () => {
@@ -219,38 +148,19 @@ describe("VaultNoteCandidateProvider", () => {
     first.dispose();
 
     expect(getFiles).toHaveBeenCalledOnce();
-    expect(app.registeredEventNames("vault")).toContain("create");
-    expect(app.registeredEventNames("metadata")).toContain("changed");
-    expect(app.registeredEventNames("workspace")).toContain("file-open");
-
-    second.dispose();
-    expect(app.registeredEventNames("vault")).toEqual([]);
-    expect(app.registeredEventNames("metadata")).toEqual([]);
-    expect(app.registeredEventNames("workspace")).toEqual([]);
-
-    const reopened = new VaultNoteCandidateProvider(app);
-    onTestFinished(() => reopened.dispose());
-    expect(reopened.candidates().map((candidate) => candidate.path)).toEqual(["Alpha.md"]);
     files = vaultFiles([
       { basename: "Alpha", path: "Alpha.md", stat: { mtime: 1 } },
       { basename: "Beta", path: "Beta.md", stat: { mtime: 2 } },
     ]);
     app.triggerEvent("vault", "create");
-    expect(reopened.candidates().map((candidate) => candidate.path)).toEqual(["Alpha.md", "Beta.md"]);
-  });
+    expect(second.candidates().map((candidate) => candidate.path)).toEqual(["Alpha.md", "Beta.md"]);
+    second.dispose();
+    expect(app.listenerCount()).toBe(0);
 
-  it("resolves wikilinks through metadata cache", () => {
-    const linked = tFile("notes/Alpha.md", "Alpha");
-    const direct = tFile("Alpha.md", "Alpha direct");
-    const getFirstLinkpathDest = vi.fn(() => linked);
-    const app = appFixture({
-      getFirstLinkpathDest,
-      abstractFiles: new Map([["Alpha.md", direct]]),
-    });
-    const provider = new VaultNoteCandidateProvider(app);
-
-    expect(provider.resolveFileReference("Alpha")).toEqual({ name: "Alpha", path: "notes/Alpha.md" });
-    expect(getFirstLinkpathDest).toHaveBeenCalledWith("Alpha", "");
+    files = vaultFiles([{ basename: "Gamma", path: "Gamma.md", stat: { mtime: 3 } }]);
+    const reopened = new VaultNoteCandidateProvider(app);
+    onTestFinished(() => reopened.dispose());
+    expect(reopened.candidates().map((candidate) => candidate.path)).toEqual(["Gamma.md"]);
   });
 
   it("sends real paths for externally resolved wikilinks", () => {
@@ -266,32 +176,29 @@ describe("VaultNoteCandidateProvider", () => {
     expect(provider.resolveFileReference("file:///outside/Target.md")).toBeNull();
   });
 
-  it("resolves non-markdown wikilinks through Obsidian metadata", () => {
+  it("uses the vault-wide resolution of non-Markdown references even when a file exists at the typed path", () => {
+    const direct = tFile("Projects.base", "Projects");
     const linked = tFile("Bases/Projects.base", "Projects");
-    const getFirstLinkpathDest = vi.fn(() => linked);
-    const app = appFixture({
-      getFirstLinkpathDest,
-    });
-    const provider = new VaultNoteCandidateProvider(app);
-
-    expect(provider.resolveFileReference("Bases/Projects.base")).toEqual({
-      name: "Projects",
-      path: "Bases/Projects.base",
-    });
-    expect(getFirstLinkpathDest).toHaveBeenCalledWith("Bases/Projects.base", "");
+    const provider = new VaultNoteCandidateProvider(
+      appFixture({
+        getFirstLinkpathDest: (target, source) => (target === direct.path && source === "" ? linked : null),
+        abstractFiles: new Map([[direct.path, direct]]),
+      }),
+    );
+    onTestFinished(() => provider.dispose());
+    expect(provider.resolveFileReference("Projects.base")).toEqual({ name: "Projects", path: "Bases/Projects.base" });
   });
 });
 
 type AppFixtureEventSource = "vault" | "metadata" | "workspace";
 
 interface AppFixture extends App {
-  registeredEventNames(source: AppFixtureEventSource): string[];
+  listenerCount(): number;
   triggerEvent(source: AppFixtureEventSource, name: string): void;
 }
 
 function appFixture(
   options: {
-    linkDestination?: TFile | null;
     getFirstLinkpathDest?: (target: string, sourcePath: string) => TFile | null;
     lastOpenFiles?: string[];
     files?: { basename: string; path: string; stat: { mtime: number } }[];
@@ -321,7 +228,7 @@ function appFixture(
       return ref;
     };
   return {
-    registeredEventNames: (source: AppFixtureEventSource) => refs.filter((event) => event.source === source).map((event) => event.name),
+    listenerCount: () => refs.length,
     triggerEvent: (source: AppFixtureEventSource, name: string) => {
       for (const event of refs.filter((ref) => ref.source === source && ref.name === name)) {
         event.callback();
@@ -335,7 +242,7 @@ function appFixture(
     metadataCache: {
       on: on("metadata"),
       offref: offref("metadata"),
-      getFirstLinkpathDest: options.getFirstLinkpathDest ?? (() => options.linkDestination ?? null),
+      getFirstLinkpathDest: options.getFirstLinkpathDest ?? (() => null),
       fileToLinktext:
         options.fileToLinktext ??
         ((file: TFile, _sourcePath: string, omitMdExtension?: boolean) =>

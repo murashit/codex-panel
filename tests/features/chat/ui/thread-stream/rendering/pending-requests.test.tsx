@@ -3,23 +3,21 @@
 import { describe, expect, it, vi } from "vitest";
 import { createChatSessionActor } from "../../../../../../src/features/chat/application/state/actor";
 import { localUserDialogueItemFromInput } from "../../../../../../src/features/chat/application/submission/local-user-dialogue";
-import type {
-  PendingApproval,
-  PendingMcpElicitation,
-  PendingUserInput,
-} from "../../../../../../src/features/chat/domain/pending-requests/model";
+import type { PendingUserInput } from "../../../../../../src/features/chat/domain/pending-requests/model";
 import { pendingRequestFocusSignature } from "../../../../../../src/features/chat/domain/pending-requests/signatures";
-import type { ThreadStreamItem } from "../../../../../../src/features/chat/domain/thread-stream/items";
-import type { PendingRequestBlockContext } from "../../../../../../src/features/chat/ui/thread-stream/context";
-import type { PendingRequestBlockSnapshot } from "../../../../../../src/features/chat/ui/thread-stream/model";
-import { pendingRequestBlockSnapshotFromState } from "../../../../../../src/features/chat/ui/thread-stream/pending-requests";
 import { appServerAgentMessageFixture, appServerTurnFixture, appServerUserMessageFixture } from "../../../../../support/app-server-records";
 import { changeInputValue, popoutWindow, textContents } from "../../../../../support/dom";
-import { commandApprovalRequestFixture, mcpFormRequestFixture } from "../../../../../support/server-requests";
-import { assistantDialogueFixture, userDialogueFixture } from "../../../support/dialogue";
+import {
+  commandApprovalRequestFixture,
+  mcpFormRequestFixture,
+  permissionsApprovalRequestFixture,
+  userInputRequestFixture,
+} from "../../../../../support/server-requests";
+import { assistantDialogueFixture } from "../../../support/dialogue";
 import { pendingRequestFixture } from "../../../support/pending-requests";
 import { sessionFixture } from "../../../support/state";
 import { sessionStreamItems } from "../../../support/thread-stream";
+import { projectThreadStream, threadStreamDependenciesFixture } from "../../../support/thread-stream-dependencies";
 import { setupThreadStreamRendering } from "./setup";
 
 setupThreadStreamRendering();
@@ -42,9 +40,10 @@ import {
 describe("panel pending request rendering", () => {
   it("keeps a human answer with its work when the turn completes before its start acknowledgement", () => {
     const parent = document.createElement("div");
-    const { handler, sessionActor, receive, pendingRequests } = pendingRequestFixture({
+    const fixture = pendingRequestFixture({
       sessionActor: createChatSessionActor(sessionFixture({ activeThread: { id: "thread-active" } })),
     });
+    const { handler, sessionActor, receive } = fixture;
     sessionActor.send({
       type: "turn.optimistic-started",
       target: { threadId: "thread-active", revision: sessionActor.getSnapshot().context.panelTargetRevision },
@@ -71,12 +70,14 @@ describe("panel pending request rendering", () => {
         command: "npm test",
       }),
     );
-    renderPendingRequestNode(parent, sessionActor.getSnapshot().context.requests.approvals, [], new Set(), pendingRequests.actions);
+    renderPendingWorkflow(parent, fixture);
     expect(textContents(parent, ".codex-panel__pending-request-body")).toContain("npm test");
     const buttons = [...parent.querySelectorAll<HTMLButtonElement>(".codex-panel__pending-request-actions button")];
     expect(buttons.map((item) => item.textContent)).toEqual(["Allow once", "Deny", "Cancel"]);
     actEvent(() => buttons.find((item) => item.textContent === "Allow once")?.click());
-    expect(sessionActor.getSnapshot().context.requests.approvals).toEqual([]);
+    renderPendingWorkflow(parent, fixture);
+    expect(parent.querySelector(".codex-panel__pending-request-block")).toBeNull();
+    expect(parent.textContent).toContain("Allowed: npm test");
     expect(response.respond).toHaveBeenCalledExactlyOnceWith({ decision: "accept" });
     handler.handleNotification({
       method: "turn/completed",
@@ -93,7 +94,7 @@ describe("panel pending request rendering", () => {
         }),
       },
     });
-    renderThreadStreamBlocksInAct(parent, projectedThreadStream({ items: sessionStreamItems(sessionActor.getSnapshot()) }));
+    renderPendingWorkflow(parent, fixture);
     const record = expectPresent(parent.querySelector(".codex-panel__stream-item--approval-result"));
     const group = expectPresent(record.closest(".codex-panel__activity-group"));
     expect(group.closest("[data-codex-panel-block-key]")?.nextElementSibling?.getAttribute("data-codex-panel-block-key")).toBe(
@@ -211,44 +212,42 @@ describe("panel pending request rendering", () => {
     }
   });
 
-  it("keeps radio groups separate across panels with the same request id", () => {
-    const first = document.createElement("div");
-    const second = document.createElement("div");
-    const input = pendingUserInput();
-    const render = (parent: HTMLElement, namespace: string) =>
-      renderPendingRequestNode(parent, [], [input], new Set(), pendingRequestActions(), false, undefined, "", namespace);
-
-    render(first, "panel-a");
-    render(second, "panel-b");
-
-    const firstName = first.querySelector<HTMLInputElement>(".codex-panel__user-input-radio")?.name;
-    const secondName = second.querySelector<HTMLInputElement>(".codex-panel__user-input-radio")?.name;
-    expect(firstName).toBeTruthy();
-    expect(secondName).toBeTruthy();
-    expect(firstName).not.toBe(secondName);
-  });
-
-  it("renders the default user input option and dispatches submission", () => {
-    const parent = document.createElement("div");
-    const resolveUserInput = vi.fn();
-    const input = pendingUserInput();
-
-    renderPendingRequestNode(parent, [], [input], new Set(), pendingRequestActions({ resolveUserInput }));
-
-    expect(parent.querySelectorAll(".codex-panel__pending-request-block")).toHaveLength(1);
-    expect(parent.querySelector(".codex-panel__pending-request-block")?.classList.contains("codex-panel__status-stream-item")).toBe(true);
-    expect(
-      parent.querySelector(".codex-panel__pending-request-block")?.classList.contains("codex-panel__status-stream-item--warning"),
-    ).toBe(true);
-    expect(parent.querySelector<HTMLButtonElement>(".codex-panel__pending-request-button.mod-cta")?.textContent).toBe("Submit");
-    expect(parent.querySelector(".codex-panel__user-input-answer .codex-panel__user-input-radio")).not.toBeNull();
-    expect(parent.querySelector<HTMLInputElement>(".codex-panel__user-input-radio")?.checked).toBe(true);
-    expect(parent.querySelector<HTMLInputElement>(".codex-panel__user-input-radio")?.type).toBe("radio");
-    expect(parent.querySelector(".codex-panel__user-input-marker")).toBeNull();
-    actEvent(() => {
-      parent.querySelector<HTMLButtonElement>(".mod-cta")?.click();
+  it("submits independent answers from panels displaying the same request", () => {
+    const request = userInputRequestFixture(99, {
+      isBlocking: true,
+      questions: [
+        {
+          id: "scope",
+          header: "Scope",
+          question: "How broad?",
+          isSecret: false,
+          isOther: false,
+          options: [
+            { label: "Narrow", description: "Small change" },
+            { label: "Broad", description: "Large change" },
+          ],
+        },
+      ],
     });
-    expect(resolveUserInput).toHaveBeenCalledWith(input.requestId);
+    const panels = ["panel-a", "panel-b"].map((panelId) => {
+      const parent = document.createElement("div");
+      const fixture = pendingRequestFixture();
+      const response = fixture.receive(request);
+      renderPendingWorkflow(parent, fixture, panelId);
+      return { parent, response };
+    });
+    const first = expectPresent(panels[0]);
+    const second = expectPresent(panels[1]);
+    actEvent(() => expectPresent(second.parent.querySelector<HTMLInputElement>('input[value="Broad"]')).click());
+    expect(first.parent.querySelector<HTMLInputElement>("input:checked")?.value).toBe("Narrow");
+    expect(second.parent.querySelector<HTMLInputElement>("input:checked")?.value).toBe("Broad");
+    for (const { parent } of panels) {
+      const submit = expectPresent(parent.querySelector<HTMLButtonElement>(".mod-cta"));
+      expect(submit.textContent).toBe("Submit");
+      actEvent(() => submit.click());
+    }
+    expect(first.response.respond).toHaveBeenCalledExactlyOnceWith({ answers: { scope: { answers: ["Narrow"] } } });
+    expect(second.response.respond).toHaveBeenCalledExactlyOnceWith({ answers: { scope: { answers: ["Broad"] } } });
   });
 
   it("renders optional input inline and reveals its countdown only for the final 30 seconds", () => {
@@ -375,22 +374,15 @@ describe("panel pending request rendering", () => {
     }
   });
 
-  it("renders pending approvals and user input questions in the same request block", () => {
+  it("keeps the approval and its expanded details when the user cancels a simultaneous input request", () => {
     const parent = document.createElement("div");
-    const approval = pendingApproval();
-    const input = pendingUserInput();
-
-    renderPendingRequestNode(parent, [approval], [input], new Set(), pendingRequestActions());
-
+    const fixture = pendingRequestFixture();
+    const approval = fixture.receive(permissionsApprovalRequestFixture(42, { threadId: "thread-active", turnId: "turn-active" }));
+    const input = fixture.receive(userInputRequestFixture(99, { isBlocking: true }));
+    renderPendingWorkflow(parent, fixture);
     expect(parent.querySelectorAll(".codex-panel__pending-request-block")).toHaveLength(1);
-    expect(parent.querySelectorAll(".codex-panel__pending-request-card")).toHaveLength(2);
-    expect(parent.querySelectorAll(".codex-panel__pending-request-body")).toHaveLength(2);
-    expect(parent.querySelector(".codex-panel__approval-body")).toBeNull();
-    expect(parent.querySelector(".codex-panel__approval .codex-panel__pending-request-title")?.textContent).toBe("Permission approval");
+    expect(textContents(parent, ".codex-panel__pending-request-title")).toEqual(["Permission approval", "Codex needs input"]);
     expect(parent.querySelector(".codex-panel__approval .codex-panel__pending-request-body")?.textContent).toContain("Need network");
-    expect(parent.querySelector(".codex-panel__approval-details summary")?.textContent).toBe("Request details");
-    expect(parent.querySelector<HTMLElement>(".codex-panel__approval-details summary")?.tabIndex).toBe(-1);
-    expect(parent.querySelector(".codex-panel__user-input .codex-panel__pending-request-title")?.textContent).toBe("Codex needs input");
     expect(textContents(parent, ".codex-panel__pending-request-button")).toEqual([
       "Allow",
       "Allow session",
@@ -399,6 +391,25 @@ describe("panel pending request rendering", () => {
       "Submit",
       "Cancel",
     ]);
+    const details = expectPresent(parent.querySelector<HTMLDetailsElement>(".codex-panel__approval-details"));
+    const summary = expectPresent(details.querySelector("summary"));
+    expect(summary.tabIndex).toBe(-1);
+    expect(summary.textContent).toBe("Request details");
+    actEvent(() => {
+      details.open = true;
+      details.dispatchEvent(new Event("toggle"));
+      expectPresent(
+        [...parent.querySelectorAll<HTMLButtonElement>(".codex-panel__user-input button")].find(
+          (button) => button.textContent === "Cancel",
+        ),
+      ).click();
+    });
+    expect(input.reject).toHaveBeenCalledExactlyOnceWith(-32000, "User cancelled input request.");
+    expect(approval.respond).not.toHaveBeenCalled();
+    unmountUiRootInAct(parent);
+    renderPendingWorkflow(parent, fixture);
+    expect(parent.querySelector(".codex-panel__user-input")).toBeNull();
+    expect(parent.querySelector<HTMLDetailsElement>(".codex-panel__approval-details")?.open).toBe(true);
   });
 
   it.each([
@@ -463,53 +474,27 @@ describe("panel pending request rendering", () => {
     }
   });
 
-  it("renders command approval buttons from app-server available decisions", () => {
+  it("sends the network rule selected on a command approval", () => {
     const parent = document.createElement("div");
-    const approval: PendingApproval = {
-      requestId: 43,
-      threadId: "thread",
-      kind: "command",
-      turnId: "turn",
-      title: "Command approval",
-      summary: "Needs network",
-      resultSummary: "Needs network",
-      details: [
-        { key: "reason", value: "Needs network" },
-        { key: "network", value: "https://registry.npmjs.org" },
-      ],
-      actionOptions: [
-        {
-          id: "approval-option:0:network-allow",
-          label: "Allow network rule",
-          action: { kind: "approval-option", optionId: "approval-option:0:network-allow", intent: "accept-rule" },
-        },
-        {
-          id: "approval-option:1:decline",
-          label: "Deny",
-          action: { kind: "approval-option", optionId: "approval-option:1:decline", intent: "decline" },
-        },
-      ],
-    };
-    const resolveApproval = vi.fn();
-
-    renderPendingRequestNode(parent, [approval], [], new Set(), pendingRequestActions({ resolveApproval }));
-
-    const buttons = [...parent.querySelectorAll<HTMLButtonElement>(".codex-panel__pending-request-button")];
-    expect(textContents(parent, ".codex-panel__pending-request-button")).toEqual(["Allow network rule", "Deny"]);
-    const allowButton = buttons.at(0);
-    if (!allowButton) throw new Error("Missing allow button");
-    actEvent(() => {
-      allowButton.click();
-    });
-    expect(resolveApproval).toHaveBeenCalledWith(approval.requestId, {
-      kind: "approval-option",
-      optionId: "approval-option:0:network-allow",
-      intent: "accept-rule",
-    });
+    const fixture = pendingRequestFixture();
+    const rule = {
+      applyNetworkPolicyAmendment: { network_policy_amendment: { host: "registry.npmjs.org", action: "allow" } },
+    } as const;
+    const response = fixture.receive(
+      commandApprovalRequestFixture(43, {
+        threadId: "thread-active",
+        turnId: "turn-active",
+        availableDecisions: [rule, "decline"],
+      }),
+    );
+    renderPendingWorkflow(parent, fixture);
+    const buttons = parent.querySelectorAll<HTMLButtonElement>(".codex-panel__pending-request-button");
+    expect([...buttons].map((button) => button.textContent)).toEqual(["Allow network rule", "Deny"]);
+    actEvent(() => expectPresent(buttons[0]).click());
+    expect(response.respond).toHaveBeenCalledExactlyOnceWith({ decision: rule });
   });
 
   it("renders submitted user input separately from approvals", () => {
-    const renderMarkdown = vi.fn((parent: HTMLElement, text: string) => parent.createDiv({ text: `markdown:${text}` }));
     const { blocks, context } = projectedThreadStream({
       items: [
         {
@@ -522,14 +507,12 @@ describe("panel pending request rendering", () => {
           questions: [{ id: "scope", header: "Scope", question: "How broad?", answer: "Narrow" }],
         },
       ],
-      renderMarkdown,
     });
 
     const element = renderThreadStreamBlockElement(expectPresent(blocks[0]), context);
 
     expect(element.querySelector(".codex-panel__stream-item-role")?.textContent).toBe("Input");
     expect(element.querySelector(".codex-panel__stream-item-content")?.textContent).toBe("Input submitted for 1 question.");
-    expect(renderMarkdown).not.toHaveBeenCalled();
     expect(element.textContent).not.toContain("Approval");
     expect(element.querySelector("details summary")?.textContent).toBe("Question: Scope");
     expect(element.querySelector(".codex-panel__meta-grid")?.textContent).toContain("AnswerNarrow");
@@ -602,38 +585,17 @@ describe("panel pending request rendering", () => {
   });
 
   it("associates MCP field labels with their own panel when the same request is shown twice", () => {
-    const parents = [document.createElement("div"), document.createElement("div")];
-    document.body.append(...parents);
-    try {
-      const inputs = parents.map((parent, index) => {
-        renderThreadStreamBlocksInAct(
-          parent,
-          projectedThreadStream({
-            items: [assistantDialogueFixture("a1", "Done")],
-            pendingRequests: {
-              ...pendingRequestContext({
-                signature: "mcp:51",
-                snapshot: emptyPendingRequestBlockSnapshot({
-                  pendingMcpElicitations: [pendingMcpElicitationSnapshot(pendingMcpElicitation())],
-                }),
-              }),
-              controlNamespace: `panel-${index}`,
-            },
-          }),
-        );
-        return expectPresent(parent.querySelector<HTMLInputElement>(".codex-panel__mcp-elicitation-input"));
-      });
-      expect(inputs.every((input) => input.id.length > 0)).toBe(true);
-      expect(new Set(inputs.map((input) => input.id)).size).toBe(2);
-      parents.forEach((parent, index) => {
-        const label = expectPresent(parent.querySelector<HTMLLabelElement>(".codex-panel__mcp-elicitation-label"));
-        expect(label.control).toBe(inputs[index]);
-      });
-    } finally {
-      parents.forEach((parent) => {
-        unmountUiRootInAct(parent);
-        parent.remove();
-      });
+    const request = mcpFormRequestFixture(51, {
+      type: "object",
+      properties: { title: { type: "string", title: "Title" } },
+    });
+    for (const panelId of ["panel-a", "panel-b"]) {
+      const fixture = pendingRequestFixture();
+      fixture.receive(request);
+      const parent = document.createElement("div");
+      renderPendingWorkflow(parent, fixture, panelId);
+      const label = expectPresent(parent.querySelector<HTMLLabelElement>(".codex-panel__mcp-elicitation-label"));
+      expect(label.control).toBe(expectPresent(parent.querySelector(".codex-panel__mcp-elicitation-input")));
     }
   });
 
@@ -665,7 +627,7 @@ describe("panel pending request rendering", () => {
       ),
     );
     try {
-      renderMcpWorkflow(parent, fixture);
+      renderPendingWorkflow(parent, fixture);
       expect(parent.querySelector(".codex-panel__pending-request-title")?.textContent).toContain("issue-tracker");
       const title = expectPresent(parent.querySelector<HTMLInputElement>('input[type="text"]'));
       const [estimateInput, countInput] = parent.querySelectorAll<HTMLInputElement>('input[type="number"]');
@@ -693,7 +655,7 @@ describe("panel pending request rendering", () => {
           [...parent.querySelectorAll<HTMLInputElement>('input[type="checkbox"]')].find((input) => input.value === "on"),
         ).click();
       });
-      renderMcpWorkflow(parent, fixture);
+      renderPendingWorkflow(parent, fixture);
       expect(title.value).toBe("Ready");
       expect(estimate.value).toBe("3.5");
       expect(label.checked).toBe(true);
@@ -724,7 +686,7 @@ describe("panel pending request rendering", () => {
       }),
     );
     try {
-      renderMcpWorkflow(parent, fixture);
+      renderPendingWorkflow(parent, fixture);
       actEvent(() => expectPresent([...parent.querySelectorAll("button")].find((button) => button.textContent === "Decline")).click());
       expect(response.respond).toHaveBeenCalledExactlyOnceWith({ action: "decline", content: null, _meta: null });
     } finally {
@@ -745,26 +707,26 @@ describe("panel pending request rendering", () => {
       }),
     );
     try {
-      renderMcpWorkflow(parent, fixture);
+      renderPendingWorkflow(parent, fixture);
       expect(parent.querySelector('input[type="radio"]:checked')).toBeNull();
       actEvent(() => expectPresent(parent.querySelector<HTMLInputElement>('input[value=""]')).click());
-      renderMcpWorkflow(parent, fixture);
+      renderPendingWorkflow(parent, fixture);
       expect(parent.querySelector<HTMLInputElement>('input[type="radio"]:checked')?.value).toBe("");
       actEvent(() =>
         expectPresent([...parent.querySelectorAll("button")].find((button) => button.textContent === "Clear selection")).click(),
       );
-      renderMcpWorkflow(parent, fixture);
+      renderPendingWorkflow(parent, fixture);
       expect(parent.querySelector('input[type="radio"]:checked')).toBeNull();
       expect([...parent.querySelectorAll("button")].some((button) => button.textContent === "Clear selection")).toBe(false);
 
       actEvent(() => expectPresent(parent.querySelector<HTMLInputElement>('input[value="docs"]')).click());
-      renderMcpWorkflow(parent, fixture);
+      renderPendingWorkflow(parent, fixture);
       expect([...parent.querySelectorAll<HTMLInputElement>('input[type="checkbox"]:checked')].map((input) => input.value)).toEqual([
         "bug",
         "docs",
       ]);
       actEvent(() => expectPresent(parent.querySelector<HTMLInputElement>('input[value="bug"]')).click());
-      renderMcpWorkflow(parent, fixture);
+      renderPendingWorkflow(parent, fixture);
       expect([...parent.querySelectorAll<HTMLInputElement>('input[type="checkbox"]:checked')].map((input) => input.value)).toEqual([
         "docs",
       ]);
@@ -774,142 +736,7 @@ describe("panel pending request rendering", () => {
       unmountUiRootInAct(parent);
     }
   });
-
-  it("routes user-input cancellation and approval detail expansion from the shared request block", () => {
-    const parent = document.createElement("div");
-    const cancelUserInput = vi.fn();
-    const setApprovalDetailsExpanded = vi.fn();
-    const approval = pendingApproval();
-    const input = pendingUserInput();
-
-    renderPendingRequestNode(
-      parent,
-      [approval],
-      [input],
-
-      new Set(),
-      pendingRequestActions({ cancelUserInput, setApprovalDetailsExpanded }),
-    );
-
-    const details = expectPresent(parent.querySelector<HTMLDetailsElement>(".codex-panel__approval-details"));
-    actEvent(() => {
-      details.open = true;
-      details.dispatchEvent(new Event("toggle", { bubbles: true }));
-      expectPresent(
-        [...parent.querySelectorAll<HTMLButtonElement>(".codex-panel__user-input .codex-panel__pending-request-button")].find(
-          (button) => button.textContent === "Cancel",
-        ),
-      ).click();
-    });
-
-    expect(setApprovalDetailsExpanded).toHaveBeenCalledWith(approval.requestId, true);
-    expect(cancelUserInput).toHaveBeenCalledWith(input.requestId);
-  });
-
-  it("removes pending request blocks when the signature clears", () => {
-    const parent = document.createElement("div");
-    const baseContext = {
-      items: [assistantDialogueFixture("a1", "Done")] satisfies ThreadStreamItem[],
-    };
-
-    renderThreadStreamBlocksInAct(
-      parent,
-      projectedThreadStream({
-        ...baseContext,
-        pendingRequests: pendingRequestContext({
-          signature: "request:1",
-          snapshot: emptyPendingRequestBlockSnapshot({ approvals: [pendingApprovalSnapshot(pendingApproval())] }),
-        }),
-      }),
-    );
-    expect(parent.querySelector('[data-codex-panel-block-key="pending-requests"]')).not.toBeNull();
-
-    renderThreadStreamBlocksInAct(parent, projectedThreadStream(baseContext));
-
-    expect(parent.querySelector('[data-codex-panel-block-key="pending-requests"]')).toBeNull();
-    expect(parent.querySelector('[data-codex-panel-block-key="item:a1"]')).not.toBeNull();
-    unmountUiRootInAct(parent);
-  });
 });
-
-function pendingRequestContext(options: {
-  signature: string;
-  snapshot?: PendingRequestBlockSnapshot | (() => PendingRequestBlockSnapshot);
-  actions?: ReturnType<typeof pendingRequestActions>;
-  consumeAutoFocus?: () => boolean;
-}): PendingRequestBlockContext & { signature: string; snapshot: () => PendingRequestBlockSnapshot } {
-  const snapshot = options.snapshot;
-  const snapshotFn =
-    typeof snapshot === "function" ? (snapshot as () => PendingRequestBlockSnapshot) : () => snapshot ?? emptyPendingRequestBlockSnapshot();
-  return {
-    controlNamespace: "test-panel",
-    signature: options.signature,
-    snapshot: snapshotFn,
-    actions: options.actions ?? pendingRequestActions(),
-    consumeAutoFocus: options.consumeAutoFocus ?? (() => false),
-  };
-}
-
-function emptyPendingRequestBlockSnapshot(overrides: Partial<PendingRequestBlockSnapshot> = {}): PendingRequestBlockSnapshot {
-  return {
-    approvals: [],
-    pendingUserInputs: [],
-    pendingMcpElicitations: [],
-    approvalDetails: new Set(),
-    ...overrides,
-  };
-}
-
-function pendingMcpElicitation({
-  requestId = 51,
-  value = "Issue",
-}: {
-  requestId?: PendingMcpElicitation["requestId"];
-  value?: string;
-} = {}): PendingMcpElicitation {
-  return {
-    requestId,
-    params: {
-      turnId: null,
-      serverName: "github",
-      environmentId: null,
-      mode: "form",
-      message: "Provide issue details",
-      fields: [
-        {
-          id: "title",
-          title: "Title",
-          description: "Issue title",
-          type: "string",
-          required: true,
-          value,
-        },
-      ],
-    },
-  };
-}
-
-function pendingApprovalSnapshot(approval: PendingApproval): PendingRequestBlockSnapshot["approvals"][number] {
-  return expectPresent(
-    pendingRequestBlockSnapshotFromState({
-      approvals: [approval],
-      pendingUserInputs: [],
-      pendingMcpElicitations: [],
-      approvalDetails: new Set(),
-    }).approvals[0],
-  );
-}
-
-function pendingMcpElicitationSnapshot(elicitation: PendingMcpElicitation): PendingRequestBlockSnapshot["pendingMcpElicitations"][number] {
-  return expectPresent(
-    pendingRequestBlockSnapshotFromState({
-      approvals: [],
-      pendingUserInputs: [],
-      pendingMcpElicitations: [elicitation],
-      approvalDetails: new Set(),
-    }).pendingMcpElicitations[0],
-  );
-}
 
 function controlledOtherInput(parent = document.createElement("div"), input = pendingOtherUserInput()) {
   const { sessionActor, pendingRequests } = pendingRequestFixture();
@@ -922,16 +749,7 @@ function controlledOtherInput(parent = document.createElement("div"), input = pe
   return { parent, drafts, render };
 }
 
-function renderMcpWorkflow(parent: HTMLElement, fixture: ReturnType<typeof pendingRequestFixture>): void {
-  const snapshot = pendingRequestBlockSnapshotFromState({
-    ...fixture.sessionActor.getSnapshot().context.requests,
-    approvalDetails: new Set(),
-  });
-  renderThreadStreamBlocksInAct(
-    parent,
-    projectedThreadStream({
-      items: [userDialogueFixture("prompt", "Configure the issue")],
-      pendingRequests: pendingRequestContext({ signature: "mcp", snapshot, actions: fixture.pendingRequests.actions }),
-    }),
-  );
+function renderPendingWorkflow(parent: HTMLElement, fixture: ReturnType<typeof pendingRequestFixture>, panelId = "test-panel"): void {
+  const dependencies = threadStreamDependenciesFixture({ panelId, requests: fixture.pendingRequests });
+  renderThreadStreamBlocksInAct(parent, projectThreadStream(fixture.sessionActor.getSnapshot(), dependencies));
 }

@@ -1,7 +1,6 @@
 import * as fc from "fast-check";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ServerRequest } from "../../../../../src/app-server/connection/rpc-messages";
-import { approvalDetailsDisclosureId } from "../../../../../src/features/chat/domain/pending-requests/disclosure-ids";
 import { commandApprovalRequestFixture, mcpFormRequestFixture, userInputRequestFixture } from "../../../../support/server-requests";
 import { resumedThreadFixture } from "../../support/activation-event";
 import { pendingRequestFixture } from "../../support/pending-requests";
@@ -362,17 +361,8 @@ describe("pending request actions", () => {
     expect(focusComposer).not.toHaveBeenCalled();
   });
 
-  it("keeps approval disclosure state in the host", () => {
-    const { sessionActor, pendingRequests } = pendingRequestFixture();
-    pendingRequests.actions.setApprovalDetailsExpanded?.(1, true);
-    expect(sessionActor.getSnapshot().context.ui.disclosures.approvalDetails.has(approvalDetailsDisclosureId(1))).toBe(true);
-    pendingRequests.actions.setApprovalDetailsExpanded?.(1, false);
-    expect(sessionActor.getSnapshot().context.ui.disclosures.approvalDetails.has(approvalDetailsDisclosureId(1))).toBe(false);
-  });
-
   it("consumes each focus signature once and resets after the queue clears", () => {
-    const composerHasFocus = vi.fn(() => true);
-    const { handler, receive, pendingRequests } = pendingRequestFixture({ composerHasFocus });
+    const { handler, receive, pendingRequests } = pendingRequestFixture({ composerHasFocus: () => true });
     expect(pendingRequests.consumeAutoFocus()).toBe(false);
     receive(inputRequest());
     expect(pendingRequests.consumeAutoFocus()).toBe(true);
@@ -384,7 +374,6 @@ describe("pending request actions", () => {
     expect(pendingRequests.consumeAutoFocus()).toBe(false);
     receive(inputRequest());
     expect(pendingRequests.consumeAutoFocus()).toBe(true);
-    expect(composerHasFocus).toHaveBeenCalledTimes(3);
   });
 
   it("does not steal focus when the composer was not focused", () => {
@@ -394,7 +383,6 @@ describe("pending request actions", () => {
     expect(pendingRequests.consumeAutoFocus()).toBe(false);
     composerHasFocus.mockReturnValue(true);
     expect(pendingRequests.consumeAutoFocus()).toBe(false);
-    expect(composerHasFocus).toHaveBeenCalledOnce();
   });
 
   describe("optional questions", () => {
