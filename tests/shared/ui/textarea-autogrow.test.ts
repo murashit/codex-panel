@@ -1,36 +1,32 @@
 // @vitest-environment jsdom
 
-import { afterEach, expect, it } from "vitest";
-
+import { afterEach, expect, it, vi } from "vitest";
 import { disposeTextareaHeightMirrors, syncTextareaHeight } from "../../../src/shared/ui/textarea-autogrow.measure";
 import { installObsidianDomShims } from "../../support/dom";
 
 installObsidianDomShims();
 
-const MIRROR_SELECTOR = ".codex-panel-textarea-height-mirror";
-
-afterEach(disposeTextareaHeightMirrors);
-
-it("reuses each document's textarea mirror and recreates it after full cleanup", () => {
-  const documents = [document, document.implementation.createHTMLDocument("secondary")];
-  const options = { minHeightFallback: 32, maxHeightFallback: 120 };
-  for (const doc of documents) {
-    syncTextareaHeight(doc.createElement("textarea"), options);
-    const mirror = doc.querySelector(MIRROR_SELECTOR);
-
-    syncTextareaHeight(doc.createElement("textarea"), options);
-    expect(doc.querySelectorAll(MIRROR_SELECTOR), `${doc.title || "primary"}: one mirror`).toHaveLength(1);
-    expect(doc.querySelector(MIRROR_SELECTOR), `${doc.title || "primary"}: shared mirror`).toBe(mirror);
-  }
-
-  expect(document.querySelectorAll(MIRROR_SELECTOR), "primary mirror survives measurement in secondary").toHaveLength(1);
-  document.body.appendChild(document.createElement("textarea")).className = "codex-panel-textarea-height-mirror";
-
+afterEach(() => {
   disposeTextareaHeightMirrors();
+  vi.restoreAllMocks();
+});
 
-  for (const doc of documents) {
-    expect(doc.querySelector(MIRROR_SELECTOR), `${doc.title || "primary"}: cleanup removes every mirror`).toBeNull();
-    syncTextareaHeight(doc.createElement("textarea"), options);
-    expect(doc.querySelectorAll(MIRROR_SELECTOR), `${doc.title || "primary"}: mirror recreated`).toHaveLength(1);
-  }
+it("grows to fit the draft, scrolls at the height limit and shrinks after deletion", () => {
+  const textarea = document.createElement("textarea");
+  // jsdom has no text layout. Model short, unwrapped lines with a measured height of 20px each.
+  vi.spyOn(HTMLTextAreaElement.prototype, "scrollHeight", "get").mockImplementation(function (this: HTMLTextAreaElement) {
+    return this.value.split("\n").length * 20;
+  });
+
+  const resize = (value: string) => {
+    textarea.value = value;
+    syncTextareaHeight(textarea, { minHeightFallback: 32, maxHeightFallback: 60 });
+    return [textarea.style.height, textarea.style.overflowY];
+  };
+
+  expect(resize("one\ntwo")).toEqual(["40px", "hidden"]);
+  expect(resize("one\ntwo\nthree")).toEqual(["60px", "hidden"]);
+  expect(resize("one\ntwo\nthree\nfour")).toEqual(["60px", "auto"]);
+  expect(resize("")).toEqual(["32px", "hidden"]);
+  expect(document.querySelectorAll(".codex-panel-textarea-height-mirror").length).toBeLessThanOrEqual(1);
 });

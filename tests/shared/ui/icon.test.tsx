@@ -1,32 +1,36 @@
 // @vitest-environment jsdom
 
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it, onTestFinished, vi } from "vitest";
 import { IconButton, IconRendererProvider, ToolbarIconAction } from "../../../src/shared/ui/icon.dom";
-import { renderUiRoot } from "../../../src/shared/ui/preact-root.dom";
+import { renderUiRoot, unmountUiRoot } from "../../../src/shared/ui/preact-root.dom";
 
 describe("UI icons", () => {
-  it("delegates host rendering while preserving button content", () => {
+  it("presents the host icon alongside the button label", () => {
     const parent = document.createElement("div");
-    const renderer = vi.fn();
-
+    onTestFinished(() => unmountUiRoot(parent));
+    // The Obsidian icon renderer owns the contents of the element it receives.
+    const renderIcon = (element: HTMLElement, name: string) => {
+      const image = document.createElement("img");
+      image.alt = name;
+      element.replaceChildren(image);
+    };
     renderUiRoot(
       parent,
-      <IconRendererProvider renderer={renderer}>
+      <IconRendererProvider renderer={renderIcon}>
         <IconButton icon="file-diff" label="View diff">
           View diff
         </IconButton>
       </IconRendererProvider>,
     );
 
-    const button = parent.querySelector<HTMLButtonElement>("button");
-    const icon = button?.querySelector<HTMLElement>("span");
+    const button = parent.querySelector('[aria-label="View diff"]');
     expect(button?.textContent).toBe("View diff");
-    expect(icon?.dataset["icon"]).toBe("file-diff");
-    expect(renderer).toHaveBeenCalledWith(icon, "file-diff");
+    expect(button?.querySelector("img")?.alt).toBe("file-diff");
   });
 
   it("labels toolbar actions and suppresses clicks while disabled", () => {
     const parent = document.createElement("div");
+    onTestFinished(() => unmountUiRoot(parent));
     const onClick = vi.fn();
 
     renderUiRoot(

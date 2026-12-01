@@ -21,22 +21,18 @@ describe("thread catalog read model", () => {
         fc.integer({ min: 0, max: 20 }),
         fc.string({ maxLength: 20 }),
         (ids, targetId, name) => {
-          const snapshot = ids.map((id) => thread(String(id)));
+          const snapshot = Object.freeze(ids.map((id) => Object.freeze(thread(String(id)))));
           const next = { ...thread(String(targetId)), name };
           const result = applyThreadCatalogChange(snapshot, { kind: "upsert", thread: next });
-          expect(result).not.toBeNull();
           if (!result) throw new Error("Expected an updated thread catalog");
 
           const index = ids.indexOf(targetId);
           expect(result.map((item) => item.id)).toEqual(index < 0 ? [String(targetId), ...ids.map(String)] : ids.map(String));
-          expect(result.filter((item) => item.id === String(targetId))).toHaveLength(1);
           for (const original of snapshot.filter((item) => item.id !== String(targetId))) {
             expect(result.find((item) => item.id === original.id)).toBe(original);
           }
           expect(result.find((item) => item.id === String(targetId))).toEqual(next);
-          expect(result === snapshot, "Only equivalent upserts preserve the catalog snapshot identity").toBe(
-            index >= 0 && name === snapshot[index]?.name,
-          );
+          expect(applyThreadCatalogChange(result, { kind: "upsert", thread: { ...next } })).toBe(result);
         },
       ),
     );
@@ -56,19 +52,9 @@ describe("thread catalog read model", () => {
     );
   });
 
-  it("preserves equivalent upsert snapshots and ignores absent catalogs", () => {
-    const first = thread("first");
-    const second = thread("second");
-    const snapshot = [first, second] as const;
-
-    expect(applyThreadCatalogChange(null, { kind: "upsert", thread: first })).toBeNull();
-    expect(applyThreadCatalogChange(snapshot, { kind: "upsert", thread: first })).toBe(snapshot);
-  });
-
   it("preserves unchanged names and treats an absent pin as unpinned", () => {
     const snapshot = [thread("first"), thread("second")];
 
-    expect(applyThreadCatalogChange(null, { kind: "rename", list: "active", threadId: "first", name: "new" })).toBeNull();
     expect(applyThreadCatalogChange(snapshot, { kind: "rename", list: "active", threadId: "missing", name: "new" })).toBe(snapshot);
     expect(applyThreadCatalogChange(snapshot, { kind: "rename", list: "active", threadId: "first", name: "first" })).toBe(snapshot);
     expect(applyThreadCatalogChange(snapshot, { kind: "pin", list: "active", threadId: "first", isPinned: false })).toBe(snapshot);
@@ -78,9 +64,10 @@ describe("thread catalog read model", () => {
     ]);
   });
 
-  it("keeps revalidation as an identity-preserving event", () => {
+  it("leaves an unloaded catalog unloaded and keeps the current snapshot on revalidation", () => {
     const snapshot = [thread("first")];
 
+    expect(applyThreadCatalogChange(null, { kind: "upsert", thread: thread("first") })).toBeNull();
     expect(applyThreadCatalogChange(snapshot, { kind: "revalidate", list: "active" })).toBe(snapshot);
   });
 

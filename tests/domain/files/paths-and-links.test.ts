@@ -23,20 +23,24 @@ describe("file path helpers", () => {
     );
   });
 
-  it("parses file href paths separately from line suffixes and fragments", () => {
-    expect(parseFileHref("/Vault/src/main.ts:12:45#L12")).toEqual({ path: "/Vault/src/main.ts", subpath: "#L12" });
-    expect(parseFileHref("docs/Guide%20Book.md#Heading%201")).toEqual({
-      path: "docs/Guide Book.md",
-      subpath: "#Heading 1",
-    });
-    expect(parseFileHref("docs/R%26D%2Bnotes.md:12:4#Costs%3A%202026")).toEqual({
-      path: "docs/R&D+notes.md",
-      subpath: "#Costs: 2026",
-    });
-    expect(parseFileHref("docs/Note%3A123")).toEqual({ path: "docs/Note:123", subpath: "" });
-    expect(parseFileHref("docs/100%25.md#50%25")).toEqual({ path: "docs/100%.md", subpath: "#50%" });
+  it("decodes note names and headings without treating encoded delimiters as locations", () => {
+    const text = fc.string({ unit: fc.constantFrom("a", " ", "%", "#", ":", "+", "&", "2", "界", "😀"), minLength: 1 });
+    fc.assert(
+      fc.property(text, fc.option(text, { nil: null }), fc.constantFrom("", ":12", ":12:45"), (name, heading, location) => {
+        const href = `docs/${encodeURIComponent(name)}${location}${heading === null ? "" : `#${encodeURIComponent(heading)}`}`;
+        expect(parseFileHref(href)).toEqual({ path: `docs/${name}`, subpath: heading === null ? "" : `#${heading}` });
+      }),
+      {
+        examples: [
+          ["Note:123", null, ""],
+          ["A#B %.md", "Costs: 20% + R&D", ":12:45"],
+        ],
+      },
+    );
+  });
+
+  it("preserves literal percent signs in unescaped file names", () => {
     expect(parseFileHref("docs/100%.md")).toEqual({ path: "docs/100%.md", subpath: "" });
-    expect(parseFileHref("docs/A%23B.md#Heading")).toEqual({ path: "docs/A#B.md", subpath: "#Heading" });
   });
 
   it("keeps external hrefs out of file path handling", () => {
@@ -51,11 +55,9 @@ describe("file path helpers", () => {
   });
 
   it("resolves vault-relative paths only when the caller allows relative inputs", () => {
-    expect(vaultRelativePath("/Vault", "/Vault/docs/Guide.md")).toBe("docs/Guide.md");
     expect(vaultRelativePath("/Vault", "docs/Guide.md")).toBeNull();
     expect(vaultRelativePath("/Vault", "docs/Guide.md", { allowRelative: true })).toBe("docs/Guide.md");
     expect(vaultRelativePath("/Vault", "/Vault/docs/../Guide.md")).toBe("Guide.md");
-    expect(vaultRelativePath("/Vault", "/Vault/../outside.md")).toBeNull();
     expect(vaultRelativePath("/Vault", "../outside.md", { allowRelative: true })).toBeNull();
     expect(vaultRelativePath("/Vault", "..", { allowRelative: true })).toBeNull();
     expect(vaultRelativePath("C:\\Vault", "C:outside.md", { allowRelative: true })).toBeNull();

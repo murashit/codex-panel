@@ -69,16 +69,11 @@ describe("unified diff display lines", () => {
     ]);
   });
 
-  it("keeps malformed patches readable as raw text", () => {
-    const malformed = 'diff --git "unterminated\nindex 111..222\n-old\n+new';
-
-    expect(unifiedDiffDisplayLines(malformed).map((line) => line.text)).toEqual(malformed.split("\n"));
-  });
-
-  it("keeps parsed patches with an empty filename readable as raw text", () => {
-    const malformed = "diff --git a/ b/\nindex 111..222\n--- a/\n+++ b/\n@@ -1 +1 @@\n-old\n+new";
-
-    expect(unifiedDiffDisplayLines(malformed).map((line) => line.text)).toEqual(malformed.split("\n"));
+  it.each([
+    { reason: "unterminated Git header", patch: 'diff --git "unterminated\nindex 111..222\n-old\n+new' },
+    { reason: "empty file name", patch: "diff --git a/ b/\nindex 111..222\n--- a/\n+++ b/\n@@ -1 +1 @@\n-old\n+new" },
+  ])("preserves raw patch lines for an $reason", ({ patch }) => {
+    expect(unifiedDiffDisplayLines(patch).map((line) => line.text)).toEqual(patch.split("\n"));
   });
 });
 
@@ -115,7 +110,6 @@ describe("shared diff rendering", () => {
 
     expect(removedHighlights).toEqual(["テスト", "今日", "元気", "元気"]);
     expect(addedHighlights).toEqual(["てすと", "きょう", "げんき", "げんき"]);
-    expect(removedHighlights).not.toContain("これはdiffのテスト");
   });
 
   it("falls back to line-level rendering for large intraline candidates", () => {
