@@ -1,3 +1,4 @@
+import * as fc from "fast-check";
 import { describe, expect, it, vi } from "vitest";
 import type { ThreadGoal } from "../../../../../src/domain/threads/goal";
 import type { Thread } from "../../../../../src/domain/threads/model";
@@ -58,23 +59,20 @@ describe("context slash commands", () => {
     expect(ctx.addSystemMessage).toHaveBeenCalledWith("Use the current thread directly instead of referencing it.");
   });
 
-  it.each(["", "Summarize this"])("returns the fetched input for /web (message=%j)", async (message) => {
-    const inputSnapshot = { ...emptyComposerInputSnapshot(), sourcePath: "snapshot.md" };
-    const url = "https://example.com/article";
-    const text = [url, message].filter(Boolean).join(" ");
-    const prepared = {
-      text,
-      input: [
-        { type: "text" as const, text },
-        { type: "additionalContext" as const, key: "codex_panel_web_context", kind: "untrusted" as const, value: "Readable article" },
-      ],
-    };
-    const ctx = context({ inputSnapshot, readWebUrl: vi.fn().mockResolvedValue(prepared) });
-
-    const result = await executeContextSlashCommand("web", text, ctx);
-
-    expect(ctx.readWebUrl).toHaveBeenCalledExactlyOnceWith(url, message, inputSnapshot, ctx.submission.isCurrent);
-    expect(result).toEqual({ sendInput: prepared });
+  it("passes a URL and the complete optional message to the web reader", async () => {
+    const inputSnapshot = emptyComposerInputSnapshot();
+    const message = fc.oneof(
+      fc.constant(""),
+      fc.string({ unit: "binary" }).map((text) => text.trim()),
+    );
+    await fc.assert(
+      fc.asyncProperty(fc.webUrl(), fc.constantFrom(" ", "\t", "\n", " \t\n"), message, async (url, separator, body) => {
+        const ctx = context({ inputSnapshot, readWebUrl: vi.fn().mockResolvedValue({ text: url, input: [{ type: "text", text: url }] }) });
+        await executeContextSlashCommand("web", `${url}${separator}${body}  `, ctx);
+        expect(ctx.readWebUrl).toHaveBeenCalledExactlyOnceWith(url, body, inputSnapshot, ctx.submission.isCurrent);
+      }),
+      { examples: [["https://example.com/article", "\t", "first\nsecond  line"]] },
+    );
   });
 
   it("rejects /web when no composer input snapshot is available", async () => {

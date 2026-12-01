@@ -15,7 +15,6 @@ import { setCollaborationModeIntent } from "../../../../../src/features/chat/dom
 import type { ThreadStreamItem } from "../../../../../src/features/chat/domain/thread-stream/items";
 import { resumedThreadFixture } from "../../support/activation-event";
 import { assistantDialogueFixture, userDialogueFixture } from "../../support/dialogue";
-import { reservedRuntimeSettings } from "../../support/settings";
 import { sessionFixture, transitionSession, withSessionPatch } from "../../support/state";
 import { assistantDelta, sessionStreamItems, withStableItems } from "../../support/thread-stream";
 
@@ -153,66 +152,6 @@ describe("transitionSession", () => {
     expect(next.context.threadStream.pendingSteers).toEqual([adoptedItem]);
   });
 
-  it("keeps server identity on disconnect without owning shared resources", () => {
-    const state = sessionFixture({
-      connection: {
-        initializeResponse: {
-          codexHome: "/old/codex-home",
-          platformFamily: "unix",
-          platformOs: "macos",
-          userAgent: "codex-old",
-        },
-      },
-    });
-
-    const disconnected = transitionSession(state, { type: "connection.scoped-cleared" });
-    expect(disconnected.context.connection.initializeResponse).toEqual(state.context.connection.initializeResponse);
-  });
-
-  it.each([
-    { label: "interactive", provenance: { kind: "interactive" } as const },
-    {
-      label: "subagent",
-      provenance: {
-        kind: "subagent",
-        parentThreadId: "parent",
-      } as const,
-    },
-  ])("keeps an active $label thread reconnectable across a same-context disconnect", ({ provenance }) => {
-    let state = sessionFixture({
-      activeThread: {
-        id: "active-thread",
-        name: "Reconnect me",
-        lifetime: { kind: "persistent" },
-        provenance,
-      },
-    });
-    state = withStableItems(state, [dialogueItem("retained-item")]);
-
-    const disconnected = transitionSession(state, { type: "connection.scoped-cleared" });
-
-    expect(disconnected.matches("awaiting-resume")).toBe(true);
-
-    expect(disconnected.context.panel).toEqual({ threadId: "active-thread", fallbackTitle: "Reconnect me", provenance });
-    expect(disconnected.context.threadStream.stableItems).toEqual([dialogueItem("retained-item")]);
-  });
-
-  it("expires an active ephemeral thread instead of making it reconnectable", () => {
-    let state = sessionFixture({
-      activeThread: {
-        id: "side-thread",
-        name: "Side chat",
-        lifetime: { kind: "ephemeral", mode: "side-chat", sourceThreadId: "source", sourceThreadTitle: "Source" },
-      },
-    });
-    state = withStableItems(state, [dialogueItem("side-item")]);
-
-    const disconnected = transitionSession(state, { type: "connection.scoped-cleared" });
-
-    expect(disconnected.matches("empty")).toBe(true);
-    expect(disconnected.context.threadStream.stableItems).toEqual([]);
-  });
-
   it("applies restored thread identity as an atomic thread-scoped transition", () => {
     const state = threadScopedResidue({ threadId: "old-thread", draft: "stale draft", itemId: "stale-item" });
 
@@ -303,7 +242,7 @@ describe("transitionSession", () => {
     });
 
     expect(cleared.matches("empty")).toBe(true);
-    expect(cleared.context.panelTargetRevision).toBe(state.context.panelTargetRevision + 1);
+    expect(panelTargetLeaseIsCurrent(cleared, capturePanelTargetLease(state))).toBe(false);
   });
 
   it("keeps active-only metadata out of the awaiting-resume phase", () => {
@@ -388,32 +327,6 @@ describe("transitionSession", () => {
     expect(next.context.runtime.active.collaborationMode).toBeNull();
     expect(next.context.runtime.pending.collaborationMode).toEqual({ kind: "unchanged" });
     expectThreadScopeReset(next, { items: resumedItems });
-  });
-
-  it("preserves empty-panel runtime reservations on thread creation", () => {
-    let state = sessionFixture();
-    state = transitionSession(state, {
-      type: "runtime.pending-intent-patched",
-      patch: reservedRuntimeSettings,
-    });
-
-    const next = transitionSession(state, {
-      ...resumedThreadFixture("started-thread", {
-        model: "gpt-5",
-        reasoningEffort: "medium",
-        serviceTier: "fast",
-        approvalsReviewer: "user",
-      }),
-      type: "active-thread.created",
-    });
-
-    expect(activeThreadState(next)?.id).toBe("started-thread");
-    expect(next.context.runtime.active.model).toBe("gpt-5");
-    expect(next.context.runtime.active.reasoningEffort).toBe("medium");
-    expect(next.context.runtime.active.serviceTier).toBe("fast");
-    expect(next.context.runtime.active.approvalsReviewer).toBe("user");
-    expect(next.context.runtime.pending).toEqual(reservedRuntimeSettings);
-    expect(next.context.runtime.active.collaborationMode).toBeNull();
   });
 
   it("starts resumed threads with empty display state when no history items are supplied", () => {

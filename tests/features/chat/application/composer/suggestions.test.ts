@@ -176,39 +176,23 @@ describe("composer suggestions", () => {
     ]);
   });
 
-  it("suggests non-markdown vault files when filtering wikilinks", () => {
-    expect(wikiLinkSuggestions("projects", notes)[0]).toMatchObject({
-      display: "Projects.base",
-      detail: "Bases/Projects.base",
-      replacement: "[[Bases/Projects.base]]",
-    });
-    expect(wikiLinkSuggestions("paper", notes)[0]).toMatchObject({
-      display: "Paper.pdf",
-      detail: "References/Paper.pdf",
-      replacement: "[[References/Paper.pdf]]",
-    });
-  });
-
-  it("keeps non-markdown wikilink completions compatible with file-reference parsing", () => {
-    const suggestion = expectPresent(wikiLinkSuggestions("diagram", notes)[0]);
+  it.each([
+    ["projects", "Projects", "Bases/Projects.base"],
+    ["paper", "Paper", "References/Paper.pdf"],
+    ["diagram", "Diagram", "Assets/Diagram.png"],
+  ])("sends the vault file selected from a %s completion", (query, name, path) => {
+    const suggestion = expectPresent(wikiLinkSuggestions(query, notes)[0]);
+    expect(suggestion).toMatchObject({ display: path.split("/").at(-1), detail: path, replacement: `[[${path}]]` });
     const text = `Please inspect ${suggestion.replacement}`;
-    const { input } = prepareComposerInput(text, emptyComposerInputSnapshot(), (target) =>
-      target === "Assets/Diagram.png" ? { name: "Diagram", path: "Assets/Diagram.png" } : null,
-    );
-
-    expect(suggestion).toMatchObject({
-      display: "Diagram.png",
-      detail: "Assets/Diagram.png",
-      replacement: "[[Assets/Diagram.png]]",
-    });
+    const { input } = prepareComposerInput(text, emptyComposerInputSnapshot(), (target) => (target === path ? { name, path } : null));
     expect(input).toEqual([
       { type: "text", text },
-      { type: "fileReference", name: "Diagram", path: "Assets/Diagram.png" },
+      { type: "fileReference", name, path },
       {
         type: "additionalContext",
         key: "codex_panel_obsidian_context",
         kind: "untrusted",
-        value: "Obsidian references for the current user input:\n- [[Assets/Diagram.png]] -> Assets/Diagram.png",
+        value: `Obsidian references for the current user input:\n- [[${path}]] -> ${path}`,
       },
     ]);
   });

@@ -1,3 +1,4 @@
+import * as fc from "fast-check";
 import { describe, expect, it } from "vitest";
 import type { Thread } from "../../../../../src/domain/threads/model";
 import { referencedThreadContext } from "../../../../../src/features/chat/domain/threads/reference-context";
@@ -41,33 +42,27 @@ describe("thread reference context", () => {
   });
 
   it("keeps the newest complete turns within the reference budget", () => {
-    const turns = [
-      {
-        messages: [
-          { kind: "user" as const, text: `old-${"a".repeat(10_000)}` },
-          { kind: "assistant" as const, text: "old answer" },
-        ],
-      },
-      {
-        messages: [
-          { kind: "user" as const, text: `middle-${"b".repeat(10_000)}` },
-          { kind: "assistant" as const, text: "middle answer" },
-        ],
-      },
-      {
-        messages: [
-          { kind: "user" as const, text: "new request" },
-          { kind: "assistant" as const, text: "new answer" },
-        ],
-      },
-    ];
-    const context = referencedThreadContext(thread(), { turns, earlierTurnsAvailable: true });
-
-    for (const message of turns.slice(1).flatMap((turn) => turn.messages)) {
-      expect(context).toContain(message.text);
-    }
-    expect(context).not.toContain("old-");
-    expect(context).toContain("Omitted fetched turns due to size: 1");
+    // Either long turn fits with the latest turn. Including both exceeds the 18 KB dialogue budget.
+    const longText = fc
+      .tuple(fc.constantFrom("a", "é", "日", "😀"), fc.integer({ min: 9_100, max: 14_000 }))
+      .map(([unit, bytes]) => unit.repeat(Math.ceil(bytes / Buffer.byteLength(unit))));
+    fc.assert(
+      fc.property(longText, longText, (oldText, middleText) => {
+        const turns = [`old-${oldText}`, `middle-${middleText}`, "new request"].map((text, index) => ({
+          messages: [
+            { kind: "user" as const, text },
+            { kind: "assistant" as const, text: `answer ${index}` },
+          ],
+        }));
+        const context = referencedThreadContext(thread(), { turns, earlierTurnsAvailable: true });
+        expect(context).not.toContain("old-");
+        expect(context).not.toContain("answer 0");
+        expect(context).toContain(`User:\nmiddle-${middleText}\nCodex:\nanswer 1`);
+        expect(context).toContain("User:\nnew request\nCodex:\nanswer 2");
+        expect(context).toContain("Omitted fetched turns due to size: 1");
+      }),
+      { examples: [["日".repeat(4_000), "😀".repeat(3_000)]] },
+    );
   });
 
   it("keeps all dialogue roles when the newest turn itself exceeds the budget", () => {
@@ -85,7 +80,8 @@ describe("thread reference context", () => {
       earlierTurnsAvailable: false,
     });
 
-    expect(context).toContain("large-user-");
+    expect(context).toContain("User:\nlarge-user-");
+    expect(context).toContain("Codex:\ndraft-answer-");
     expect(context).toContain("User follow-up:\ncorrected requirement");
     expect(context).toContain("final-answer-");
     expect(context).toContain("[Turn dialogue truncated]");

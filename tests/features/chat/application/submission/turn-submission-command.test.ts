@@ -925,10 +925,8 @@ describe("deferred fork submission", () => {
     await vi.waitFor(() => expect(test.startTurn).toHaveBeenCalledOnce());
     test.sessionActor.send({ type: "connection.scoped-cleared" });
     expect(test.sessionActor.getSnapshot().matches("awaiting-resume")).toBe(true);
-    expect(test.sessionActor.getSnapshot().context.panel).toMatchObject({ forkReplacement: { sourceThreadId: "source" } });
     pending.resolve(completed({ turnId: "first" }));
     await expect(sending).resolves.toBe(true);
-    expect(test.sessionActor.getSnapshot().context.panel).not.toHaveProperty("forkReplacement");
     expect(test.archiveSource).toHaveBeenCalledOnce();
     resumeThread(test.sessionActor, undefined, "forked");
     test.startTurn.mockResolvedValue(completed({ turnId: "second" }));
@@ -952,7 +950,6 @@ describe("deferred fork submission", () => {
     await expect(test.command.sendTurnText({ preparedInput: preparedText("continue source") })).resolves.toBe(true);
     expect(test.forkThread).not.toHaveBeenCalled();
     expect(test.archiveSource).not.toHaveBeenCalled();
-    expect(test.sessionActor.getSnapshot().context.panel).not.toHaveProperty("forkReplacement");
     expect(test.startTurn).toHaveBeenCalledWith(expect.objectContaining({ threadId: "source" }));
   });
 

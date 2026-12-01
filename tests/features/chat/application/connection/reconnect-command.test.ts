@@ -9,6 +9,7 @@ import { deferred } from "../../../../support/async";
 import { panelThreadFixture } from "../../../../support/panel-thread";
 import { createThreadActivationFixture } from "../../support/activation";
 import { openSideChatFixture, resumedThreadFixture } from "../../support/activation-event";
+import { userDialogueFixture } from "../../support/dialogue";
 import { sessionStreamItems } from "../../support/thread-stream";
 
 function createHost() {
@@ -78,8 +79,10 @@ describe("createReconnectPanelCommand", () => {
     },
   ] as const)("resumes the same $label thread after an unexpected exit", async ({ thread }) => {
     const { sessionActor, reconnect } = createHost();
-    sessionActor.send(resumedThreadFixture(thread));
+    const transcript = [userDialogueFixture("prompt", "Keep this conversation visible")];
+    sessionActor.send(resumedThreadFixture(thread, { items: transcript }));
     sessionActor.send({ type: "connection.scoped-cleared" });
+    expect(sessionStreamItems(sessionActor.getSnapshot())).toEqual(transcript);
     expect(sessionActor.getSnapshot().matches("awaiting-resume")).toBe(true);
     expect(sessionActor.getSnapshot().context.panel).toEqual({
       threadId: thread.id,
@@ -104,16 +107,22 @@ describe("createReconnectPanelCommand", () => {
     expect(readHistoryPage).toHaveBeenCalledOnce();
   });
 
-  it("does not resume an ephemeral thread after an unexpected exit", async () => {
+  it.each(["manual", "after exit"])("discards the side-chat transcript on disconnect and keeps reconnect (%s) empty", async (mode) => {
     const { resumeThread, sessionActor, reconnect } = createHost();
     const beforeTargetReset = vi.fn();
-    openSideChatFixture(sessionActor, "side-thread");
+    const transcript = [userDialogueFixture("prompt", "Temporary message")];
+    openSideChatFixture(sessionActor, "side-thread", transcript);
+    expect(sessionStreamItems(sessionActor.getSnapshot())).toEqual(transcript);
+    if (mode === "after exit") sessionActor.send({ type: "connection.scoped-cleared" });
+    expect(sessionActor.getSnapshot().matches("empty")).toBe(mode === "after exit");
+    expect(sessionStreamItems(sessionActor.getSnapshot())).toEqual(mode === "after exit" ? [] : transcript);
 
     await reconnect({ beforeTargetReset });
 
     expect(resumeThread).not.toHaveBeenCalled();
-    expect(beforeTargetReset).toHaveBeenCalledOnce();
+    expect(beforeTargetReset).toHaveBeenCalledTimes(mode === "manual" ? 1 : 0);
     expect(sessionActor.getSnapshot().matches("empty")).toBe(true);
+    expect(sessionStreamItems(sessionActor.getSnapshot())).toEqual([]);
   });
 
   it("reports resume failures after reconnecting", async () => {

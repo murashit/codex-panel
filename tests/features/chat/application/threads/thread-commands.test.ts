@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import type { ThreadActivationSnapshot } from "../../../../../src/domain/threads/model";
 import type { EffectOutcome } from "../../../../../src/features/chat/application/effect-outcome";
 import { runtimeSettingsForSession } from "../../../../../src/features/chat/application/runtime/snapshot";
+import { executePanelSlashCommand } from "../../../../../src/features/chat/application/slash-commands/execute";
 import { createChatSessionActor } from "../../../../../src/features/chat/application/state/actor";
 import { activeThreadId } from "../../../../../src/features/chat/application/state/model";
 import {
@@ -18,9 +19,11 @@ import { panelThreadFixture } from "../../../../support/panel-thread";
 import { runtimeConfigFromAppServerFixture } from "../../../../support/runtime-config";
 import { threadActivationFixture } from "../../../../support/thread-activation";
 import { resumedThreadFixture } from "../../support/activation-event";
+import { createInput } from "../../support/composer-input-fixture";
 import { assistantDialogueFixture, userDialogueFixture } from "../../support/dialogue";
 import { sessionFixture } from "../../support/state";
 import { taskProgressFixture as taskProgress, withStableItems } from "../../support/thread-stream";
+import { panelSlashHost } from "../slash-commands/panel-host.test-support";
 
 describe("thread management commands", () => {
   it("does not compact an old panel target after connection completes", async () => {
@@ -404,15 +407,22 @@ describe("thread management commands", () => {
     });
   });
 
-  it.each(["applied", "failed"] as const)("hands the rollback prompt to its claim before local application is %s", async (outcome) => {
+  it.each(["applied", "failed"] as const)("preserves the next composer draft when /rollback is %s", async (outcome) => {
     const host = hostMock({ items: turnItems(), activeThread: { id: "source" } });
-    const adoptPanelTarget = vi.fn(() => expect(activeThreadId(host.sessionActor.getSnapshot())).toBe("source"));
-    if (outcome === "failed") host.openForkDraft.mockRejectedValue(new Error("panel unavailable"));
-    const rollback = createThreadCommands(host).rollbackThread("source", { adoptPanelTarget });
-    await expect(rollback.catch((error: Error) => error.message)).resolves.toBe(outcome === "failed" ? "panel unavailable" : undefined);
-    expect(adoptPanelTarget).toHaveBeenCalledWith(null, "three");
+    const { input } = createInput({ sessionActor: host.sessionActor });
+    input.setDraft("/rollback");
+    const claim = await input.claimSubmission();
+    if (!claim) throw new Error("Expected rollback to claim its input");
+    input.setDraft("Next message");
+    if (outcome === "failed") host.openForkDraft.mockRejectedValue(new Error("Panel unavailable"));
+    const slash = panelSlashHost(host.sessionActor, { threadCommands: createThreadCommands(host) });
+
+    await executePanelSlashCommand(slash, "rollback", "", claim.inputSnapshot, claim);
+    claim.settle("accepted");
+
+    expect(input.draft).toBe(outcome === "applied" ? "three\n\nNext message" : "Next message");
     expect(host.sessionActor.getSnapshot().matches(outcome === "failed" ? "active" : "fork-draft")).toBe(true);
-    expect(activeThreadId(host.sessionActor.getSnapshot())).toBe(outcome === "failed" ? "source" : null);
+    expect(vi.mocked(slash.addSystemMessage).mock.calls).toEqual(outcome === "failed" ? [["Panel unavailable"]] : []);
     expect(host.mutations.archiveThread).not.toHaveBeenCalled();
   });
 });
