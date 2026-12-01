@@ -1,3 +1,4 @@
+import { runtimePermissionStateOrDefault } from "../../../../domain/runtime/permissions";
 import { type ActiveThreadRuntimeState, initialChatRuntimeState } from "../../domain/runtime/state";
 import { turnOutcomeLabel } from "../../domain/runtime/turn-outcome";
 import { reconcileTurnSnapshot } from "../../domain/thread-stream/turn-snapshot";
@@ -43,7 +44,7 @@ export function activateThread(state: SessionContext, action: ActiveThreadResume
       : threadId === action.thread.id && "forkReplacement" in details
         ? details.forkReplacement
         : undefined;
-  const runtimeBase = action.preserveRequestedRuntimeSettings ? state.runtime : initialChatRuntimeState();
+  const runtimeBase = creating ? state.runtime : initialChatRuntimeState();
   const turnScopedState = clearTurnScopedState(state);
   const nextPanelTargetRevision = creating
     ? state.panelTargetRevision
@@ -64,7 +65,17 @@ export function activateThread(state: SessionContext, action: ActiveThreadResume
         name: action.thread.name,
         preview: action.thread.preview,
         tokenUsage: null,
-        lifetime: action.lifetime ?? { kind: "persistent" },
+        lifetime:
+          creatingFork && details.draft.kind === "side-chat"
+            ? {
+                kind: "ephemeral",
+                mode: "side-chat",
+                sourceThreadId: details.draft.sourceThreadId,
+                sourceThreadTitle: details.draft.sourceThreadTitle,
+              }
+            : action.thread.ephemeral
+              ? { kind: "ephemeral", mode: "ordinary" }
+              : { kind: "persistent" },
         canAcceptDirectInput: action.canAcceptDirectInput,
         provenance: action.thread.provenance,
       },
@@ -89,7 +100,7 @@ export function activateThread(state: SessionContext, action: ActiveThreadResume
     pendingSubmission: creating ? advanceSubmission(state.pendingSubmission, { type: "thread/created", threadId: action.thread.id }) : null,
     requests: sameConversation ? turnScopedState.requests : initialChatRequestState(),
     composer: sameConversation ? state.composer : initialComposerState(),
-    ui: action.preserveGoalEditor ? { ...initialUiState(), goalEditor: state.ui.goalEditor } : initialUiState(),
+    ui: creating && !creatingFork ? { ...initialUiState(), goalEditor: state.ui.goalEditor } : initialUiState(),
   };
 }
 
@@ -261,8 +272,6 @@ function activeRuntimeFromAction(
     approvalPolicyKnown: action.approvalPolicyKnown,
     sandboxPolicyKnown: action.sandboxPolicyKnown,
     permissionProfileKnown: action.permissionProfileKnown,
-    approvalPolicy: action.approvalPolicy,
-    sandboxPolicy: action.sandboxPolicy,
-    activePermissionProfile: action.activePermissionProfile,
+    ...runtimePermissionStateOrDefault(action),
   };
 }

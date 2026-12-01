@@ -372,7 +372,7 @@ describe("chat app-server adapters", () => {
       approvalsReviewer: "user",
       reasoningEffort: null,
       initialTurnsPage: {
-        data: [turn([userMessage("u1", "prompt")])],
+        data: [turn([userMessage("u1", "prompt")], { status: "inProgress" })],
         nextCursor: "older",
       },
     };
@@ -400,9 +400,9 @@ describe("chat app-server adapters", () => {
     );
     expect(adopt).toHaveBeenCalledWith({
       activation: expect.objectContaining({ thread: expect.objectContaining({ id: "thread" }), canAcceptDirectInput: null }),
-      activeTurnId: null,
       rolloutPath: "/tmp/rollout.jsonl",
       initialHistoryPage: {
+        activeTurnId: "turn",
         nextCursor: "older",
         turns: [{ id: "turn", items: [expect.objectContaining({ kind: "dialogue", role: "user", text: "prompt" })] }],
       },

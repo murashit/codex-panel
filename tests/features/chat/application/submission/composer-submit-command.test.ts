@@ -18,10 +18,10 @@ import { createGoalCommands } from "../../../../../src/features/chat/application
 import { createThreadStartCommand } from "../../../../../src/features/chat/application/threads/thread-start-command";
 import { canSwitchToThread } from "../../../../../src/features/chat/application/threads/thread-switching";
 import { appServerTurnFixture } from "../../../../support/app-server-records";
-import { deferred } from "../../../../support/async";
+import { deferred, waitForAsyncWork } from "../../../../support/async";
 import { panelThreadFixture } from "../../../../support/panel-thread";
 import { threadActivationFixture } from "../../../../support/thread-activation";
-import { resumedThreadFixture } from "../../support/activation-event";
+import { openSideChatFixture, resumedThreadFixture } from "../../support/activation-event";
 import {
   attachmentFixture,
   attachmentSaveResult,
@@ -89,7 +89,7 @@ function createHost(draft: string, options: { subagent?: boolean; input?: Partia
       turnPort,
       ensureConnected,
       ensureRestoredThreadLoaded: (): Promise<boolean> => host.ensureRestoredThreadLoaded(),
-      startThread: starter.startThread,
+      startThread: starter,
       applyPendingThreadSettings: vi.fn().mockResolvedValue(true),
       forkReplacement: { beginPublication: vi.fn(), latestTurnId: vi.fn(), archiveSource: vi.fn(), notify: vi.fn() },
       ...status,
@@ -118,6 +118,23 @@ describe("submitComposer", () => {
     expect(startTurn).toHaveBeenCalledWith(expect.objectContaining({ input: [{ type: "text", text: "first message" }] }));
     expect(input.draft).toBe("next message");
     expect(input.isSubmissionPreparing()).toBe(false);
+  });
+
+  it("keeps the submitted draft when resume reveals a running read-only thread", async () => {
+    const { host, input, sessionActor, interruptTurn, startTurn } = createHost("");
+    sessionActor.send({ type: "panel.restored-thread-applied", threadId: "thread", fallbackTitle: null });
+    input.setDraft("my follow-up");
+    host.ensureRestoredThreadLoaded.mockImplementation(async () => {
+      sessionActor.send(resumedThreadFixture("thread", { canAcceptDirectInput: false, activeTurnId: "running" }));
+      return true;
+    });
+
+    await submitComposer(host);
+
+    expect(interruptTurn).not.toHaveBeenCalled();
+    expect(startTurn).not.toHaveBeenCalled();
+    expect(input.draft).toBe("my follow-up");
+    expect(sessionActor.getSnapshot().context.activeTurn.turnId).toBe("running");
   });
 
   it("restores consumed input when a web submission appears during thread loading", async () => {
@@ -450,7 +467,7 @@ describe("submitComposer", () => {
     const setThreadGoal = vi.fn(() => saving.promise);
     const goals = createGoalCommands({
       sessionActor,
-      startThread: starter.startThread,
+      startThread: starter,
       effects: { setThreadGoal, clearThreadGoal: vi.fn() },
       goalQueries: { snapshot: () => null },
       ensureConnected: host.connection.ensureConnected,
@@ -549,16 +566,8 @@ describe("submitComposer", () => {
     "keeps an interrupted %s turn busy until matching completion permits switching",
     async (mode) => {
       const { host, interruptTurn, showLatest, sessionActor } = createHost("");
-      sessionActor.send(
-        resumedThreadFixture(thread("thread"), {
-          lifetime:
-            mode === "persistent"
-              ? { kind: "persistent" }
-              : mode === "ordinary"
-                ? { kind: "ephemeral", mode }
-                : { kind: "ephemeral", mode, sourceThreadId: "source", sourceThreadTitle: null },
-        }),
-      );
+      if (mode === "side-chat") openSideChatFixture(sessionActor, "thread");
+      else sessionActor.send(resumedThreadFixture({ ...thread("thread"), ephemeral: mode === "ordinary" }));
       sessionActor.send({ type: "turn.started", threadId: "thread", turnId: "turn" });
 
       await submitComposer(host);
@@ -604,6 +613,25 @@ describe("submitComposer", () => {
       expect(sessionActor.getSnapshot().context.connection.statusText).toBe("Turn interrupted.");
     },
   );
+
+  it.each(["accepted", "rejected"])("keeps the completed turn's status when its interrupt is %s later", async (outcome) => {
+    const reply = deferred<boolean>();
+    const { host, sessionActor, interruptTurn } = createHost("");
+    host.status.setStatus.mockImplementation((statusText: string) => sessionActor.send({ type: "connection.status-set", statusText }));
+    interruptTurn.mockReturnValue(reply.promise);
+    sessionActor.send(resumedThreadFixture("thread"));
+    sessionActor.send({ type: "turn.started", threadId: "thread", turnId: "turn" });
+
+    const submitting = submitComposer(host);
+    await waitForAsyncWork(() => expect(interruptTurn).toHaveBeenCalledWith("thread", "turn"));
+    sessionActor.send({ type: "turn.completed", turnId: "turn", outcome: "interrupted", turnItems: [] });
+    if (outcome === "accepted") reply.resolve(true);
+    else reply.reject(new Error("Turn already ended"));
+    await submitting;
+
+    expect(sessionActor.getSnapshot().context.connection.statusText).toBe("Turn interrupted.");
+    expect(host.status.addSystemMessage).not.toHaveBeenCalled();
+  });
 
   it("interrupts a running turn even when the thread rejects direct input", async () => {
     const { host, input, interruptTurn, startTurn, sessionActor } = createHost("unsent draft");

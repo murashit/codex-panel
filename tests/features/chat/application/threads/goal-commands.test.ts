@@ -3,7 +3,6 @@ import type { ThreadActivationSnapshot } from "../../../../../src/domain/threads
 import type { EffectOutcome } from "../../../../../src/features/chat/application/effect-outcome";
 import { runtimeSettingsForSession } from "../../../../../src/features/chat/application/runtime/snapshot";
 import { createChatSessionActor } from "../../../../../src/features/chat/application/state/actor";
-import { resumedThreadAction } from "../../../../../src/features/chat/application/state/events";
 import { activeThreadId } from "../../../../../src/features/chat/application/state/model";
 import {
   createGoalCommands as createGoalCommandsImpl,
@@ -23,7 +22,7 @@ function createGoalCommands(
     Partial<Pick<GoalCommandsHost, "ensureConnected" | "ensureRestoredThreadLoaded" | "goalQueries" | "startThread" | "addSystemMessage">>,
 ) {
   const context = {
-    startThread: vi.fn().mockResolvedValue({ kind: "created-activated", target: { threadId: "thread", revision: 0 } }),
+    startThread: vi.fn().mockResolvedValue({ threadId: "thread", revision: 0 }),
     addSystemMessage: vi.fn(),
     ...host,
     ensureConnected: host.ensureConnected ?? (async () => true),
@@ -86,7 +85,7 @@ describe("createGoalCommands", () => {
     const commands = createGoalCommands({
       sessionActor,
       effects,
-      startThread: vi.fn().mockResolvedValue({ kind: "created-activated", target: { threadId: "side", revision: 0 } }),
+      startThread: vi.fn().mockResolvedValue({ threadId: "side", revision: 0 }),
       addSystemMessage,
     });
 
@@ -103,9 +102,10 @@ describe("createGoalCommands", () => {
     async (phase) => {
       const sessionActor = createChatSessionActor();
       if (phase === "already-created") {
-        sessionActor.send(
-          resumedThreadAction({ response: threadActivationFixture(panelThreadFixture({ id: "temporary", ephemeral: true })) }),
-        );
+        sessionActor.send({
+          type: "active-thread.resumed",
+          ...threadActivationFixture(panelThreadFixture({ id: "temporary", ephemeral: true })),
+        });
       } else if (phase === "before-save") sessionActor.send({ type: "panel.ephemeral-choice-set", ephemeral: true });
       const connection = deferred<boolean>();
       const ensureConnected = vi.fn(() => connection.promise);
@@ -225,7 +225,7 @@ describe("createGoalCommands", () => {
     const effects = effectsFixture({
       setThreadGoal: vi.fn().mockResolvedValueOnce({ kind: "not-started" }).mockResolvedValue(completed(undefined)),
     });
-    const commands = createGoalCommands({ sessionActor, effects, startThread: starter.startThread, addSystemMessage: vi.fn() });
+    const commands = createGoalCommands({ sessionActor, effects, startThread: starter, addSystemMessage: vi.fn() });
     commands.startEditing("Draft A");
     const pending = commands.saveObjective("Draft A");
     await vi.waitFor(() => expect(startEffect).toHaveBeenCalledOnce());
@@ -247,7 +247,7 @@ describe("createGoalCommands", () => {
     const commands = createGoalCommands({
       sessionActor,
       effects,
-      startThread: vi.fn().mockResolvedValue({ kind: "created-not-activated" }),
+      startThread: vi.fn().mockResolvedValue(null),
       addSystemMessage,
     });
 
@@ -262,7 +262,7 @@ describe("createGoalCommands", () => {
     const connection = deferred<boolean>();
     const effects = effectsFixture();
     const ensureConnected = vi.fn(() => connection.promise);
-    const startThread = vi.fn().mockResolvedValue({ kind: "created-activated", target: { threadId: "thread-new", revision: 0 } });
+    const startThread = vi.fn().mockResolvedValue({ threadId: "thread-new", revision: 0 });
     const commands = createGoalCommands({
       sessionActor,
       effects,
@@ -286,7 +286,7 @@ describe("createGoalCommands", () => {
     const effects = effectsFixture({
       setThreadGoal: vi.fn().mockResolvedValue(completed(undefined)),
     });
-    const startThread = vi.fn().mockResolvedValue({ kind: "created-activated", target: { threadId: "new-thread", revision: 0 } });
+    const startThread = vi.fn().mockResolvedValue({ threadId: "new-thread", revision: 0 });
     const ensureRestoredThreadLoaded = vi.fn(async () => {
       sessionActor.send(resumedThreadFixture(panelThreadFixture({ id: "restored", preview: "Restored" })));
       return true;
@@ -311,7 +311,7 @@ describe("createGoalCommands", () => {
     const sessionActor = createChatSessionActor();
     const effects = effectsFixture();
     const ensureConnected = vi.fn().mockResolvedValue(true);
-    const startThread = vi.fn().mockResolvedValue({ kind: "created-activated", target: { threadId: "thread", revision: 0 } });
+    const startThread = vi.fn().mockResolvedValue({ threadId: "thread", revision: 0 });
     const addSystemMessage = vi.fn();
     const commands = createGoalCommands({
       sessionActor,

@@ -1,5 +1,8 @@
 import type { Thread } from "../../../../src/domain/threads/model";
+import type { ChatSessionActor } from "../../../../src/features/chat/application/state/actor";
 import type { ActiveThreadResumedAction } from "../../../../src/features/chat/application/state/events";
+import { sideChatDraft } from "../../../../src/features/chat/application/threads/fork-draft";
+import type { ThreadStreamItem } from "../../../../src/features/chat/domain/thread-stream/items";
 import { panelThreadFixture } from "../../../support/panel-thread";
 import { threadActivationFixture } from "../../../support/thread-activation";
 export function resumedThreadFixture(
@@ -11,4 +14,10 @@ export function resumedThreadFixture(
     type: "active-thread.resumed",
     ...fields,
   };
+}
+
+export function openSideChatFixture(session: ChatSessionActor, threadId: string, items: readonly ThreadStreamItem[] = []): void {
+  const preparation = sideChatDraft("source", "Source");
+  session.send({ type: "panel.fork-draft-applied", preparation: { ...preparation, display: { ...preparation.display, items } } });
+  session.send({ type: "active-thread.created", ...threadActivationFixture(panelThreadFixture({ id: threadId, ephemeral: true })) });
 }

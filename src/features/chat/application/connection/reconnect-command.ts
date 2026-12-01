@@ -1,6 +1,5 @@
 import { errorMessage } from "../../../../domain/text/error-message";
 import type { ChatSessionActor } from "../state/actor";
-import type { ThreadResumeActivation } from "../state/model";
 import {
   activeThreadId,
   activeThreadState,
@@ -18,7 +17,7 @@ export interface ChatReconnectCommandHost {
   setStatus: (statusText: string, phase?: ChatConnectionPhase) => void;
   ensureConnected: () => Promise<void>;
   isConnected: () => boolean;
-  resumeThread: (threadId: string) => Promise<ThreadResumeActivation | null>;
+  activateThread: (threadId: string) => Promise<boolean>;
   addSystemMessage: (text: string) => void;
 }
 
@@ -43,7 +42,7 @@ export function createReconnectPanelCommand(host: ChatReconnectCommandHost): (op
 async function reconnectPanel(host: ChatReconnectCommandHost, options: ReconnectPanelOptions = {}): Promise<boolean> {
   const currentState = host.sessionActor.getSnapshot();
   const panelTarget = capturePanelTargetLease(currentState);
-  const ephemeral = activeThreadState(currentState)?.lifetime?.kind === "ephemeral";
+  const ephemeral = activeThreadState(currentState)?.lifetime.kind === "ephemeral";
   const threadId = ephemeral ? null : panelThreadId(currentState);
   if (ephemeral) options.beforeTargetReset?.();
   host.sessionActor.send({ type: "ui.panel-set", panel: null });
@@ -55,8 +54,7 @@ async function reconnectPanel(host: ChatReconnectCommandHost, options: Reconnect
   if (!host.isConnected() || !panelTargetLeaseIsCurrent(host.sessionActor.getSnapshot(), panelTarget)) return false;
   if (!threadId) return true;
   try {
-    const activation = await host.resumeThread(threadId);
-    if (!activation || !(await activation.hydrate())) return false;
+    if (!(await host.activateThread(threadId))) return false;
     if (!panelTargetLeaseIsCurrent(host.sessionActor.getSnapshot(), panelTarget)) return false;
     return activeThreadId(host.sessionActor.getSnapshot()) === threadId;
   } catch (error) {

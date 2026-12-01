@@ -141,7 +141,7 @@ export function createChatPanelSessionRuntime(host: ChatPanelSessionRuntimeHost)
     appServerContext: resourceContext,
     sharedResources,
   });
-  const threadStart = createThreadStartCommand({
+  const startThread = createThreadStartCommand({
     withThreadActivation: (operation) => connection.withThreadActivation(null, operation),
     sessionActor,
     effects: appServer.threadStart,
@@ -160,7 +160,7 @@ export function createChatPanelSessionRuntime(host: ChatPanelSessionRuntimeHost)
     appServer,
     ensureConnected,
     status,
-    threadStart,
+    startThread,
     foundation: threadFoundation,
     notifyActiveThreadIdentityChanged,
     withThreadActivation: connection.withThreadActivation,
@@ -217,7 +217,7 @@ export function createChatPanelSessionRuntime(host: ChatPanelSessionRuntimeHost)
     },
     ensureConnected,
     isConnected: () => connection.isConnected(),
-    resumeThread: (threadId: string) => threadFeatures.activation.resumeThread(threadId),
+    activateThread: (threadId: string) => threadFeatures.activation.activate(threadId),
     addSystemMessage: (text: string) => {
       status.addSystemMessage(text);
     },
@@ -240,7 +240,7 @@ export function createChatPanelSessionRuntime(host: ChatPanelSessionRuntimeHost)
     composerController,
     resolveFileReference: (target) => noteCandidateProvider.resolveFileReference(target),
     runtimeSettings,
-    threadStart,
+    startThread,
     goals: threadFeatures.goals,
     reconnect,
     runtimeProjection,

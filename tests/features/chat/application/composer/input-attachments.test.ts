@@ -5,7 +5,7 @@ import type {
 } from "../../../../../src/features/chat/application/composer/attachments";
 import { createChatSessionActor } from "../../../../../src/features/chat/application/state/actor";
 import { deferred } from "../../../../support/async";
-import { resumedThreadFixture } from "../../support/activation-event";
+import { openSideChatFixture } from "../../support/activation-event";
 import {
   attachmentFixture,
   attachmentSaveResult,
@@ -18,11 +18,7 @@ import { sessionFixture } from "../../support/state";
 describe("ComposerInput attachment lifetime", () => {
   it("settles pending placeholders when an ephemeral conversation expires while preserving the draft", async () => {
     const sessionActor = createChatSessionActor();
-    sessionActor.send(
-      resumedThreadFixture("ephemeral", {
-        lifetime: { kind: "ephemeral", mode: "side-chat", sourceThreadId: "source", sourceThreadTitle: "Source" },
-      }),
-    );
+    openSideChatFixture(sessionActor, "ephemeral");
     const onAttachmentError = vi.fn();
     const { input, select, view, saved } = pendingAttachmentFixture({ sessionActor, onAttachmentError });
     input.setDraft("keep selected text");

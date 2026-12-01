@@ -8,6 +8,7 @@ interface ThreadTurnSnapshot {
 }
 
 export interface ThreadHistoryPage {
+  readonly activeTurnId?: string;
   readonly turns: readonly ThreadTurnSnapshot[];
   readonly nextCursor: string | null;
 }

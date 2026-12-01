@@ -1,10 +1,9 @@
 import { describe, expect, it, vi } from "vitest";
 import { type ChatSessionActor, createChatSessionActor } from "../../../../../src/features/chat/application/state/actor";
-import type { ActiveThreadLifetime } from "../../../../../src/features/chat/application/state/model";
 import { implementPlan, type PlanImplementationHost } from "../../../../../src/features/chat/application/submission/plan-implementation";
 import type { ThreadStreamItem } from "../../../../../src/features/chat/domain/thread-stream/items";
 import { deferred, waitForAsyncWork } from "../../../../support/async";
-import { resumedThreadFixture } from "../../support/activation-event";
+import { openSideChatFixture, resumedThreadFixture } from "../../support/activation-event";
 import { createInput } from "../../support/composer-input-fixture";
 import { planDialogueFixture } from "../../support/dialogue";
 
@@ -12,12 +11,9 @@ const planItem = (id: string): ThreadStreamItem => planDialogueFixture(id, "Plan
 
 const streamingPlanItem = (id: string): ThreadStreamItem => planDialogueFixture(id, "Plan", { dialogueState: "streaming" });
 
-function resumeThread(
-  sessionActor: ChatSessionActor,
-  items: readonly ThreadStreamItem[],
-  lifetime: ActiveThreadLifetime = { kind: "persistent" },
-): void {
-  sessionActor.send(resumedThreadFixture("thread", { items, lifetime }));
+function resumeThread(sessionActor: ChatSessionActor, items: readonly ThreadStreamItem[], sideChat = false): void {
+  if (sideChat) openSideChatFixture(sessionActor, "thread", items);
+  else sessionActor.send(resumedThreadFixture("thread", { items }));
   sessionActor.send({
     type: "active-thread.settings-applied",
     ...sessionActor.getSnapshot().context.runtime.active,
@@ -74,11 +70,7 @@ describe("implementPlan", () => {
       const host = createPlanImplementationHost();
       const { ensureConnected, requestDefaultCollaborationModeForNextTurn, sendTurnText, sessionActor } = host;
       const plan = planItem("plan");
-      resumeThread(
-        sessionActor,
-        [planItem("first"), plan, streamingPlanItem("streaming")],
-        kind === "persistent" ? { kind } : { kind, mode: "side-chat" as const, sourceThreadId: "source", sourceThreadTitle: "Source" },
-      );
+      resumeThread(sessionActor, [planItem("first"), plan, streamingPlanItem("streaming")], kind === "ephemeral");
       sessionActor.send({ type: "ui.panel-set", panel: "status-panel" });
       sessionActor.send({ type: "composer.draft-set", draft: "edit first" });
 

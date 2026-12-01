@@ -370,7 +370,7 @@ describe("thread management commands", () => {
       hydrateCreatedFork: vi.fn(),
       onThreadActivated: vi.fn(),
     });
-    await starter.startThread("edited prompt");
+    await starter("edited prompt");
     expect(host.sessionActor.getSnapshot().context.runtime.active.model).toBe("server-model");
     expect(forkThread).toHaveBeenCalledWith(
       "source",

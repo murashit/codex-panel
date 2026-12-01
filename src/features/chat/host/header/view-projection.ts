@@ -12,7 +12,7 @@ export function conversationIdentity(state: ChatSessionSnapshot, threads: readon
     };
   }
   if ("thread" in panel && isSideChatLifetime(panel.thread.lifetime)) {
-    return { title: sideChatTitle(panel.thread.lifetime.sourceThreadTitle ?? null), ephemeral: true };
+    return { title: sideChatTitle(panel.thread.lifetime.sourceThreadTitle), ephemeral: true };
   }
   if (!("thread" in panel) && !("threadId" in panel)) throw new Error("Missing thread identity");
   const id = "thread" in panel ? panel.thread.id : panel.threadId;
@@ -20,7 +20,7 @@ export function conversationIdentity(state: ChatSessionSnapshot, threads: readon
   const title = listed ? threadMeaningfulTitle(listed) : "threadId" in panel ? panel.fallbackTitle : threadMeaningfulTitle(panel.thread);
   return {
     title: title || `Untitled thread · ${shortThreadId(id)}`,
-    ephemeral: "thread" in panel ? panel.thread.lifetime?.kind === "ephemeral" : null,
+    ephemeral: "thread" in panel ? panel.thread.lifetime.kind === "ephemeral" : null,
   };
 }
 

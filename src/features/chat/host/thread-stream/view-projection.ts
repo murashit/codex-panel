@@ -125,10 +125,11 @@ export function projectThreadStreamBlocks(
   const forkCandidates = !turnBusy && model.forkAllowed ? forkCandidatesFromItems(canonicalItems) : [];
   const planTarget = model.planImplementationAllowed ? latestImplementablePlanTargetFromItems(canonicalItems) : null;
   const textActionTargetsByItemId = textActionTargetsForThreadStreamItems(rollbackCandidate, forkCandidates, planTarget);
-  const pendingRequests =
-    items.length === 0 && !history?.length
-      ? null
-      : projectPendingRequestBlock({ ...model.requests, registrations, approvalDetails: model.disclosureApprovalDetails });
+  const pendingRequests = projectPendingRequestBlock({
+    ...model.requests,
+    registrations,
+    approvalDetails: model.disclosureApprovalDetails,
+  });
 
   return threadStreamViewBlocks(
     {

@@ -8,7 +8,13 @@ import { parseSlashCommand, parseWebCommandArgs } from "../slash-commands/argume
 import { type SlashCommandName, slashCommandRequiresConnection, slashCommandRequiresRestoredThread } from "../slash-commands/catalog";
 import type { SlashCommandExecutionResult } from "../slash-commands/execution-contracts";
 import type { ChatSessionActor } from "../state/actor";
-import { activeThreadState, capturePanelTargetLease, type PanelTargetLease, panelTargetLeaseIsCurrent } from "../state/model";
+import {
+  activeThreadState,
+  activeTurnTargetIsCurrent,
+  type ChatSessionSnapshot,
+  capturePanelTargetLease,
+  panelTargetLeaseIsCurrent,
+} from "../state/model";
 import { pendingSubmissionMatches } from "../state/pending-submission";
 import type { ChatTurnPort } from "../turns/turn-port";
 import type { ComposerSubmissionAdoption, ComposerSubmissionClaim } from "./input-claim";
@@ -61,6 +67,7 @@ export async function submitComposer(host: ComposerSubmitCommandHost): Promise<v
   }
   // Resume can reveal a different direct-input policy for this thread.
   if (initial.actionDisabled && !initial.blockedMessage) return;
+  if (initial.action === "interrupt") return interruptTurn(host, state);
   const panelTarget = capturePanelTargetLease(state);
   const slashCommand = parseSlashCommand(draft);
   const submissionClaim = draft.length > 0 ? await host.composer.claimSubmission() : null;
@@ -76,12 +83,8 @@ export async function submitComposer(host: ComposerSubmitCommandHost): Promise<v
     const snapshot = host.sessionActor.getSnapshot();
     if (snapshot.context.pendingSubmission) return;
     const decision = composerPrimaryAction(snapshot, draft, submissionClaim !== null);
-    if (decision.actionDisabled) {
+    if (decision.actionDisabled || decision.action === "interrupt") {
       if (decision.blockedMessage) host.status.addSystemMessage(decision.blockedMessage);
-      return;
-    }
-    if (decision.action === "interrupt") {
-      await interruptTurn(host, panelTarget);
       return;
     }
     await sendMessage(host, draft, submissionClaim, slashCommand);
@@ -213,17 +216,18 @@ function rollbackPendingWebSubmission(host: ComposerSubmitCommandHost, id: strin
   host.composer.failActiveSubmissionClaim();
 }
 
-async function interruptTurn(host: ComposerSubmitCommandHost, panelTarget: PanelTargetLease): Promise<void> {
-  const state = host.sessionActor.getSnapshot();
+async function interruptTurn(host: ComposerSubmitCommandHost, state: ChatSessionSnapshot): Promise<void> {
   const threadId = activeThreadState(state)?.id;
   const turnId = state.context.activeTurn.turnId;
   if (!threadId || !turnId) return;
+  const target = { threadId, revision: state.context.panelTargetRevision };
+  const isCurrent = () => activeTurnTargetIsCurrent(host.sessionActor.getSnapshot(), target, turnId);
   try {
     if (!(await host.turnPort.interruptTurn(threadId, turnId))) return;
-    if (!panelTargetLeaseIsCurrent(host.sessionActor.getSnapshot(), panelTarget)) return;
+    if (!isCurrent()) return;
     host.status.setStatus(STATUS_INTERRUPT_REQUESTED);
   } catch (error) {
-    if (!panelTargetLeaseIsCurrent(host.sessionActor.getSnapshot(), panelTarget)) return;
+    if (!isCurrent()) return;
     host.status.addSystemMessage(errorMessage(error));
   }
 }

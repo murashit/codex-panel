@@ -8,12 +8,13 @@ import {
   type ActiveThreadTarget,
   activeThreadState,
   activeThreadTargetIsCurrent,
+  activeTurnTargetIsCurrent,
   type ChatSessionSnapshot,
   pendingForkReplacement,
 } from "../state/model";
 import { pendingSubmissionMatches } from "../state/pending-submission";
 import { archiveForkSource, type ForkReplacementEffects } from "../threads/fork-replacement";
-import type { ThreadStartCommand } from "../threads/thread-start-command";
+import type { StartThread } from "../threads/thread-start-command";
 import type { ChatTurnPort } from "../turns/turn-port";
 import type { ComposerSubmissionClaim } from "./input-claim";
 import { localUserDialogueItemFromInput } from "./local-user-dialogue";
@@ -27,7 +28,7 @@ export interface TurnSubmissionCommandHost {
   turnPort: ChatTurnPort;
   ensureConnected: () => Promise<boolean>;
   ensureRestoredThreadLoaded: () => Promise<boolean>;
-  startThread: ThreadStartCommand["startThread"];
+  startThread: StartThread;
   applyPendingThreadSettings: () => Promise<boolean>;
   setStatus: (status: string) => void;
   addSystemMessage: (text: string) => void;
@@ -75,7 +76,7 @@ async function sendTurnText(host: TurnSubmissionCommandHost, request: TurnSubmis
   const committed = () =>
     current() && (!request.pendingSubmissionId || !!host.sessionActor.getSnapshot().context.pendingSubmission?.matches("committed"));
   let publication: ThreadReplacementPublication | undefined;
-  let target = plan.kind === "start-turn" ? plan.target : undefined;
+  let target = plan.kind === "start-turn" ? plan.target : null;
   let optimisticItemId: string | undefined;
   try {
     if (plan.kind === "blocked") {
@@ -92,13 +93,12 @@ async function sendTurnText(host: TurnSubmissionCommandHost, request: TurnSubmis
     if (plan.kind === "steer") return steerTargetIsCurrent(host, plan) && (await steerCurrentTurn(host, plan, request));
 
     if (plan.kind === "start-thread-then-turn") {
-      const created = await host.startThread(request.preparedInput.text, publication?.attach);
-      if (created.kind !== "created-activated") {
+      target = await host.startThread(request.preparedInput.text, publication?.attach);
+      if (!target) {
         failPendingSubmission(host.sessionActor, request.pendingSubmissionId);
         return false;
       }
       if (!committed()) return false;
-      target = created.target;
     }
     if (!target || !activeThreadTargetIsCurrent(host.sessionActor.getSnapshot(), target)) return false;
     if (!(await host.applyPendingThreadSettings()) || !current()) {
@@ -246,8 +246,7 @@ async function steerCurrentTurn(
 }
 
 function steerTargetIsCurrent(host: TurnSubmissionCommandHost, plan: Extract<TurnSubmissionPlan, { kind: "steer" }>): boolean {
-  const state = host.sessionActor.getSnapshot();
-  return activeThreadTargetIsCurrent(state, plan.target) && state.context.activeTurn.turnId === plan.turnId;
+  return activeTurnTargetIsCurrent(host.sessionActor.getSnapshot(), plan.target, plan.turnId);
 }
 
 function submissionIsCurrent(host: TurnSubmissionCommandHost, request: TurnSubmissionRequest): boolean {

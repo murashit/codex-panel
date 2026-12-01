@@ -4,7 +4,7 @@ import { activeThreadState, type ChatSessionSnapshot } from "../state/model";
 export function panelThreadSubscriptions(state: ChatSessionSnapshot): readonly ThreadSubscriptionInterest[] {
   const thread = activeThreadState(state);
   if (!thread) return [];
-  const canResume = thread.lifetime?.kind !== "ephemeral";
+  const canResume = thread.lifetime.kind !== "ephemeral";
   const threadIds = new Set([thread.id]);
   if (state.context.activeTurn.turnId) {
     for (const child of state.context.activeTurn.subagents.byThreadId.values()) {

@@ -15,7 +15,6 @@ export function resumeSnapshot(threadId: string, overrides: Partial<ThreadResume
   return {
     activation: threadActivationFixture(panelThreadFixture({ id: threadId }), { model: "gpt-test", approvalsReviewer: "user" }),
     rolloutPath: null,
-    activeTurnId: null,
     initialHistoryPage: null,
     ...overrides,
   };
