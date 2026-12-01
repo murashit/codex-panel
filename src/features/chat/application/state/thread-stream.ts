@@ -1,5 +1,5 @@
 import { threadStreamUserRoles } from "../../domain/thread-stream/conversation";
-import { reconcileHistoryItems, type ThreadHistoryPage } from "../../domain/thread-stream/history";
+import { historyHasPriorTurns, reconcileHistoryItems, type ThreadHistoryPage } from "../../domain/thread-stream/history";
 import type { ThreadStreamItem, UserThreadStreamDialogueItem } from "../../domain/thread-stream/items";
 import { matchesOptimisticUserDialogue } from "../../domain/thread-stream/local-dialogue-ids";
 import {
@@ -30,6 +30,7 @@ export interface ChatThreadStreamState {
   readonly stableItems: readonly ThreadStreamItem[];
   readonly turnDiffs: ReadonlyMap<string, string>;
   readonly historyCursor: string | null;
+  readonly hasPriorTurns: boolean;
   readonly historyRequest: symbol | null;
   readonly reportedLogs: ReadonlySet<string>;
 }
@@ -61,6 +62,7 @@ export type ThreadStreamAction =
 export function initialChatThreadStreamState(
   items: readonly ThreadStreamItem[] = [],
   page?: ThreadHistoryPage | null,
+  hadPriorTurns = false,
 ): ChatThreadStreamState {
   return {
     activeSegment: null,
@@ -68,6 +70,7 @@ export function initialChatThreadStreamState(
     stableItems: page ? reconcileHistoryItems(items, page.turns) : items,
     turnDiffs: new Map(),
     historyCursor: page?.nextCursor ?? null,
+    hasPriorTurns: page ? historyHasPriorTurns(page) : hadPriorTurns,
     historyRequest: null,
     reportedLogs: new Set(),
   };
@@ -133,6 +136,7 @@ export function mergeHistoryPage(state: ChatThreadStreamState, action: LoadedHis
   return patchObject(state, {
     ...replaceThreadStreamContent(state, items),
     historyCursor: action.page.nextCursor,
+    hasPriorTurns: state.hasPriorTurns || (!action.older && historyHasPriorTurns(action.page)),
   });
 }
 

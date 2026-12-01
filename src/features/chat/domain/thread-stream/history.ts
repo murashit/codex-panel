@@ -13,6 +13,10 @@ export interface ThreadHistoryPage {
   readonly nextCursor: string | null;
 }
 
+export function historyHasPriorTurns(page: ThreadHistoryPage): boolean {
+  return page.nextCursor !== null || page.turns.some((turn) => turn.id !== page.activeTurnId);
+}
+
 interface HistoryTurnRows {
   turn: ThreadTurnSnapshot;
   display: ThreadStreamItem[];

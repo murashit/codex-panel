@@ -314,7 +314,7 @@ describe("chat panel session runtime", () => {
     },
   );
 
-  it("lets shared first-turn naming finish after the panel clears its active thread", async () => {
+  it("keeps existing titles and lets first-turn naming finish after the panel switches", async () => {
     const generatedTitle = deferred<string | null>();
     const generateTitle = vi.fn(() => generatedTitle.promise);
     const renameThread = vi.fn().mockResolvedValue(undefined);
@@ -325,21 +325,34 @@ describe("chat panel session runtime", () => {
     const client = { request: vi.fn().mockResolvedValue({}) } as unknown as AppServerClient;
     const contextConnection = contextConnectionHarness({ currentClient: () => client });
     const { runtime, sessionActor } = sessionRuntimeFixture({
-      environment: { plugin: { appServerConnection: contextConnection.connection, threadAutoTitleWork: sharedTitleWork } },
-    });
-    await runtime.connection.coordinator.ensureConnected();
-    sessionActor.send({ type: "active-thread.created", ...threadActivationFixture(threadFixture()) });
-    sessionActor.send({ type: "turn.started", threadId: "thread", turnId: "turn" });
-    contextConnection.notify({
-      method: "turn/completed",
-      params: {
-        threadId: "thread",
-        turn: appServerCompletedTurnFixture([
-          appServerUserMessageFixture("user", "Capture this context."),
-          appServerAgentMessageFixture("answer", "Continue after the panel moves on."),
-        ]),
+      environment: {
+        plugin: {
+          appServerConnection: contextConnection.connection,
+          threadCatalog: { activeThreadsSnapshot: () => [threadFixture({ id: "named", name: "Manual title" })] },
+          threadAutoTitleWork: sharedTitleWork,
+        },
       },
     });
+    await runtime.connection.coordinator.ensureConnected();
+    const completeFirstTurn = (threadId: string) => {
+      sessionActor.send({ type: "active-thread.created", ...threadActivationFixture(threadFixture({ id: threadId })) });
+      sessionActor.send({ type: "turn.started", threadId, turnId: "turn" });
+      contextConnection.notify({
+        method: "turn/completed",
+        params: {
+          threadId,
+          turn: appServerCompletedTurnFixture([
+            appServerUserMessageFixture("user", "Capture this context."),
+            appServerAgentMessageFixture("answer", "Continue after the panel moves on."),
+          ]),
+        },
+      });
+    };
+    completeFirstTurn("named");
+    expect(generateTitle).not.toHaveBeenCalled();
+    runtime.thread.identity.clearActiveThreadIdentity();
+    completeFirstTurn("thread");
+
     await waitForAsyncWork(() => expect(generateTitle).toHaveBeenCalledOnce());
 
     runtime.thread.identity.clearActiveThreadIdentity();

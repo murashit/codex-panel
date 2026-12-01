@@ -4,10 +4,8 @@ import type { ThreadMutationCommands } from "../../../threads/workflows/thread-m
 import { recoverRolloutTokenUsage } from "../../app-server/mappers/rollout-token-usage";
 import type { ChatAppServerGateway } from "../../app-server/session-gateway";
 import type { ChatSessionActor } from "../../application/state/actor";
-import { threadStreamItems } from "../../application/state/thread-stream";
 import { ThreadActivation } from "../../application/threads/activation";
 import { type ActiveThreadIdentitySync, createActiveThreadIdentitySync } from "../../application/threads/active-thread-identity-sync";
-import { type AutoTitleCoordinator, createAutoTitleCoordinator } from "../../application/threads/auto-title-coordinator";
 import type { ForkDisplaySnapshot } from "../../application/threads/fork-display-snapshot";
 import { type ForkDraftPreparation, sideChatDraft } from "../../application/threads/fork-draft";
 import { createGoalCommands, type GoalCommands } from "../../application/threads/goal-commands";
@@ -15,7 +13,6 @@ import { HistoryController } from "../../application/threads/history-controller"
 import { createThreadCommands, type ThreadCommands, type ThreadCommandsHost } from "../../application/threads/thread-commands";
 import { createThreadNavigationCommands, type ThreadNavigationCommands } from "../../application/threads/thread-navigation-commands";
 import type { StartThread } from "../../application/threads/thread-start-command";
-import { completedTurnTitleContext } from "../../application/threads/title-context";
 import type { ChatComposerController } from "../composer/controller";
 import type { ChatPanelEnvironment } from "../contracts";
 import { createToolbarPanelActions, type ToolbarPanelActions } from "../toolbar/actions";
@@ -47,7 +44,6 @@ interface SessionThreadFoundationInput {
 }
 
 interface SessionThreadFoundation {
-  autoTitleCoordinator: AutoTitleCoordinator;
   history: HistoryController;
   threadMutations: ThreadMutationCommands;
 }
@@ -89,16 +85,6 @@ export function createSessionThreadFoundation(host: SessionThreadHost, input: Se
   const { appServer, status } = input;
   const { environment, sessionActor } = host;
   const threadMutations = environment.plugin.threadMutations;
-  const autoTitleCoordinator = createAutoTitleCoordinator({
-    threadById: (threadId) => environment.plugin.threadCatalog.activeThreadsSnapshot()?.find((item) => item.id === threadId),
-    completedTurnTitleContext: (turnId, summary) => {
-      const state = sessionActor.getSnapshot();
-      return completedTurnTitleContext(turnId, threadStreamItems(state.context.threadStream), summary);
-    },
-    submitTitleWork: (threadId, context) => {
-      environment.plugin.threadAutoTitleWork.submit(threadId, context);
-    },
-  });
   const history = new HistoryController({
     sessionActor,
     source: appServer.threadHistory,
@@ -106,12 +92,8 @@ export function createSessionThreadFoundation(host: SessionThreadHost, input: Se
     showLatestPageAtBottom: () => {
       host.threadStreamScrollBinding.showLatest();
     },
-    setThreadTurnPresence: (hadTurns) => {
-      autoTitleCoordinator.resetThreadTurnPresence(hadTurns);
-    },
   });
   return {
-    autoTitleCoordinator,
     history,
     threadMutations,
   };
@@ -136,7 +118,6 @@ export function createSessionThreadFeatures(host: SessionThreadHost, input: Sess
     appServer,
     ensureConnected,
     status,
-    autoTitleCoordinator: foundation.autoTitleCoordinator,
     history: foundation.history,
     invalidateThreadWork: invalidateActiveThreadWork,
     notifyActiveThreadIdentityChanged,
@@ -238,18 +219,13 @@ function createSessionThreadLifecycle(
     appServer: ChatAppServerGateway;
     ensureConnected: () => Promise<void>;
     status: SessionThreadStatus;
-    autoTitleCoordinator: AutoTitleCoordinator;
     history: HistoryController;
     invalidateThreadWork: () => void;
     notifyActiveThreadIdentityChanged: () => void;
     withThreadActivation: <T>(threadId: string, operation: () => Promise<T>) => Promise<T>;
   },
 ): SessionThreadLifecycle {
-  const { appServer, ensureConnected, status, autoTitleCoordinator, history, invalidateThreadWork, notifyActiveThreadIdentityChanged } =
-    input;
-  const resetThreadTurnPresence = (hadTurns: boolean) => {
-    autoTitleCoordinator.resetThreadTurnPresence(hadTurns);
-  };
+  const { appServer, ensureConnected, status, history, invalidateThreadWork, notifyActiveThreadIdentityChanged } = input;
   const activation = new ThreadActivation({
     withThreadActivation: input.withThreadActivation,
     sessionActor: host.sessionActor,
@@ -260,7 +236,6 @@ function createSessionThreadLifecycle(
     },
     history,
     closing: host.getClosing,
-    resetThreadTurnPresence,
     notifyActiveThreadIdentityChanged,
     recordResumedThread: (thread) => {
       host.environment.plugin.threadFacts.apply({ type: "thread-upserted", thread });
@@ -272,7 +247,6 @@ function createSessionThreadLifecycle(
   const identity = createActiveThreadIdentitySync({
     sessionActor: host.sessionActor,
     invalidateThreadWork,
-    resetThreadTurnPresence,
     notifyActiveThreadIdentityChanged,
   });
 

@@ -1437,39 +1437,30 @@ describe("ChatInboundHandler", () => {
       );
     });
 
-    it("asks the view to auto-name completed turns", () => {
-      const state = activeRunningState();
-      const maybeNameThread = vi.fn();
-      const handler = handlerForState(state, { maybeNameThread });
-      handler.handleNotification(
-        turnNotification("turn/started", "thread-active", {
-          id: "turn-active",
-          status: "inProgress",
-          itemsView: "full",
-          items: [],
-        }),
-      );
-      expect(maybeNameThread).not.toHaveBeenCalled();
-      const turn = appServerTurnFixture({
-        id: "turn-active",
-        status: "completed",
-        itemsView: "full",
-        items: [appServerUserMessageFixture("u1", "hello"), appServerAgentMessageFixture("a1", "done")],
-      }) satisfies TurnRecord;
+    it.each(["completed", "failed", "interrupted"] as const)(
+      "auto-names only after a successful first turn (first outcome: %s)",
+      (firstOutcome) => {
+        const maybeNameThread = vi.fn();
+        const handler = handlerForState(activeRunningState(), { maybeNameThread });
+        for (const [id, status] of [
+          ["turn-active", firstOutcome],
+          ["second", "completed"],
+        ] as const) {
+          const turn = appServerTurnFixture({
+            id,
+            status,
+            itemsView: "full",
+            items: [appServerUserMessageFixture("u1", "hello"), appServerAgentMessageFixture("a1", "answer")],
+          });
+          handler.handleNotification(turnNotification("turn/started", "thread-active", { ...turn, status: "inProgress", items: [] }));
+          handler.handleNotification(turnNotification("turn/completed", "thread-active", turn));
+        }
 
-      handler.handleNotification({
-        method: "turn/completed",
-        params: {
-          threadId: "thread-active",
-          turn: turn as unknown as Extract<ServerNotification, { method: "turn/completed" }>["params"]["turn"],
-        },
-      } satisfies Extract<ServerNotification, { method: "turn/completed" }>);
-
-      expect(maybeNameThread).toHaveBeenCalledExactlyOnceWith("thread-active", "turn-active", {
-        userText: "hello",
-        assistantText: "done",
-      });
-    });
+        expect(maybeNameThread.mock.calls).toEqual(
+          firstOutcome === "completed" ? [["thread-active", "turn-active", { userText: "hello", assistantText: "answer" }]] : [],
+        );
+      },
+    );
 
     it.each(["fast", null])("syncs active runtime state including service tier %s from settings notifications", (serviceTier) => {
       let state = sessionFixture({ activeThread: { id: "thread-active" } });

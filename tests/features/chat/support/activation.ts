@@ -33,20 +33,17 @@ export function createThreadActivationFixture(overrides: Partial<Omit<ThreadActi
     });
   });
   const showLatestPageAtBottom = vi.fn();
-  const setThreadTurnPresence = vi.fn();
   const history = new HistoryController({
     sessionActor,
     source: { readHistoryPage },
     addSystemMessage: overrides.addSystemMessage ?? addSystemMessage,
     showLatestPageAtBottom,
-    setThreadTurnPresence,
   });
   const host: ThreadActivationHost = {
     sessionActor,
     history,
     closing: () => false,
     withThreadActivation: async (_threadId, operation) => operation(),
-    resetThreadTurnPresence: vi.fn(),
     notifyActiveThreadIdentityChanged: vi.fn(),
     recordResumedThread: vi.fn(),
     addSystemMessage,
@@ -61,6 +58,5 @@ export function createThreadActivationFixture(overrides: Partial<Omit<ThreadActi
     resumeThread,
     readHistoryPage,
     showLatestPageAtBottom,
-    setThreadTurnPresence,
   };
 }

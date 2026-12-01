@@ -41,7 +41,7 @@ export interface ThreadStartCommandHost {
   runtimeSnapshotForState: (state: ChatSessionSnapshot) => RuntimeSettingsSnapshot;
   recordStartedThread: (thread: Thread) => void;
   hydrateCreatedFork: (threadId: string) => Promise<void>;
-  onThreadActivated: (hadTurns: boolean) => void;
+  onThreadActivated: () => void;
 }
 
 export type StartThread = (preview?: string, recordStartedThread?: (thread: Thread) => void) => Promise<ActiveThreadTarget | null>;
@@ -113,6 +113,6 @@ async function createAndActivateThread(
     await host.hydrateCreatedFork(target.threadId);
     if (!isCurrent()) return null;
   }
-  host.onThreadActivated(draft?.kind === "persistent");
+  host.onThreadActivated();
   return target;
 }

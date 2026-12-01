@@ -12,7 +12,6 @@ export interface HistoryControllerHost {
   source: ThreadHistorySource;
   addSystemMessage: (text: string) => void;
   showLatestPageAtBottom: () => void;
-  setThreadTurnPresence: (hadTurns: boolean) => void;
 }
 
 export class HistoryController {
@@ -57,10 +56,7 @@ export class HistoryController {
           ...owner,
           result: page && { page, stableItemsAtStart, displayItems, older: cursor !== null },
           onAccepted: () => {
-            if (page && cursor === null) {
-              if (page.turns.length) this.host.setThreadTurnPresence(true);
-              this.showLatestPageAtBottom();
-            }
+            if (page && cursor === null) this.showLatestPageAtBottom();
           },
         });
       } catch (error) {

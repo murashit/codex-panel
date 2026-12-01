@@ -182,7 +182,7 @@ function structuredTurnMachine(options: RunEphemeralStructuredTurnOptions, clien
               const { turn } = event.output;
               return {
                 turnId: turn.id,
-                result: turn.status === "completed" ? completedAnswer(turn, context.lastAnswer) : context.result,
+                result: structuredTurnResult(turn, context),
               };
             }),
           },
@@ -201,7 +201,7 @@ function structuredTurnMachine(options: RunEphemeralStructuredTurnOptions, clien
           answer: { guard: matchesTurn, actions: assign({ lastAnswer: ({ event }) => event.text }) },
           completion: {
             guard: matchesTurn,
-            actions: assign({ result: ({ context, event }) => completedAnswer(event.turn, context.lastAnswer) }),
+            actions: assign({ result: ({ context, event }) => structuredTurnResult(event.turn, context) }),
           },
         },
       },
@@ -230,8 +230,16 @@ export function structuredStringOutput(field: string, length: { minLength?: numb
   };
 }
 
-function completedAnswer(turn: TurnRecord, lastAnswer: string | null): string | null {
-  return turn.items.length ? lastAgentMessageText(turn.items) : lastAnswer;
+function structuredTurnResult(turn: TurnRecord, context: TurnContext): TurnContext["result"] {
+  switch (turn.status) {
+    case "inProgress":
+      return context.result;
+    case "completed":
+      return turn.items.length ? lastAgentMessageText(turn.items) : context.lastAnswer;
+    case "failed":
+    case "interrupted":
+      return new Error(turn.error?.message.trim() || `Codex turn ${turn.status}.`);
+  }
 }
 
 function ephemeralStructuredTurnAbortError(message: string | undefined): Error {

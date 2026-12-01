@@ -4,7 +4,6 @@ import { panelThreadId } from "../state/model";
 export interface ActiveThreadIdentitySyncHost {
   sessionActor: ChatSessionActor;
   invalidateThreadWork: () => void;
-  resetThreadTurnPresence: (hadTurns: boolean) => void;
   notifyActiveThreadIdentityChanged: () => void;
 }
 
@@ -18,7 +17,6 @@ export function createActiveThreadIdentitySync(host: ActiveThreadIdentitySyncHos
   function clearActiveThreadIdentity(): void {
     host.invalidateThreadWork();
     host.sessionActor.send({ type: "active-thread.cleared" });
-    host.resetThreadTurnPresence(false);
     host.notifyActiveThreadIdentityChanged();
   }
   return {
