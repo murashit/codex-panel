@@ -20,8 +20,12 @@ export async function connect(target) {
   const pending = new Map();
   socket.onmessage = ({ data }) => {
     const reply = JSON.parse(data);
-    pending.get(reply.id)?.(reply);
-    pending.delete(reply.id);
+    const id = reply?.id;
+    if (!Number.isSafeInteger(id) || id <= 0) return;
+    const resolve = pending.get(id);
+    if (!resolve) return;
+    pending.delete(id);
+    resolve(reply);
   };
   async function call(method, params) {
     const id = ++seq;
