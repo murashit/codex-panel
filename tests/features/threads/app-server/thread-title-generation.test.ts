@@ -20,7 +20,12 @@ describe("thread title", () => {
         cwd: "/vault",
         serviceName: "codex-panel-naming",
         prompt: expect.stringContaining(titleContext().userRequest),
-        outputSchema: expect.objectContaining({ required: ["title"], additionalProperties: false }),
+        outputSchema: {
+          type: "object",
+          properties: { title: { type: "string", minLength: 1, maxLength: 40 } },
+          required: ["title"],
+          additionalProperties: false,
+        },
         timeoutMs: 60_000,
         runtimeSettings: { model: null, effort: null },
         signal,
@@ -32,6 +37,7 @@ describe("thread title", () => {
   it.each([
     ["normalizes whitespace", JSON.stringify({ title: "  Codex\n Panel\tnaming  " }), "Codex Panel naming"],
     ["bounds long titles", JSON.stringify({ title: "x".repeat(80) }), "x".repeat(40)],
+    ["keeps a full Unicode character at the title limit", JSON.stringify({ title: `${"x".repeat(39)}🌱!` }), `${"x".repeat(39)}🌱`],
     ["rejects empty titles", JSON.stringify({ title: "   " }), null],
     ["rejects non-string titles", JSON.stringify({ title: 42 }), null],
     ["rejects missing titles", "{}", null],
