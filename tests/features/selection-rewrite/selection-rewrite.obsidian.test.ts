@@ -99,34 +99,55 @@ describe("selection rewrite prompt", () => {
 
 describe("selection rewrite diff", () => {
   it("preserves both sides of a line diff across varied selections", () => {
-    const line = fc.constantFrom("", "alpha", "β", "日本語", "a b", "↵", "+", "-");
-    const nonEmptyLine = fc.constantFrom("alpha", "β", "日本語", "a b", "↵", "+", "-");
-    const text = fc.oneof(
-      fc.constant(""),
-      fc.tuple(fc.array(line, { maxLength: 11 }), nonEmptyLine).map(([head, last]) => [...head, last].join("\n")),
-    );
+    const line = fc.constantFrom("", "alpha", "β", "日本語", "a b", "↵", "+++", "---");
+    const text = fc
+      .tuple(fc.array(line, { maxLength: 12 }), fc.constantFrom("\n", "\r\n"), fc.boolean())
+      .map(([lines, separator, trailing]) => lines.join(separator) + (trailing ? separator : ""));
+    const longEdit = (prefix: string) => ["same start", ...Array.from({ length: 320 }, (_, n) => `${prefix} ${n}`), "same end"].join("\n");
 
     fc.assert(
       fc.property(text, text, (original, replacement) => {
         const lines = buildSelectionDiffLines(original, replacement);
-        expect(
+        const hadBreak = original.endsWith("\n");
+        const hasBreak = replacement.endsWith("\n");
+        const marker = hadBreak === hasBreak ? null : lines.pop();
+        expect(marker).toEqual(hadBreak === hasBreak ? null : hadBreak ? { text: "-↵", kind: "removed" } : { text: "+↵", kind: "added" });
+        const reconstruct = (side: "original" | "replacement") =>
           lines
-            .filter((line) => line.kind !== "added")
+            .filter((line) => line.kind !== (side === "original" ? "added" : "removed"))
             .map((line) => line.text.slice(1))
-            .join("\n"),
-        ).toBe(original);
-        expect(
-          lines
-            .filter((line) => line.kind !== "removed")
-            .map((line) => line.text.slice(1))
-            .join("\n"),
-        ).toBe(replacement);
+            .join("\n");
+        expect(reconstruct("original")).toBe(original.replaceAll("\r\n", "\n").replace(/\n$/u, ""));
+        expect(reconstruct("replacement")).toBe(replacement.replaceAll("\r\n", "\n").replace(/\n$/u, ""));
       }),
+      {
+        examples: [
+          [`${longEdit("old")}\n\n`, `${longEdit("new")}\n`],
+          ["same", "same\n"],
+          ["same\n", "same"],
+          ["\n", "\n\n"],
+        ],
+      },
     );
   });
 
+  it("shows a removed empty line separately from the unchanged line above it", () => {
+    expect(buildSelectionDiffLines("a\n\n", "a\n")).toEqual([
+      { text: " a", kind: "context" },
+      { text: "-", kind: "removed" },
+    ]);
+  });
+
+  it.each([
+    { original: "", replacement: "\n", row: { text: "+↵", kind: "added" } },
+    { original: "\r\n", replacement: "", row: { text: "-↵", kind: "removed" } },
+    { original: "", replacement: "text", row: { text: "+text", kind: "added" } },
+  ])("shows only the changed row when replacing $original with $replacement", ({ original, replacement, row }) => {
+    expect(buildSelectionDiffLines(original, replacement)).toEqual([row]);
+  });
+
   it("builds selection-scoped display lines", () => {
-    expect(buildSelectionDiffLines("alpha\nbeta", "alpha\ngamma")).toEqual([
+    expect(buildSelectionDiffLines("alpha\r\nbeta", "alpha\ngamma")).toEqual([
       { text: " alpha", kind: "context" },
       { text: "-beta", kind: "removed" },
       { text: "+gamma", kind: "added" },
@@ -154,61 +175,16 @@ describe("selection rewrite diff", () => {
   it("keeps accurate context for large selections with a small edit distance", () => {
     const commonBefore = Array.from({ length: 160 }, (_unused, index) => `common before ${String(index)}`);
     const commonAfter = Array.from({ length: 160 }, (_unused, index) => `common after ${String(index)}`);
-    const originalText = ["same start", ...commonBefore, "old line", "shared middle", ...commonAfter, "same end"].join("\n");
-    const replacementText = ["same start", ...commonBefore, "new line", "shared middle", ...commonAfter, "same end"].join("\n");
+    const originalText = ["same start", ...commonBefore, "old line", "shared middle", "old ending", ...commonAfter, "same end"].join("\n");
+    const replacementText = ["same start", ...commonBefore, "new line", "shared middle", "new ending", ...commonAfter, "same end"].join(
+      "\n",
+    );
 
     const diff = buildSelectionDiffLines(originalText, replacementText)
       .map((line) => line.text)
       .join("\n");
 
-    expect(diff).toContain("\n-old line\n+new line\n shared middle\n");
-  });
-
-  it("preserves both complete texts in high-edit-distance selection previews", () => {
-    const originalText = [
-      "same start",
-      ...Array.from({ length: 160 }, (_unused, index) => `old before ${String(index)}`),
-      "shared middle",
-      ...Array.from({ length: 160 }, (_unused, index) => `old after ${String(index)}`),
-      "same end",
-    ].join("\n");
-    const replacementText = [
-      "same start",
-      ...Array.from({ length: 160 }, (_unused, index) => `new before ${String(index)}`),
-      "shared middle",
-      ...Array.from({ length: 160 }, (_unused, index) => `new after ${String(index)}`),
-      "same end",
-    ].join("\n");
-
-    const diff = buildSelectionDiffLines(originalText, replacementText);
-
-    expect(
-      diff
-        .filter((line) => line.kind !== "added")
-        .map((line) => line.text.slice(1))
-        .join("\n"),
-    ).toBe(originalText);
-    expect(
-      diff
-        .filter((line) => line.kind !== "removed")
-        .map((line) => line.text.slice(1))
-        .join("\n"),
-    ).toBe(replacementText);
-  });
-
-  it("shows a removed trailing line break", () => {
-    expect(buildSelectionDiffLines("same\n", "same")).toEqual([
-      { text: " same", kind: "context" },
-      { text: "-↵", kind: "removed" },
-    ]);
-  });
-
-  it("shows an added trailing line break", () => {
-    expect(buildSelectionDiffLines("same", "same\n")).toEqual([
-      { text: " same", kind: "context" },
-      { text: "+↵", kind: "added" },
-    ]);
-    expect(buildSelectionDiffLines("", "\n")).toEqual([{ text: "+↵", kind: "added" }]);
+    expect(diff).toContain("\n-old line\n+new line\n shared middle\n-old ending\n+new ending\n");
   });
 });
 

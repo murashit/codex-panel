@@ -1,8 +1,8 @@
-import { diffLines } from "diff";
+import { diffArrays } from "diff";
 import type { DiffDisplayLine } from "../../shared/ui/diff-view";
 
 export function buildSelectionDiffLines(originalText: string, replacementText: string): DiffDisplayLine[] {
-  const lines = lineChanges(withoutTrailingLineBreak(originalText), withoutTrailingLineBreak(replacementText));
+  const lines = lineChanges(selectionLines(originalText), selectionLines(replacementText));
   const originalHasTrailingLineBreak = originalText.endsWith("\n");
   const replacementHasTrailingLineBreak = replacementText.endsWith("\n");
   if (originalHasTrailingLineBreak !== replacementHasTrailingLineBreak) {
@@ -13,30 +13,25 @@ export function buildSelectionDiffLines(originalText: string, replacementText: s
 
 const MAX_SELECTION_REWRITE_EDIT_LENGTH = 400;
 
-function textLines(text: string): string[] {
-  if (text.length === 0) return [];
-  const lines = text.split("\n");
-  if (lines.at(-1) === "") lines.pop();
+function selectionLines(text: string): string[] {
+  if (!text) return [];
+  const lines = text.split(/\r?\n/u);
+  // The preview displays a changed final line break with its own marker.
+  if (text.endsWith("\n")) lines.pop();
   return lines;
 }
 
-function withoutTrailingLineBreak(text: string): string {
-  if (!text.endsWith("\n")) return text;
-  return text.endsWith("\r\n") ? text.slice(0, -2) : text.slice(0, -1);
-}
+function lineChanges(originalLines: string[], replacementLines: string[]): DiffDisplayLine[] {
+  // Empty text and a single line break have no visible content besides the marker.
+  if (originalLines.length <= 1 && !originalLines[0] && replacementLines.length <= 1 && !replacementLines[0]) return [];
+  const changes = diffArrays(originalLines, replacementLines, { maxEditLength: MAX_SELECTION_REWRITE_EDIT_LENGTH });
+  if (!changes) return linearLineChanges(originalLines, replacementLines);
 
-function lineChanges(originalText: string, replacementText: string): DiffDisplayLine[] {
-  const changes = diffLines(originalText, replacementText, {
-    maxEditLength: MAX_SELECTION_REWRITE_EDIT_LENGTH,
-    oneChangePerToken: true,
-  });
-  if (!changes) return linearLineChanges(textLines(originalText), textLines(replacementText));
-
-  return changes.map((change) => {
-    const prefix = change.added ? "+" : change.removed ? "-" : " ";
-    const text = change.value.endsWith("\n") ? change.value.slice(0, -1) : change.value;
-    return { text: `${prefix}${text}`, kind: change.added ? "added" : change.removed ? "removed" : "context" };
-  });
+  const lines: DiffDisplayLine[] = [];
+  for (const change of changes) {
+    pushLines(lines, change.added ? "added" : change.removed ? "removed" : "context", change.value, 0, change.value.length);
+  }
+  return lines;
 }
 
 function linearLineChanges(originalLines: string[], replacementLines: string[]): DiffDisplayLine[] {
