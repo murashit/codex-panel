@@ -1,13 +1,13 @@
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it, onTestFinished, vi } from "vitest";
 import type { AppServerClient, ClientResponseByMethod } from "../../../../src/app-server/connection/client";
 import { AppServerRpcError } from "../../../../src/app-server/connection/json-rpc-client";
-import type { ThreadRecord } from "../../../../src/app-server/protocol/thread";
-import type { TurnRecord } from "../../../../src/app-server/protocol/turn";
 import type { CodexInput } from "../../../../src/domain/input/input";
 import { createChatAppServerGateway } from "../../../../src/features/chat/app-server/session-gateway";
 import { prepareComposerInput } from "../../../../src/features/chat/application/composer/prepared-input";
+import { connectedClient } from "../../../app-server/connection/fake-transport";
 import {
   appServerAgentMessageFixture as agentMessage,
+  appServerThreadFixture,
   appServerCompletedTurnFixture as turn,
   appServerUserMessageFixture as userMessage,
 } from "../../../support/app-server-records";
@@ -139,26 +139,6 @@ describe("chat app-server adapters", () => {
     },
   );
 
-  it("starts turns with the session vault path and returns chat-owned turn ids", async () => {
-    const { request, gateway } = gatewayWithResponse({ turn: { id: "turn-1" } });
-    const adapter = gateway.turn;
-
-    await expect(
-      adapter.startTurn({
-        threadId: "thread",
-        input: textInput("hello"),
-        clientUserMessageId: "local-user",
-      }),
-    ).resolves.toEqual({ kind: "completed", value: { turnId: "turn-1" } });
-
-    expect(request).toHaveBeenCalledWith("turn/start", {
-      threadId: "thread",
-      cwd: "/vault",
-      input: [{ type: "text", text: "hello", text_elements: [] }],
-      clientUserMessageId: "local-user",
-    });
-  });
-
   it("starts turns with wikilink and active file context in one app-server payload", async () => {
     const { request, gateway } = gatewayWithResponse({ turn: { id: "turn-1" } });
     const adapter = gateway.turn;
@@ -169,18 +149,22 @@ describe("chat app-server adapters", () => {
       (target) => (target === "Alpha" ? { name: "Alpha", path: "notes/Alpha.md" } : null),
     );
 
-    await adapter.startTurn({
+    const outcome = await adapter.startTurn({
       threadId: "thread",
       input: prepared.input,
       clientUserMessageId: "local-user-1-seed-1-1",
     });
 
+    expect(outcome).toEqual({ kind: "completed", value: { turnId: "turn-1" } });
+    expect(request).toHaveBeenCalledExactlyOnceWith(
+      "turn/start",
+      expect.objectContaining({
+        threadId: "thread",
+        cwd: "/vault",
+        clientUserMessageId: "local-user-1-seed-1-1",
+      }),
+    );
     const [, params] = request.mock.calls[0] ?? [];
-    expect(params).toMatchObject({
-      threadId: "thread",
-      cwd: "/vault",
-      clientUserMessageId: "local-user-1-seed-1-1",
-    });
     expect(params?.input).toEqual([{ type: "text", text, text_elements: [] }]);
     expect(params?.additionalContext).toEqual({
       "codex_panel.local-user-1-seed-1-1.00.codex_panel_obsidian_context.part_01_of_01": {
@@ -364,42 +348,48 @@ describe("chat app-server adapters", () => {
   });
 
   it("resumes threads with the session vault path and projects initial history", async () => {
-    const response = {
-      thread: { ...threadRecord("thread"), path: "/tmp/rollout.jsonl" },
+    vi.stubGlobal("window", { clearTimeout, setTimeout });
+    onTestFinished(() => {
+      vi.unstubAllGlobals();
+    });
+    const { client, transport } = await connectedClient();
+    const adapter = createTestGateway({ currentClient: () => client }).threadResume;
+    const adopt = vi.fn();
+    const resuming = adapter.resumeThread("thread", adopt);
+    const sent = transport.sent.at(-1);
+    if (!sent || !("method" in sent && sent.method === "thread/resume")) throw new Error("Missing resume request");
+    expect(sent.params).toMatchObject({
+      threadId: "thread",
       cwd: "/vault",
-      model: "gpt-test",
-      serviceTier: null,
-      approvalsReviewer: "user",
-      reasoningEffort: null,
+      excludeTurns: true,
+      initialTurnsPage: { limit: 20, sortDirection: "desc", itemsView: "full" },
+    });
+    const response = {
+      ...threadStartResponse("thread", { model: "gpt-5.5", serviceTier: "fast", reasoningEffort: "high", approvalPolicy: "on-request" }),
+      thread: { ...threadRecord("thread"), path: "/tmp/rollout.jsonl", name: "Resumed", canAcceptDirectInput: false, ephemeral: true },
+      collaborationMode: null,
+      turnsBackwardsCursor: null,
+      itemsBackwardsCursor: null,
       initialTurnsPage: {
         data: [turn([userMessage("u1", "prompt")], { status: "inProgress" })],
         nextCursor: "older",
+        backwardsCursor: null,
       },
-    };
-    const request = vi.fn(async (_method, _params, options) => {
-      options.onResponse(response);
-      return response;
-    });
-    const client = { request } as unknown as AppServerClient;
-    const adapter = createTestGateway({
-      currentClient: () => client,
-    }).threadResume;
-
-    const adopt = vi.fn();
-    await adapter.resumeThread("thread", adopt);
-
-    expect(request).toHaveBeenCalledWith(
-      "thread/resume",
-      {
-        threadId: "thread",
-        cwd: "/vault",
-        excludeTurns: true,
-        initialTurnsPage: { limit: 20, sortDirection: "desc", itemsView: "full" },
-      },
-      { onResponse: expect.any(Function) },
-    );
+    } satisfies ClientResponseByMethod["thread/resume"];
+    transport.emitLine({ id: sent.id, result: response });
     expect(adopt).toHaveBeenCalledWith({
-      activation: expect.objectContaining({ thread: expect.objectContaining({ id: "thread" }), canAcceptDirectInput: null }),
+      activation: expect.objectContaining({
+        thread: expect.objectContaining({ id: "thread", name: "Resumed", archived: false, ephemeral: true }),
+        canAcceptDirectInput: false,
+        model: "gpt-5.5",
+        modelProvider: "openai",
+        serviceTier: "fast",
+        approvalsReviewer: "user",
+        reasoningEffort: "high",
+        approvalPolicy: "on-request",
+        sandboxPolicy: { type: "readOnly", networkAccess: false },
+        activePermissionProfile: null,
+      }),
       rolloutPath: "/tmp/rollout.jsonl",
       initialHistoryPage: {
         activeTurnId: "turn",
@@ -407,6 +397,7 @@ describe("chat app-server adapters", () => {
         turns: [{ id: "turn", items: [expect.objectContaining({ kind: "dialogue", role: "user", text: "prompt" })] }],
       },
     });
+    await resuming;
   });
 
   it("returns no resume snapshot when no connected client is available", async () => {
@@ -437,15 +428,6 @@ describe("chat app-server adapters", () => {
     expect(request).toHaveBeenCalledWith("thread/settings/update", { threadId: "thread", model: "gpt-5.5" });
   });
 
-  it("reads files from the current client with request options", async () => {
-    const request = vi.fn().mockResolvedValue({ dataBase64: "ZmlsZQ==" });
-    const client = { request } as unknown as AppServerClient;
-    const gateway = createTestGateway({ currentClient: () => client });
-
-    await expect(gateway.readFileBase64("/tmp/rollout.jsonl", { timeoutMs: 2_000 })).resolves.toBe("ZmlsZQ==");
-    expect(request).toHaveBeenCalledWith("fs/readFile", { path: "/tmp/rollout.jsonl" }, { timeoutMs: 2_000 });
-  });
-
   it("returns no file data while disconnected and completes an admitted read after a connection change", async () => {
     const disconnected = createTestGateway({ currentClient: () => null });
     await expect(disconnected.readFileBase64("/tmp/rollout.jsonl")).resolves.toBeNull();
@@ -456,7 +438,8 @@ describe("chat app-server adapters", () => {
     let currentClient = firstClient;
     const gateway = createTestGateway({ currentClient: () => currentClient });
 
-    const reading = gateway.readFileBase64("/tmp/rollout.jsonl");
+    const reading = gateway.readFileBase64("/tmp/rollout.jsonl", { timeoutMs: 2_000 });
+    expect(firstClient.request).toHaveBeenCalledExactlyOnceWith("fs/readFile", { path: "/tmp/rollout.jsonl" }, { timeoutMs: 2_000 });
     currentClient = secondClient;
     read.resolve({ dataBase64: "Y29tcGxldGVk" });
 
@@ -477,36 +460,27 @@ function createTestGateway(
   });
 }
 
-function threadRecord(id: string, turns: readonly TurnRecord[] = [], overrides: Partial<ThreadRecord> = {}): ThreadRecord {
-  return {
+function threadRecord(id: string) {
+  return appServerThreadFixture({
     id,
     historyMode: "paginated",
     sessionId: id,
-    forkedFromId: null,
-    parentThreadId: null,
     preview: "Preview",
     ephemeral: false,
     modelProvider: "openai",
     createdAt: 1,
     updatedAt: 1,
     status: { type: "idle" },
-    path: null,
     cwd: "/vault",
-    cliVersion: "codex-cli 0.0.0",
+    cliVersion: "0.0.0",
     source: "unknown",
-    threadSource: null,
-    agentNickname: null,
-    agentRole: null,
-    gitInfo: null,
-    name: null,
-    turns,
-    ...overrides,
-  };
+    turns: [],
+  });
 }
 
 function threadStartResponse(threadId: string, overrides: Partial<AppServerThreadStartResponse> = {}): AppServerThreadStartResponse {
   return {
-    thread: threadRecord(threadId) as AppServerThreadStartResponse["thread"],
+    thread: threadRecord(threadId),
     cwd: "/vault",
     model: "gpt-test",
     modelProvider: "openai",

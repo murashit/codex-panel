@@ -1,3 +1,4 @@
+import * as fc from "fast-check";
 import { describe, expect, it } from "vitest";
 import { appServerTurnInputFromCodexInput } from "../../../src/app-server/protocol/request-input";
 import { type CodexInput, codexTextInputWithAttachments, codexTextInputWithReferences } from "../../../src/domain/input/input";
@@ -58,41 +59,57 @@ describe("app-server request input", () => {
     ]);
   });
 
-  it("chunks UTF-8 context within the Panel byte cap without adding visible metadata", () => {
-    const value = Array.from({ length: 2_000 }, (_, index) => `段落[${String(index)}]: 本文です。🌿\n`).join("");
-    const prepared = appServerTurnInputFromCodexInput(
-      [
-        { type: "text", text: "要約して" },
-        {
-          type: "additionalContext",
-          key: "codex_panel_web_context",
-          kind: "untrusted",
+  it("shares the part budget in source order and preserves each UTF-8 prefix with explicit truncation", () => {
+    const source = fc
+      .tuple(fc.constantFrom("x", "段落🌿\n", "a b\n\n"), fc.integer({ min: 1, max: 4_000 }))
+      .map(([unit, length]) => unit.repeat(length));
+    const long = Array.from({ length: 2_000 }, (_, index) => `段落[${index}]: 本文です。🌿\n`).join("");
+    const notice = "\n\n[Context truncated by Codex Panel: remaining content omitted.]";
+    fc.assert(
+      fc.property(fc.array(source, { minLength: 1, maxLength: ADDITIONAL_CONTEXT_MAX_PARTS }), (inputs) => {
+        const contexts = inputs.map((value, index) => ({
+          type: "additionalContext" as const,
+          key: `source-${index}`,
+          kind: "untrusted" as const,
           value,
-        },
-      ],
-      PANEL_SUBMISSION_ID,
+        }));
+        const prepared = appServerTurnInputFromCodexInput([{ type: "text", text: "compare" }, ...contexts], PANEL_SUBMISSION_ID);
+        expect(prepared.input).toEqual([{ type: "text", text: "compare", text_elements: [] }]);
+        const entries = Object.entries(prepared.additionalContext ?? {});
+        expect(entries.length).toBeLessThanOrEqual(ADDITIONAL_CONTEXT_MAX_PARTS);
+        const keys = entries.map(([key]) => key);
+        expect(keys).toEqual([...keys].sort());
+        const truncatedSources: string[] = [];
+        for (const context of contexts) {
+          const parts = entries.filter(([key]) => key.includes(`.${context.key}.`));
+          expect(parts.length).toBeGreaterThan(0);
+          expect(parts.length).toBeLessThanOrEqual(truncatedSources.length ? 1 : ADDITIONAL_CONTEXT_MAX_PARTS);
+
+          const serialized = parts
+            .map(([, entry]) => {
+              expect(entry.kind).toBe("untrusted");
+              expect(Buffer.byteLength(entry.value)).toBeLessThan(4_000);
+              const body = entry.value.slice(entry.value.indexOf("\n\n") + 2);
+              expect(body.length).toBeGreaterThan(0);
+              expect(Buffer.byteLength(body)).toBeLessThanOrEqual(2_800);
+              expect(Buffer.from(body, "utf8").toString("utf8")).toBe(body);
+              return body;
+            })
+            .join("");
+          const truncated = serialized.endsWith(notice);
+          const prefix = truncated ? serialized.slice(0, -notice.length) : serialized;
+          expect(prefix.length).toBeGreaterThan(0);
+          expect(prefix).toBe(context.value.slice(0, prefix.length));
+          expect(truncated).toBe(prefix.length < context.value.length);
+          if (truncated) truncatedSources.push(context.value);
+        }
+        expect(truncatedSources.every((value) => Buffer.byteLength(value) > 2_800)).toBe(true);
+        expect(entries.length).toBeGreaterThanOrEqual(truncatedSources.length ? ADDITIONAL_CONTEXT_MAX_PARTS : contexts.length);
+      }),
+      {
+        examples: [[[long]], [[long, "short"]], [["short", long]], [[long, long]]],
+      },
     );
-
-    const entries = Object.entries(prepared.additionalContext ?? {});
-    expect(entries).toHaveLength(ADDITIONAL_CONTEXT_MAX_PARTS);
-    expect(entries.map(([key]) => key)).toEqual([...entries.map(([key]) => key)].sort());
-    const bodies = entries.map(([, entry]) => {
-      expect(entry.kind).toBe("untrusted");
-      expect(Buffer.byteLength(entry.value, "utf8")).toBeLessThan(4_000);
-      const separator = entry.value.indexOf("\n\n");
-      const body = entry.value.slice(separator + 2);
-      expect(Buffer.byteLength(body, "utf8")).toBeLessThanOrEqual(2_800);
-      return body;
-    });
-    const truncationNotice = "\n\n[Context truncated by Codex Panel: remaining content omitted.]";
-    const serializedBody = bodies.join("");
-    expect(serializedBody.endsWith(truncationNotice)).toBe(true);
-    const includedBody = serializedBody.slice(0, -truncationNotice.length);
-    expect(bodies.every((body) => body.length > 0)).toBe(true);
-    expect(value.startsWith(includedBody)).toBe(true);
-    expect(includedBody.length).toBeLessThan(value.length);
-
-    expect(prepared.input).toEqual([{ type: "text", text: "要約して", text_elements: [] }]);
   });
 
   it("namespaces identical explicit context by submission", () => {
@@ -102,27 +119,9 @@ describe("app-server request input", () => {
     ];
     const first = Object.keys(appServerTurnInputFromCodexInput(input, "first").additionalContext ?? {});
     const second = Object.keys(appServerTurnInputFromCodexInput(input, "second").additionalContext ?? {});
-    expect(first).not.toEqual(second);
-  });
-
-  it.each([
-    { sources: "long web, short selection", web: "w".repeat(30_000), selection: "selected text", webParts: 7 },
-    { sources: "two long sources", web: "w".repeat(30_000), selection: "s".repeat(30_000), webParts: 7 },
-    { sources: "short web, long selection", web: "page", selection: "s".repeat(30_000), webParts: 1 },
-  ])("allocates $webParts web parts and the rest to the selection for $sources", ({ web, selection, webParts }) => {
-    const prepared = appServerTurnInputFromCodexInput(
-      [
-        { type: "text", text: "compare them" },
-        { type: "additionalContext", key: "web", kind: "untrusted", value: web },
-        { type: "additionalContext", key: "selection", kind: "untrusted", value: selection },
-      ],
-      PANEL_SUBMISSION_ID,
-    );
-    const entries = Object.entries(prepared.additionalContext ?? {});
-
-    expect(entries).toHaveLength(ADDITIONAL_CONTEXT_MAX_PARTS);
-    expect(entries.some(([key, entry]) => key.includes(".selection.") && entry.value.includes(selection.slice(0, 100)))).toBe(true);
-    expect(entries.filter(([key]) => key.includes(".web."))).toHaveLength(webParts);
+    expect(first).toHaveLength(1);
+    expect(second).toHaveLength(1);
+    expect(first).not.toContain(second[0]);
   });
 
   it("accepts eight explicit context sources and ignores empty sources without spending the budget", () => {

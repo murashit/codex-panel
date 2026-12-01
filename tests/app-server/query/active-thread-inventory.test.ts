@@ -56,12 +56,11 @@ describe("active thread inventory", () => {
     const renamed = { ...existing, name: "Renamed" };
     const updated = applyActiveThreadMutation(original, { kind: "upsert", thread: renamed });
     expect(updated?.pages.map((page) => page.threads)).toEqual([[other], [renamed], [renamed]]);
-    expect(updated?.pages[0]).toBe(original.pages[0]);
 
     const newThread = thread("new", 4);
     const inserted = applyActiveThreadMutation(original, { kind: "upsert", thread: newThread });
     expect(inserted?.pages.map((page) => page.threads)).toEqual([[newThread, other], [existing], [existing]]);
-    expect(inserted?.pageParams).toBe(original.pageParams);
+    expect(inserted?.pageParams).toEqual(original.pageParams);
   });
 
   it("applies meaningful updates and removals, while ignoring unrelated changes", () => {

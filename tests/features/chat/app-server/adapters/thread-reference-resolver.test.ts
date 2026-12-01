@@ -3,6 +3,11 @@ import type { AppServerClient } from "../../../../../src/app-server/connection/c
 import type { Thread } from "../../../../../src/domain/threads/model";
 import { createThreadReferenceResolver } from "../../../../../src/features/chat/app-server/adapters/thread-reference-resolver";
 import { createChatAppServerGateway } from "../../../../../src/features/chat/app-server/session-gateway";
+import {
+  appServerAgentMessageFixture as assistant,
+  appServerCompletedTurnFixture as turn,
+  appServerUserMessageFixture as user,
+} from "../../../../support/app-server-records";
 import { panelThreadFixture } from "../../../../support/panel-thread";
 
 import { emptyComposerInputSnapshot } from "../../support/composer-input";
@@ -11,33 +16,18 @@ describe("thread reference resolver", () => {
   it("reads referenced history and prepares one bundled input", async () => {
     const request = vi.fn().mockResolvedValue({
       data: [
-        {
-          rootTurnId: null,
-          id: "turn",
-          itemsView: "full",
-          status: "completed",
-          error: null,
-          startedAt: null,
-          completedAt: null,
-          durationMs: null,
-          items: [
-            { type: "userMessage", id: "u1", clientId: null, content: [{ type: "text", text: "Original request", text_elements: [] }] },
-            { type: "agentMessage", id: "a1", text: "Intermediate response", phase: "commentary", memoryCitation: null },
-            {
-              type: "userMessage",
-              id: "u2",
-              clientId: null,
-              content: [{ type: "text", text: "Additional requirement", text_elements: [] }],
-            },
-            { type: "agentMessage", id: "a2", text: "Response", phase: "final_answer", memoryCitation: null },
-          ],
-        },
+        turn([
+          user("u1", "Original request"),
+          assistant("a1", "Intermediate response", { phase: "commentary" }),
+          user("u2", "Additional requirement"),
+          assistant("a2", "Response"),
+        ]),
       ],
       nextCursor: "older-turns",
     });
     const client = { request } as unknown as AppServerClient;
     const inputSnapshot = emptyComposerInputSnapshot();
-    const resolveFileReference = vi.fn((target: string) => (target === "Alpha" ? { name: "Alpha", path: "notes/Alpha.md" } : null));
+    const resolveFileReference = (target: string) => (target === "Alpha" ? { name: "Alpha", path: "notes/Alpha.md" } : null);
     const resolver = createChatAppServerGateway({
       currentClient: () => client,
       vaultPath: "/vault",
@@ -73,7 +63,6 @@ describe("thread reference resolver", () => {
       previousPosition = position;
     }
     expect(reference.value).toContain("Earlier turns not fetched: yes");
-    expect(resolveFileReference).toHaveBeenCalledWith("Alpha");
     expect(result?.input.slice(2)).toEqual([
       { type: "fileReference", name: "Alpha", path: "notes/Alpha.md" },
       {

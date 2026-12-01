@@ -1,84 +1,64 @@
-import { describe, expect, it } from "vitest";
-import { projectThreadFacts } from "../../../src/app-server/query/thread-projection";
-import type { Thread } from "../../../src/domain/threads/model";
+import { describe, expect, it, vi } from "vitest";
 import { panelThreadFixture } from "../../support/panel-thread";
+import { threadCatalogFixture, threadListRecord } from "../../support/thread-catalog";
 
-describe("thread projection", () => {
-  it("projects an ordered fact batch without mutating its snapshots", () => {
-    const active = [thread("source"), thread("other")];
-    const archived: Thread[] = [];
+describe("thread catalog lifecycle notifications", () => {
+  it("carries the latest row between lists when creation, pinning and archive facts arrive together", async () => {
+    const { catalog } = threadCatalogFixture(async (archived) => (archived ? [] : [threadListRecord({ id: "source" })]));
+    await catalog.refreshActiveThreads();
+    const original = catalog.activeThreadsSnapshot();
+    const archivedBefore = await catalog.refreshArchivedThreads();
 
-    const changes = projectThreadFacts({ active, archived }, [
-      { type: "thread-upserted", thread: thread("child") },
+    catalog.facts.applyBatch([
+      { type: "thread-upserted", thread: panelThreadFixture({ id: "child" }) },
+      { type: "thread-pinned", threadId: "child", isPinned: true },
       { type: "thread-archived", threadId: "child" },
-      { type: "thread-archived", threadId: "source" },
+      { type: "thread-renamed", threadId: "child", name: "Archived title" },
     ]);
+    expect(catalog.activeThreadsSnapshot()).toMatchObject([{ id: "source" }]);
+    expect(catalog.archivedThreadsSnapshot()).toMatchObject([{ id: "child", archived: true, isPinned: true, name: "Archived title" }]);
 
-    expect(changes).toEqual([
-      { kind: "upsert", thread: thread("child") },
-      { kind: "remove", list: "active", threadId: "child" },
-      { kind: "upsert", thread: thread("child", true) },
-      { kind: "remove", list: "active", threadId: "source" },
-      { kind: "upsert", thread: thread("source", true) },
+    catalog.facts.applyBatch([
+      { type: "thread-pinned", threadId: "child", isPinned: false },
+      { type: "thread-unarchived", threadId: "child" },
     ]);
-    expect(active).toEqual([thread("source"), thread("other")]);
-    expect(archived).toEqual([]);
+    expect(catalog.archivedThreadsSnapshot()).toEqual([]);
+    expect(catalog.activeThreadsSnapshot()).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ id: "source" }),
+        expect.objectContaining({ id: "child", archived: false, isPinned: false, name: "Archived title" }),
+      ]),
+    );
+    expect(original).toMatchObject([{ id: "source" }]);
+    expect(archivedBefore).toEqual([]);
   });
 
-  it.each([subagent("child"), { ...thread("temporary"), ephemeral: true }])(
-    "keeps $id out of the catalog when a thread is published",
-    (hidden) => {
-      expect(projectThreadFacts({ active: [], archived: [] }, [{ type: "thread-upserted", thread: hidden }])).toEqual([]);
+  it("keeps ephemeral and subagent creations out of the visible catalog", async () => {
+    const { catalog } = threadCatalogFixture(async () => []);
+    await catalog.refreshActiveThreads();
+    catalog.facts.applyBatch([
+      { type: "thread-upserted", thread: panelThreadFixture({ id: "side", ephemeral: true }) },
+      { type: "thread-upserted", thread: panelThreadFixture({ id: "child", provenance: { kind: "subagent", parentThreadId: "parent" } }) },
+    ]);
+    expect(catalog.activeThreadsSnapshot()).toEqual([]);
+  });
+
+  it.each(["thread-archived", "thread-unarchived"] as const)(
+    "recovers the destination row from the server after %s for an unknown id",
+    async (type) => {
+      const archived = type === "thread-archived";
+      let moved = false;
+      const { catalog } = threadCatalogFixture(async (listIsArchived) =>
+        moved && listIsArchived === archived ? [threadListRecord({ id: "unknown", name: "Recovered" })] : [],
+      );
+      await Promise.all([catalog.refreshActiveThreads(), catalog.refreshArchivedThreads()]);
+      moved = true;
+      catalog.facts.apply({ type, threadId: "unknown" });
+      await vi.waitFor(() => {
+        const destination = archived ? catalog.archivedThreadsSnapshot() : catalog.activeThreadsSnapshot();
+        expect(destination).toMatchObject([{ id: "unknown", name: "Recovered", archived }]);
+      });
+      expect(archived ? catalog.activeThreadsSnapshot() : catalog.archivedThreadsSnapshot()).toEqual([]);
     },
   );
-
-  it("requests revalidation when a fact needs a record absent from the snapshot", () => {
-    expect(projectThreadFacts({ active: null, archived: null }, [{ type: "thread-archived", threadId: "unknown" }])).toEqual([
-      { kind: "remove", list: "active", threadId: "unknown" },
-      { kind: "revalidate", list: "archived" },
-    ]);
-  });
-
-  it("requests active revalidation when an unarchived thread is absent", () => {
-    expect(projectThreadFacts({ active: [], archived: [] }, [{ type: "thread-unarchived", threadId: "unknown" }])).toEqual([
-      { kind: "remove", list: "archived", threadId: "unknown" },
-      { kind: "revalidate", list: "active" },
-    ]);
-  });
-
-  it("projects pinned state into active and archived snapshots", () => {
-    expect(
-      projectThreadFacts({ active: [thread("thread")], archived: [] }, [{ type: "thread-pinned", threadId: "thread", isPinned: true }]),
-    ).toEqual([
-      { kind: "pin", list: "active", threadId: "thread", isPinned: true },
-      { kind: "pin", list: "archived", threadId: "thread", isPinned: true },
-    ]);
-  });
-
-  it("moves an existing archived thread into the active list when unarchived", () => {
-    expect(
-      projectThreadFacts({ active: [], archived: [thread("archived", true)] }, [{ type: "thread-unarchived", threadId: "archived" }]),
-    ).toEqual([
-      { kind: "remove", list: "archived", threadId: "archived" },
-      { kind: "upsert", thread: thread("archived") },
-    ]);
-  });
 });
-
-function thread(id: string, archived = false): Thread {
-  return panelThreadFixture({
-    id,
-    preview: id,
-    archived,
-  });
-}
-
-function subagent(id: string): Thread {
-  return {
-    ...thread(id),
-    provenance: {
-      kind: "subagent",
-      parentThreadId: "parent",
-    },
-  };
-}

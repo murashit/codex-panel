@@ -1,9 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
-import {
-  hookItemsFromCatalogHooks,
-  modelMetadataFromCatalogModels,
-  skillMetadataFromCatalogSkills,
-} from "../../../src/app-server/protocol/catalog";
+import type { ClientResponseByMethod } from "../../../src/app-server/connection/client";
+import { hookItemsFromCatalogHooks } from "../../../src/app-server/protocol/catalog";
 import {
   listHookCatalog,
   listModelMetadata,
@@ -16,9 +13,17 @@ import type { HookMetadata } from "../../../src/generated/app-server/v2/HookMeta
 import type { Model } from "../../../src/generated/app-server/v2/Model";
 import type { SkillMetadata } from "../../../src/generated/app-server/v2/SkillMetadata";
 
-describe("app-server catalog mappers", () => {
-  it("maps app-server models to panel model options", () => {
-    expect(modelMetadataFromCatalogModels([modelFixture()])).toEqual([
+describe("app-server catalog adapters", () => {
+  it("reads model options across pages and preserves new server reasoning efforts", async () => {
+    const request = vi
+      .fn()
+      .mockResolvedValueOnce({ data: [modelFixture()], nextCursor: "next" } satisfies ClientResponseByMethod["model/list"])
+      .mockResolvedValueOnce({
+        data: [{ ...modelFixture({ id: "second", model: "other" }), defaultReasoningEffort: "extreme" }],
+        nextCursor: null,
+      });
+
+    await expect(listModelMetadata({ request })).resolves.toEqual([
       {
         id: "gpt-5.5-id",
         model: "gpt-5.5",
@@ -35,137 +40,85 @@ describe("app-server catalog mappers", () => {
         defaultServiceTier: "priority",
         isDefault: true,
       },
+      expect.objectContaining({ id: "second", model: "other", defaultReasoningEffort: "extreme" }),
+    ]);
+    expect(request.mock.calls).toEqual([
+      ["model/list", { includeHidden: false, cursor: null, limit: 100 }],
+      ["model/list", { includeHidden: false, cursor: "next", limit: 100 }],
     ]);
   });
 
-  it("preserves unknown app-server default reasoning efforts as raw catalog metadata", () => {
-    const model = { ...modelFixture(), defaultReasoningEffort: "extreme" as never };
-
-    expect(modelMetadataFromCatalogModels([model])[0]?.defaultReasoningEffort).toBe("extreme");
-  });
-
-  it("maps app-server skills to composer skill options", () => {
-    expect(skillMetadataFromCatalogSkills([skillFixture()])).toEqual([
-      {
-        name: "writer",
-        description: "Write notes",
-        shortDescription: "Write",
-        interfaceShortDescription: "Draft",
-        path: "/skills/writer",
-        scope: "repo",
-        pluginId: null,
-        enabled: true,
-      },
-    ]);
-    expect(skillMetadataFromCatalogSkills([{ ...skillFixture(), scope: "user", pluginId: "notes@marketplace" }])[0]).toMatchObject({
-      scope: "user",
-      pluginId: "notes@marketplace",
+  it("projects enabled skills with their source and descriptions while counting disabled skills", async () => {
+    const skill = skillFixture();
+    const request = vi.fn().mockResolvedValue({
+      data: [
+        {
+          cwd: "/vault",
+          errors: [],
+          skills: [
+            skill,
+            { ...skill, name: "plugin", scope: "user", pluginId: "notes@marketplace" },
+            { ...skill, name: "disabled", enabled: false },
+            { ...skill, name: "future", scope: "future-scope" },
+          ],
+        },
+      ],
     });
-    expect(skillMetadataFromCatalogSkills([{ ...skillFixture(), scope: "future-scope" as never }])[0]?.scope).toBe("unknown");
-  });
 
-  it("maps app-server hooks to settings hook items", () => {
-    expect(hookItemsFromCatalogHooks([hookFixture()])).toEqual([
-      {
-        key: "hook-key",
-        eventName: "postToolUse",
-        matcher: "apply_patch",
-        handlerSummary: "node hook.js",
-        statusMessage: null,
-        sourcePath: "/vault/.codex/hooks.json",
-        enabled: true,
-        isManaged: false,
-        currentHash: "hash",
-        trustStatus: "modified",
-      },
-    ]);
-  });
-
-  it("maps MCP tool hooks through their shared settings metadata", () => {
-    const hook: HookMetadata = {
-      ...hookFixture(),
-      handlerType: "mcpTool",
-      server: "github",
-      tool: "search_code",
-    };
-
-    expect(hookItemsFromCatalogHooks([hook])).toMatchObject([
-      {
-        key: "hook-key",
-        eventName: "postToolUse",
-        matcher: "apply_patch",
-        handlerSummary: "github/search_code",
-        trustStatus: "modified",
-      },
-    ]);
-  });
-});
-
-describe("app-server catalog adapters", () => {
-  it("loads every model page", async () => {
-    const request = vi
-      .fn()
-      .mockResolvedValueOnce({ data: [modelFixture({ id: "first-id", model: "first" })], nextCursor: "next" })
-      .mockResolvedValueOnce({ data: [modelFixture({ id: "second-id", model: "second" })], nextCursor: null });
-    const client = { request } as unknown as AppServerRequestClient;
-
-    await expect(listModelMetadata(client)).resolves.toMatchObject([{ model: "first" }, { model: "second" }]);
-    expect(request).toHaveBeenNthCalledWith(1, "model/list", { includeHidden: false, cursor: null, limit: 100 });
-    expect(request).toHaveBeenNthCalledWith(2, "model/list", { includeHidden: false, cursor: "next", limit: 100 });
-  });
-
-  it("returns enabled skill options while preserving total app-server skill count", async () => {
-    const client = {
-      request: vi.fn(async () => ({
-        data: [
-          {
-            cwd: "/vault",
-            skills: [
-              { name: "enabled", description: "Enabled skill", path: "/skills/enabled", scope: "repo", pluginId: null, enabled: true },
-              { name: "disabled", description: "Disabled skill", path: "/skills/disabled", scope: "repo", pluginId: null, enabled: false },
-            ],
-          },
-        ],
-      })),
-    } as unknown as AppServerRequestClient;
-
-    await expect(listSkillCatalog(client, "/vault")).resolves.toMatchObject({
-      skills: [{ name: "enabled", description: "Enabled skill", path: "/skills/enabled", enabled: true }],
-      totalCount: 2,
+    await expect(listSkillCatalog({ request }, "/vault")).resolves.toEqual({
+      skills: [
+        {
+          name: "writer",
+          description: "Write notes",
+          shortDescription: "Write",
+          interfaceShortDescription: "Draft",
+          path: "/skills/writer",
+          scope: "repo",
+          pluginId: null,
+          enabled: true,
+        },
+        expect.objectContaining({ name: "plugin", scope: "user", pluginId: "notes@marketplace" }),
+        expect.objectContaining({ name: "future", scope: "unknown" }),
+      ],
+      totalCount: 4,
     });
-    expect(client.request).toHaveBeenCalledWith("skills/list", { cwds: ["/vault"], forceReload: false });
+    expect(request).toHaveBeenCalledWith("skills/list", { cwds: ["/vault"], forceReload: false });
   });
 
-  it("uses only hook rows for the requested cwd", async () => {
-    const client = {
-      request: vi.fn(async () => ({
-        data: [
-          { cwd: "/other", hooks: [{ key: "other" }], warnings: ["skip"], errors: [{ message: "skip" }] },
-          { cwd: "/vault", hooks: [{ key: "vault" }], warnings: ["warn"], errors: [{ message: "err" }] },
-        ],
-      })),
-    } as unknown as AppServerRequestClient;
-
-    await expect(listHookCatalog(client, "/vault")).resolves.toMatchObject({
-      hooks: [{ key: "vault" }],
+  it("projects only the requested directory's hook definitions and diagnostics", async () => {
+    const response = {
+      data: [
+        { cwd: "/other", hooks: [hookFixture({ key: "other" })], warnings: ["skip"], errors: [] },
+        {
+          cwd: "/vault",
+          hooks: [hookFixture(), { ...hookFixture({ key: "search" }), handlerType: "mcpTool", server: "github", tool: "search_code" }],
+          warnings: ["warn"],
+          errors: [{ path: "/vault/hooks.json", message: "err" }],
+        },
+      ],
+    } satisfies ClientResponseByMethod["hooks/list"];
+    const request = vi.fn().mockResolvedValue(response);
+    await expect(listHookCatalog({ request }, "/vault")).resolves.toEqual({
+      hooks: [
+        {
+          key: "hook-key",
+          eventName: "postToolUse",
+          matcher: "apply_patch",
+          handlerSummary: "node hook.js",
+          statusMessage: null,
+          sourcePath: "/vault/.codex/hooks.json",
+          enabled: true,
+          isManaged: false,
+          currentHash: "hash",
+          trustStatus: "modified",
+        },
+        expect.objectContaining({ key: "search", eventName: "postToolUse", handlerSummary: "github/search_code", trustStatus: "modified" }),
+      ],
       warnings: ["warn"],
-      errors: ['{"message":"err"}'],
+      errors: ['{"path":"/vault/hooks.json","message":"err"}'],
     });
-    expect(client.request).toHaveBeenCalledWith("hooks/list", { cwds: ["/vault"] });
-  });
-
-  it("does not fall back to unrelated hook rows", async () => {
-    const client = {
-      request: vi.fn().mockResolvedValue({
-        data: [{ cwd: "/other", hooks: [{ key: "other" }], warnings: ["skip"], errors: [{ message: "skip" }] }],
-      }),
-    } as unknown as AppServerRequestClient;
-
-    await expect(listHookCatalog(client, "/vault")).resolves.toEqual({
-      hooks: [],
-      warnings: [],
-      errors: [],
-    });
+    expect(request).toHaveBeenCalledWith("hooks/list", { cwds: ["/vault"] });
+    await expect(listHookCatalog({ request }, "/missing")).resolves.toEqual({ hooks: [], warnings: [], errors: [] });
   });
 
   it("writes trusted hook state through config batch updates", async () => {

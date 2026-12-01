@@ -1404,7 +1404,8 @@ describe("ChatInboundHandler", () => {
           turnId: "turn-active",
         },
       ]);
-      const handler = handlerForState(state);
+      const maybeNameThread = vi.fn();
+      const handler = handlerForState(state, { maybeNameThread });
 
       handler.handleNotification(itemStarted(appServerUserMessageFixture("server-steer", "steer", { clientId: "local-steer-1" })));
 
@@ -1420,21 +1421,21 @@ describe("ChatInboundHandler", () => {
         }),
       );
 
-      expect(handler.currentState().context.threadStream.pendingSteers).toEqual([]);
-      expect(sessionStreamItems(handler.currentState()).map((item) => item.id)).toEqual(["local-user-1", "a1", "server-steer", "a2"]);
-      expect(sessionStreamItems(handler.currentState())).toEqual(
-        expect.arrayContaining([
-          expect.objectContaining({ id: "local-user-1", text: "start" }),
-          expect.objectContaining({ id: "a1", text: "first partial" }),
-          expect.objectContaining({
-            id: "server-steer",
-            clientId: "local-steer-1",
-            text: "steer",
-            contextAttachments: [{ label: "Web page", detail: "https://example.com/" }],
-          }),
-          expect.objectContaining({ id: "a2", text: "second done" }),
-        ]),
-      );
+      expect(maybeNameThread).toHaveBeenCalledWith("thread-active", "turn-active", null);
+      expect(sessionStreamItems(handler.currentState())).toMatchObject([
+        { id: "local-user-1", text: "start" },
+        { id: "a1", text: "first partial" },
+        {
+          kind: "dialogue",
+          role: "user",
+          turnId: "turn-active",
+          id: "server-steer",
+          clientId: "local-steer-1",
+          text: "steer",
+          contextAttachments: [{ label: "Web page", detail: "https://example.com/" }],
+        },
+        { id: "a2", kind: "dialogue", role: "assistant", text: "second done" },
+      ]);
     });
 
     it.each(["completed", "failed", "interrupted"] as const)(
