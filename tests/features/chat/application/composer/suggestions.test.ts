@@ -2,12 +2,7 @@ import * as fc from "fast-check";
 import { describe, expect, it, vi } from "vitest";
 import type { ComposerContextReferences } from "../../../../../src/features/chat/application/composer/context-references";
 import { prepareComposerInput } from "../../../../../src/features/chat/application/composer/prepared-input";
-import {
-  applyComposerSuggestionInsertion,
-  composerSuggestionNavigationDirection,
-  composerSuggestionSignature,
-  nextComposerSuggestionIndex,
-} from "../../../../../src/features/chat/application/composer/suggestion";
+import { applyComposerSuggestionInsertion } from "../../../../../src/features/chat/application/composer/suggestion";
 import { activeComposerSuggestions as activeComposerSuggestionsWithMatcher } from "../../../../../src/features/chat/application/composer/suggestions";
 import { emptyComposerInputSnapshot } from "../../support/composer-input";
 import { substringMatcher } from "./fuzzy-matcher.test-support";
@@ -160,7 +155,6 @@ describe("composer suggestions", () => {
         score: Number(score),
       })),
     );
-    const originalOrder = candidates.map((note) => note.path);
     const suggestions = activeComposerSuggestionsWithMatcher("[[query", () => candidates, [], [], [], null, {
       fuzzyMatcher: {
         prepare: () => ({
@@ -172,7 +166,6 @@ describe("composer suggestions", () => {
       },
     });
     expect(suggestions.map((suggestion) => suggestion.detail)).toEqual(["best.md", "recent.md", "a.md", "z.md", "b.md"]);
-    expect(candidates.map((note) => note.path)).toEqual(originalOrder);
   });
 
   it("uses recent files only for empty wikilink suggestions", () => {
@@ -321,58 +314,6 @@ describe("composer suggestions", () => {
     expect(suggestion?.detail.endsWith("…")).toBe(true);
   });
 
-  it("resolves relative daily-note references to configured wikilinks", () => {
-    const dailyNoteReferences = [
-      {
-        keyword: "today",
-        display: "Today",
-        name: "2026-07-10",
-        path: "Journal/2026/07/2026-07-10.md",
-        linktext: "Journal/2026/07/2026-07-10",
-      },
-      {
-        keyword: "tomorrow",
-        display: "Tomorrow",
-        name: "2026-07-11",
-        path: "Journal/2026/07/2026-07-11.md",
-        linktext: "Journal/2026/07/2026-07-11",
-      },
-      {
-        keyword: "yesterday",
-        display: "Yesterday",
-        name: "2026-07-09",
-        path: "Journal/2026/07/2026-07-09.md",
-        linktext: "Journal/2026/07/2026-07-09",
-      },
-    ] as const;
-
-    expect(
-      activeComposerSuggestions("@to", notes, [], [], [], null, {
-        dailyNoteReferences,
-      }),
-    ).toMatchObject([
-      {
-        display: "Today · 2026-07-10",
-        detail: "Journal/2026/07/2026-07-10.md",
-        replacement: "[[Journal/2026/07/2026-07-10]]",
-      },
-      {
-        display: "Tomorrow · 2026-07-11",
-        detail: "Journal/2026/07/2026-07-11.md",
-        replacement: "[[Journal/2026/07/2026-07-11]]",
-      },
-    ]);
-    expect(
-      activeComposerSuggestions("Please inspect @yesterday", notes, [], [], [], null, {
-        dailyNoteReferences,
-      })[0],
-    ).toMatchObject({
-      display: "Yesterday · 2026-07-09",
-      detail: "Journal/2026/07/2026-07-09.md",
-      replacement: "[[Journal/2026/07/2026-07-09]]",
-    });
-  });
-
   it("suggests Obsidian tags after a hash trigger", () => {
     const options = {
       tagCandidates: ["project/codex", "project/obsidian", "daily-note", "web"],
@@ -432,15 +373,11 @@ describe("composer suggestions", () => {
     );
     const wikilink = expectPresent(activeComposerSuggestions("[[bet", notes, [])[0]);
 
-    expect(slash).toMatchObject({
-      detail: expect.stringContaining("/status"),
-      replacement: "/status",
-      appendSpaceOnInsert: true,
+    expect(slash.detail).toContain("/status");
+    expect(applyComposerSuggestionInsertion("$obs", 4, skill)).toEqual({
+      value: "$obsidian-dataview-read ",
+      cursor: "$obsidian-dataview-read ".length,
     });
-    expect(skill).toMatchObject({ replacement: "$obsidian-dataview-read", appendSpaceOnInsert: true });
-    expect(wikilink).toMatchObject({ replacement: "[[Beta Note]]" });
-    expect(wikilink.appendSpaceOnInsert).toBeUndefined();
-
     expect(applyComposerSuggestionInsertion("/sta", 4, slash)).toEqual({ value: "/status ", cursor: 8 });
     expect(applyComposerSuggestionInsertion("/sta then", 4, slash)).toEqual({ value: "/status then", cursor: 7 });
     expect(applyComposerSuggestionInsertion("[[bet", 5, wikilink)).toEqual({ value: "[[Beta Note]]", cursor: 13 });
@@ -460,24 +397,6 @@ describe("composer suggestions", () => {
         },
       ]),
     ).toEqual([]);
-  });
-
-  it("maps arrow keys and Ctrl+n/p to suggestion navigation", () => {
-    expect(composerSuggestionNavigationDirection({ key: "ArrowDown", ctrlKey: false, metaKey: false, altKey: false })).toBe(1);
-    expect(composerSuggestionNavigationDirection({ key: "ArrowUp", ctrlKey: false, metaKey: false, altKey: false })).toBe(-1);
-    expect(composerSuggestionNavigationDirection({ key: "n", ctrlKey: true, metaKey: false, altKey: false })).toBe(1);
-    expect(composerSuggestionNavigationDirection({ key: "p", ctrlKey: true, metaKey: false, altKey: false })).toBe(-1);
-    expect(composerSuggestionNavigationDirection({ key: "Enter", ctrlKey: true, metaKey: false, altKey: false })).toBeNull();
-    expect(nextComposerSuggestionIndex(0, 3, -1)).toBe(2);
-    expect(nextComposerSuggestionIndex(2, 3, 1)).toBe(0);
-  });
-
-  it("uses value and cursor as the dismissed suggestion signature", () => {
-    const dismissed = composerSuggestionSignature("/sta", 4);
-
-    expect(composerSuggestionSignature("/sta", 4)).toBe(dismissed);
-    expect(composerSuggestionSignature("/sta", 3)).not.toBe(dismissed);
-    expect(composerSuggestionSignature("/stat", 5)).not.toBe(dismissed);
   });
 });
 

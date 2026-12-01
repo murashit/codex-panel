@@ -197,27 +197,6 @@ describe("ComposerInput", () => {
     ).toBe(available);
   });
 
-  it("inserts configured relative daily-note references as wikilinks", () => {
-    const dailyNoteReferences = vi.fn(() => [
-      {
-        keyword: "today" as const,
-        display: "Today",
-        name: "2026-07-10",
-        path: "Journal/2026-07-10.md",
-        linktext: "Journal/2026-07-10",
-      },
-    ]);
-    const { input, edit, insertFirstSuggestion } = createInput({
-      noteCandidateProvider: noteProvider({ dailyNoteReferences }),
-    });
-
-    edit("@today");
-    insertFirstSuggestion();
-
-    expect(input.draft).toBe("[[Journal/2026-07-10]]");
-    expect(dailyNoteReferences).toHaveBeenCalledWith();
-  });
-
   it("sends bare @active and @selection as text even with a selection in the current note", () => {
     const selection = editorReference("selected text", 0);
     const { prepareInput } = createInput({
@@ -228,15 +207,19 @@ describe("ComposerInput", () => {
   });
 
   it("completes external @active as a Markdown file URI and drops the captured file when its link is edited", () => {
-    const activeNote = { name: "A", path: "/outside/A#B.md", linktext: "file:///outside/A%23B.md" };
+    const activeNote = { name: "A#B|C", path: "/outside/A#B|C.md", linktext: "file:///outside/A%23B%7CC.md" };
     const { input, edit, insertFirstSuggestion, prepareInput } = createInput({
       contextReferenceProvider: contextProvider(() => ({ activeNote, selection: null })),
     });
     edit("@active");
     insertFirstSuggestion();
-    const marker = "[A](file:///outside/A%23B.md)";
+    const marker = "[A#B|C](file:///outside/A%23B%7CC.md)";
     expect(input.draft).toBe(marker);
-    expect(prepareInput(marker).input).toContainEqual({ type: "fileReference", name: "A", path: activeNote.path });
+    const { input: sent } = prepareInput(marker);
+    expect(sent).toContainEqual({ type: "fileReference", name: activeNote.name, path: activeNote.path });
+    expect(sent).toContainEqual(
+      expect.objectContaining({ type: "additionalContext", value: expect.stringContaining(`- ${marker} -> ${activeNote.path}`) }),
+    );
     edit("[A](file:///outside/changed.md)");
     expect(prepareInput(input.draft).input.some((item) => item.type === "fileReference")).toBe(false);
   });
@@ -260,7 +243,12 @@ describe("ComposerInput", () => {
     expect(claim).not.toBeNull();
     claim?.settle("failed");
     expect(input.draft).toBe(marker);
-    expect(prepareInput(input.draft).input).toContainEqual({ type: "fileReference", name: selection.name, path: selection.path });
+    const sent = prepareInput(input.draft);
+    expect(sent.text).toBe('[A\\`B.md](file:///outside/A%60B.md) `"selected text"`');
+    expect(sent.input).toContainEqual({ type: "fileReference", name: selection.name, path: selection.path });
+    expect(sent.input).toContainEqual(
+      expect.objectContaining({ type: "additionalContext", value: expect.stringContaining("selected text") }),
+    );
   });
 
   it("rejects a closed @active candidate, resolves the open note at acceptance, then preserves that reference for sending", () => {

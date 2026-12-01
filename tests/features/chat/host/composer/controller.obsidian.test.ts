@@ -633,39 +633,42 @@ describe("ChatComposerController", () => {
   });
 
   it("navigates suggestions and keeps them dismissed until the input changes", () => {
-    const sessionActor = createChatSessionActor();
-    const { parent, renderShell } = composerControllerFixture({ sessionActor, controller: {} });
-
+    const { parent, renderShell } = composerControllerFixture();
     renderShell();
-    setTextAreaValue(composer(parent), "/");
-    composer(parent).setSelectionRange(1, 1);
-    composer(parent).dispatchEvent(new Event("input", { bubbles: true }));
+    const textarea = composer(parent);
+    const type = (value: string) => {
+      setTextAreaValue(textarea, value);
+      textarea.setSelectionRange(value.length, value.length);
+      textarea.dispatchEvent(new Event("input", { bubbles: true }));
+    };
+    const press = (key: string, ctrlKey = false) => {
+      textarea.dispatchEvent(new KeyboardEvent("keydown", { bubbles: true, key, ctrlKey }));
+    };
+    const options = () => [...parent.querySelectorAll('[role="option"]')];
+    type("/");
+    const choices = options().map((option) => option.textContent);
+    expect(choices[0]).toContain("/clear");
+    expect(choices.length).toBeGreaterThan(1);
+    press("ArrowUp");
+    expect(selectedSuggestion(parent).textContent).toBe(choices.at(-1));
+    press("n", true);
+    expect(selectedSuggestion(parent).textContent).toBe(choices[0]);
+    press("ArrowDown");
+    expect(selectedSuggestion(parent).textContent).toBe(choices[1]);
+    press("p", true);
+    expect(selectedSuggestion(parent).textContent).toBe(choices[0]);
 
-    expect(sessionActor.getSnapshot().context.composer.draft).toBe("/");
-    const firstSelected = selectedSuggestion(parent);
-    expect(firstSelected.textContent).toContain("/clear");
-
-    composer(parent).dispatchEvent(new KeyboardEvent("keydown", { bubbles: true, key: "ArrowDown" }));
-    expect(sessionActor.getSnapshot().context.composer.suggestSelected).toBe(1);
-    expect(selectedSuggestion(parent).textContent).not.toBe(firstSelected.textContent);
-
-    composer(parent).dispatchEvent(new KeyboardEvent("keydown", { bubbles: true, key: "p", ctrlKey: true }));
-    expect(sessionActor.getSnapshot().context.composer.suggestSelected).toBe(0);
-    expect(selectedSuggestion(parent).textContent).toBe(firstSelected.textContent);
-
-    composer(parent).dispatchEvent(new KeyboardEvent("keydown", { bubbles: true, key: "Escape" }));
-    const dismissed = sessionActor.getSnapshot().context.composer.suggestionsDismissedSignature;
-    expect(dismissed).not.toBeNull();
-    composer(parent).dispatchEvent(new KeyboardEvent("keyup", { bubbles: true, key: "Escape" }));
-    expect(sessionActor.getSnapshot().context.composer.suggestions).toEqual([]);
-    expect(sessionActor.getSnapshot().context.composer.suggestionsDismissedSignature).toBe(dismissed);
-    composer(parent).dispatchEvent(new Event("input", { bubbles: true }));
-    expect(sessionActor.getSnapshot().context.composer.suggestions).toEqual([]);
-    setTextAreaValue(composer(parent), "/st");
-    composer(parent).setSelectionRange(3, 3);
-    composer(parent).dispatchEvent(new Event("input", { bubbles: true }));
-    expect(sessionActor.getSnapshot().context.composer.suggestions.length).toBeGreaterThan(0);
-    expect(sessionActor.getSnapshot().context.composer.suggestionsDismissedSignature).toBeNull();
+    press("Escape");
+    textarea.dispatchEvent(new KeyboardEvent("keyup", { bubbles: true, key: "Escape" }));
+    expect(options()).toHaveLength(0);
+    type("/");
+    expect(options()).toHaveLength(0);
+    type("/st");
+    expect(selectedSuggestion(parent).textContent).toContain("/status");
+    press("Escape");
+    textarea.setSelectionRange(1, 1);
+    textarea.dispatchEvent(new KeyboardEvent("keyup", { bubbles: true, key: "ArrowLeft" }));
+    expect(selectedSuggestion(parent).textContent).toContain("/clear");
   });
 
   it("keeps suggestions closed after inserting at a cursor before later trigger text", () => {
