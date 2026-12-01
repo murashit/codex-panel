@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import type { ModelMetadata, SkillMetadata } from "../../../../../src/domain/runtime/catalog";
 import { createMetadataResourceDiagnostics } from "../../../../../src/domain/runtime/diagnostics";
 import type { ToolInventorySnapshot } from "../../../../../src/domain/runtime/tool-inventory";
-import { executeRuntimeSlashCommand } from "../../../../../src/features/chat/application/slash-commands/execute-runtime";
+import { runtimeSlashCommands } from "../../../../../src/features/chat/application/slash-commands/execute-runtime";
 import { createChatPanelRuntimeNotices } from "../../../../../src/features/chat/host/runtime/notices";
 import { modelMetadataFixture } from "../../../../support/model-metadata";
 import { runtimeConfigFromAppServerFixture } from "../../../../support/runtime-config";
@@ -211,10 +211,10 @@ async function diagnosticNotice(
   command: "status" | "model" | "reasoning" | "permissions" | "doctor" | "tools",
   title: string,
 ) {
-  const addStructuredSystemMessage = vi.fn<Parameters<typeof executeRuntimeSlashCommand>[2]["addStructuredSystemMessage"]>();
+  const addStructuredSystemMessage = vi.fn<Parameters<typeof runtimeSlashCommands.status>[0]["addStructuredSystemMessage"]>();
   const addSystemMessage = vi.fn();
   const runtimeSettings = slashRuntimeSettingsFixture();
-  await executeRuntimeSlashCommand(command, "", { ...notices, runtimeSettings, addSystemMessage, addStructuredSystemMessage });
+  await runtimeSlashCommands[command]({ ...notices, runtimeSettings, addSystemMessage, addStructuredSystemMessage }, "");
 
   expect(addSystemMessage).not.toHaveBeenCalled();
   expect(runtimeSettings.requestModel).not.toHaveBeenCalled();

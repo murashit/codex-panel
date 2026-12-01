@@ -9,8 +9,8 @@ import {
   type RuntimeSettingsUpdateResult,
 } from "../../../../../src/features/chat/application/runtime/settings-commands";
 import { runtimeSettingsForSession } from "../../../../../src/features/chat/application/runtime/snapshot";
+import type { SlashCommandName } from "../../../../../src/features/chat/application/slash-commands/catalog";
 import { executePanelSlashCommand } from "../../../../../src/features/chat/application/slash-commands/execute";
-import type { RuntimeSlashCommandName } from "../../../../../src/features/chat/application/slash-commands/execute-runtime";
 import { createChatSessionActor } from "../../../../../src/features/chat/application/state/actor";
 import { activeThreadId, type ChatSessionSnapshot } from "../../../../../src/features/chat/application/state/model";
 import { sideChatDraft } from "../../../../../src/features/chat/application/threads/fork-draft";
@@ -761,7 +761,7 @@ function settingsSlashCommand(
   messages: string[],
 ) {
   const host = panelSlashHost(store, { runtimeSettings, addSystemMessage: (text) => messages.push(text) });
-  return (name: RuntimeSlashCommandName, args = "") => executePanelSlashCommand(host, name, args);
+  return (name: SlashCommandName, args = "") => executePanelSlashCommand(host, name, args);
 }
 
 function runtimeCommandsFixture(

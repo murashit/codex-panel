@@ -44,7 +44,7 @@ describe("slash command validation and routing", () => {
     ["archive", "", "/archive requires a thread. Usage: /archive <thread>"],
     ["archive", "two words", "/archive requires one thread title. Usage: /archive <thread>"],
     ["rename", "thread-1", "/rename requires a thread and a name. Usage: /rename <thread> <name>"],
-  ] as const)("rejects /%s arguments (%s) before dispatch", async (command, args, message) => {
+  ] as const)("rejects /%s arguments (%s) without running effects", async (command, args, message) => {
     const ctx = context();
 
     await ctx.execute(command, args);
@@ -122,6 +122,18 @@ describe("thread slash commands", () => {
     await directInput.execute("resume", `"${completedTitle}"`);
     expect(directInput.resumeThread).not.toHaveBeenCalled();
     expect(directInput.addSystemMessage).toHaveBeenCalledWith(`No matching thread: ${completedTitle}`);
+  });
+
+  it("keeps a same-title replacement safe when the completed archive target disappears", async () => {
+    const ctx = context({
+      listedThreads: [thread({ id: "replacement", name: "Alpha" })],
+      threadCommandTarget: { command: "archive", threadId: "gone", title: "Alpha" },
+    });
+
+    await ctx.execute("archive", "Alpha");
+
+    expect(ctx.threadCommands.archiveThread).not.toHaveBeenCalled();
+    expect(ctx.addSystemMessage).toHaveBeenCalledExactlyOnceWith("Completed thread is no longer available: Alpha");
   });
 
   it("opens a side chat from the active thread", async () => {

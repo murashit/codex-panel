@@ -10,36 +10,28 @@ import type { ThreadCommands } from "../threads/thread-commands";
 import type { ThreadCommandTarget } from "./arguments";
 
 export interface SlashCommandExecutionPorts {
+  referThread: (thread: Thread, message: string, inputSnapshot: ComposerInputSnapshot) => Promise<PreparedInput>;
+  readWebUrl: (url: string, message: string, inputSnapshot: ComposerInputSnapshot, isCurrent?: () => boolean) => Promise<PreparedInput>;
   startNewThread: () => Promise<void>;
   resumeThread: (threadId: string) => Promise<void>;
-  threadCommands: {
-    forkThread: ThreadCommands["forkThread"];
-    rollbackThread: ThreadCommands["rollbackThread"];
-    compactThread: ThreadCommands["compactThread"];
-    archiveThread: ThreadCommands["archiveThread"];
-    renameThread: ThreadCommands["renameThread"];
-  };
+  threadCommands: Pick<ThreadCommands, "forkThread" | "rollbackThread" | "compactThread" | "archiveThread" | "renameThread">;
   reconnect: (options?: ReconnectPanelOptions) => Promise<void>;
   openSideChat?: (threadId: string, message?: string) => Promise<void>;
   addSystemMessage: (text: string) => void;
   addStructuredSystemMessage: (text: string, details: ThreadStreamNoticeSection[]) => void;
-  runtimeSettings: {
-    toggleFastMode: ChatRuntimeSettingsCommands["toggleFastMode"];
-    toggleCollaborationMode: ChatRuntimeSettingsCommands["toggleCollaborationMode"];
-    toggleAutoReview: ChatRuntimeSettingsCommands["toggleAutoReview"];
-    requestModel: ChatRuntimeSettingsCommands["requestModel"];
-    resetModelToConfig: ChatRuntimeSettingsCommands["resetModelToConfig"];
-    requestPermissionProfile: ChatRuntimeSettingsCommands["requestPermissionProfile"];
-    resetPermissionProfileToConfig: ChatRuntimeSettingsCommands["resetPermissionProfileToConfig"];
-    requestReasoningEffort: ChatRuntimeSettingsCommands["requestReasoningEffort"];
-    resetReasoningEffortToConfig: ChatRuntimeSettingsCommands["resetReasoningEffortToConfig"];
-  };
-  goals: {
-    activeGoal: GoalCommands["activeGoal"];
-    setObjective: GoalCommands["setObjective"];
-    setStatus: GoalCommands["setStatus"];
-    clear: GoalCommands["clear"];
-  };
+  runtimeSettings: Pick<
+    ChatRuntimeSettingsCommands,
+    | "toggleFastMode"
+    | "toggleCollaborationMode"
+    | "toggleAutoReview"
+    | "requestModel"
+    | "resetModelToConfig"
+    | "requestPermissionProfile"
+    | "resetPermissionProfileToConfig"
+    | "requestReasoningEffort"
+    | "resetReasoningEffortToConfig"
+  >;
+  goals: Pick<GoalCommands, "activeGoal" | "setObjective" | "setStatus" | "clear">;
   statusDetails: () => ThreadStreamNoticeSection[];
   permissionDetails: () => ThreadStreamNoticeSection[];
   connectionDiagnosticDetails: () => ThreadStreamNoticeSection[];
@@ -53,10 +45,13 @@ export interface SlashCommandExecutionContext extends SlashCommandExecutionPorts
   forkSourceThreadId?: string;
   listedThreads: readonly Thread[];
   threadCommandTarget?: ThreadCommandTarget;
-  referThread: (thread: Thread, message: string, inputSnapshot: ComposerInputSnapshot) => Promise<PreparedInput>;
-  readWebUrl: (url: string, message: string, inputSnapshot: ComposerInputSnapshot, isCurrent?: () => boolean) => Promise<PreparedInput>;
   inputSnapshot?: ComposerInputSnapshot;
   submission: ComposerSubmissionAdoption;
 }
 
 export type SlashCommandExecutionResult = { sendText: string } | { sendInput: PreparedInput } | { composerDraft: string };
+
+export type SlashCommandHandler<Context = SlashCommandExecutionContext> = (
+  context: Context,
+  args: string,
+) => undefined | Promise<void> | Promise<undefined | SlashCommandExecutionResult>;

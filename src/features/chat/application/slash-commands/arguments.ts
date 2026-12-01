@@ -91,54 +91,62 @@ export function usageError(command: SlashCommandName, message: string): string {
   return `${definition.command} ${message}. Usage: ${slashCommandUsage(definition)}`;
 }
 
-export function parseThreadAndTextArgs(args: string): { threadQuery: string; text: string } | null {
-  const parsed = parseThreadTitleArgument(args);
-  const text = parsed?.rest.trim();
-  return parsed?.title.trim() && text ? { threadQuery: parsed.title, text } : null;
+interface ThreadCommandContext {
+  listedThreads: readonly Thread[];
+  threadCommandTarget?: ThreadCommandTarget;
+  activeThreadId: string | null;
+  addSystemMessage: (message: string) => void;
 }
 
-export function parseThreadOnlyArgs(args: string, options: { allowEmpty?: boolean } = {}): string | null {
-  if (!args.trim()) return options.allowEmpty ? "" : null;
-  const parsed = parseThreadTitleArgument(args);
-  return parsed?.title.trim() && !parsed.rest ? parsed.title : null;
-}
-
-type ThreadResolution = { ok: true; thread: Thread } | { ok: false; message: string };
-
-interface ThreadResolutionOptions {
-  excludedThreadId?: string | null;
-  allowExactExcludedThread?: boolean;
-}
-
-export function resolveThreadArgument(
+export function resolveThreadCommand(
   command: ThreadTitleCommand,
   args: string,
-  threads: readonly Thread[],
-  completedTarget: ThreadCommandTarget | undefined,
-  options: ThreadResolutionOptions = {},
-): ThreadResolution {
-  const query = args.trim();
+  context: ThreadCommandContext,
+): { thread: Thread; text: string } | null {
+  const parsed = parseThreadTitleArgument(args);
+  const query = parsed?.title.trim() ?? "";
+  const text = parsed?.rest.trim() ?? "";
+  const invalid = threadArgumentError(command, args, query, text);
+  if (invalid) {
+    context.addSystemMessage(usageError(command, invalid));
+    return null;
+  }
+  const threads = context.listedThreads;
+  const completedTarget = context.threadCommandTarget;
   if (completedTarget?.command === command && completedTarget.title === query) {
     const completedThread = threads.find((thread) => thread.id === completedTarget.threadId);
-    return completedThread
-      ? { ok: true, thread: completedThread }
-      : { ok: false, message: `Completed thread is no longer available: ${completedTarget.title}` };
+    if (completedThread) return { thread: completedThread, text };
+    context.addSystemMessage(`Completed thread is no longer available: ${completedTarget.title}`);
+    return null;
   }
 
-  const searchThreads = options.excludedThreadId ? threads.filter((thread) => thread.id !== options.excludedThreadId) : threads;
+  const excludedId = command === "refer" ? context.activeThreadId : null;
+  const searchThreads = excludedId ? threads.filter((thread) => thread.id !== excludedId) : threads;
   const resolution = resolveThreadSearchQuery(searchThreads, query);
-  if (resolution.kind === "match") return { ok: true, thread: resolution.match.thread };
-  if (resolution.kind === "multiple") return multipleThreadResolution(resolution.matches.map((match) => match.thread));
-  const exactExcludedThread = options.allowExactExcludedThread
-    ? threads.find(
-        (thread) => thread.id === options.excludedThreadId && threadDisplayTitle(thread).trim().toLowerCase() === query.toLowerCase(),
-      )
-    : null;
-  if (exactExcludedThread) return { ok: true, thread: exactExcludedThread };
-  return { ok: false, message: query ? `No matching thread: ${query}` : "No recent threads to resume." };
+  if (resolution.kind === "match") return { thread: resolution.match.thread, text };
+  if (resolution.kind === "multiple") {
+    const matches = resolution.matches.map(({ thread }) => `${threadDisplayTitle(thread)} (${shortThreadId(thread.id)})`).join(", ");
+    context.addSystemMessage(`Multiple matching threads: ${matches}`);
+    return null;
+  }
+  const exactExcluded =
+    excludedId &&
+    threads.find((thread) => thread.id === excludedId && threadDisplayTitle(thread).trim().toLowerCase() === query.toLowerCase());
+  if (exactExcluded) return { thread: exactExcluded, text };
+  context.addSystemMessage(query ? `No matching thread: ${query}` : "No recent threads to resume.");
+  return null;
 }
 
-function multipleThreadResolution(threads: readonly Thread[]): ThreadResolution {
-  const matches = threads.map((thread) => `${threadDisplayTitle(thread)} (${shortThreadId(thread.id)})`).join(", ");
-  return { ok: false, message: `Multiple matching threads: ${matches}` };
+function threadArgumentError(command: ThreadTitleCommand, args: string, query: string, text: string): string | null {
+  switch (command) {
+    case "resume":
+      return args.trim() && (!query || text) ? "requires a quoted title when the title contains spaces" : null;
+    case "archive":
+      if (!args) return "requires a thread";
+      return query && !text ? null : "requires one thread title";
+    case "rename":
+      return query && text ? null : "requires a thread and a name";
+    case "refer":
+      return query && text ? null : "requires a thread and a message";
+  }
 }
