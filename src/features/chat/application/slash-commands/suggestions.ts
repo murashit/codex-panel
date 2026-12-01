@@ -12,7 +12,14 @@ import { threadSearchMatches } from "../../../../domain/threads/search";
 import { threadCommandDisplayTitle } from "../../../../domain/threads/title";
 import type { ComposerSuggestion } from "../composer/suggestion";
 import { partialThreadTitleQuery, quotedThreadTitleArgument, THREAD_TITLE_COMMANDS, type ThreadTitleCommand } from "./arguments";
-import { isSlashCommandName, SLASH_COMMANDS, type SlashCommandName, slashCommandSubcommands } from "./catalog";
+import {
+  isSlashCommandName,
+  SLASH_COMMANDS,
+  type SlashCommandName,
+  slashCommandSubcommands,
+  slashCommandUsage,
+  subcommandUsage,
+} from "./catalog";
 
 interface ThreadCommandSuggestionPolicy {
   excludeActiveThread: boolean;
@@ -80,7 +87,7 @@ function slashCommandNameSuggestions(
     .slice(0, 8)
     .map((item) => ({
       display: item.command,
-      detail: `${item.usage} - ${item.detail}`,
+      detail: `${slashCommandUsage(item)} - ${item.detail}`,
       replacement: item.command,
       start,
       appendSpaceOnInsert: true,
@@ -109,7 +116,7 @@ function slashSubcommandSuggestions(
     .slice(0, 8)
     .map((item) => ({
       display: item.subcommand,
-      detail: `${item.usage} - ${item.detail}`,
+      detail: `${subcommandUsage(`/${command}`, item)} - ${item.detail}`,
       replacement: item.subcommand,
       start,
       appendSpaceOnInsert: true,

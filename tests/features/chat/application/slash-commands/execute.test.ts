@@ -42,6 +42,7 @@ describe("slash command validation and routing", () => {
     ["refer", "thread-2", "/refer requires a thread and a message. Usage: /refer <thread> <message>"],
     ["web", "", "/web requires a URL. Usage: /web <url> [message]"],
     ["archive", "", "/archive requires a thread. Usage: /archive <thread>"],
+    ["archive", "two words", "/archive requires one thread title. Usage: /archive <thread>"],
     ["rename", "thread-1", "/rename requires a thread and a name. Usage: /rename <thread> <name>"],
   ] as const)("rejects /%s arguments (%s) before dispatch", async (command, args, message) => {
     const ctx = context();

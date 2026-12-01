@@ -93,7 +93,7 @@ export async function executeThreadSlashCommand(
     case "archive": {
       const query = parseThreadOnlyArgs(args);
       if (query === null) {
-        context.addSystemMessage(usageError(command, "requires one thread title"));
+        context.addSystemMessage(usageError(command, args ? "requires one thread title" : "requires a thread"));
         return;
       }
       const thread = resolveThreadArgument(command, query, context.listedThreads, context.threadCommandTarget);

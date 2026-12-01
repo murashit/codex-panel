@@ -126,22 +126,16 @@ describe("context slash commands", () => {
     expect(ctx.addSystemMessage).toHaveBeenCalledWith("/goal set <objective> requires an objective. Usage: /goal set <objective>");
   });
 
-  it("rejects extra arguments for goal subcommands without free text", async () => {
-    const currentGoal = goal();
+  it.each(["edit", "pause", "resume", "clear"])("rejects extra arguments for /goal %s", async (subcommand) => {
     const ctx = context();
-    ctx.goals.activeGoal = vi.fn(() => currentGoal);
+    ctx.goals.activeGoal = vi.fn(() => goal());
 
-    await executeContextSlashCommand("goal", "edit later", ctx);
-    await executeContextSlashCommand("goal", "pause later", ctx);
-    await executeContextSlashCommand("goal", "resume now", ctx);
-    await executeContextSlashCommand("goal", "clear please", ctx);
+    const result = await executeContextSlashCommand("goal", `${subcommand} later`, ctx);
 
+    expect(result).toBeUndefined();
     expect(ctx.goals.setStatus).not.toHaveBeenCalled();
     expect(ctx.goals.clear).not.toHaveBeenCalled();
-    expect(ctx.addSystemMessage).toHaveBeenCalledWith("/goal edit does not take arguments. Usage: /goal edit");
-    expect(ctx.addSystemMessage).toHaveBeenCalledWith("/goal pause does not take arguments. Usage: /goal pause");
-    expect(ctx.addSystemMessage).toHaveBeenCalledWith("/goal resume does not take arguments. Usage: /goal resume");
-    expect(ctx.addSystemMessage).toHaveBeenCalledWith("/goal clear does not take arguments. Usage: /goal clear");
+    expect(ctx.addSystemMessage).toHaveBeenCalledExactlyOnceWith(`/goal ${subcommand} does not take arguments. Usage: /goal ${subcommand}`);
   });
 
   it("rejects unknown goal subcommands", async () => {
