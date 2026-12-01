@@ -6,7 +6,7 @@ import {
   type VaultFileReference,
 } from "../../../../domain/input/input";
 import type { SkillMetadata } from "../../../../domain/runtime/catalog";
-import { type MarkdownCodeRange, markdownCodeRangeContainsOffset, markdownCodeRanges, markdownCodeSpan } from "../../domain/markdown/code";
+import { type MarkdownCodeRange, markdownCodeRangeContainsOffset, markdownCodeRanges } from "../../domain/markdown/code";
 import {
   type ActiveNoteContextReference,
   activeNoteContextReferenceMarker,
@@ -15,7 +15,7 @@ import {
   type SelectionContextSnapshot,
 } from "./context-references";
 import type { PreparedInput } from "./prepared-input";
-import { selectionContextMatches, selectionContextPrefix } from "./selection-context";
+import { selectionContextMatches } from "./selection-context";
 
 interface ParsedWikiLink {
   raw: string;
@@ -118,12 +118,7 @@ export function preparedUserInputWithWikiLinkReferencesSkillsAndContext(
   let sentText = "";
   let cursor = 0;
   for (const match of activeMatches) {
-    const marker = match.snapshot.marker;
-    const noteEnd = selectionContextPrefix(match.snapshot).length;
-    sentText +=
-      literalTextAroundQuotes(text, cursor, match.start, codeRanges) +
-      marker.slice(0, noteEnd + 1) +
-      markdownCodeSpan(marker.slice(noteEnd + 1));
+    sentText += literalTextAroundQuotes(text, cursor, match.start, codeRanges) + match.snapshot.promptMarker;
     cursor = match.end;
   }
   sentText += activeMatches.length > 0 ? literalTextAroundQuotes(text, cursor, text.length, codeRanges) : text;
@@ -175,9 +170,7 @@ function obsidianReferences(
     excerpt: selection.text,
     ...(selection.range === null ? { readingSelection: true } : { sourceRange: formatComposerContextRange(selection.range) }),
   }));
-  const selectedWikilinks = new Set(
-    selections.map(({ reference }) => referenceKey(activeNoteContextReferenceMarker(reference), reference.path)),
-  );
+  const selectedWikilinks = new Set(selections.map(({ noteMarker, reference }) => referenceKey(noteMarker, reference.path)));
   return [
     ...wikilinkReferences.filter((reference) => !selectedWikilinks.has(referenceKey(reference.marker, reference.path))),
     ...selectionReferences,

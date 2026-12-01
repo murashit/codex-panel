@@ -388,16 +388,16 @@ describe("wikilink context", () => {
         activeNote: { name: "Alpha", path: "notes/Alpha.md", linktext: "Alpha" },
         selection: null,
         selectionSnapshots: [
-          {
-            marker: '[[Gamma]] "selected gamma"',
-            reference: {
+          captureSelectionContext(
+            {
               name: "Gamma",
               path: "notes/Gamma.md",
               linktext: "Gamma",
               range: { from: { line: 1, ch: 0 }, to: { line: 1, ch: 5 } },
               text: "selected gamma",
             },
-          },
+            [],
+          ),
         ],
       },
       { referenceActiveNoteOnSend: true },

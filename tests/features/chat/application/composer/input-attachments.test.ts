@@ -152,7 +152,7 @@ describe("ComposerInput attachment lifetime", () => {
     edit("@sel");
     insertFirstSuggestion();
     const draft = input.draft;
-    expect(input.captureInputSnapshot().selectionSnapshots).toEqual([{ reference: selection, marker: '[[Alpha]] "text"' }]);
+    expect(input.captureInputSnapshot().selectionSnapshots).toMatchObject([{ reference: selection, marker: '[[Alpha]] "text"' }]);
 
     select(0, draft.length);
     input.transferAttachments([new File(["image"], "first.png", { type: "image/png" })]);
@@ -163,7 +163,7 @@ describe("ComposerInput attachment lifetime", () => {
     await vi.waitFor(() => expect(sessionActor.getSnapshot().context.composer.attachmentSavePending).toBe(false));
 
     const snapshot = input.captureInputSnapshot();
-    expect(snapshot.selectionSnapshots).toEqual(outcome === "saved" ? [] : [{ reference: selection, marker: '[[Alpha]] "text"' }]);
+    expect(snapshot.selectionSnapshots).toMatchObject(outcome === "saved" ? [] : [{ reference: selection, marker: '[[Alpha]] "text"' }]);
     expect(snapshot.attachments).toEqual(outcome === "saved" ? [attachmentFixture("first")] : []);
     expect(emphasis.release).toHaveBeenCalledTimes(outcome === "saved" ? 1 : 0);
     expect(input.draft).toBe(outcome === "saved" ? attachmentFixture("first").marker : draft);
