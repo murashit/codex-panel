@@ -11,6 +11,7 @@ await mkdir(process.env.XDG_RUNTIME_DIR, { mode: 0o700 });
 await mkdir(profile);
 await mkdir(plugins, { recursive: true });
 await cp("/opt/panel", `${plugins}/plugins/codex-panel`, { recursive: true });
+await writeFile(`${plugins}/plugins/codex-panel/data.json`, JSON.stringify({ scrollThreadFromComposerEdges: true }));
 await writeFile(`${plugins}/community-plugins.json`, JSON.stringify(["codex-panel"]));
 await writeFile(
   `${profile}/obsidian.json`,

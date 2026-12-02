@@ -2,6 +2,7 @@
 
 import { afterEach, describe, expect, it, vi } from "vitest";
 
+import { VIEW_TYPE_CODEX_PANEL } from "../src/constants";
 import { CodexChatView } from "../src/features/chat/host/view.obsidian";
 import { deferred } from "./support/async";
 import { installObsidianDomShims } from "./support/dom";
@@ -30,7 +31,7 @@ describe("CodexPanelPlugin lifecycle", () => {
     expect(views).not.toHaveBeenCalled();
   });
 
-  it("repairs background layout changes without loading restored leaves", async () => {
+  it("coalesces background layout changes and repairs the latest leaves without loading them", async () => {
     const leaves = [leaf({ state: { threadId: "same" } })];
     const plugin = await pluginWithLeaves(leaves);
     const handlers: (() => void)[] = [];
@@ -42,11 +43,14 @@ describe("CodexPanelPlugin lifecycle", () => {
     await new Promise<void>((resolve) => window.setTimeout(resolve, 0));
     leaves[0]?.loadIfDeferred.mockClear();
     const duplicate = leaf({ state: { threadId: "same" } });
+    for (const handler of handlers) {
+      handler();
+      handler();
+    }
     leaves.push(duplicate);
-    for (const handler of handlers) handler();
     expect(duplicate.setViewState).not.toHaveBeenCalled();
     await new Promise<void>((resolve) => window.setTimeout(resolve, 0));
-    expect(duplicate.setViewState).toHaveBeenCalledOnce();
+    expect(duplicate.setViewState).toHaveBeenCalledExactlyOnceWith({ type: VIEW_TYPE_CODEX_PANEL, state: { version: 1 } });
     for (const target of leaves) expect(target.loadIfDeferred).not.toHaveBeenCalled();
     plugin.onunload();
   });

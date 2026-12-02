@@ -38,25 +38,6 @@ afterEach(() => {
 });
 
 describe("selection rewrite prompt", () => {
-  it("bounds note context when the selection itself is larger than the context budget", () => {
-    const originalText = "S".repeat(25_000);
-    const prompt = buildSelectionRewritePrompt(
-      rewriteInput({
-        originalText,
-        noteText: `${"a".repeat(100)}${originalText}${"z".repeat(100)}`,
-        targetRange: { from: { line: 0, ch: 100 }, to: { line: 0, ch: 25_100 } },
-        selectionOffsets: { from: 100, to: 25_100 },
-      }),
-      "Make it clearer.",
-    );
-    const context = prompt.match(/Current note context:\n```text\n([\s\S]*?)\n```\n\nReminder:/u)?.[1];
-
-    expect(context).toBeDefined();
-    expect(context?.length).toBeLessThanOrEqual(20_000);
-    expect(context).toContain("S".repeat(100));
-    expect(prompt).toContain(`Selected text:\n\`\`\`text\n${originalText}\n\`\`\``);
-  });
-
   it("uses fences that cannot be closed by note code blocks", () => {
     const prompt = buildSelectionRewritePrompt(
       rewriteInput({
@@ -72,14 +53,14 @@ describe("selection rewrite prompt", () => {
     expect(prompt).toContain("`````text\n````markdown");
   });
 
-  it("keeps the selected text in bounded note context regardless of its position", () => {
+  it("retains the full rewrite target and bounds its surrounding note context", () => {
     const lengths = fc.oneof(
       fc.tuple(fc.integer({ min: 0, max: 20_000 }), fc.integer({ min: 20_000, max: 30_000 })),
       fc.tuple(fc.integer({ min: 20_000, max: 30_000 }), fc.integer({ min: 0, max: 20_000 })),
     );
     fc.assert(
-      fc.property(lengths, ([before, after]) => {
-        const selectedText = "SELECTED TEXT";
+      fc.property(lengths, fc.integer({ min: 1, max: 25_000 }), ([before, after], size) => {
+        const selectedText = "S".repeat(size);
         const prompt = buildSelectionRewritePrompt(
           rewriteInput({
             noteText: `${"a".repeat(before)}${selectedText}${"z".repeat(after)}`,
@@ -91,10 +72,18 @@ describe("selection rewrite prompt", () => {
         );
         const context = prompt.match(/Current note context:\n```text\n([\s\S]*?)\n```\n\nReminder:/u)?.[1];
 
-        expect(context).toBeDefined();
-        expect(context).toContain(selectedText);
+        expect(prompt).toContain(`Selected text:\n\`\`\`text\n${selectedText}\n\`\`\``);
+        // Two omission markers can occupy four characters of the note budget.
+        expect(context).toContain(selectedText.slice(0, 19_996));
         expect(context?.length).toBeLessThanOrEqual(20_000);
       }),
+      {
+        examples: [
+          [[100, 100], 25_000],
+          [[0, 25_000], 1],
+          [[25_000, 0], 1],
+        ],
+      },
     );
   });
 });

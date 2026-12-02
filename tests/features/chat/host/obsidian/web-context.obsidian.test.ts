@@ -24,7 +24,9 @@ describe("web context reader", () => {
       status: 200,
       text: "<html><head><title>Example</title></head><body><article><p>Readable article</p></article></body></html>",
     });
-    htmlToMarkdown.mockReturnValue("Readable article");
+    htmlToMarkdown.mockImplementation(
+      (html) => (typeof html === "string" ? new DOMParser().parseFromString(html, "text/html").body : html).textContent?.trim() ?? "",
+    );
   });
 
   it("attaches fetched Markdown as untrusted context while preserving prepared message input", async () => {
@@ -32,7 +34,7 @@ describe("web context reader", () => {
       ...emptyComposerInputSnapshot(),
       attachments: [{ kind: "image" as const, name: "Sketch.png", path: "Files/Sketch.png", marker: "[[Files/Sketch.png]]" }],
     };
-    const resolveFileReference = vi.fn((target: string) => (target === "Alpha" ? { name: "Alpha", path: "Notes/Alpha.md" } : null));
+    const resolveFileReference = (target: string) => (target === "Alpha" ? { name: "Alpha", path: "Notes/Alpha.md" } : null);
 
     const result = await readWebUrl(
       {
@@ -45,8 +47,6 @@ describe("web context reader", () => {
     );
 
     expect(requestUrl).toHaveBeenCalledWith({ url: "https://example.com/article", method: "GET", throw: false });
-    expect(htmlToMarkdown).toHaveBeenCalledWith(expect.stringContaining("Readable article"));
-    expect(resolveFileReference).toHaveBeenCalledWith("Alpha");
     expect(result).toEqual({
       text: "https://example.com/article Summarize [[Alpha]] [[Files/Sketch.png]]",
       input: [

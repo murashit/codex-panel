@@ -19,6 +19,7 @@ describe("thread archive export", () => {
         ],
       }),
       new Date(2026, 4, 18, 9, 8, 7),
+      { archiveExportTags: " , # , " },
     );
 
     expect(output).toBe(
@@ -97,12 +98,6 @@ describe("thread archive export", () => {
     );
     expect(positions.every((position) => position >= 0)).toBe(true);
     expect(positions).toEqual([...positions].sort((a, b) => a - b));
-  });
-
-  it("omits frontmatter tags when archive tags are empty", () => {
-    const output = archivedThreadMarkdown(thread(), new Date(2026, 4, 18), { archiveExportTags: " , # , " });
-
-    expect(output).not.toContain("tags:");
   });
 
   it("normalizes archive tags without sorting or changing unmatched quotes", () => {

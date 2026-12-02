@@ -136,7 +136,7 @@ describe("chat panel session runtime", () => {
     },
   );
 
-  it("invalidates thread activation and history through the runtime action", async () => {
+  it("archiving a restoring thread prevents a late connection from reopening it", async () => {
     const connecting = deferred<ServerInitialization>();
     const request = vi.fn();
     const client = { request } as unknown as AppServerClient;
@@ -149,10 +149,11 @@ describe("chat panel session runtime", () => {
     await waitForAsyncWork(() => expect(contextConnection.connect).toHaveBeenCalledOnce());
     sessionActor.send({ type: "history.started", request: Symbol(), older: false });
 
-    runtime.commands.invalidateThreadWork();
+    runtime.thread.applyThreadUnavailable("thread-1");
     connecting.resolve(serverInitializationFixture());
 
     await expect(restoring).resolves.toBe(false);
+    expect(sessionActor.getSnapshot().matches("empty")).toBe(true);
     expect(sessionActor.getSnapshot().context.threadStream.historyRequest !== null).toBe(false);
     expect(request).not.toHaveBeenCalled();
     await runtime.dispose(() => undefined);
@@ -440,14 +441,20 @@ describe("chat panel session runtime", () => {
 
   it("disposes scheduled, subscribed, composer, scroll, and connection resources", async () => {
     vi.useFakeTimers();
-    const unsubscribeThreads = vi.fn();
-    const unsubscribeMetadata = vi.fn();
+    const active = new Map<symbol, string>();
+    const observe = (source: string) => {
+      const registration = Symbol(source);
+      active.set(registration, source);
+      return () => {
+        active.delete(registration);
+      };
+    };
     const { runtime, sessionActor, appServerWarmup, threadStreamScrollBinding } = sessionRuntimeFixture({
       environment: {
         plugin: {
-          threadCatalog: { observeActiveThreadsResult: vi.fn(() => unsubscribeThreads) },
+          threadCatalog: { observeActiveThreadsResult: () => observe("threads") },
           appServerQueries: {
-            observeMetadataResource: vi.fn(() => unsubscribeMetadata),
+            observeMetadataResource: () => observe("metadata"),
           },
         },
       },
@@ -465,6 +472,7 @@ describe("chat panel session runtime", () => {
     expect(runtime.composer.controller.hasFocus()).toBe(true);
     const unmount = vi.fn();
 
+    expect(new Set(active.values())).toEqual(new Set(["threads", "metadata"]));
     const disposal = runtime.dispose(unmount);
 
     expect(sessionActor.getSnapshot().context.threadStream.historyRequest !== null).toBe(false);
@@ -472,8 +480,7 @@ describe("chat panel session runtime", () => {
 
     await disposal;
 
-    expect(unsubscribeThreads).toHaveBeenCalled();
-    expect(unsubscribeMetadata).toHaveBeenCalled();
+    expect(active.size).toBe(0);
     expect(runtime.composer.controller.hasFocus()).toBe(false);
     threadStreamScrollBinding.showLatest();
     expect(dispatchScrollCommand).not.toHaveBeenCalled();

@@ -1069,75 +1069,44 @@ describe("app-server query resources", () => {
     for (const unsubscribe of unsubscribers) unsubscribe();
   });
 
-  it("keeps last-known-good metadata when background notification revalidation fails", async () => {
-    const listSkills = vi
-      .fn()
-      .mockResolvedValueOnce({ data: [{ skills: [catalogSkill("writer")] }] })
-      .mockRejectedValueOnce(new Error("skills offline"));
-    const cache = cacheWithRequestHandlers(metadataRequestHandlers({ "skills/list": listSkills }));
-    const listener = vi.fn();
-    const unsubscribe = cache.metadataQueries.observeMetadataResource("skills", listener);
-    listener.mockClear();
-
-    await cache.metadataQueries.refreshAppServerMetadata();
-
-    expect(listener).toHaveBeenCalledOnce();
-    expect(listener).toHaveBeenLastCalledWith({
-      id: "skills",
-      value: [expect.objectContaining({ name: "writer" })],
-      probe: expect.objectContaining({ status: "ok" }),
-    });
-
-    cache.metadataQueries.handleSkillsChanged();
-    await vi.waitFor(() => expect(listener).toHaveBeenCalledTimes(2));
-
-    expect(listener).toHaveBeenLastCalledWith({
-      id: "skills",
-      value: [expect.objectContaining({ name: "writer" })],
-      probe: expect.objectContaining({ status: "failed" }),
-    });
-    unsubscribe();
-  });
-
-  it("publishes metadata resources after a later notification revalidation succeeds", async () => {
+  it("publishes completed skill refreshes, retains the last catalog on failure and recovers on the next notification", async () => {
     const retry = deferred<{ data: { skills: CatalogSkillMetadata[] }[] }>();
-    const nextRetry = deferred<{ data: { skills: CatalogSkillMetadata[] }[] }>();
     const listSkills = vi
       .fn()
-      .mockRejectedValueOnce(new Error("skills offline"))
-      .mockImplementationOnce(() => retry.promise)
-      .mockImplementationOnce(() => nextRetry.promise);
+      .mockRejectedValueOnce(new Error("offline at startup"))
+      .mockReturnValueOnce(retry.promise)
+      .mockRejectedValueOnce(new Error("refresh failed"))
+      .mockResolvedValueOnce({ data: [{ skills: [catalogSkill("editor")] }] });
     const cache = cacheWithRequestHandlers(metadataRequestHandlers({ "skills/list": listSkills }));
     await cache.metadataQueries.ensureAppServerMetadata();
+
     const listener = vi.fn();
     const unsubscribe = cache.metadataQueries.observeMetadataResource("skills", listener);
-    listener.mockClear();
+    try {
+      listener.mockClear();
+      cache.metadataQueries.handleSkillsChanged();
+      await nextEventLoopTurn();
+      expect(listener).not.toHaveBeenCalled();
+      retry.resolve({ data: [{ skills: [catalogSkill("writer")] }] });
 
-    cache.metadataQueries.handleSkillsChanged();
-    await nextEventLoopTurn();
-
-    expect(listener).not.toHaveBeenCalled();
-    retry.resolve({ data: [{ skills: [catalogSkill("writer")] }] });
-    await vi.waitFor(() => expect(listener).toHaveBeenCalledOnce());
-
-    expect(listener).toHaveBeenCalledExactlyOnceWith({
-      id: "skills",
-      value: [expect.objectContaining({ name: "writer" })],
-      probe: expect.objectContaining({ status: "ok" }),
-    });
-
-    cache.metadataQueries.handleSkillsChanged();
-    await nextEventLoopTurn();
-    expect(listener).toHaveBeenCalledOnce();
-    nextRetry.resolve({ data: [{ skills: [catalogSkill("editor")] }] });
-    await vi.waitFor(() => expect(listener).toHaveBeenCalledTimes(2));
-
-    expect(listener).toHaveBeenLastCalledWith({
-      id: "skills",
-      value: [expect.objectContaining({ name: "editor" })],
-      probe: expect.objectContaining({ status: "ok" }),
-    });
-    unsubscribe();
+      const expectPublication = async (name: string, status: string) => {
+        await vi.waitFor(() =>
+          expect(listener).toHaveBeenCalledExactlyOnceWith({
+            id: "skills",
+            value: [expect.objectContaining({ name })],
+            probe: expect.objectContaining({ status }),
+          }),
+        );
+        listener.mockClear();
+      };
+      await expectPublication("writer", "ok");
+      cache.metadataQueries.handleSkillsChanged();
+      await expectPublication("writer", "failed");
+      cache.metadataQueries.handleSkillsChanged();
+      await expectPublication("editor", "ok");
+    } finally {
+      unsubscribe();
+    }
   });
 
   it("deduplicates metadata resource RPCs across concurrent full refreshes and model reads", async () => {

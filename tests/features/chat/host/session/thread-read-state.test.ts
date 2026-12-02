@@ -53,7 +53,6 @@ describe("session thread read state", () => {
         autoResolutionAtMs: null,
       },
     });
-    const requests = f.sessionActor.getSnapshot().context.requests;
     f.request.mockResolvedValue({ readState: receipt("read", false) });
     f.owner.receive({ threadId: "other-thread", readState: receipt("foreign-revision") });
     expect(f.sessionActor.getSnapshot().context.threadReadReceipt).toBeNull();
@@ -66,7 +65,7 @@ describe("session thread read state", () => {
       "thread/readState/update",
       expect.objectContaining({ threadId: "thread", expectedRevision: "new" }),
     );
-    expect(f.sessionActor.getSnapshot().context.requests).toBe(requests);
+    expect(f.sessionActor.getSnapshot().context.requests.pendingUserInputs.map((pending) => pending.requestId)).toEqual([1]);
   });
 
   it("does not overwrite notifications with a late metadata read or acknowledgement", async () => {

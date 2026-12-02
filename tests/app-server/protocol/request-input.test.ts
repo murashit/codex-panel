@@ -21,41 +21,26 @@ describe("app-server request input", () => {
     ]);
   });
 
-  it("serializes text input for app-server requests", () => {
+  it("serializes supported attachments without persisting panel-only references", () => {
     const input = codexTextInputWithReferences(
       "Use [[Note]]",
       [{ name: "Note", path: "Note.md" }],
       [{ name: "Review", path: ".codex/skills/review/SKILL.md" }],
-      [{ key: "codex_panel_obsidian_context", kind: "untrusted", value: "- [[Note]] -> Note.md" }],
+      [{ key: "context", kind: "untrusted", value: "reference" }],
     );
-
-    const expectedInput = [
-      { type: "text", text: "Use [[Note]]", text_elements: [] },
-      { type: "skill", name: "Review", path: ".codex/skills/review/SKILL.md" },
-    ];
-    const prepared = appServerTurnInputFromCodexInput(input, "local-user");
-    expect(prepared.input).toEqual(expectedInput);
+    input.push({ type: "image", url: "https://example.com/image.png", detail: "high" }, { type: "localImage", path: "/vault/image.png" });
+    const prepared = appServerTurnInputFromCodexInput(input, PANEL_SUBMISSION_ID);
     expect(prepared.additionalContext).toEqual({
-      "codex_panel.local-user.00.codex_panel_obsidian_context.part_01_of_01": {
+      [`codex_panel.${PANEL_SUBMISSION_ID}.00.context.part_01_of_01`]: {
         kind: "untrusted",
-        value: "Codex Panel context part 1/1.\nSource: codex_panel_obsidian_context\n\n- [[Note]] -> Note.md",
+        value: "Codex Panel context part 1/1.\nSource: context\n\nreference",
       },
     });
-  });
-
-  it("serializes supported attachments without persisting panel-only references", () => {
-    const input: CodexInput = [
+    expect(prepared.input).toEqual([
+      { type: "text", text: "Use [[Note]]", text_elements: [] },
+      { type: "skill", name: "Review", path: ".codex/skills/review/SKILL.md" },
       { type: "image", url: "https://example.com/image.png", detail: "high" },
       { type: "localImage", path: "/vault/image.png" },
-      { type: "skill", name: "Review", path: ".codex/skills/review/SKILL.md" },
-      { type: "fileReference", name: "Note", path: "Note.md" },
-      { type: "additionalContext", key: "context", kind: "untrusted", value: "reference" },
-    ];
-
-    expect(appServerTurnInputFromCodexInput(input, PANEL_SUBMISSION_ID).input).toEqual([
-      { type: "image", url: "https://example.com/image.png", detail: "high" },
-      { type: "localImage", path: "/vault/image.png" },
-      { type: "skill", name: "Review", path: ".codex/skills/review/SKILL.md" },
     ]);
   });
 

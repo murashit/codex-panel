@@ -99,11 +99,55 @@ if (import.meta.main) {
     await until(() => evaluate(`!!document.querySelector("${mirror}")`));
     await evaluate("const popout = app.workspace.moveLeafToPopout(app.workspace.getLeavesOfType('codex-panel-view')[0])");
     await until(() => evaluate('!!popout.doc.querySelector(".codex-panel__composer-input")'));
-    await evaluate(`(() => {
+    const setDraft = (text) =>
+      evaluate(`(() => {
       const composer = popout.doc.querySelector(".codex-panel__composer-input");
-      composer.value = "Popout draft";
-      composer.dispatchEvent(new popout.win.Event("input", {bubbles: true}));
+      composer.value = ${JSON.stringify(text)};
+      composer.dispatchEvent(new popout.win.Event("input", { bubbles: true }));
     })()`);
+    const composerSize = () =>
+      evaluate(`(() => {
+      const composer = popout.doc.querySelector(".codex-panel__composer-input");
+      return { height: composer.clientHeight, scrollHeight: composer.scrollHeight, overflow: popout.win.getComputedStyle(composer).overflowY };
+    })()`);
+    const emptyHeight = (await composerSize()).height;
+    await setDraft("one\ntwo\nthree\nfour");
+    const expanded = await until(async () => {
+      const size = await composerSize();
+      return size.height > emptyHeight && size.overflow === "hidden" && size;
+    });
+    await setDraft("wrapped word ".repeat(400));
+    await until(async () => {
+      const size = await composerSize();
+      return size.height > expanded.height && size.height < size.scrollHeight && size.overflow === "auto";
+    });
+    const handledKeys = await evaluate(`(() => {
+      const composer = popout.doc.querySelector(".codex-panel__composer-input");
+      composer.focus();
+      const length = composer.value.length;
+      return [1, Math.floor(length / 2), length - 1].map(offset => {
+        composer.setSelectionRange(offset, offset);
+        return ["ArrowUp", "ArrowDown"].map(key => {
+          const event = new popout.win.KeyboardEvent("keydown", { key, bubbles: true, cancelable: true });
+          composer.dispatchEvent(event);
+          return event.defaultPrevented;
+        });
+      });
+    })()`);
+    assert.deepEqual(
+      handledKeys,
+      [
+        [true, false],
+        [false, false],
+        [false, true],
+      ],
+      "Only outward arrows on the first and last visual rows scroll chat",
+    );
+    await setDraft("");
+    await until(async () => {
+      const size = await composerSize();
+      return size.height > 0 && size.height < expanded.height && size.overflow === "hidden";
+    });
     assert.equal(await evaluate(`!!popout.doc.querySelector("${mirror}")`), true, "Popout composer created its mirror");
     assert.equal(
       await evaluate(`new Promise(resolve => {

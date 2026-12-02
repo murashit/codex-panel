@@ -413,7 +413,13 @@ describe("CodexPanelPlugin runtime integration", () => {
   it("clears an archived thread from open and restored panels and cancels its pending rename in Threads", async () => {
     const record = threadListRecord({ id: "thread-1", name: "Original title" });
     let archived = false;
-    connectServer.mockImplementation(() => threadListClient(async (readArchived) => (readArchived === archived ? [record] : [])));
+    const listing = threadListClient(async (readArchived) => (readArchived === archived ? [record] : []));
+    connectServer.mockReturnValue(
+      connectedClient({
+        "thread/list": vi.fn((params: unknown) => listing.request("thread/list", params as ClientRequestParams<"thread/list">)),
+        "thread/resume": resumeRequestedThread(),
+      }),
+    );
     const restored = leaf({ state: { threadId: "thread-1", threadTitle: "Restored" } });
     const matching = leaf();
     const unrelated = leaf();
@@ -421,7 +427,8 @@ describe("CodexPanelPlugin runtime integration", () => {
     const plugin = await pluginWithLeaves([restored, matching, unrelated], { threadsLeaves: [threadsLeaf] });
     const matchingView = attachTestPanel(plugin, matching);
     const unrelatedView = attachTestPanel(plugin, unrelated);
-    await matchingView.setState({ threadId: record.id, threadTitle: record.name }, {} as never);
+    await matchingView.surface.activateThread(record.id);
+    expect(matchingView.getState()).toMatchObject({ threadId: record.id });
     await unrelatedView.setState({ threadId: "other", threadTitle: "Other title" }, {} as never);
     const view = new CodexThreadsView({ ...threadsLeaf, containerEl: document.createElement("div") } as never, plugin.runtime);
     threadsLeaf.view = view;
@@ -478,6 +485,7 @@ describe("CodexPanelPlugin runtime integration", () => {
       await second.setState({ threadId: "unrelated", threadTitle: "Other thread" }, {} as never);
       threadFacts(plugin).apply({ type: "thread-renamed", threadId: "thread-1", name: "Renamed thread" });
       expect(first.getDisplayText()).toContain("Renamed thread");
+      expect(second.getState()).toMatchObject({ threadId: "unrelated", threadTitle: "Other thread" });
 
       first.containerEl.querySelector<HTMLButtonElement>('[aria-label="Show thread list"]')?.click();
       const pinSelector = '.codex-panel__thread-row--selected [aria-label="Pin thread"]';

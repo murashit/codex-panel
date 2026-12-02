@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { describe, expect, it } from "vitest";
 
 import {
   type ComposerBoundaryScrollAction,
@@ -10,7 +10,6 @@ import {
 import { installObsidianDomShims } from "../../../../support/dom";
 
 installObsidianDomShims();
-afterEach(() => vi.restoreAllMocks());
 
 describe("composer boundary scroll shortcuts", () => {
   it.each([
@@ -45,37 +44,6 @@ describe("composer boundary scroll shortcuts", () => {
   it("keeps normal cursor movement away from composer edges", () => {
     expect(direction("ArrowUp", "first\nsecond", 8)).toBeNull();
     expect(direction("ArrowDown", "first\nsecond", 3)).toBeNull();
-  });
-
-  // jsdom supplies no text layout; these measurements test navigation decisions, not wrapping.
-  it.each([
-    { key: "ArrowUp", cursorTop: 20, expected: true },
-    { key: "ArrowUp", cursorTop: 40, expected: false },
-    { key: "ArrowDown", cursorTop: 40, expected: false },
-    { key: "ArrowDown", cursorTop: 60, expected: true },
-  ])("shortcut $key at measured row $cursorTop returns $expected", ({ key, cursorTop, expected }) => {
-    const textarea = document.createElement("textarea");
-    textarea.value = "a long wrapped line";
-    textarea.setSelectionRange(8, 8);
-    vi.spyOn(textarea, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 0, 120, 80));
-    const positions = new Map([
-      [0, 20],
-      [8, cursorTop],
-      [textarea.value.length, 60],
-    ]);
-    vi.spyOn(HTMLElement.prototype, "offsetTop", "get").mockImplementation(function (this: HTMLElement) {
-      // The mirror must preserve textarea wrapping inputs before its measurements can be meaningful.
-      expect(this.parentElement?.style.whiteSpace).toBe("pre-wrap");
-      expect(this.parentElement?.style.overflowWrap).toBe("break-word");
-      expect(this.parentElement?.style.width).toBe("120px");
-      const position = this.previousSibling?.textContent?.length;
-      const top = positions.get(position ?? -1);
-      if (top === undefined) throw new Error(`Unexpected caret position: ${String(position)}`);
-      return top;
-    });
-
-    const action = composerBoundaryScrollActionFromElement(new KeyboardEvent("keydown", { key }), textarea);
-    expect(action !== null).toBe(expected);
   });
 
   it("keeps arrow-key selections", () => {

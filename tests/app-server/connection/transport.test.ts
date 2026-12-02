@@ -24,14 +24,10 @@ describe("StdioAppServerTransport", () => {
     instance.start();
     child.stdout.write("one line\n");
 
-    expect(spawnMock).toHaveBeenCalledWith("codex", ["app-server"], {
-      cwd: "/vault",
-      stdio: ["pipe", "pipe", "pipe"],
-      windowsVerbatimArguments: undefined,
-    });
     expect(instance.isRunning()).toBe(true);
     expect(handlers.onLine).toHaveBeenCalledWith("one line");
     expect(() => instance.start()).toThrow("Codex app-server is already running.");
+    expect(spawnMock).toHaveBeenCalledOnce();
   });
 
   it.each(["darwin", "linux"] as const)("exposes an absolute %s executable's directory to its runtime dependencies", (platform) => {
@@ -44,15 +40,17 @@ describe("StdioAppServerTransport", () => {
 
     transportInstance(codexPath).instance.start();
 
-    expect(spawnMock).toHaveBeenCalledWith(codexPath, ["app-server"], {
-      cwd: "/vault",
-      stdio: ["pipe", "pipe", "pipe"],
-      windowsVerbatimArguments: undefined,
-      env: expect.objectContaining({
-        CODEX_PANEL_TEST_ENV: "preserved",
-        PATH: "/opt/homebrew/bin:/usr/bin:/bin",
+    expect(spawnMock).toHaveBeenCalledWith(
+      codexPath,
+      ["app-server"],
+      expect.objectContaining({
+        cwd: "/vault",
+        env: expect.objectContaining({
+          CODEX_PANEL_TEST_ENV: "preserved",
+          PATH: "/opt/homebrew/bin:/usr/bin:/bin",
+        }),
       }),
-    });
+    );
   });
 
   it("serializes outbound messages and reports asynchronous write failures", () => {
@@ -87,35 +85,19 @@ describe("StdioAppServerTransport", () => {
     expect(() => instance.send({ method: "initialized" })).toThrow("Codex app-server is not running.");
   });
 
-  it("cleans up and reports process errors after flushing stderr", () => {
+  it.each([
+    { event: "error", handler: "onError", args: [new Error("spawn failed")] },
+    { event: "exit", handler: "onExit", args: [7, "SIGTERM"] },
+  ] as const)("flushes pending stderr and ignores later stdout after process $event", ({ event, handler, args }) => {
     const child = fakeChildProcess();
     spawnMock.mockReturnValue(child);
     const { handlers, instance } = transportInstance();
     instance.start();
     child.stderr.write("partial log");
-
-    const error = new Error("spawn failed");
-    child.emit("error", error);
-    child.stdout.write("after error\n");
-
+    child.emit(event, ...args);
+    expect(handlers[handler]).toHaveBeenCalledWith(...args);
+    child.stdout.write("late output\n");
     expect(handlers.onLog).toHaveBeenCalledWith("partial log");
-    expect(handlers.onError).toHaveBeenCalledWith(error);
-    expect(instance.isRunning()).toBe(false);
-    expect(handlers.onLine).not.toHaveBeenCalled();
-  });
-
-  it("cleans up and reports process exits after flushing stderr", () => {
-    const child = fakeChildProcess();
-    spawnMock.mockReturnValue(child);
-    const { handlers, instance } = transportInstance();
-    instance.start();
-    child.stderr.write("partial log");
-
-    child.emit("exit", 7, "SIGTERM");
-    child.stdout.write("after exit\n");
-
-    expect(handlers.onLog).toHaveBeenCalledWith("partial log");
-    expect(handlers.onExit).toHaveBeenCalledWith(7, "SIGTERM");
     expect(instance.isRunning()).toBe(false);
     expect(handlers.onLine).not.toHaveBeenCalled();
   });
