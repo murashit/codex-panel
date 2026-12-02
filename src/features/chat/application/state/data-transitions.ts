@@ -6,8 +6,7 @@ import { type ComposerAction, reduceComposerSlice } from "./composer";
 import type { ChatSessionEvent, ConnectionAction, EventOf, RuntimeAction } from "./events";
 import type { ChatConnectionState, SessionContext } from "./model";
 import { patchObject } from "./patch";
-import { ownsWebReservation } from "./pending-submission";
-import { acceptPendingSteer, reduceRequestResolvedTransition } from "./transitions";
+import { reduceRequestResolvedTransition } from "./transitions";
 import { updateAuthRecovery, updateSubagents, updateThreadStream } from "./turn-scope";
 import { reduceUiSlice, type UiAction } from "./ui";
 
@@ -68,14 +67,6 @@ const requests = {
   ),
 };
 const ui = onEvent((state, event: UiAction) => patchObject(state, { ui: reduceUiSlice(state.ui, event) }));
-const updateSubmission = onEvent(
-  (state, event: EventOf<"web-submission.committed" | "web-submission.cancelled" | "web-submission.failed">) => {
-    const pending = state.pendingSubmission;
-    if (!pending || !ownsWebReservation(pending, event.submissionId, event.type === "web-submission.failed" ? "committed" : "cancellable"))
-      return state;
-    return { ...state, pendingSubmission: event.type === "web-submission.committed" ? { ...pending, phase: "committed" } : null };
-  },
-);
 export const dataTransitions = {
   "runtime.*": runtime,
   "connection.initialized": connection,
@@ -91,13 +82,6 @@ export const dataTransitions = {
   "request.*": requests,
   "composer.*": composer,
   "active-thread.token-usage-set": tokenUsage,
-  "web-submission.pending": onEvent((state, event: EventOf<"web-submission.pending">) =>
-    patchObject(state, { pendingSubmission: { ...event.submission, phase: "cancellable" as const } }),
-  ),
-  "web-submission.committed": updateSubmission,
-  "web-submission.cancelled": updateSubmission,
-  "web-submission.failed": updateSubmission,
-  "web-submission.steer-pending": onEvent(acceptPendingSteer),
 };
 
 function reduceConnectionSlice(state: ChatConnectionState, action: ConnectionAction): ChatConnectionState {

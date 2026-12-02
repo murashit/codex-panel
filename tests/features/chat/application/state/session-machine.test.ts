@@ -126,9 +126,25 @@ describe("transitionSession", () => {
     const action =
       type === "web-submission.steer-pending" ? { type, submissionId, item: pendingWebSubmission("steer").item } : { type, submissionId };
     const original = withPending(sessionFixture(), submissionId, phase === "cancellable" ? "committed" : "cancellable");
-    const replacement = withPending(original, "replacement", phase);
+    const replacement = withPending(sessionFixture(), "replacement", phase);
+    expect(withPending(sessionFixture(), submissionId, phase).can(action)).toBe(true);
+    expect(original.can(action)).toBe(false);
+    expect(replacement.can(action)).toBe(false);
     expect(transitionSession(original, action)).toBe(original);
     expect(transitionSession(replacement, action)).toBe(replacement);
+  });
+
+  it.each(["cancellable", "committed"] as const)("keeps the %s reservation when another submission tries to reserve", (phase) => {
+    const state = withPending(sessionFixture(), "owner", phase);
+    const request = { type: "web-submission.pending" as const, submission: pendingWebSubmission("next") };
+    expect(state.can(request)).toBe(false);
+    expect(transitionSession(state, request)).toBe(state);
+    const released = transitionSession(state, {
+      type: phase === "committed" ? "web-submission.failed" : "web-submission.cancelled",
+      submissionId: "owner",
+    });
+    expect(released.can(request)).toBe(true);
+    expect(transitionSession(released, request).context.pendingSubmission?.id).toBe("next");
   });
 
   it("moves a committed web submission into the pending steer projection", () => {

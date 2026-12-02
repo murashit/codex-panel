@@ -17,6 +17,7 @@ import {
   applyActiveThreadMutation,
   recentActiveThreadsFromData,
 } from "./active-thread-inventory";
+import { PendingReplacement } from "./pending-replacement";
 import type { AppServerQueryOptions, AppServerQueryScope } from "./query-scope";
 import { projectThreadFacts } from "./thread-projection";
 
@@ -25,15 +26,6 @@ const SEARCH_QUERY_KEY = ["threads", "search"] as const;
 const ARCHIVED_THREADS_QUERY_KEY = ["threads", "archived"] as const;
 
 type ActiveThreadsQueryKey = typeof ACTIVE_THREADS_QUERY_KEY;
-
-interface PendingReplacement {
-  readonly sourceThreadId: string;
-  source: Thread | undefined;
-  childId?: string;
-  identifying?: Promise<void>;
-  readonly facts: ThreadFact[];
-  finished: boolean;
-}
 
 export class ThreadCatalog {
   private requestedPageCount: number | undefined;
@@ -61,8 +53,7 @@ export class ThreadCatalog {
     const immediate: ThreadFact[] = [];
     for (const fact of facts) {
       const pending = this.replacementFor(threadIdForFact(fact));
-      if (!pending || pending.finished) immediate.push(fact);
-      else pending.facts.push(fact);
+      if (!pending?.defer(fact)) immediate.push(fact);
     }
     this.publishFacts(immediate);
   }
@@ -95,35 +86,17 @@ export class ThreadCatalog {
     this.scope.assertUsable();
     if (this.replacementFor(sourceThreadId)) throw new Error("A replacement publication is already in progress for this thread.");
     const source = this.knownActiveThreads().find((thread) => thread.id === sourceThreadId);
-    const pending: PendingReplacement = { sourceThreadId, source, facts: [], finished: false };
-    let identified: (() => void) | undefined;
-    if (mode === "create") {
-      pending.identifying = new Promise<void>((resolve) => {
-        identified = this.scope.trackObserver(() => {
-          delete pending.identifying;
-          resolve();
-        });
-      });
-    }
+    const pending = new PendingReplacement(sourceThreadId, source, mode, this.scope);
     this.replacements.push(pending);
     return {
-      attach: (replacementThread: Thread) => {
-        if (pending.finished) throw new Error("The replacement publication has already finished.");
-        if (pending.childId) throw new Error("A replacement thread is already attached.");
-        if (this.replacementFor(replacementThread.id)) throw new Error("A replacement publication is already in progress for this thread.");
-        pending.childId = replacementThread.id;
-        pending.facts.unshift({ type: "thread-upserted", thread: replacementThread });
-        identified?.();
+      attach: (thread: Thread) => {
+        pending.attach(thread, !!this.replacementFor(thread.id));
       },
       finish: (sourceArchived: boolean) => {
-        if (pending.finished) return;
-        pending.finished = true;
-        identified?.();
-        if (sourceArchived && !pending.facts.some((fact) => factRemovesThread(fact, sourceThreadId))) {
-          pending.facts.push({ type: "thread-archived", threadId: sourceThreadId });
-        }
+        const facts = pending.finish(sourceArchived);
+        if (!facts) return;
         try {
-          this.publishFacts(pending.facts);
+          this.publishFacts(facts);
         } finally {
           this.replacements = this.replacements.filter((replacement) => replacement !== pending);
         }
@@ -414,10 +387,6 @@ export class ThreadCatalog {
       isFetchingNextPage: result.isFetchingNextPage,
     };
   }
-}
-
-function factRemovesThread(fact: ThreadFact, threadId: string): boolean {
-  return (fact.type === "thread-archived" || fact.type === "thread-deleted") && fact.threadId === threadId;
 }
 
 function threadIdForFact(fact: ThreadFact): string {

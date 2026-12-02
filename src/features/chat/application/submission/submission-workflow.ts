@@ -125,10 +125,10 @@ export async function runSubmission(host: SubmissionHost, request: SubmissionReq
     }
   }
   function releaseWebReservation() {
-    if (receipt.kind !== "failed" || !webId || !pendingSubmissionMatches(state(), webId)) return;
-    if (state().context.pendingSubmission?.phase === "committed")
-      host.sessionActor.send({ type: "web-submission.failed", submissionId: webId });
-    else host.sessionActor.send({ type: "web-submission.cancelled", submissionId: webId });
+    const snapshot = state();
+    if (receipt.kind !== "failed" || !webId || !pendingSubmissionMatches(snapshot, webId)) return;
+    const failure = { type: "web-submission.failed" as const, submissionId: webId };
+    host.sessionActor.send(snapshot.can(failure) ? failure : { type: "web-submission.cancelled", submissionId: webId });
   }
   return deliver()
     .then((result) => {

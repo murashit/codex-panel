@@ -9,7 +9,6 @@ import type { ActiveThreadCreatedAction, ActiveThreadResumedAction, ActiveThread
 import type { SessionContext } from "./model";
 import { dataThreadId, resumedTarget } from "./model";
 import { patchObject } from "./patch";
-import { ownsWebReservation } from "./pending-submission";
 import {
   acknowledgeThreadStreamPrompt,
   initialChatThreadStreamState,
@@ -24,7 +23,6 @@ import { clearAllRequestDisclosures, clearResolvedRequestDisclosures, initialUiS
 const STATUS_TURN_RUNNING = "Turn running...";
 
 export function acceptPendingSteer(state: SessionContext, action: EventOf<"web-submission.steer-pending">): SessionContext {
-  if (!ownsWebReservation(state.pendingSubmission, action.submissionId, "committed")) return state;
   const threadStream = reduceThreadStreamSlice(state.threadStream, {
     type: "thread-stream.pending-steer-added",
     item: action.item,

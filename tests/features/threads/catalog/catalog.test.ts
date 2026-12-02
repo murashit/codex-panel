@@ -74,6 +74,20 @@ describe("thread replacement publication", () => {
     expect(catalog.activeThreadsSnapshot()?.map((item) => item.name)).toEqual(["Source renamed", "Other renamed"]);
   });
 
+  it("allows a new child after a conflicting attach and publishes it only once", () => {
+    const published = vi.fn();
+    const { catalog } = threadCatalogFixture(async () => [], { onPublishedFacts: published });
+    const publication = catalog.beginReplacement("source");
+    const child = thread({ id: "child" });
+    expect(() => publication.attach(thread({ id: "source" }))).toThrow("already in progress");
+    publication.attach(child);
+    expect(() => publication.attach(thread({ id: "other" }))).toThrow("already attached");
+    publication.finish(false);
+    expect(() => publication.attach(child)).toThrow("already finished");
+    publication.finish(true);
+    expect(published).toHaveBeenCalledExactlyOnceWith([{ type: "thread-upserted", thread: child }]);
+  });
+
   it("preserves observed source lifecycle order", async () => {
     const published = vi.fn();
     const { catalog } = threadCatalogFixture(async () => [], { onPublishedFacts: published });
