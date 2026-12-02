@@ -67,6 +67,12 @@
   --icon-stroke: var(--icon-m-stroke-width, 1.75px);
 }
 
+.codex-panel-ui__toolbar-action:where(:focus:not(:hover):not(:focus-visible)) {
+  background: transparent;
+  box-shadow: none;
+  color: var(--icon-color);
+}
+
 .codex-panel-ui__toolbar-action:hover:not(.is-disabled),
 .codex-panel-ui__toolbar-action:focus-visible:not(.is-disabled) {
   background: var(--background-modifier-hover);
@@ -98,12 +104,6 @@
 .codex-panel-ui__toolbar-action.is-active svg {
   color: var(--icon-color-active);
   stroke: currentcolor;
-}
-
-.codex-panel-ui__toolbar-action:where(:focus:not(:hover):not(:focus-visible)) {
-  background: transparent;
-  box-shadow: none;
-  color: var(--icon-color);
 }
 
 .codex-panel-ui__nav-row-action {
@@ -143,13 +143,6 @@
   cursor: default;
   transform: none;
   user-select: none;
-}
-
-.codex-panel-ui__nav-item:hover:not(:disabled):not(.is-disabled) {
-  color: var(--nav-item-color-hover, var(--text-normal));
-  background: var(--codex-panel-nav-item-background-hover, var(--background-modifier-hover));
-  box-shadow: none;
-  transform: none;
 }
 
 .codex-panel-ui__nav-item.is-selected {
@@ -219,7 +212,17 @@
   color: var(--nav-item-color-hover, var(--text-normal));
 }
 
-.codex-panel-ui__nav-row.is-selected .codex-panel-ui__nav-item,
+.codex-panel-ui__nav-row.is-selected .codex-panel-ui__nav-item {
+  color: var(--nav-item-color-active, var(--text-normal));
+}
+
+.codex-panel-ui__nav-item:hover:not(:disabled):not(.is-disabled) {
+  color: var(--nav-item-color-hover, var(--text-normal));
+  background: var(--codex-panel-nav-item-background-hover, var(--background-modifier-hover));
+  box-shadow: none;
+  transform: none;
+}
+
 .codex-panel-ui__nav-row.is-selected:hover .codex-panel-ui__nav-item,
 .codex-panel-ui__nav-row.is-selected:focus-within .codex-panel-ui__nav-item {
   color: var(--nav-item-color-active, var(--text-normal));

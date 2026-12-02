@@ -47,8 +47,8 @@
   gap: var(--codex-panel-control-gap);
 }
 
-.codex-panel__goal:hover .codex-panel__goal-action,
-.codex-panel__goal-action:focus-visible {
+.codex-panel__goal-action:focus-visible,
+.codex-panel__goal:hover .codex-panel__goal-action {
   opacity: 1;
 }
 
