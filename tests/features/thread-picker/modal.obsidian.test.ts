@@ -140,14 +140,31 @@ describe("Open thread picker", () => {
     expect(onClosed).toHaveBeenCalledOnce();
   });
 
-  it("stays closed when an initial load completes after dismissal", async () => {
+  it("waits for native dismissal before reporting a programmatic close", async () => {
+    const { modal, shows, onClosed } = picker();
+    await shows(["recent"]);
+    const nativeClose = vi.spyOn(Modal.prototype, "close").mockImplementation(() => {});
+    onTestFinished(() => nativeClose.mockRestore());
+    modal.close();
+    modal.close();
+    expect(nativeClose).toHaveBeenCalledOnce();
+    expect(onClosed).not.toHaveBeenCalled();
+    modal.onClose();
+    modal.close();
+    expect(onClosed).toHaveBeenCalledOnce();
+  });
+
+  it.each(["resolved", "rejected"])("stays closed when a dismissed initial load is %s", async (result) => {
     const pending = deferred<readonly AppServerThread[]>();
     const { modal, display, onClosed } = picker(() => pending.promise);
     modal.close();
-    pending.resolve([recent]);
+    const noticeCount = notices.length;
+    if (result === "resolved") pending.resolve([recent]);
+    else pending.reject(new Error("Offline"));
     await new Promise((resolve) => setTimeout(resolve, 0));
     modal.close();
     expect(display).not.toHaveBeenCalled();
+    expect(notices).toHaveLength(noticeCount);
     expect(onClosed).toHaveBeenCalledOnce();
   });
 });

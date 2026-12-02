@@ -1,5 +1,4 @@
 import { type App, Notice, Platform, SuggestModal } from "obsidian";
-import { createActor, fromPromise, setup } from "xstate";
 import { errorMessage } from "../../domain/text/error-message";
 import type { Thread } from "../../domain/threads/model";
 import { threadSearchMatches } from "../../domain/threads/search";
@@ -24,7 +23,7 @@ export interface ThreadPickerController {
 
 export function openThreadPicker(host: ThreadPickerHost, onClosed: () => void) {
   const modal = new ThreadPickerModal(host, onClosed);
-  modal.start();
+  void modal.start();
   return modal;
 }
 
@@ -32,7 +31,7 @@ export function openThreadPicker(host: ThreadPickerHost, onClosed: () => void) {
 class CatalogUpdateEvent extends Event {}
 
 class ThreadPickerModal extends SuggestModal<Thread> {
-  private readonly lifecycle = createActor(this.pickerMachine());
+  private phase: "loading" | "open" | "closing" | "closed" = "loading";
   private stopRecent?: () => void;
   private stopSearch?: () => void;
   private search?: ObservedResult<readonly Thread[]>;
@@ -49,69 +48,37 @@ class ThreadPickerModal extends SuggestModal<Thread> {
     ]);
   }
 
-  start(): void {
-    this.lifecycle.start();
+  async start(): Promise<void> {
+    try {
+      const threads = await this.initialThreads();
+      if (this.phase !== "loading") return;
+      if (!threads.length && !this.host.threadCatalog.hasMoreActiveThreads()) throw new Error("No Codex threads found.");
+      this.phase = "open";
+      this.open();
+    } catch (error) {
+      if (this.phase === "closed") return;
+      new Notice(errorMessage(error));
+      this.close();
+    }
   }
 
-  private pickerMachine() {
-    const types: { events?: { type: "close" } | { type: "nativeClosed" } } = {};
-    return setup({
-      types,
-      actors: {
-        load: fromPromise(async () => {
-          const catalog = this.host.threadCatalog;
-          const threads = await (catalog.recentActiveThreadsSnapshot() ?? catalog.fetchActiveThreads());
-          if (!threads.length && !catalog.hasMoreActiveThreads()) throw new Error("No Codex threads found.");
-        }),
-      },
-    }).createMachine({
-      initial: "loading",
-      states: {
-        loading: {
-          invoke: {
-            src: "load",
-            onDone: "open",
-            onError: {
-              target: "closed",
-              actions: ({ event }) => {
-                new Notice(errorMessage(event.error));
-              },
-            },
-          },
-          on: { close: "closed" },
-        },
-        open: {
-          entry: () => {
-            try {
-              this.open();
-            } catch (error) {
-              new Notice(errorMessage(error));
-              this.close();
-            }
-          },
-          on: {
-            close: {
-              target: "closing",
-              actions: () => {
-                super.close();
-              },
-            },
-            nativeClosed: "closed",
-          },
-        },
-        closing: { on: { nativeClosed: "closed" } },
-        closed: {
-          type: "final",
-          entry: () => {
-            this.onClosed();
-          },
-        },
-      },
-    });
+  private async initialThreads(): Promise<readonly Thread[]> {
+    const catalog = this.host.threadCatalog;
+    return catalog.recentActiveThreadsSnapshot() ?? catalog.fetchActiveThreads();
   }
 
   override close(): void {
-    this.lifecycle.send({ type: "close" });
+    if (this.phase === "loading") this.finishClose();
+    else if (this.phase === "open") {
+      this.phase = "closing";
+      super.close();
+    }
+  }
+
+  private finishClose(): void {
+    if (this.phase === "closed") return;
+    this.phase = "closed";
+    this.onClosed();
   }
 
   override onOpen(): void {
@@ -129,7 +96,7 @@ class ThreadPickerModal extends SuggestModal<Thread> {
     this.inputEl.removeEventListener("input", this.handleSearchInput, true);
     this.inputEl.removeEventListener("keydown", this.handleInputKeydown, true);
     super.onClose();
-    this.lifecycle.send({ type: "nativeClosed" });
+    this.finishClose();
   }
 
   override getSuggestions(query: string): Thread[] {
