@@ -55,7 +55,7 @@ type PendingSubmissionAction =
   | { type: "web-submission.failed"; submissionId: string }
   | { type: "web-submission.steer-pending"; submissionId: string; item: UserThreadStreamDialogueItem };
 
-export type ChatTransitionAction =
+type ChatTransitionAction =
   | { type: "input.deadlines-cleared" }
   | { type: "input.deadline-elapsed"; input: PendingUserInput; expire: (input: PendingUserInput) => void }
   | { type: "history.started"; request: symbol; older: boolean; reply?: (accepted: true) => void }
@@ -87,7 +87,6 @@ export type ChatTransitionAction =
   | { type: "panel.ephemeral-choice-set"; ephemeral: boolean }
   | { type: "panel.thread-renamed"; threadId: string; name: string | null }
   | { type: "panel.fork-draft-applied"; preparation: ForkDraftPreparation }
-  | { type: "active-thread.fork-replacement-settled"; target: ActiveThreadTarget }
   | { type: "connection.scoped-cleared" }
   | { type: "active-thread.cleared"; expectedPanelTargetRevision?: number }
   | ActiveThreadResumedAction

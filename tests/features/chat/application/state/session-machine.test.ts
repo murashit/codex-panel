@@ -78,7 +78,7 @@ describe("transitionSession", () => {
     const state = withPending(sessionFixture(), pending.id, "committed");
     const created = transitionSession(state, { ...resumedThreadFixture("created-thread"), type: "active-thread.created" });
     const navigated = transitionSession(state, resumedThreadFixture("resumed-thread"));
-    expect(created.context.pendingSubmission?.context).toEqual({ ...pending, targetThreadId: "created-thread" });
+    expect(created.context.pendingSubmission).toEqual({ ...pending, phase: "committed", targetThreadId: "created-thread" });
     expect(navigated.context.pendingSubmission).toBeNull();
   });
 

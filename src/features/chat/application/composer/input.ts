@@ -254,14 +254,6 @@ export class ComposerInput {
     return receipt.afterDispatch((accepted) => (accepted && this.submissionInput === claim && claim.isCurrent() ? claim : null));
   }
 
-  isSubmissionPreparing(): boolean {
-    return this.submissionInput !== null;
-  }
-
-  failActiveSubmissionClaim(): void {
-    this.submissionInput?.settle("failed");
-  }
-
   private reconcilePanelTarget(): void {
     const state = this.state;
     const panelTarget = capturePanelTargetLease(state);

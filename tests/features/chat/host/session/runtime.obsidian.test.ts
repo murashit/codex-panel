@@ -107,7 +107,7 @@ describe("chat panel session runtime", () => {
           runtime.composer.input.setDraft(
             operation === "slash-archive" ? "/archive thread" : operation === "slash-fork" ? "/fork" : "/rename thread New name",
           );
-          submission = runtime.turn.submissionCommands.composerSubmit.submit();
+          submission = runtime.turn.submitComposer();
         }
         await waitForAsyncWork(() => expect(operation.includes("archive") ? archiveMutation : mutation).toHaveBeenCalledOnce());
         if (destination !== "current") {
@@ -351,18 +351,18 @@ describe("chat panel session runtime", () => {
     const request = vi.fn();
     const client = { request } as unknown as AppServerClient;
     const contextConnection = contextConnectionHarness({ currentClient: () => client });
-    const { runtime } = sessionRuntimeFixture({
+    const { runtime, sessionActor } = sessionRuntimeFixture({
       getClosing: () => true,
       environment: { plugin: { appServerConnection: contextConnection.connection } },
     });
     runtime.composer.input.setDraft("hello");
 
-    await runtime.turn.submissionCommands.composerSubmit.submit();
+    await runtime.turn.submitComposer();
 
     expect(contextConnection.connect).not.toHaveBeenCalled();
     expect(request).not.toHaveBeenCalled();
     expect(runtime.composer.input.draft).toBe("hello");
-    expect(runtime.composer.input.isSubmissionPreparing()).toBe(false);
+    expect(sessionActor.getSnapshot().context.inputClaim).toBeNull();
   });
 
   it("does not submit when the panel starts closing during connection", async () => {
@@ -375,13 +375,13 @@ describe("chat panel session runtime", () => {
       initialization: connecting.promise,
       currentClient: () => currentClient,
     });
-    const { runtime } = sessionRuntimeFixture({
+    const { runtime, sessionActor } = sessionRuntimeFixture({
       getClosing: () => closing,
       environment: { plugin: { appServerConnection: contextConnection.connection } },
     });
     runtime.composer.input.setDraft("hello");
 
-    const submission = runtime.turn.submissionCommands.composerSubmit.submit();
+    const submission = runtime.turn.submitComposer();
     await vi.waitFor(() => expect(contextConnection.connect).toHaveBeenCalledOnce());
     closing = true;
     currentClient = client;
@@ -390,7 +390,7 @@ describe("chat panel session runtime", () => {
 
     expect(request).not.toHaveBeenCalled();
     expect(runtime.composer.input.draft).toBe("hello");
-    expect(runtime.composer.input.isSubmissionPreparing()).toBe(false);
+    expect(sessionActor.getSnapshot().context.inputClaim).toBeNull();
   });
 
   it("retains a submission when initialization settles without a current client", async () => {
@@ -400,12 +400,12 @@ describe("chat panel session runtime", () => {
     });
     runtime.composer.input.setDraft("hello");
 
-    await runtime.turn.submissionCommands.composerSubmit.submit();
+    await runtime.turn.submitComposer();
 
     expect(contextConnection.connect).toHaveBeenCalledOnce();
     expect(sessionActor.getSnapshot().matches("empty")).toBe(true);
     expect(runtime.composer.input.draft).toBe("hello");
-    expect(runtime.composer.input.isSubmissionPreparing()).toBe(false);
+    expect(sessionActor.getSnapshot().context.inputClaim).toBeNull();
   });
 
   it("keeps a Side Chat /reconnect submission adopted across the runtime target reset", async () => {
@@ -417,16 +417,16 @@ describe("chat panel session runtime", () => {
     openSideChatFixture(sessionActor, "side-thread");
     runtime.composer.input.setDraft("/reconnect");
 
-    const reconnectSubmission = runtime.turn.submissionCommands.composerSubmit.submit();
+    const reconnectSubmission = runtime.turn.submitComposer();
     await waitForAsyncWork(() => {
       expect(transport.connect).toHaveBeenCalledOnce();
     });
 
     expect(sessionActor.getSnapshot().matches("empty")).toBe(true);
-    expect(runtime.composer.input.isSubmissionPreparing()).toBe(true);
+    expect(sessionActor.getSnapshot().context.inputClaim).not.toBeNull();
 
     runtime.composer.input.setDraft("next message");
-    await runtime.turn.submissionCommands.composerSubmit.submit();
+    await runtime.turn.submitComposer();
 
     expect(runtime.composer.input.draft).toBe("next message");
     expect(request.mock.calls.map(([method]) => method)).not.toContain("turn/start");
@@ -434,7 +434,7 @@ describe("chat panel session runtime", () => {
     reconnecting.resolve(serverInitializationFixture());
     await reconnectSubmission;
 
-    expect(runtime.composer.input.isSubmissionPreparing()).toBe(false);
+    expect(sessionActor.getSnapshot().context.inputClaim).toBeNull();
     expect(runtime.composer.input.draft).toBe("next message");
   });
 

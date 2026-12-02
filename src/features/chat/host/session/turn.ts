@@ -1,6 +1,5 @@
 import { Notice } from "obsidian";
 import { readLatestThreadTurnId } from "../../../../app-server/services/threads";
-import { codexTextInput } from "../../../../domain/input/input";
 import type { ToolInventorySnapshot } from "../../../../domain/runtime/tool-inventory";
 import type { ChatAppServerGateway } from "../../app-server/session-gateway";
 import type { ComposerInput } from "../../application/composer/input";
@@ -9,12 +8,11 @@ import type { ReconnectPanelOptions } from "../../application/connection/reconne
 import type { LocalIdSource } from "../../application/local-id-source";
 import type { PendingRequests } from "../../application/pending-requests/controller";
 import type { ChatRuntimeSettingsCommands } from "../../application/runtime/settings-commands";
-import { executePanelSlashCommand, type PanelSlashCommandHost } from "../../application/slash-commands/execute";
 import type { ChatSessionActor } from "../../application/state/actor";
 import { activeThreadId } from "../../application/state/model";
 import { type ComposerSubmitCommandHost, submitComposer } from "../../application/submission/composer-submit-command";
 import { implementPlan, type PlanImplementationHost } from "../../application/submission/plan-implementation";
-import { createTurnSubmissionCommand, type TurnSubmissionRequest } from "../../application/submission/turn-submission-command";
+import { submitText } from "../../application/submission/submission-workflow";
 import type { GoalCommands } from "../../application/threads/goal-commands";
 import type { ThreadCommands } from "../../application/threads/thread-commands";
 import type { ThreadNavigationCommands } from "../../application/threads/thread-navigation-commands";
@@ -43,11 +41,9 @@ interface SessionTurnHost {
 
 export interface SessionTurn {
   pendingRequests: PendingRequestActions;
-  submissionCommands: {
-    sendTurnText(request: TurnSubmissionRequest): Promise<boolean>;
-    planImplementation: { implement(itemId: string): Promise<void> };
-    composerSubmit: { submit(): Promise<void> };
-  };
+  sendText(text: string): Promise<boolean>;
+  implementPlan(itemId: string): Promise<void>;
+  submitComposer(): Promise<void>;
 }
 
 interface SessionTurnInput {
@@ -104,31 +100,7 @@ export function createSessionTurn(host: SessionTurnHost, input: SessionTurnInput
   const referThread = appServer.threadReferences({
     resolveFileReference,
   });
-  const turnSubmissionCommand = createTurnSubmissionCommand({
-    forkReplacement: {
-      beginPublication: (sourceThreadId, mode) => host.environment.plugin.threadCatalog.beginReplacement(sourceThreadId, mode),
-      latestTurnId: (sourceThreadId) =>
-        host.environment.plugin.appServerConnection.withClient((client) => readLatestThreadTurnId(client, sourceThreadId)),
-      archiveSource: async (sourceThreadId, saveMarkdown) => {
-        const result = await host.environment.plugin.threadMutations.archiveThread(sourceThreadId, { saveMarkdown });
-        if (result.exportedPath) new Notice(`Saved thread to ${result.exportedPath}.`);
-        return result.kind === "archived";
-      },
-      notify: (message) => {
-        new Notice(message);
-      },
-    },
-    sessionActor: host.sessionActor,
-    localItemIds,
-    turnPort: appServer.turn,
-    ensureConnected,
-    ensureRestoredThreadLoaded: threadLifecycle.ensureRestoredThreadLoaded,
-    startThread,
-    applyPendingThreadSettings: () => runtimeSettings.applyPendingThreadSettings(),
-    setStatus: status.set,
-    addSystemMessage: status.addSystemMessage,
-  });
-  const slashCommandHost: PanelSlashCommandHost = {
+  const submissionHost: ComposerSubmitCommandHost & PlanImplementationHost = {
     sessionActor: host.sessionActor,
     connectionAvailable: () => appServer.connectionAvailable(),
     listedThreads: () => host.environment.plugin.threadCatalog.activeThreadsSnapshot() ?? [],
@@ -163,43 +135,40 @@ export function createSessionTurn(host: SessionTurnHost, input: SessionTurnInput
     },
     modelStatusDetails: runtimeProjection.modelStatusDetails,
     effortStatusDetails: runtimeProjection.effortStatusDetails,
-  };
-  const planImplementationHost: PlanImplementationHost = {
-    sessionActor: host.sessionActor,
-    ensureConnected,
-    claimSubmission: (text) => composerInput.claimTextSubmission(text, { restoreOnFailure: false }),
-    sendTurnText: async (claim) => {
-      await turnSubmissionCommand.sendTurnText({
-        preparedInput: { text: claim.text, input: codexTextInput(claim.text) },
-        submissionClaim: claim,
-      });
+    forkReplacement: {
+      beginPublication: (sourceThreadId, mode) => host.environment.plugin.threadCatalog.beginReplacement(sourceThreadId, mode),
+      latestTurnId: (sourceThreadId) =>
+        host.environment.plugin.appServerConnection.withClient((client) => readLatestThreadTurnId(client, sourceThreadId)),
+      archiveSource: async (sourceThreadId, saveMarkdown) => {
+        const result = await host.environment.plugin.threadMutations.archiveThread(sourceThreadId, { saveMarkdown });
+        if (result.exportedPath) new Notice(`Saved thread to ${result.exportedPath}.`);
+        return result.kind === "archived";
+      },
+      notify: (message) => {
+        new Notice(message);
+      },
     },
+    localItemIds,
+    turnPort: appServer.turn,
+    ensureConnected,
+    ensureRestoredThreadLoaded: threadLifecycle.ensureRestoredThreadLoaded,
+    startThread,
+    applyPendingThreadSettings: () => runtimeSettings.applyPendingThreadSettings(),
+    setStatus: status.set,
+
+    composer: composerInput,
+    resolveFileReference,
     requestDefaultCollaborationModeForNextTurn: () => {
       runtimeSettings.requestDefaultCollaborationModeForNextTurn();
     },
-  };
-  const composerSubmitHost: ComposerSubmitCommandHost = {
-    sessionActor: host.sessionActor,
-    localItemIds,
-    ensureRestoredThreadLoaded: threadLifecycle.ensureRestoredThreadLoaded,
-    composer: composerInput,
-    resolveFileReference,
-    slashCommandExecutor: {
-      execute: (command, args, inputSnapshot, submission) =>
-        executePanelSlashCommand(slashCommandHost, command, args, inputSnapshot, submission),
+    showLatest: () => {
+      host.threadStreamScrollBinding.showLatest();
     },
-    turnSubmissionCommand,
-    connection: { ensureConnected },
-    turnPort: appServer.turn,
-    status: { setStatus: status.set, addSystemMessage: status.addSystemMessage },
-    scroll: host.threadStreamScrollBinding,
   };
   return {
     pendingRequests,
-    submissionCommands: {
-      sendTurnText: (request) => turnSubmissionCommand.sendTurnText(request),
-      planImplementation: { implement: (itemId) => implementPlan(planImplementationHost, itemId) },
-      composerSubmit: { submit: () => submitComposer(composerSubmitHost) },
-    },
+    sendText: (text) => submitText(submissionHost, text),
+    implementPlan: (itemId) => implementPlan(submissionHost, itemId),
+    submitComposer: () => submitComposer(submissionHost),
   };
 }

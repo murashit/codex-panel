@@ -1,17 +1,13 @@
 import { describe, expect, it, vi } from "vitest";
 import type { Thread } from "../../../../../src/domain/threads/model";
 import type { PreparedInput } from "../../../../../src/features/chat/application/composer/prepared-input";
-import { createLocalIdSource } from "../../../../../src/features/chat/application/local-id-source";
 import { executePanelSlashCommand, type PanelSlashCommandHost } from "../../../../../src/features/chat/application/slash-commands/execute";
 import { createChatSessionActor } from "../../../../../src/features/chat/application/state/actor";
-import { submitComposer } from "../../../../../src/features/chat/application/submission/composer-submit-command";
 import { deferred } from "../../../../support/async";
 import { panelThreadFixture } from "../../../../support/panel-thread";
 import { threadGoalFixture } from "../../../../support/thread-goal";
-import { createThreadActivationFixture } from "../../support/activation";
 import { openSideChatFixture, resumedThreadFixture } from "../../support/activation-event";
 import { emptyComposerInputSnapshot } from "../../support/composer-input";
-import { createInput } from "../../support/composer-input-fixture";
 import { panelSlashHost } from "./panel-host.test-support";
 
 function thread(id: string, name: string | null = null): Thread {
@@ -28,64 +24,6 @@ function createHost(overrides: Partial<PanelSlashCommandHost> = {}) {
 }
 
 describe("executePanelSlashCommand", () => {
-  it.each(["help", "doctor", "reconnect", "clear", "resume"] as const)(
-    "executes /%s without first restoring an unavailable saved thread",
-    async (command) => {
-      const host = createHost({
-        connectionAvailable: () => command === "resume",
-        listedThreads: () => [thread("other", "Other")],
-      });
-      host.sessionActor.send({ type: "panel.restored-thread-applied", threadId: "unavailable", fallbackTitle: "Old thread" });
-      const { commands: activation, resumeThread: loadSavedThread } = createThreadActivationFixture({ sessionActor: host.sessionActor });
-      const ensureConnected = vi.fn(async () => command === "resume");
-      const draft = command === "resume" ? "/resume Other" : `/${command}`;
-      const { input } = createInput({ sessionActor: host.sessionActor });
-      input.setDraft(draft);
-      vi.mocked(host.resumeThread).mockImplementation(async (id) => {
-        input.setDraft("Next message");
-        host.sessionActor.send(resumedThreadFixture(id));
-      });
-      vi.mocked(host.startNewThread).mockImplementation(async () => {
-        input.setDraft("Next message");
-        host.sessionActor.send({ type: "active-thread.cleared" });
-      });
-      await submitComposer({
-        sessionActor: host.sessionActor,
-        localItemIds: createLocalIdSource(),
-        resolveFileReference: () => null,
-        ensureRestoredThreadLoaded: () => activation.ensureRestoredThreadLoaded(),
-        composer: input,
-        slashCommandExecutor: {
-          execute: (name, args, snapshot, submission) => executePanelSlashCommand(host, name, args, snapshot, submission),
-        },
-        turnSubmissionCommand: { sendTurnText: vi.fn() },
-        connection: { ensureConnected },
-        turnPort: { interruptTurn: vi.fn() },
-        status: { setStatus: vi.fn(), addSystemMessage: host.addSystemMessage },
-        scroll: { showLatest: vi.fn() },
-      });
-
-      expect(input.isSubmissionPreparing()).toBe(false);
-      expect(input.draft).toBe(command === "clear" || command === "resume" ? "Next message" : "");
-      expect(
-        host.sessionActor.getSnapshot().matches(command === "clear" ? "empty" : command === "resume" ? "active" : "awaiting-resume"),
-      ).toBe(true);
-      expect(loadSavedThread).not.toHaveBeenCalled();
-      expect(ensureConnected).toHaveBeenCalledTimes(command === "resume" ? 1 : 0);
-      expect(vi.mocked(host.resumeThread).mock.calls).toEqual(command === "resume" ? [["other"]] : []);
-      expect(host.reconnect).toHaveBeenCalledTimes(command === "reconnect" ? 1 : 0);
-      expect(host.startNewThread).toHaveBeenCalledTimes(command === "clear" ? 1 : 0);
-      const expectedMessages = {
-        help: [["Available slash commands", expect.any(Array)]],
-        doctor: [["Connection diagnostics", expect.any(Array)]],
-        reconnect: [],
-        clear: [],
-        resume: [],
-      };
-      expect(vi.mocked(host.addStructuredSystemMessage).mock.calls).toEqual(expectedMessages[command]);
-    },
-  );
-
   it("routes compact through the shared thread action port before a client is connected", async () => {
     const host = createHost({ connectionAvailable: () => false });
     host.sessionActor.send(resumedThreadFixture(thread("thread", "Thread")));

@@ -1,13 +1,12 @@
 import { errorMessage } from "../../../../domain/text/error-message";
-import type { ComposerInputSnapshot } from "../composer/input-snapshot";
+import type { ComposerInput } from "../composer/input";
 import type { NoteCandidateProvider } from "../composer/note-context";
-import { prepareComposerInput } from "../composer/prepared-input";
+import { type PreparedInput, prepareComposerInput } from "../composer/prepared-input";
 import { composerPrimaryAction } from "../composer/primary-action";
-import type { LocalIdSource } from "../local-id-source";
 import { parseSlashCommand, parseWebCommandArgs } from "../slash-commands/arguments";
-import { type SlashCommandName, slashCommandRequiresConnection, slashCommandRequiresRestoredThread } from "../slash-commands/catalog";
+import { slashCommandRequiresConnection, slashCommandRequiresRestoredThread } from "../slash-commands/catalog";
+import { executePanelSlashCommand, type PanelSlashCommandHost } from "../slash-commands/execute";
 import type { SlashCommandExecutionResult } from "../slash-commands/execution-contracts";
-import type { ChatSessionActor } from "../state/actor";
 import {
   activeThreadState,
   activeTurnTargetIsCurrent,
@@ -16,45 +15,16 @@ import {
   panelTargetLeaseIsCurrent,
 } from "../state/model";
 import { pendingSubmissionMatches } from "../state/pending-submission";
-import type { ChatTurnPort } from "../turns/turn-port";
-import type { ComposerSubmissionAdoption, ComposerSubmissionClaim } from "./input-claim";
-import type { TurnSubmissionRequest } from "./turn-submission-command";
+import type { ComposerSubmissionClaim } from "./input-claim";
+import { type InputResult, runSubmission, type SubmissionHost } from "./submission-workflow";
 import { pendingWebSubmissionItem } from "./web-submission";
 
 const STATUS_INTERRUPT_REQUESTED = "Interrupt requested.";
 
-export interface ComposerSubmitCommandHost {
-  sessionActor: ChatSessionActor;
-  localItemIds: LocalIdSource;
+export interface ComposerSubmitCommandHost extends SubmissionHost, PanelSlashCommandHost {
   resolveFileReference: NoteCandidateProvider["resolveFileReference"];
-  ensureRestoredThreadLoaded?: () => Promise<boolean>;
-  composer: {
-    readonly draft: string;
-    claimSubmission(): Promise<ComposerSubmissionClaim | null>;
-    failActiveSubmissionClaim(): void;
-  };
-  slashCommandExecutor: {
-    execute(
-      command: SlashCommandName,
-      args: string,
-      inputSnapshot: ComposerInputSnapshot,
-      submission: ComposerSubmissionAdoption,
-    ): Promise<SlashCommandExecutionResult | undefined>;
-  };
-  turnSubmissionCommand: {
-    sendTurnText(request: TurnSubmissionRequest): Promise<boolean>;
-  };
-  connection: {
-    ensureConnected: () => Promise<boolean>;
-  };
-  turnPort: Pick<ChatTurnPort, "interruptTurn">;
-  status: {
-    setStatus: (status: string) => void;
-    addSystemMessage: (text: string) => void;
-  };
-  scroll: {
-    showLatest: () => void;
-  };
+  composer: Pick<ComposerInput, "draft" | "claimSubmission">;
+  showLatest(): void;
 }
 
 export async function submitComposer(host: ComposerSubmitCommandHost): Promise<void> {
@@ -62,158 +32,83 @@ export async function submitComposer(host: ComposerSubmitCommandHost): Promise<v
   const draft = host.composer.draft.trim();
   const initial = composerPrimaryAction(state, draft);
   if (initial.action === "cancel-web" && state.context.pendingSubmission) {
-    rollbackPendingWebSubmission(host, state.context.pendingSubmission.context.id);
+    rollbackPendingWebSubmission(host, state.context.pendingSubmission.id);
     return;
   }
   // Resume can reveal a different direct-input policy for this thread.
   if (initial.actionDisabled && !initial.blockedMessage) return;
   if (initial.action === "interrupt") return interruptTurn(host, state);
-  const panelTarget = capturePanelTargetLease(state);
-  const slashCommand = parseSlashCommand(draft);
-  const submissionClaim = draft.length > 0 ? await host.composer.claimSubmission() : null;
-  if (draft.length > 0 && !submissionClaim) return;
-  try {
-    if (
-      (!slashCommand || slashCommandRequiresRestoredThread(slashCommand.command)) &&
-      host.ensureRestoredThreadLoaded &&
-      !(await host.ensureRestoredThreadLoaded())
-    )
-      return;
-    if (submissionClaim ? !submissionClaim.isCurrent() : !panelTargetLeaseIsCurrent(host.sessionActor.getSnapshot(), panelTarget)) return;
-    const snapshot = host.sessionActor.getSnapshot();
-    if (snapshot.context.pendingSubmission) return;
-    const decision = composerPrimaryAction(snapshot, draft, submissionClaim !== null);
-    if (decision.actionDisabled || decision.action === "interrupt") {
-      if (decision.blockedMessage) host.status.addSystemMessage(decision.blockedMessage);
-      return;
-    }
-    await sendMessage(host, draft, submissionClaim, slashCommand);
-  } finally {
-    submissionClaim?.settle("failed");
-  }
-}
-
-async function sendMessage(
-  host: ComposerSubmitCommandHost,
-  text: string,
-  submissionClaim: ComposerSubmissionClaim | null,
-  slashCommand: ReturnType<typeof parseSlashCommand>,
-): Promise<void> {
-  if (!text) return;
-  if (!submissionClaim) return;
-  if (!submissionClaim.isCurrent()) return;
-  const inputSnapshot = submissionClaim.inputSnapshot;
-
-  if (slashCommand) {
-    const pendingWeb = beginPendingWebSubmission(host, slashCommand.command, slashCommand.args);
-    if (slashCommandRequiresConnection(slashCommand.command)) {
-      const connected = await host.connection.ensureConnected();
-      if (!connected) {
-        if (pendingWeb) rollbackPendingWebSubmission(host, pendingWeb.id);
-        return;
-      }
-      if (!submissionClaim.isCurrent()) return;
-      if (pendingWeb && !pendingWebSubmissionIsCurrent(host, pendingWeb.id)) return;
-    }
-    const execution = await executeSlashCommandAndRestoreOnFailure(
-      host,
-      slashCommand.command,
-      slashCommand.args,
-      inputSnapshot,
-      submissionClaim,
-      pendingWeb?.id,
-    );
-    if (execution.failed) return;
-    if (!submissionClaim.isCurrent()) return;
-    const result = execution.result;
-    if (!result) {
-      if (pendingWeb) rollbackPendingWebSubmission(host, pendingWeb.id);
-      else submissionClaim.settle("accepted");
-      return;
-    }
-    if ("composerDraft" in result) {
-      submissionClaim.settle("accepted", result.composerDraft);
-      return;
-    }
-    if (pendingWeb && !pendingWebSubmissionIsCurrent(host, pendingWeb.id)) return;
-    if (!pendingWeb) host.scroll.showLatest();
-    const submitted = await host.turnSubmissionCommand.sendTurnText({
-      preparedInput:
-        "sendInput" in result ? result.sendInput : prepareComposerInput(result.sendText, inputSnapshot, host.resolveFileReference),
-      ...(pendingWeb ? { pendingSubmissionId: pendingWeb.id } : {}),
-      submissionClaim,
-    });
-    if (!submitted && pendingWeb) rollbackPendingWebSubmission(host, pendingWeb.id);
+  if (!draft) {
+    const lease = capturePanelTargetLease(state);
+    if ((await host.ensureRestoredThreadLoaded()) && panelTargetLeaseIsCurrent(host.sessionActor.getSnapshot(), lease))
+      admitComposer(host, draft, false);
     return;
   }
-
-  host.scroll.showLatest();
-  await host.turnSubmissionCommand.sendTurnText({
-    preparedInput: prepareComposerInput(text, inputSnapshot, host.resolveFileReference),
-    submissionClaim,
+  const command = parseSlashCommand(draft);
+  const web = command?.command === "web" ? parseWebCommandArgs(command.args) : null;
+  const item = web ? pendingWebSubmissionItem(host.localItemIds.next("local-web"), web.url, web.message) : null;
+  const id = item?.id;
+  const claim = await host.composer.claimSubmission();
+  if (!claim) return;
+  await runSubmission(host, {
+    submissionClaim: claim,
+    ...(id ? { pendingSubmissionId: id } : {}),
+    prepare: async () => {
+      if ((!command || slashCommandRequiresRestoredThread(command.command)) && !(await host.ensureRestoredThreadLoaded()))
+        return { kind: "failed" };
+      if (!claim.isCurrent() || !admitComposer(host, draft, true)) return { kind: "failed" };
+      if (command) {
+        if (item) {
+          host.sessionActor.send({
+            type: "web-submission.pending",
+            submission: { id: item.id, item, targetThreadId: activeThreadState(host.sessionActor.getSnapshot())?.id ?? null },
+          });
+          host.showLatest();
+        }
+        return executeCommand(host, claim, command, id);
+      }
+      host.showLatest();
+      return prepareComposerInput(draft, claim.inputSnapshot, host.resolveFileReference);
+    },
   });
 }
-
-async function executeSlashCommandAndRestoreOnFailure(
+function admitComposer(host: ComposerSubmitCommandHost, draft: string, claimed: boolean) {
+  const snapshot = host.sessionActor.getSnapshot();
+  if (snapshot.context.pendingSubmission) return false;
+  const decision = composerPrimaryAction(snapshot, draft, claimed);
+  if (decision.blockedMessage) host.addSystemMessage(decision.blockedMessage);
+  return !decision.actionDisabled && decision.action !== "interrupt";
+}
+async function executeCommand(
   host: ComposerSubmitCommandHost,
-  command: SlashCommandName,
-  args: string,
-  inputSnapshot: ComposerSubmissionClaim["inputSnapshot"],
-  submission: ComposerSubmissionClaim,
-  pendingWebSubmissionId?: string,
-): Promise<{ failed: false; result: SlashCommandExecutionResult | undefined } | { failed: true }> {
+  claim: ComposerSubmissionClaim,
+  command: NonNullable<ReturnType<typeof parseSlashCommand>>,
+  id: string | undefined,
+): Promise<PreparedInput | InputResult> {
+  const current = () => claim.isCurrent() && (!id || pendingSubmissionMatches(host.sessionActor.getSnapshot(), id, "cancellable"));
+  if (slashCommandRequiresConnection(command.command) && (!(await host.ensureConnected()) || !current())) return { kind: "failed" };
+  let result: SlashCommandExecutionResult | undefined;
   try {
-    const commandIsCurrent = () =>
-      submission.isCurrent() && (pendingWebSubmissionId === undefined || pendingWebSubmissionIsCurrent(host, pendingWebSubmissionId));
-    return {
-      failed: false,
-      result: await host.slashCommandExecutor.execute(command, args, inputSnapshot, {
-        isCurrent: commandIsCurrent,
-        adoptPanelTarget: submission.adoptPanelTarget,
-      }),
-    };
+    result = await executePanelSlashCommand(host, command.command, command.args, claim.inputSnapshot, {
+      isCurrent: current,
+      adoptPanelTarget: claim.adoptPanelTarget,
+    });
   } catch (error) {
-    if (!submission.isCurrent()) return { failed: true };
-    if (pendingWebSubmissionId && !pendingWebSubmissionIsCurrent(host, pendingWebSubmissionId)) return { failed: true };
-    if (pendingWebSubmissionId) cancelPendingWebSubmission(host, pendingWebSubmissionId);
-    host.status.addSystemMessage(errorMessage(error));
-    return { failed: true };
+    if (current()) host.addSystemMessage(errorMessage(error));
+    return { kind: "failed" };
   }
+  if (!claim.isCurrent()) return { kind: "failed" };
+  if (!result) return { kind: id ? "failed" : "accepted" };
+  if ("composerDraft" in result) return { kind: "accepted", replacementDraft: result.composerDraft };
+  if (!current()) return { kind: "failed" };
+  if (!id) host.showLatest();
+  return "sendInput" in result ? result.sendInput : prepareComposerInput(result.sendText, claim.inputSnapshot, host.resolveFileReference);
 }
-
-interface PendingWebSubmission {
-  id: string;
-}
-
-function beginPendingWebSubmission(host: ComposerSubmitCommandHost, command: SlashCommandName, args: string): PendingWebSubmission | null {
-  if (command !== "web") return null;
-  const parsed = parseWebCommandArgs(args);
-  if (!parsed) return null;
-  const id = host.localItemIds.next("local-web");
-  const item = pendingWebSubmissionItem(id, parsed.url, parsed.message);
-  if (!item) return null;
-  const activeThreadId = activeThreadState(host.sessionActor.getSnapshot())?.id ?? null;
-  host.sessionActor.send({
-    type: "web-submission.pending",
-    submission: { id, item, targetThreadId: activeThreadId },
-  });
-  host.scroll.showLatest();
-  return { id };
-}
-
-function pendingWebSubmissionIsCurrent(host: ComposerSubmitCommandHost, submissionId: string): boolean {
-  const state = host.sessionActor.getSnapshot();
-  return !!state.context.pendingSubmission?.matches("cancellable") && pendingSubmissionMatches(state, submissionId);
-}
-
-function cancelPendingWebSubmission(host: ComposerSubmitCommandHost, id: string): void {
-  host.sessionActor.send({ type: "web-submission.cancelled", submissionId: id });
-}
-
 function rollbackPendingWebSubmission(host: ComposerSubmitCommandHost, id: string): void {
-  if (!pendingWebSubmissionIsCurrent(host, id)) return;
-  cancelPendingWebSubmission(host, id);
-  host.composer.failActiveSubmissionClaim();
+  const state = host.sessionActor.getSnapshot();
+  if (!pendingSubmissionMatches(state, id, "cancellable")) return;
+  host.sessionActor.send({ type: "web-submission.cancelled", submissionId: id });
+  state.context.inputClaim?.settle("failed");
 }
 
 async function interruptTurn(host: ComposerSubmitCommandHost, state: ChatSessionSnapshot): Promise<void> {
@@ -225,9 +120,9 @@ async function interruptTurn(host: ComposerSubmitCommandHost, state: ChatSession
   try {
     if (!(await host.turnPort.interruptTurn(threadId, turnId))) return;
     if (!isCurrent()) return;
-    host.status.setStatus(STATUS_INTERRUPT_REQUESTED);
+    host.setStatus(STATUS_INTERRUPT_REQUESTED);
   } catch (error) {
     if (!isCurrent()) return;
-    host.status.addSystemMessage(errorMessage(error));
+    host.addSystemMessage(errorMessage(error));
   }
 }
