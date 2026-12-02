@@ -12,12 +12,7 @@ export function composerBoundaryScrollActionFromElement(
   if (!action) return null;
   if (action.kind === "scroll-to") return composer.value.length === 0 ? action : null;
   if (action.amount === "page") return action;
-  if (composer.selectionStart !== composer.selectionEnd) return null;
-  const cursorAtTextBoundary =
-    action.direction === -1
-      ? !composer.value.slice(0, composer.selectionStart).includes("\n")
-      : !composer.value.slice(composer.selectionEnd).includes("\n");
-  return cursorAtTextBoundary && textareaCursorAtVisualBoundary(action.direction, composer) ? action : null;
+  return textareaCursorAtVisualBoundary(action.direction, composer) ? action : null;
 }
 
 function composerBoundaryScrollKeyAction(event: KeyboardEvent): ComposerBoundaryScrollAction | null {

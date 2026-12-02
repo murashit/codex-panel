@@ -517,6 +517,13 @@ describe("selection rewrite popover", () => {
     const { popover, instruction } = await instructionHistoryPopover();
 
     void act(() => {
+      changeInputValue(instruction, "First line\nSecond line");
+      instruction.setSelectionRange(instruction.value.length, instruction.value.length);
+      instruction.dispatchEvent(new KeyboardEvent("keydown", { bubbles: true, key: "ArrowUp" }));
+    });
+    expect(instruction.value).toBe("First line\nSecond line");
+    instruction.setSelectionRange(0, 0);
+    void act(() => {
       instruction.dispatchEvent(new KeyboardEvent("keydown", { bubbles: true, key: "ArrowUp" }));
     });
 
@@ -526,7 +533,7 @@ describe("selection rewrite popover", () => {
       instruction.dispatchEvent(new KeyboardEvent("keydown", { bubbles: true, key: "ArrowDown" }));
     });
 
-    expect(instruction.value).toBe("Current draft.");
+    expect(instruction.value).toBe("First line\nSecond line");
 
     closePopover(popover);
   });

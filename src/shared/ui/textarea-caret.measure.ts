@@ -3,6 +3,9 @@ export type TextareaCaretBoundaryDirection = -1 | 1;
 export function textareaCursorAtVisualBoundary(direction: TextareaCaretBoundaryDirection, textarea: HTMLTextAreaElement): boolean {
   if (textarea.selectionStart !== textarea.selectionEnd) return false;
 
+  const textTowardEdge = direction === -1 ? textarea.value.slice(0, textarea.selectionStart) : textarea.value.slice(textarea.selectionEnd);
+  if (textTowardEdge.includes("\n")) return false;
+
   const bounds = textarea.getBoundingClientRect();
   if (bounds.width <= 0 || bounds.height <= 0) return true;
 
