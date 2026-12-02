@@ -170,7 +170,7 @@ export function capturePanelTargetLease(state: ChatSessionSnapshot): PanelTarget
 export function panelTargetLeaseIsCurrent(state: ChatSessionSnapshot, lease: PanelTargetLease): boolean {
   // Server ID assignment materializes the same local conversation. Explicit
   // navigation increments the revision, including a round trip to the same ID.
-  return state.context.panelTargetRevision === lease.revision;
+  return state.status === "active" && state.context.panelTargetRevision === lease.revision;
 }
 
 export interface ActiveThreadTarget extends PanelTargetLease {
@@ -186,7 +186,7 @@ export function contextHasActiveTarget(context: SessionContext, target: ActiveTh
 }
 
 export function activeThreadTargetIsCurrent(state: ChatSessionSnapshot, target: ActiveThreadTarget): boolean {
-  return contextHasActiveTarget(state.context, target);
+  return state.status === "active" && contextHasActiveTarget(state.context, target);
 }
 
 export function activeTurnTargetIsCurrent(state: ChatSessionSnapshot, target: ActiveThreadTarget, turnId: string): boolean {

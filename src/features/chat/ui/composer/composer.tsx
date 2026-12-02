@@ -130,6 +130,9 @@ export function ComposerShell({
     if (pendingSelection.value === draft) restoreComposerSelection(composerRef.current, pendingSelection);
     onPendingSelectionApplied();
   }, [draft, pendingSelection, onPendingSelectionApplied]);
+  const updateSuggestions = (event: Event): void => {
+    if (event.currentTarget === composerRef.current) callbacks.onUpdateSuggestions();
+  };
   const sendMode = { ...ACTION_BUTTONS[action], disabled: actionDisabled };
   const visibleSuggestions = inputReadOnly ? [] : suggestions;
   const normalizedSelectedSuggestionIndex = visibleSuggestions.length === 0 ? 0 : Math.min(selectedSuggestionIndex, suggestions.length - 1);
@@ -153,9 +156,9 @@ export function ComposerShell({
             syncComposerHeight(event.currentTarget);
             callbacks.onInput(event.currentTarget.value);
           }}
-          onKeyUp={callbacks.onUpdateSuggestions}
-          onClick={callbacks.onUpdateSuggestions}
-          onSelect={callbacks.onUpdateSuggestions}
+          onKeyUp={updateSuggestions}
+          onClick={updateSuggestions}
+          onSelect={updateSuggestions}
           onKeyDown={callbacks.onKeydown}
           onPaste={callbacks.onPaste}
           onDrop={callbacks.onDrop}

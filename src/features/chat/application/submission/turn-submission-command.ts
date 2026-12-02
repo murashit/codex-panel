@@ -115,17 +115,20 @@ async function sendTurnText(host: TurnSubmissionCommandHost, request: TurnSubmis
       clientUserMessageId: clientId,
     });
     if (outcome.kind === "not-started") {
-      host.sessionActor.send({ type: "turn.start-failed", target, anchorItemId: optimisticItemId });
+      if (activeThreadTargetIsCurrent(host.sessionActor.getSnapshot(), target))
+        host.sessionActor.send({ type: "turn.start-failed", target, anchorItemId: optimisticItemId });
       return false;
     }
-    host.sessionActor.send({
-      type: "turn.start-acknowledged",
-      target,
-      anchorItemId: optimisticItemId,
-      turnId: outcome.value.turnId,
-    });
+    if (activeThreadTargetIsCurrent(host.sessionActor.getSnapshot(), target))
+      host.sessionActor.send({
+        type: "turn.start-acknowledged",
+        target,
+        anchorItemId: optimisticItemId,
+        turnId: outcome.value.turnId,
+      });
     if (replacement) {
-      host.sessionActor.send({ type: "active-thread.fork-replacement-settled", target });
+      if (host.sessionActor.getSnapshot().status === "active")
+        host.sessionActor.send({ type: "active-thread.fork-replacement-settled", target });
       const acceptedPublication = publication;
       publication = undefined;
       void archiveForkSource(host.forkReplacement, replacement).then((archived) => acceptedPublication?.finish(archived));
@@ -135,7 +138,7 @@ async function sendTurnText(host: TurnSubmissionCommandHost, request: TurnSubmis
     if (optimisticItemId && target) {
       const before = host.sessionActor.getSnapshot();
       const failure = { type: "turn.start-failed" as const, target, anchorItemId: optimisticItemId };
-      if (!before.can(failure)) return false;
+      if (!activeThreadTargetIsCurrent(before, target) || !before.can(failure)) return false;
       host.sessionActor.send(failure);
     } else if (!submissionIsCurrent(host, request)) return false;
     failPendingSubmission(host.sessionActor, request.pendingSubmissionId);
@@ -227,20 +230,16 @@ async function steerCurrentTurn(
     input: prepared.input,
     clientUserMessageId: localSteerId,
   });
-  if (outcome.kind === "not-started") {
+  if (outcome.kind === "not-started" || outcome.kind === "failed") {
+    if (!activeThreadTargetIsCurrent(host.sessionActor.getSnapshot(), plan.target)) return false;
     host.sessionActor.send({ type: "thread-stream.pending-steer-removed", clientId: localSteerId });
-    failPendingSubmission(host.sessionActor, request.pendingSubmissionId);
-    return false;
-  }
-  if (outcome.kind === "delivery-unknown") return true;
-  if (outcome.kind === "failed") {
-    host.sessionActor.send({ type: "thread-stream.pending-steer-removed", clientId: localSteerId });
-    if (steerTargetIsCurrent(host, plan)) {
+    if (outcome.kind === "not-started" || steerTargetIsCurrent(host, plan)) {
       failPendingSubmission(host.sessionActor, request.pendingSubmissionId);
-      if (steerTargetIsCurrent(host, plan)) host.addSystemMessage(errorMessage(outcome.error));
+      if (outcome.kind === "failed" && steerTargetIsCurrent(host, plan)) host.addSystemMessage(errorMessage(outcome.error));
     }
     return false;
   }
+  if (outcome.kind === "delivery-unknown") return true;
   if (steerTargetIsCurrent(host, plan)) host.setStatus(STATUS_STEERED_CURRENT_TURN);
   return true;
 }
@@ -256,7 +255,7 @@ function submissionIsCurrent(host: TurnSubmissionCommandHost, request: TurnSubmi
 function pendingSubmissionIsCurrent(sessionActor: ChatSessionActor, submissionId: string | undefined): boolean {
   if (!submissionId) return true;
   const state = sessionActor.getSnapshot();
-  return pendingSubmissionMatches(state, submissionId);
+  return state.status === "active" && pendingSubmissionMatches(state, submissionId);
 }
 
 function failPendingSubmission(sessionActor: ChatSessionActor, submissionId: string | undefined): void {

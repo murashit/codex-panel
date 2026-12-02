@@ -23,7 +23,7 @@ function runOptions(): Parameters<typeof runEphemeralStructuredTurn>[0] {
   };
 }
 
-export function structuredTurnServer() {
+export function structuredTurnServer(onCreate?: () => void) {
   const started = deferred<void>();
   const connect = vi.fn(async () => {});
   const disconnect = vi.fn();
@@ -49,6 +49,7 @@ export function structuredTurnServer() {
     run(options: Partial<Parameters<typeof runEphemeralStructuredTurn>[0]> = {}) {
       return runEphemeralStructuredTurn({ ...runOptions(), ...options }, (_path, _cwd, callbacks) => {
         handlers = callbacks;
+        onCreate?.();
         return { connect, disconnect, request: (method, params) => (request as EphemeralStructuredTurnClient["request"])(method, params) };
       });
     },

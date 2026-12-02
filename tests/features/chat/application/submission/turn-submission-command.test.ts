@@ -628,6 +628,23 @@ describe("TurnSubmissionCommand", () => {
     expect(host.addSystemMessage).toHaveBeenCalledWith("cannot steer this turn");
   });
 
+  it.each(["failed", "not-started"] as const)("discards a %s steer reply after the panel closes", async (kind) => {
+    const { host, sessionActor, steerTurn } = createHost();
+    resumeThread(sessionActor);
+    sessionActor.send({ type: "turn.started", threadId: "thread", turnId: "turn" });
+    const pending = queuePendingWebSubmission(sessionActor, "thread");
+    const reply = deferred<Awaited<ReturnType<typeof host.turnPort.steerTurn>>>();
+    steerTurn.mockReturnValue(reply.promise);
+    const submitting = claimedCommand(host).sendTurnText(webSubmissionRequest(pending));
+    await vi.waitFor(() => expect(steerTurn).toHaveBeenCalledOnce());
+    sessionActor.stop();
+    const send = vi.spyOn(sessionActor, "send");
+    reply.resolve(kind === "failed" ? { kind, error: new Error("steer rejected") } : { kind });
+    await expect(submitting).resolves.toBe(false);
+    expect(send).not.toHaveBeenCalled();
+    expect(host.addSystemMessage).not.toHaveBeenCalled();
+  });
+
   it("does not publish a steer rejection into a newly selected thread", async () => {
     const { host, sessionActor, steerTurn } = createHost();
     resumeThread(sessionActor, undefined, "first");

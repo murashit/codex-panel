@@ -1,4 +1,4 @@
-import { assign, createActor, fromPromise, setup, toPromise } from "xstate";
+import { type ActorRefFrom, assign, createActor, fromPromise, setup, toPromise } from "xstate";
 import { isObjectValue } from "../../domain/objects/object-value";
 import { AppServerClient, type AppServerClientHandlers } from "../connection/client";
 import { codexPanelAppServerInitializeParams } from "../connection/client-profile";
@@ -51,11 +51,14 @@ export async function runEphemeralStructuredTurn(
     new AppServerClient({ codexPath, cwd, handlers, initializeParams: codexPanelAppServerInitializeParams() }),
 ): Promise<string | null> {
   if (options.signal?.aborted) throw ephemeralStructuredTurnAbortError(options.abortMessage);
-  const actor = createActor(structuredTurnMachine(options, () => client));
+  let actor: ActorRefFrom<ReturnType<typeof structuredTurnMachine>> | undefined;
+  const send = (event: StructuredTurnEvent): void => {
+    if (actor?.getSnapshot().status === "active") actor.send(event);
+  };
   const client: EphemeralStructuredTurnClient = clientFactory(options.codexPath, options.cwd, {
     onNotification: (notification) => {
       const event = notificationEvent(notification);
-      if (event) actor.send(event);
+      if (event) send(event);
     },
     onServerRequest: (_request, responder) => {
       responder.reject(-32601, options.serverRequestRejectionMessage);
@@ -64,23 +67,24 @@ export async function runEphemeralStructuredTurn(
     onExit: () => {
       // The client rejects pending RPCs before announcing its exit. Preserve that diagnostic.
       queueMicrotask(() => {
-        actor.send({ type: "exit" });
+        send({ type: "exit" });
       });
     },
   });
   const cancel = () => {
-    actor.send({ type: "abort" });
+    send({ type: "abort" });
   };
   try {
     options.signal?.addEventListener("abort", cancel, { once: true });
     if (options.signal?.aborted) throw ephemeralStructuredTurnAbortError(options.abortMessage);
+    actor = createActor(structuredTurnMachine(options, client));
     const done = toPromise(actor);
     actor.start();
     const result = await done;
     if (result instanceof Error) throw result;
     return result;
   } finally {
-    actor.stop();
+    actor?.stop();
     options.signal?.removeEventListener("abort", cancel);
     client.disconnect();
   }
@@ -111,6 +115,8 @@ function notificationEvent(notification: ServerNotification): NotificationEvent 
   }
 }
 
+type StructuredTurnEvent = NotificationEvent | { type: "abort" } | { type: "exit" };
+
 interface TurnContext {
   threadId: string;
   turnId: string | null;
@@ -124,10 +130,10 @@ function matchesTurn({ context, event }: { context: TurnContext; event: Notifica
   );
 }
 
-function structuredTurnMachine(options: RunEphemeralStructuredTurnOptions, client: () => EphemeralStructuredTurnClient) {
+function structuredTurnMachine(options: RunEphemeralStructuredTurnOptions, client: EphemeralStructuredTurnClient) {
   const types: {
     context?: TurnContext;
-    events?: NotificationEvent | { type: "abort" } | { type: "exit" };
+    events?: StructuredTurnEvent;
     output?: string | null | Error;
   } = {};
   return setup({
@@ -135,11 +141,11 @@ function structuredTurnMachine(options: RunEphemeralStructuredTurnOptions, clien
     delays: { deadline: options.timeoutMs },
     actors: {
       prepare: fromPromise<Pick<TurnContext, "threadId" | "runtime">>(async ({ signal }) => {
-        await client().connect();
+        await client.connect();
         const scoped: AppServerRequestClient = {
           request(method, params, requestOptions) {
             signal.throwIfAborted();
-            return client().request(method, params, requestOptions);
+            return client.request(method, params, requestOptions);
           },
         };
         const runtime = await validatedRuntimeOverrideForClient(scoped, options.runtimeSettings);
@@ -147,7 +153,7 @@ function structuredTurnMachine(options: RunEphemeralStructuredTurnOptions, clien
         return { threadId: thread.id, runtime };
       }),
       start: fromPromise(({ input }: { input: Pick<TurnContext, "threadId" | "runtime"> }) =>
-        client().request("turn/start", {
+        client.request("turn/start", {
           threadId: input.threadId,
           cwd: options.cwd,
           input: [{ type: "text", text: options.prompt, text_elements: [] }],

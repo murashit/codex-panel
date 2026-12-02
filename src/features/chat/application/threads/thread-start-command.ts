@@ -102,6 +102,7 @@ async function createAndActivateThread(
         ? activation.thread
         : { ...activation.thread, preview: fallbackPreview };
     if (!sideChat && !thread.ephemeral) recordStartedThread(thread);
+    if (!panelTargetLeaseIsCurrent(host.sessionActor.getSnapshot(), panelTarget)) return null;
     host.sessionActor.send({ ...activation, thread, type: "active-thread.created", expectedPanelTargetRevision: panelTarget.revision });
     return { revision: panelTarget.revision, threadId: thread.id };
   });
