@@ -35,31 +35,26 @@ export function captureSelectionContext(
   if (existing) return existing;
 
   const coordinates = reference.range !== null && sameText.length > 0 ? `(${formatComposerContextRange(reference.range)}) ` : "";
-  const occupied = reserved.map((snapshot) => snapshot.marker);
-  const available = (marker: string): boolean => !occupied.some((other) => marker.startsWith(other) || other.startsWith(marker));
+  const noteMarker = selectionNoteMarker(reference, reserved);
   const characters = previewCharacters(reference.text);
   const first = Math.min(PREVIEW_LENGTH, characters.length);
-  function candidate(noteMarker: string, size: number, label = noteMarker): SelectionContextSnapshot | null {
+  function candidate(size: number, suffix = ""): SelectionContextSnapshot | null {
     const quote = coordinates + quotation(characters, size);
-    const lead = `${label} `;
+    const lead = `${noteMarker}${suffix} `;
     const marker = lead + quote;
-    return available(marker) ? { reference, noteMarker, marker, promptMarker: lead + markdownCodeSpan(quote) } : null;
+    if (reserved.some((other) => marker.startsWith(other.marker) || other.marker.startsWith(marker))) return null;
+    return { reference, noteMarker, marker, promptMarker: lead + markdownCodeSpan(quote) };
   }
-  for (const linktext of selectionLinktexts(reference)) {
-    const noteMarker = activeNoteContextReferenceMarker({ ...reference, linktext });
-    for (let size = first; size <= characters.length; size += 1) {
-      const snapshot = candidate(noteMarker, size);
-      if (snapshot) return snapshot;
-    }
-    for (let size = first - 1; size > 0; size -= 1) {
-      const snapshot = candidate(noteMarker, size);
-      if (snapshot) return snapshot;
-    }
+  for (let size = first; size <= characters.length; size += 1) {
+    const snapshot = candidate(size);
+    if (snapshot) return snapshot;
   }
-  // File URLs have no alternate link spelling. Give colliding excerpts distinct labels.
-  const noteMarker = activeNoteContextReferenceMarker(reference);
+  for (let size = first - 1; size > 0; size -= 1) {
+    const snapshot = candidate(size);
+    if (snapshot) return snapshot;
+  }
   for (let number = 2; ; number += 1) {
-    const snapshot = candidate(noteMarker, first, `(selection ${String(number)} from ${noteMarker})`);
+    const snapshot = candidate(first, ` (${String(number)})`);
     if (snapshot) return snapshot;
   }
 }
@@ -80,10 +75,10 @@ export function selectionContextMatches(text: string, snapshots: readonly Select
   return matches;
 }
 
-function selectionLinktexts(reference: SelectionContextReference): Set<string> {
-  return new Set(
-    reference.linktext.startsWith("file://")
-      ? [reference.linktext]
-      : [reference.linktext, reference.path.replace(/\.md$/i, ""), reference.path],
-  );
+function selectionNoteMarker(reference: SelectionContextReference, reserved: readonly SelectionContextSnapshot[]): string {
+  const captured = reserved.find((snapshot) => snapshot.reference.path === reference.path);
+  if (captured) return captured.noteMarker;
+  const marker = activeNoteContextReferenceMarker(reference);
+  if (reference.linktext.startsWith("file://") || !reserved.some((snapshot) => snapshot.noteMarker === marker)) return marker;
+  return activeNoteContextReferenceMarker({ ...reference, linktext: reference.path });
 }

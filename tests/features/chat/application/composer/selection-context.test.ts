@@ -83,52 +83,42 @@ describe("selection quotation labels", () => {
     );
   });
 
-  it("keeps a one-character excerpt readable when another label starts with its entire short form", () => {
-    const first = captureSelectionContext(reading('x"tail'), []);
-    const second = captureSelectionContext(reading("x"), [first]);
-    expect(second.marker).toBe('[[Note.md]] "x"');
-    expect(second.reference.text).toBe("x");
-  });
-
-  it("uses the actual note path when different notes share the same short linktext and excerpt", () => {
-    const first = captureSelectionContext({ ...reading("x"), path: "folder-a/Note.md" }, []);
-    const reference = { ...reading("x"), path: "folder-b/Note.md" };
-    const second = captureSelectionContext(reference, [first]);
-    expect(first.marker).toBe('[[Note]] "x"');
-    expect(second.marker).toBe('[[folder-b/Note]] "x"');
-    expect(second.reference).toBe(reference);
+  it.each(["home/Note.md", "Note.md"])("keeps the same-named note at %s linked to its own path across later quotations", (path) => {
+    const first = captureSelectionContext({ ...reading("First agenda"), path: "work/Note.md" }, []);
+    const other = { ...reading("Weekend plans"), path };
+    const second = captureSelectionContext(other, [first]);
+    const third = captureSelectionContext({ ...other, text: "Sunday lunch" }, [second]);
+    expect(first.marker).toBe('[[Note]] "First agenda"');
+    expect(second.marker).toBe(`[[${path}]] "Weekend plans"`);
+    expect(third.marker).toBe(`[[${path}]] "Sunday lunch"`);
     const prepared = prepareComposerInput(
-      `[[folder-b/Note]] ${second.marker}`,
-      { ...emptyComposerInputSnapshot(), selectionSnapshots: [second] },
-      () => ({ path: reference.path, name: reference.name }),
+      `[[${path}]] ${second.marker} ${first.marker}`,
+      { ...emptyComposerInputSnapshot(), selectionSnapshots: [first, second] },
+      () => ({ path: other.path, name: other.name }),
     );
+    expect(
+      prepared.input
+        .filter((item) => item.type === "fileReference")
+        .map((item) => item.path)
+        .sort(),
+    ).toEqual([path, "work/Note.md"]);
     const context = prepared.input.find((item) => item.type === "additionalContext");
-    expect(context?.value.match(/ -> folder-b\/Note\.md/g)).toHaveLength(1);
+    expect(context?.value.split(` -> ${path}`).slice(1)).toHaveLength(1);
+    expect(context?.value).toContain(`${first.marker} -> work/Note.md`);
+    expect(context?.value).toContain(`${second.marker} -> ${path}`);
   });
 
-  it("sends both external excerpts when their only note link and shortest labels collide", () => {
-    const external = { ...reading('x"tail'), path: "/outside/Note.md", linktext: "file:///outside/Note.md" };
-    const first = captureSelectionContext(external, []);
-    const second = captureSelectionContext({ ...external, text: "x" }, [first]);
-    const draft = `${second.marker}\n${first.marker}`;
-    const result = prepareComposerInput(draft, { ...emptyComposerInputSnapshot(), selectionSnapshots: [first, second] }, () => null);
-    expect(selectionContextMatches(draft, [first, second]).map((match) => match.snapshot)).toEqual([second, first]);
-    const context = result.input.find((item) => item.type === "additionalContext");
-    expect(context?.value).toContain(`${first.marker}:\n${external.text}`);
-    expect(context?.value).toContain(`${second.marker}:\nx`);
-    expect(result.input.filter((item) => item.type === "fileReference")).toEqual([
-      { type: "fileReference", name: "Note", path: external.path },
-    ]);
-  });
-
-  it("does not rebind an edited disambiguator to a different external excerpt", () => {
+  it("ignores an external quotation whose number has no matching captured excerpt", () => {
     const external = { ...reading("x\n"), path: "/outside/Note.md", linktext: "file:///outside/Note.md" };
     const first = captureSelectionContext(external, []);
     const second = captureSelectionContext({ ...external, text: "x\t" }, [first]);
     const third = captureSelectionContext({ ...external, text: "x " }, [first, second]);
-    const snapshots = [first, second, third];
-    expect(selectionContextMatches(third.marker, snapshots).map((match) => match.snapshot)).toEqual([third]);
-    const edited = third.marker.replace("selection 2", "selection 3");
+    const fourth = captureSelectionContext({ ...external, text: "x\r" }, [first, second, third]);
+    const snapshots = [first, second, third, fourth];
+    const link = "[Note](file:///outside/Note.md)";
+    expect(third.marker).toBe(`${link} (2) "x "`);
+    expect(fourth.marker).toBe(`${link} (3) "x "`);
+    const edited = fourth.marker.replace("(3)", "(4)");
     expect(selectionContextMatches(edited, snapshots)).toEqual([]);
   });
 

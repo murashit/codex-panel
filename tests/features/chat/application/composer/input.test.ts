@@ -224,6 +224,34 @@ describe("ComposerInput", () => {
     );
   });
 
+  it.each([
+    { source: "vault", path: "Note.md", linktext: "Note", link: "[[Note]]" },
+    { source: "external", path: "/outside/Note.md", linktext: "file:///outside/Note.md", link: "[Note](file:///outside/Note.md)" },
+  ])("keeps the $source note link when numbered quotations are reordered and sent", ({ path, linktext, link }) => {
+    const note = { name: "Note", path, linktext };
+    let selection = { ...readingReference("first", 'I" means the speaker'), ...note };
+    const { input, edit, insertFirstSuggestion, prepareInput } = createInput({
+      contextReferenceProvider: contextProvider(() => ({ activeNote: note, selection })),
+    });
+    edit("@selection");
+    insertFirstSuggestion();
+    const first = `${link} "I" means the speaker"`;
+    expect(input.draft).toBe(first);
+    selection = { ...readingReference("second", "I"), ...note };
+    edit(`${first}\n@selection`);
+    insertFirstSuggestion();
+    const second = `${link} (2) "I"`;
+    expect(input.draft).toBe(`${first}\n${second}`);
+
+    edit(`${second}\n${first}`);
+    const { text, input: sent } = prepareInput(input.draft);
+    expect(text).toBe(`${link} (2) \`"I"\`\n${link} \`"I" means the speaker"\``);
+    expect(sent.filter((item) => item.type === "fileReference")).toEqual([{ type: "fileReference", name: "Note", path }]);
+    const context = sent.find((item) => item.type === "additionalContext")?.value;
+    expect(context).toContain(`${first}:\nI" means the speaker`);
+    expect(context?.split("\n\n")).toContain(`${second}:\nI`);
+  });
+
   it("rejects a closed @active candidate, resolves the open note at acceptance, then preserves that reference for sending", () => {
     const sessionActor = createChatSessionActor();
     const alpha = { name: "Alpha", path: "notes/Alpha.md", linktext: "Alpha" };
@@ -272,32 +300,32 @@ describe("ComposerInput", () => {
   });
 
   it("keeps Reading excerpts distinct through claims and failed restoration", async () => {
-    const prefix = "x".repeat(60);
-    let selection = readingReference("capture-a", `${prefix} first excerpt`);
+    const prefix = "The train leaves Central Station on Thursday at ";
+    let selection = readingReference("capture-a", `${prefix}08:00.`);
     const { input, prepareInput, edit, insertFirstSuggestion } = createInput({
       contextReferenceProvider: contextProvider(() => ({ activeNote: null, selection })),
     });
     edit("@sel");
     insertFirstSuggestion();
     const firstDraft = input.draft;
-    expect(firstDraft).toBe(`[[Alpha]] "${"x".repeat(48)}…"`);
+    expect(firstDraft).toBe(`[[Alpha]] "${prefix}…"`);
     const claim = await input.claimSubmission();
-    selection = readingReference("capture-b", `${prefix} second excerpt`);
+    selection = { ...readingReference("capture-b", `${prefix}12:00.`), linktext: "Alpha.md" };
     edit("@sel");
     insertFirstSuggestion();
     const secondDraft = input.draft;
-    expect(secondDraft).toBe(`[[Alpha]] "${"x".repeat(49)}…"`);
+    expect(secondDraft).toBe(`[[Alpha]] "${prefix}1…"`);
     claim?.settle("failed");
     expect(input.captureInputSnapshot().selectionSnapshots.map((snapshot) => snapshot.reference.text)).toEqual([
-      `${prefix} first excerpt`,
-      `${prefix} second excerpt`,
+      `${prefix}08:00.`,
+      `${prefix}12:00.`,
     ]);
 
     const context = expectPresent(prepareInput(input.draft).input.find((item) => item.type === "additionalContext"));
     expect(context.kind).toBe("untrusted");
     expect(context.value).toContain("not verified excerpt provenance or an edit location");
-    expect(context.value).toContain(`${firstDraft}:\n${prefix} first excerpt`);
-    expect(context.value).toContain(`${secondDraft}:\n${prefix} second excerpt`);
+    expect(context.value).toContain(`${firstDraft}:\n${prefix}08:00.`);
+    expect(context.value).toContain(`${secondDraft}:\n${prefix}12:00.`);
   });
 
   it("keeps later exact source locations separate when the quoted text is identical", async () => {
