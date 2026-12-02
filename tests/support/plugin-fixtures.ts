@@ -104,6 +104,7 @@ export function chatView(
     } as never,
     runtimeOwner,
   );
+  view.load();
   const workspace = view.app.workspace as unknown as {
     getActiveViewOfType: ReturnType<typeof vi.fn>;
   };

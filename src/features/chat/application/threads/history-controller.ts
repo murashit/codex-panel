@@ -52,6 +52,7 @@ export class HistoryController {
       const owner = { type: "history.finished", request, threadId, revision: state.context.panelTargetRevision } as const;
       try {
         const page = await this.host.source.readHistoryPage(threadId, cursor, 20);
+        if (this.state.status !== "active") return;
         this.host.sessionActor.send({
           ...owner,
           result: page && { page, stableItemsAtStart, displayItems, older: cursor !== null },
@@ -60,6 +61,7 @@ export class HistoryController {
           },
         });
       } catch (error) {
+        if (this.state.status !== "active") return;
         this.host.sessionActor.send({
           ...owner,
           result: null,

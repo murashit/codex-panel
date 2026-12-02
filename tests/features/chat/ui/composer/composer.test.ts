@@ -39,6 +39,23 @@ function mountComposerShell(
 }
 
 describe("ComposerShell decisions", () => {
+  it("updates suggestions only for the mounted textarea when a queued select arrives after remount", async () => {
+    const parent = document.createElement("div");
+    const previous = composerCallbacks();
+    const { composer: oldInput } = mountComposerShell(parent, { callbacks: previous });
+    const selected = new Promise<void>((resolve) => oldInput.addEventListener("select", () => resolve(), { once: true }));
+    oldInput.setSelectionRange(0, 0);
+    unmountUiRoot(parent);
+    const current = composerCallbacks();
+    const { composer } = mountComposerShell(parent, { callbacks: current });
+
+    await selected;
+    expect(previous.onUpdateSuggestions).not.toHaveBeenCalled();
+    expect(current.onUpdateSuggestions).not.toHaveBeenCalled();
+    composer.dispatchEvent(new Event("select"));
+    expect(current.onUpdateSuggestions).toHaveBeenCalledOnce();
+  });
+
   it("renders composer meta as interactive context and runtime text without changing normal text", () => {
     const parent = document.createElement("div");
 

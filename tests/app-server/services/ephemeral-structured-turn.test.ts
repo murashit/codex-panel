@@ -20,6 +20,22 @@ describe("runEphemeralStructuredTurn", () => {
     vi.useRealTimers();
   });
 
+  it("disconnects without starting a turn when client creation aborts the request", async () => {
+    const controller = new AbortController();
+    const fake = structuredTurnServer(() => controller.abort());
+    const warn = vi.spyOn(console, "warn");
+    try {
+      fake.disconnect.mockImplementation(() => fake.emitExit());
+      await expect(fake.run({ signal: controller.signal })).rejects.toThrow("Ephemeral structured turn cancelled.");
+      await Promise.resolve();
+      expect(fake.connect).not.toHaveBeenCalled();
+      expect(fake.disconnect).toHaveBeenCalledOnce();
+      expect(warn).not.toHaveBeenCalledWith(expect.stringContaining("was sent to stopped actor"));
+    } finally {
+      warn.mockRestore();
+    }
+  });
+
   it.each(eventOrders("reply", "completion", "abort"))("settles once and stops progress for $order", async ({ order }) => {
     const controller = new AbortController();
     const reply = deferred<TurnStartResponse>();
