@@ -47,12 +47,6 @@
   cursor: default;
 }
 
-.codex-panel__approval-details summary:hover,
-.codex-panel__output summary:hover,
-.codex-panel-diff-file summary:hover {
-  color: var(--nav-item-color-hover, var(--text-normal));
-}
-
 .codex-panel__meta-grid {
   display: grid;
   grid-template-columns: max-content minmax(0, 1fr);
@@ -237,10 +231,6 @@
   font-weight: var(--codex-panel-secondary-label-weight);
 }
 
-.codex-panel__activity-group > summary:hover {
-  color: var(--nav-item-color-hover, var(--text-normal));
-}
-
 .codex-panel__activity-group[open] {
   padding-bottom: var(--codex-panel-panel-gap);
 }
@@ -292,10 +282,6 @@
   font-size: var(--font-ui-smaller);
 }
 
-.codex-panel__stream-item-collapse-details > summary:hover {
-  color: var(--nav-item-color-hover, var(--text-normal));
-}
-
 .codex-panel__edited-files,
 .codex-panel__context-items,
 .codex-panel__auto-reviews {
@@ -328,6 +314,11 @@
   cursor: default;
 }
 
+.codex-panel__approval-details summary:hover,
+.codex-panel__output summary:hover,
+.codex-panel-diff-file summary:hover,
+.codex-panel__activity-group > summary:hover,
+.codex-panel__stream-item-collapse-details > summary:hover,
 .codex-panel__edited-files-details > summary:hover,
 .codex-panel__context-items-details > summary:hover,
 .codex-panel__auto-reviews > summary:hover {
