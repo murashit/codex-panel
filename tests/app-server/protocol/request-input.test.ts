@@ -75,7 +75,7 @@ describe("app-server request input", () => {
         }));
         const prepared = appServerTurnInputFromCodexInput([{ type: "text", text: "compare" }, ...contexts], PANEL_SUBMISSION_ID);
         expect(prepared.input).toEqual([{ type: "text", text: "compare", text_elements: [] }]);
-        const entries = Object.entries(prepared.additionalContext ?? {});
+        const entries = Object.entries(prepared.additionalContext);
         expect(entries.length).toBeLessThanOrEqual(ADDITIONAL_CONTEXT_MAX_PARTS);
         const keys = entries.map(([key]) => key);
         expect(keys).toEqual([...keys].sort());
@@ -117,8 +117,8 @@ describe("app-server request input", () => {
       { type: "text", text: "read it" },
       { type: "additionalContext", key: "same", kind: "untrusted", value: "same" },
     ];
-    const first = Object.keys(appServerTurnInputFromCodexInput(input, "first").additionalContext ?? {});
-    const second = Object.keys(appServerTurnInputFromCodexInput(input, "second").additionalContext ?? {});
+    const first = Object.keys(appServerTurnInputFromCodexInput(input, "first").additionalContext);
+    const second = Object.keys(appServerTurnInputFromCodexInput(input, "second").additionalContext);
     expect(first).toHaveLength(1);
     expect(second).toHaveLength(1);
     expect(first).not.toContain(second[0]);
@@ -144,7 +144,7 @@ describe("app-server request input", () => {
       ],
       "local-user",
     );
-    const entries = Object.entries(prepared.additionalContext ?? {});
+    const entries = Object.entries(prepared.additionalContext);
 
     expect(entries).toHaveLength(ADDITIONAL_CONTEXT_MAX_PARTS);
     expect(entries.map(([, entry]) => entry.value)).toEqual(

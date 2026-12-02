@@ -6,7 +6,7 @@ import type { UserInput } from "../../generated/app-server/v2/UserInput";
 
 type AppServerUserInput = Extract<UserInput, { type: "text" | "image" | "localImage" | "skill" }>;
 type AppServerUserInputImageDetail = NonNullable<Extract<UserInput, { type: "image" }>["detail"]>;
-export type AppServerTurnInput = Pick<TurnStartParams, "input"> & { additionalContext?: Record<string, AppServerAdditionalContextEntry> };
+export type AppServerTurnInput = Pick<TurnStartParams, "input"> & { additionalContext: Record<string, AppServerAdditionalContextEntry> };
 
 const ADDITIONAL_CONTEXT_PART_BODY_MAX_BYTES = 2_800;
 const ADDITIONAL_CONTEXT_MAX_PARTS = 8;
@@ -43,7 +43,8 @@ export function appServerTurnInputFromCodexInput(input: readonly CodexInputItem[
   }
   return {
     input: input.flatMap(appServerUserInputItemFromCodexInputItem),
-    ...(contexts.length > 0 ? { additionalContext } : {}),
+    // An empty map retires the previous prompt's context when this input is delivered.
+    additionalContext,
   };
 }
 
