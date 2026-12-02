@@ -9,7 +9,7 @@ import type { ActiveThreadCreatedAction, ActiveThreadResumedAction, ActiveThread
 import type { SessionContext } from "./model";
 import { dataThreadId, resumedTarget } from "./model";
 import { patchObject } from "./patch";
-import { advanceSubmission } from "./pending-submission";
+import { ownsWebReservation } from "./pending-submission";
 import {
   acknowledgeThreadStreamPrompt,
   initialChatThreadStreamState,
@@ -24,7 +24,7 @@ import { clearAllRequestDisclosures, clearResolvedRequestDisclosures, initialUiS
 const STATUS_TURN_RUNNING = "Turn running...";
 
 export function acceptPendingSteer(state: SessionContext, action: EventOf<"web-submission.steer-pending">): SessionContext {
-  if (!state.pendingSubmission?.can(action)) return state;
+  if (!ownsWebReservation(state.pendingSubmission, action.submissionId, "committed")) return state;
   const threadStream = reduceThreadStreamSlice(state.threadStream, {
     type: "thread-stream.pending-steer-added",
     item: action.item,
@@ -98,7 +98,7 @@ export function activateThread(state: SessionContext, action: ActiveThreadResume
       turnDiffs: creatingFork ? state.threadStream.turnDiffs : (action.turnDiffs ?? restoredTurn.threadStream.turnDiffs),
     },
     activeTurn: restoredTurn.activeTurn,
-    pendingSubmission: creating ? advanceSubmission(state.pendingSubmission, { type: "thread/created", threadId: action.thread.id }) : null,
+    pendingSubmission: creating && state.pendingSubmission ? { ...state.pendingSubmission, targetThreadId: action.thread.id } : null,
     requests: sameConversation ? turnScopedState.requests : initialChatRequestState(),
     composer: sameConversation ? state.composer : initialComposerState(),
     ui: creating && !creatingFork ? { ...initialUiState(), goalEditor: state.ui.goalEditor } : initialUiState(),
@@ -126,6 +126,11 @@ export function clearView(state: SessionContext): SessionContext {
   const cleared = clearThreadScopedState(state);
   return { ...cleared, connection: { ...state.connection, statusText: "Idle" } };
 }
+export function settleForkAfterStart(state: SessionContext): SessionContext {
+  if (!("forkReplacement" in state.panel)) return state;
+  const { forkReplacement: _settled, ...panel } = state.panel;
+  return { ...state, panel };
+}
 export function reduceTurnStartedTransition(
   state: SessionContext,
   action: EventOf<"turn.started" | "turn.start-acknowledged">,
@@ -139,7 +144,7 @@ export function reduceTurnStartedTransition(
       });
   if (action.type === "turn.started") return next;
   const activeSegment = acknowledgeThreadStreamPrompt(next.threadStream.activeSegment, action.anchorItemId, action.turnId);
-  return patchObject(next, { threadStream: patchObject(next.threadStream, { activeSegment }) });
+  return settleForkAfterStart(patchObject(next, { threadStream: patchObject(next.threadStream, { activeSegment }) }));
 }
 
 export function reduceTurnCompletedTransition(state: SessionContext, action: EventOf<"turn.completed">): SessionContext {

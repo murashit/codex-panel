@@ -1,6 +1,5 @@
 import { computed } from "@preact/signals";
 import { Notice } from "obsidian";
-import { codexTextInput } from "../../../../domain/input/input";
 import { errorMessage } from "../../../../domain/text/error-message";
 import { threadMeaningfulTitle, threadWindowTitle } from "../../../../domain/threads/title";
 import { DeferredTask } from "../../../../shared/async/deferred-task";
@@ -123,9 +122,7 @@ export class ChatPanelSession implements ChatPanelHandle {
     this.environment.obsidian.requestWorkspaceLayoutSave();
     const text = initialMessage?.trim();
     if (!text) return true;
-    const submissionClaim = await this.runtime.composer.input.claimTextSubmission(text);
-    if (!submissionClaim) return false;
-    return this.runtime.turn.submissionCommands.sendTurnText({ preparedInput: { text, input: codexTextInput(text) }, submissionClaim });
+    return this.runtime.turn.sendText(text);
   }
 
   private async cancelForkDraft(): Promise<void> {

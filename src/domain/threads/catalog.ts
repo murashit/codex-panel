@@ -1,6 +1,6 @@
 import { isThreadVisibleInCatalog, type Thread } from "./model";
 
-export interface ThreadReplacementPublication {
+interface ThreadReplacementPublication {
   readonly attach: (replacement: Thread) => void;
   finish(sourceArchived: boolean): void;
 }

@@ -2,56 +2,73 @@ import * as fc from "fast-check";
 import { describe, expect, it, vi } from "vitest";
 import { codexTextInput as textInput } from "../../../../../src/domain/input/input";
 import type { Thread } from "../../../../../src/domain/threads/model";
-import type { PreparedInput } from "../../../../../src/features/chat/application/composer/prepared-input";
 import type { EffectOutcome } from "../../../../../src/features/chat/application/effect-outcome";
-import { createLocalIdSource } from "../../../../../src/features/chat/application/local-id-source";
 import { runtimeSettingsForSession } from "../../../../../src/features/chat/application/runtime/snapshot";
-import { type ChatSessionActor, createChatSessionActor } from "../../../../../src/features/chat/application/state/actor";
+import type { createChatSessionActor } from "../../../../../src/features/chat/application/state/actor";
 import { activeThreadId } from "../../../../../src/features/chat/application/state/model";
-import type { PendingWebSubmission } from "../../../../../src/features/chat/application/state/pending-submission";
-import { SubmissionInput } from "../../../../../src/features/chat/application/submission/input-claim";
+import { submitComposer } from "../../../../../src/features/chat/application/submission/composer-submit-command";
 import { localUserDialogueItemFromInput } from "../../../../../src/features/chat/application/submission/local-user-dialogue";
 import {
-  createTurnSubmissionCommand,
-  type TurnSubmissionCommandHost,
-  type TurnSubmissionRequest,
-} from "../../../../../src/features/chat/application/submission/turn-submission-command";
+  runSubmission,
+  type SubmissionHost,
+  submitText,
+} from "../../../../../src/features/chat/application/submission/submission-workflow";
 import { createThreadStartCommand } from "../../../../../src/features/chat/application/threads/thread-start-command";
 import { deferred } from "../../../../support/async";
 import { panelThreadFixture } from "../../../../support/panel-thread";
 import { threadActivationFixture } from "../../../../support/thread-activation";
 import { createThreadActivationFixture } from "../../support/activation";
 import { openSideChatFixture, resumedThreadFixture } from "../../support/activation-event";
-import { emptyComposerInputSnapshot } from "../../support/composer-input";
 import { createInput } from "../../support/composer-input-fixture";
 import { userDialogueFixture } from "../../support/dialogue";
 import { sessionStreamItems } from "../../support/thread-stream";
-import { pendingWebSubmissionFixture } from "../../support/web-submission";
+import { panelSlashHost } from "../slash-commands/panel-host.test-support";
+import { submissionFixture } from "./submission.test-support";
 
-const preparedText = (text: string): PreparedInput => ({ text, input: textInput(text) });
 const completed = <T>(value: T): EffectOutcome<T> => ({ kind: "completed", value });
 const notStarted = <T>(): EffectOutcome<T> => ({ kind: "not-started" });
 
-function webSubmissionRequest(item: PendingWebSubmission["item"]) {
-  return { preparedInput: preparedText(item.text), pendingSubmissionId: item.id };
+function createHost(overrides: Partial<SubmissionHost> = {}) {
+  const fixture = submissionFixture(overrides);
+  const { input, dispose } = createInput({ sessionActor: fixture.sessionActor });
+  return {
+    ...fixture,
+    dispose,
+    host: {
+      ...panelSlashHost(fixture.sessionActor),
+      ...fixture.host,
+      composer: input,
+      resolveFileReference: () => null,
+      showLatest: vi.fn(),
+    },
+  };
 }
 
-function claimedCommand(host: TurnSubmissionCommandHost) {
-  const command = createTurnSubmissionCommand(host);
-  return {
-    sendTurnText: (request: Omit<TurnSubmissionRequest, "submissionClaim"> & Partial<Pick<TurnSubmissionRequest, "submissionClaim">>) =>
-      command.sendTurnText({
-        ...request,
-        submissionClaim:
-          request.submissionClaim ??
-          new SubmissionInput(
-            request.preparedInput.text,
-            emptyComposerInputSnapshot(),
-            () => host.sessionActor.getSnapshot(),
-            () => {},
-          ),
-      }),
-  };
+function sendWeb(host: ReturnType<typeof createHost>["host"]) {
+  const input = host.composer;
+  const text = "https://example.com/ summarize";
+  input.setDraft(`/web ${text}`);
+  const pending = { id: "", text };
+  const sending = submitComposer({
+    ...host,
+    showLatest: () => {
+      const reservation = host.sessionActor.getSnapshot().context.pendingSubmission;
+      if (reservation) pending.id = reservation.id;
+    },
+    readWebUrl: async () => ({
+      text,
+      input: [
+        ...textInput(text),
+        {
+          type: "additionalContext",
+          key: "codex_panel_web_context",
+          kind: "untrusted",
+          value: "Web page context for the current user input:\nSource: https://example.com/\n\nReadable article",
+        },
+      ],
+    }),
+  });
+  return { pending, sending };
 }
 
 function thread(id: string): Thread {
@@ -60,35 +77,6 @@ function thread(id: string): Thread {
     createdAt: 0,
     updatedAt: 0,
   });
-}
-
-type TurnSubmissionHostOverrides = Partial<TurnSubmissionCommandHost>;
-
-function createHost(overrides: TurnSubmissionHostOverrides = {}) {
-  const sessionActor = createChatSessionActor();
-  const startTurn = vi.fn().mockResolvedValue(completed({ turnId: "turn" }));
-  const steerTurn = vi.fn().mockResolvedValue(completed(undefined));
-  const host: TurnSubmissionCommandHost = {
-    forkReplacement: { beginPublication: vi.fn(), latestTurnId: vi.fn(), archiveSource: vi.fn(), notify: vi.fn() },
-    sessionActor,
-    ensureConnected: vi.fn().mockResolvedValue(true),
-    turnPort: {
-      startTurn,
-      steerTurn,
-      interruptTurn: vi.fn().mockResolvedValue(true),
-    },
-    ensureRestoredThreadLoaded: vi.fn().mockResolvedValue(true),
-    startThread: vi.fn().mockImplementation(async () => {
-      resumeThread(sessionActor, true);
-      return { threadId: "thread", revision: sessionActor.getSnapshot().context.panelTargetRevision };
-    }),
-    applyPendingThreadSettings: vi.fn().mockResolvedValue(true),
-    setStatus: vi.fn(),
-    addSystemMessage: vi.fn(),
-    ...overrides,
-    localItemIds: overrides.localItemIds ?? createLocalIdSource(),
-  };
-  return { host, startTurn, sessionActor, steerTurn };
 }
 
 function resumeThread(sessionActor: ReturnType<typeof createChatSessionActor>, created = false, threadId = "thread") {
@@ -109,7 +97,7 @@ function resumeSubagentThread(sessionActor: ReturnType<typeof createChatSessionA
   sessionActor.send(resumedThreadFixture(child, { canAcceptDirectInput }));
 }
 
-describe("TurnSubmissionCommand", () => {
+describe("turn submission", () => {
   it("revalidates the send target after publishing the optimistic prompt", async () => {
     const { host, sessionActor, startTurn } = createHost();
     resumeThread(sessionActor);
@@ -119,7 +107,7 @@ describe("TurnSubmissionCommand", () => {
       sessionActor.send({ type: "active-thread.cleared" });
       resumeThread(sessionActor);
     });
-    await expect(claimedCommand(host).sendTurnText({ preparedInput: preparedText("original") })).resolves.toBe(false);
+    await expect(submitText(host, "original")).resolves.toBe(false);
     expect(startTurn).not.toHaveBeenCalled();
   });
 
@@ -130,9 +118,8 @@ describe("TurnSubmissionCommand", () => {
     const { commands: activation } = createThreadActivationFixture({ sessionActor, ensureConnected });
     host.ensureRestoredThreadLoaded = () => activation.ensureRestoredThreadLoaded();
     sessionActor.send({ type: "panel.restored-thread-applied", threadId: "first", fallbackTitle: null });
-    const commands = claimedCommand(host);
 
-    const submitting = commands.sendTurnText({ preparedInput: preparedText("hello") });
+    const submitting = submitText(host, "hello");
     await vi.waitFor(() => expect(ensureConnected).toHaveBeenCalledOnce());
     if (replaced) sessionActor.send({ type: "panel.restored-thread-applied", threadId: "second", fallbackTitle: null });
     resume.resolve(true);
@@ -150,9 +137,8 @@ describe("TurnSubmissionCommand", () => {
       ensureConnected,
     });
     resumeThread(sessionActor, undefined, "first");
-    const commands = claimedCommand(host);
 
-    const submitting = commands.sendTurnText({ preparedInput: preparedText("hello") });
+    const submitting = submitText(host, "hello");
     await vi.waitFor(() => expect(ensureConnected).toHaveBeenCalledOnce());
     resumeThread(sessionActor, undefined, "second");
     connection.resolve(true);
@@ -171,9 +157,8 @@ describe("TurnSubmissionCommand", () => {
       }),
     });
     sessionActor.send({ type: "panel.restored-thread-applied", threadId: "child", fallbackTitle: "Agent" });
-    const commands = claimedCommand(host);
 
-    await expect(commands.sendTurnText({ preparedInput: preparedText("hello") })).resolves.toBe(false);
+    await expect(submitText(host, "hello")).resolves.toBe(false);
 
     expect(startTurn).not.toHaveBeenCalled();
     expect(host.addSystemMessage).toHaveBeenCalledWith("Messages are unavailable in agent threads. Start a new chat to continue.");
@@ -182,9 +167,8 @@ describe("TurnSubmissionCommand", () => {
   it("submits to a subagent when the loaded server capability allows direct input", async () => {
     const { host, startTurn, sessionActor } = createHost();
     resumeSubagentThread(sessionActor, true);
-    const commands = claimedCommand(host);
 
-    await expect(commands.sendTurnText({ preparedInput: preparedText("hello") })).resolves.toBe(true);
+    await expect(submitText(host, "hello")).resolves.toBe(true);
 
     expect(startTurn).toHaveBeenCalledWith(expect.objectContaining({ threadId: "child", input: textInput("hello") }));
     expect(host.addSystemMessage).not.toHaveBeenCalled();
@@ -193,9 +177,8 @@ describe("TurnSubmissionCommand", () => {
   it("does not start a turn when the loaded thread rejects direct input", async () => {
     const { host, startTurn, sessionActor } = createHost();
     sessionActor.send(resumedThreadFixture(thread("thread"), { canAcceptDirectInput: false }));
-    const commands = claimedCommand(host);
 
-    await expect(commands.sendTurnText({ preparedInput: preparedText("hello") })).resolves.toBe(false);
+    await expect(submitText(host, "hello")).resolves.toBe(false);
 
     expect(startTurn).not.toHaveBeenCalled();
     expect(host.addSystemMessage).toHaveBeenCalledWith("This thread cannot accept messages.");
@@ -204,9 +187,8 @@ describe("TurnSubmissionCommand", () => {
   it("starts a side-chat turn when no pending runtime setting needs port", async () => {
     const { host, startTurn, sessionActor } = createHost();
     openSideChatFixture(sessionActor, "side");
-    const commands = claimedCommand(host);
 
-    await expect(commands.sendTurnText({ preparedInput: preparedText("hello") })).resolves.toBe(true);
+    await expect(submitText(host, "hello")).resolves.toBe(true);
 
     expect(host.applyPendingThreadSettings).toHaveBeenCalledOnce();
     expect(startTurn).toHaveBeenCalledWith(expect.objectContaining({ threadId: "side", input: textInput("hello") }));
@@ -222,7 +204,12 @@ describe("TurnSubmissionCommand", () => {
       { type: "fileReference" as const, name: "Alpha", path: "notes/Alpha.md" },
       { type: "additionalContext" as const, key: "codex_panel_obsidian_context", kind: "untrusted" as const, value: "selected text" },
     ];
-    const submitting = claimedCommand(host).sendTurnText({ preparedInput: { text, input } });
+    const claim = await host.composer.claimTextSubmission(text);
+    if (!claim) throw new Error("Expected a submission claim");
+    const submitting = runSubmission(host, {
+      prepare: async () => ({ text, input }),
+      submissionClaim: claim,
+    });
     await vi.waitFor(() => expect(host.applyPendingThreadSettings).toHaveBeenCalledOnce());
 
     expect(activeThreadId(sessionActor.getSnapshot())).toBe("thread");
@@ -245,26 +232,9 @@ describe("TurnSubmissionCommand", () => {
     const accepted = deferred<EffectOutcome<{ turnId: string }>>();
     const { host, startTurn, sessionActor } = createHost();
     startTurn.mockReturnValue(accepted.promise);
-    const pending = web ? queuePendingWebSubmission(sessionActor, null) : null;
-    const submitting = claimedCommand(host).sendTurnText(
-      pending
-        ? {
-            ...webSubmissionRequest(pending),
-            preparedInput: {
-              text: pending.text,
-              input: [
-                ...textInput(pending.text),
-                {
-                  type: "additionalContext",
-                  key: "codex_panel_web_context",
-                  kind: "untrusted",
-                  value: "Web page context for the current user input:\nSource: https://example.com/\n\nReadable article",
-                },
-              ],
-            },
-          }
-        : { preparedInput: preparedText("hello") },
-    );
+    const webSend = web ? sendWeb(host) : null;
+    const pending = webSend?.pending;
+    const submitting = webSend?.sending ?? submitText(host, "hello");
     await vi.waitFor(() => expect(startTurn).toHaveBeenCalledOnce());
     const clientId = startTurn.mock.calls[0]?.[0].clientUserMessageId;
     expect(clientId).toMatch(/^local-user-/);
@@ -293,7 +263,7 @@ describe("TurnSubmissionCommand", () => {
       ],
     });
     accepted.resolve(completed({ turnId: "turn" }));
-    await expect(submitting).resolves.toBe(true);
+    await submitting;
     expect(sessionActor.getSnapshot().hasTag("turn-busy")).toBe(false);
     expect(sessionStreamItems(sessionActor.getSnapshot())).toEqual([
       expect.objectContaining({
@@ -308,21 +278,19 @@ describe("TurnSubmissionCommand", () => {
   it("keeps a pending web submission visible through internal thread creation and settings", async () => {
     const settings = deferred<boolean>();
     const { host, startTurn, sessionActor } = createHost({ applyPendingThreadSettings: vi.fn(() => settings.promise) });
-    const pending = queuePendingWebSubmission(sessionActor, null);
-    const commands = claimedCommand(host);
-
-    const submitting = commands.sendTurnText(webSubmissionRequest(pending));
+    const { pending, sending: submitting } = sendWeb(host);
     await vi.waitFor(() => expect(host.applyPendingThreadSettings).toHaveBeenCalledOnce());
 
     expect(activeThreadId(sessionActor.getSnapshot())).toBe("thread");
     expect(sessionActor.getSnapshot().context.pendingSubmission).toMatchObject({
-      context: { id: pending.id, targetThreadId: "thread" },
-      value: "committed",
+      id: pending.id,
+      targetThreadId: "thread",
+      phase: "committed",
     });
     expect(sessionStreamItems(sessionActor.getSnapshot())).toEqual([]);
 
     settings.resolve(true);
-    await expect(submitting).resolves.toBe(true);
+    await submitting;
 
     expect(sessionActor.getSnapshot().context.pendingSubmission).toBeNull();
     expect(sessionStreamItems(sessionActor.getSnapshot())[0]).toMatchObject({
@@ -339,29 +307,37 @@ describe("TurnSubmissionCommand", () => {
       resumeThread(sessionActor, true);
       return { threadId: "thread", revision: sessionActor.getSnapshot().context.panelTargetRevision };
     });
-    const pending = queuePendingWebSubmission(sessionActor, null);
-    const commands = claimedCommand(host);
-
-    const submitting = commands.sendTurnText(webSubmissionRequest(pending));
+    const { pending, sending: submitting } = sendWeb(host);
     await vi.waitFor(() => expect(host.startThread).toHaveBeenCalledOnce());
 
-    expect(sessionActor.getSnapshot().context.pendingSubmission?.value).toBe("committed");
+    expect(sessionActor.getSnapshot().context.pendingSubmission?.phase).toBe("committed");
     sessionActor.send({ type: "web-submission.cancelled", submissionId: pending.id });
-    expect(sessionActor.getSnapshot().context.pendingSubmission?.value).toBe("committed");
+    expect(sessionActor.getSnapshot().context.pendingSubmission?.phase).toBe("committed");
 
     threadStarting.resolve(undefined);
-    await expect(submitting).resolves.toBe(true);
+    await submitting;
     expect(startTurn).toHaveBeenCalledOnce();
     expect(sessionActor.getSnapshot().context.pendingSubmission).toBeNull();
   });
 
+  it("releases the matching web reservation when its claim expires at commit", async () => {
+    const { host, startTurn, sessionActor } = createHost();
+    resumeThread(sessionActor);
+    const subscription = sessionActor.subscribe((state) => {
+      if (state.context.pendingSubmission?.phase === "committed") state.context.inputClaim?.settle("failed");
+    });
+    try {
+      await sendWeb(host).sending;
+      expect(sessionActor.getSnapshot().context.pendingSubmission).toBeNull();
+      expect(startTurn).not.toHaveBeenCalled();
+    } finally {
+      subscription.unsubscribe();
+    }
+  });
   it("cleans up a committed web import when pending runtime settings fail", async () => {
     const { host, startTurn, sessionActor } = createHost({ applyPendingThreadSettings: vi.fn().mockResolvedValue(false) });
     resumeThread(sessionActor);
-    const pending = queuePendingWebSubmission(sessionActor, "thread");
-    const commands = claimedCommand(host);
-
-    await expect(commands.sendTurnText(webSubmissionRequest(pending))).resolves.toBe(false);
+    await sendWeb(host).sending;
 
     expect(startTurn).not.toHaveBeenCalled();
     expect(sessionActor.getSnapshot().context.pendingSubmission).toBeNull();
@@ -373,10 +349,7 @@ describe("TurnSubmissionCommand", () => {
     resumeThread(sessionActor);
     sessionActor.send({ type: "turn.started", threadId: "thread", turnId: "turn" });
     steerTurn.mockImplementation(() => steering.promise);
-    const pending = queuePendingWebSubmission(sessionActor, "thread");
-    const commands = claimedCommand(host);
-
-    const submitting = commands.sendTurnText(webSubmissionRequest(pending));
+    const { pending, sending: submitting } = sendWeb(host);
     await vi.waitFor(() => expect(steerTurn).toHaveBeenCalledOnce());
 
     expect(sessionActor.getSnapshot().context.pendingSubmission).toBeNull();
@@ -387,7 +360,7 @@ describe("TurnSubmissionCommand", () => {
     expect(sessionActor.getSnapshot().context.threadStream.pendingSteers).toHaveLength(1);
 
     steering.resolve(completed(undefined));
-    await expect(submitting).resolves.toBe(true);
+    await submitting;
     expect(sessionActor.getSnapshot().context.pendingSubmission).toBeNull();
     expect(sessionStreamItems(sessionActor.getSnapshot())).toEqual([]);
     expect(sessionActor.getSnapshot().context.threadStream.pendingSteers[0]).toMatchObject({ id: pending.id, turnId: "turn" });
@@ -398,10 +371,7 @@ describe("TurnSubmissionCommand", () => {
     resumeThread(sessionActor);
     sessionActor.send({ type: "turn.started", threadId: "thread", turnId: "turn" });
     steerTurn.mockResolvedValue(notStarted());
-    const pending = queuePendingWebSubmission(sessionActor, "thread");
-    const commands = claimedCommand(host);
-
-    await expect(commands.sendTurnText(webSubmissionRequest(pending))).resolves.toBe(false);
+    await sendWeb(host).sending;
 
     expect(steerTurn).toHaveBeenCalledOnce();
     expect(sessionActor.getSnapshot().context.pendingSubmission).toBeNull();
@@ -415,15 +385,14 @@ describe("TurnSubmissionCommand", () => {
       resumeThread(sessionActor);
       const reply = deferred<EffectOutcome<{ turnId: string }>>();
       startTurn.mockReturnValue(reply.promise);
-      const pending = queuePendingWebSubmission(sessionActor, "thread");
-      const sending = claimedCommand(host).sendTurnText(webSubmissionRequest(pending));
+      const { pending, sending } = sendWeb(host);
       await vi.waitFor(() => expect(startTurn).toHaveBeenCalledOnce());
       expect(sessionStreamItems(sessionActor.getSnapshot())).toEqual([expect.objectContaining({ id: pending.id, text: pending.text })]);
 
       if (failure === "request rejected") reply.reject(new Error("offline"));
       else reply.resolve(notStarted());
 
-      await expect(sending).resolves.toBe(false);
+      await sending;
       expect(vi.mocked(host.addSystemMessage).mock.calls).toEqual(failure === "request rejected" ? [["offline"]] : []);
       expect(sessionActor.getSnapshot().context.pendingSubmission).toBeNull();
       expect(sessionStreamItems(sessionActor.getSnapshot())).toEqual([]);
@@ -434,7 +403,7 @@ describe("TurnSubmissionCommand", () => {
     const settings = deferred<boolean>();
     const { host, startTurn, sessionActor } = createHost({ applyPendingThreadSettings: vi.fn(() => settings.promise) });
     resumeThread(sessionActor);
-    const sending = claimedCommand(host).sendTurnText({ preparedInput: preparedText("first") });
+    const sending = submitText(host, "first");
     await vi.waitFor(() => expect(host.applyPendingThreadSettings).toHaveBeenCalledOnce());
     sessionActor.send({ type: "turn.started", threadId: "thread", turnId: "other-turn" });
     settings.resolve(true);
@@ -448,7 +417,7 @@ describe("TurnSubmissionCommand", () => {
     const { host, startTurn, sessionActor } = createHost();
     resumeThread(sessionActor);
     startTurn.mockReturnValue(reply.promise);
-    const sending = claimedCommand(host).sendTurnText({ preparedInput: preparedText("first") });
+    const sending = submitText(host, "first");
     await vi.waitFor(() => expect(startTurn).toHaveBeenCalledOnce());
     const subscription = sessionActor.subscribe((snapshot) => {
       if (snapshot.hasTag("turn-busy")) return;
@@ -465,16 +434,13 @@ describe("TurnSubmissionCommand", () => {
     const settings = deferred<boolean>();
     const { host, startTurn, sessionActor } = createHost({ applyPendingThreadSettings: vi.fn(() => settings.promise) });
     resumeThread(sessionActor);
-    const pending = queuePendingWebSubmission(sessionActor, "thread");
-    const commands = claimedCommand(host);
-
-    const submitting = commands.sendTurnText(webSubmissionRequest(pending));
+    const { sending: submitting } = sendWeb(host);
     await vi.waitFor(() => expect(host.applyPendingThreadSettings).toHaveBeenCalledOnce());
     sessionActor.send({ type: "active-thread.cleared" });
     resumeThread(sessionActor, undefined, "other-thread");
     settings.resolve(true);
 
-    await expect(submitting).resolves.toBe(false);
+    await submitting;
     expect(startTurn).not.toHaveBeenCalled();
     expect(host.addSystemMessage).not.toHaveBeenCalled();
   });
@@ -483,9 +449,8 @@ describe("TurnSubmissionCommand", () => {
     const { host, startTurn } = createHost({
       startThread: vi.fn().mockResolvedValue(null),
     });
-    const commands = claimedCommand(host);
 
-    await expect(commands.sendTurnText({ preparedInput: preparedText("hello") })).resolves.toBe(false);
+    await expect(submitText(host, "hello")).resolves.toBe(false);
 
     expect(startTurn).not.toHaveBeenCalled();
     expect(host.addSystemMessage).not.toHaveBeenCalled();
@@ -495,20 +460,18 @@ describe("TurnSubmissionCommand", () => {
     const accepted = deferred<EffectOutcome<{ turnId: string }>>();
     const { host, startTurn, sessionActor } = createHost();
     resumeThread(sessionActor);
-    const { input } = createInput({ sessionActor });
+    const input = host.composer;
     input.setDraft("first message");
-    const claim = await input.claimSubmission();
-    if (!claim) throw new Error("Expected a submission claim");
     startTurn.mockReturnValue(accepted.promise);
-    const submitting = claimedCommand(host).sendTurnText({ preparedInput: preparedText(claim.text), submissionClaim: claim });
+    const submitting = submitComposer(host);
     await vi.waitFor(() => expect(startTurn).toHaveBeenCalledOnce());
     resumeThread(sessionActor, false, "other");
     input.setDraft("other draft");
     accepted.reject(new Error("offline"));
 
-    await expect(submitting).resolves.toBe(false);
+    await submitting;
     expect(input.draft).toBe("other draft");
-    expect(input.isSubmissionPreparing()).toBe(false);
+    expect(sessionActor.getSnapshot().context.inputClaim).toBeNull();
     expect(host.addSystemMessage).not.toHaveBeenCalled();
   });
 
@@ -516,14 +479,9 @@ describe("TurnSubmissionCommand", () => {
     const { host, startTurn, sessionActor, steerTurn } = createHost();
     resumeThread(sessionActor);
     sessionActor.send({ type: "turn.started", threadId: "thread", turnId: "turn" });
-    const { input } = createInput({ sessionActor });
+    const input = host.composer;
     input.setDraft("follow up");
-    const claim = await input.claimSubmission();
-    if (!claim) throw new Error("Expected a submission claim");
-    expect(input.draft).toBe("");
-    const commands = claimedCommand(host);
-
-    await commands.sendTurnText({ preparedInput: preparedText("follow up"), submissionClaim: claim });
+    await submitComposer(host);
 
     expect(steerTurn).toHaveBeenCalledWith({
       threadId: "thread",
@@ -531,7 +489,7 @@ describe("TurnSubmissionCommand", () => {
       input: textInput("follow up"),
       clientUserMessageId: expect.any(String),
     });
-    expect(input.isSubmissionPreparing()).toBe(false);
+    expect(sessionActor.getSnapshot().context.inputClaim).toBeNull();
     expect(input.draft).toBe("");
     expect(startTurn).not.toHaveBeenCalled();
     expect(host.setStatus).toHaveBeenCalledWith("Steered current turn.");
@@ -546,21 +504,9 @@ describe("TurnSubmissionCommand", () => {
     const { host, sessionActor, steerTurn } = createHost();
     resumeThread(sessionActor);
     sessionActor.send({ type: "turn.started", threadId: "thread", turnId: "turn" });
-    const pending = queuePendingWebSubmission(sessionActor, "thread");
+    const { pending, sending: webSending } = sendWeb(host);
     const steering = deferred<EffectOutcome<void>>();
     steerTurn.mockImplementation(() => steering.promise);
-    const commands = claimedCommand(host);
-    const input = [
-      { type: "text" as const, text: pending.text },
-      {
-        type: "additionalContext" as const,
-        key: "codex_panel_web_context",
-        kind: "untrusted" as const,
-        value: "Web page context for the current user input:\nSource: https://example.com/\n\nReadable article",
-      },
-    ];
-
-    const submitting = commands.sendTurnText({ preparedInput: { text: pending.text, input: input }, pendingSubmissionId: pending.id });
     await vi.waitFor(() => expect(steerTurn).toHaveBeenCalledOnce());
     const clientId = steerTurn.mock.calls[0]?.[0].clientUserMessageId;
     expect(sessionActor.getSnapshot().context.threadStream.pendingSteers).toEqual([
@@ -572,7 +518,7 @@ describe("TurnSubmissionCommand", () => {
     });
     steering.resolve(completed(undefined));
 
-    await expect(submitting).resolves.toBe(true);
+    await webSending;
     expect(sessionActor.getSnapshot().context.pendingSubmission).toBeNull();
     expect(sessionStreamItems(sessionActor.getSnapshot())).toEqual([
       expect.objectContaining({
@@ -594,7 +540,7 @@ describe("TurnSubmissionCommand", () => {
     sessionActor.send({ type: "turn.started", threadId: "thread", turnId: "turn" });
     const reply = deferred<Awaited<ReturnType<typeof host.turnPort.steerTurn>>>();
     steerTurn.mockReturnValue(reply.promise);
-    const sending = claimedCommand(host).sendTurnText({ preparedInput: preparedText("follow up") });
+    const sending = submitText(host, "follow up");
     await vi.waitFor(() => expect(steerTurn).toHaveBeenCalledOnce());
     const clientId = steerTurn.mock.calls[0]?.[0].clientUserMessageId;
     const observe = () =>
@@ -620,27 +566,26 @@ describe("TurnSubmissionCommand", () => {
     resumeThread(sessionActor);
     sessionActor.send({ type: "turn.started", threadId: "thread", turnId: "turn" });
     steerTurn.mockResolvedValue({ kind: "failed", error: new Error("cannot steer this turn") });
-    const commands = claimedCommand(host);
 
-    await expect(commands.sendTurnText({ preparedInput: preparedText("follow up") })).resolves.toBe(false);
+    await expect(submitText(host, "follow up")).resolves.toBe(false);
 
     expect(sessionActor.getSnapshot().context.threadStream.pendingSteers).toEqual([]);
     expect(host.addSystemMessage).toHaveBeenCalledWith("cannot steer this turn");
   });
 
   it.each(["failed", "not-started"] as const)("discards a %s steer reply after the panel closes", async (kind) => {
-    const { host, sessionActor, steerTurn } = createHost();
+    const { host, sessionActor, steerTurn, dispose } = createHost();
     resumeThread(sessionActor);
     sessionActor.send({ type: "turn.started", threadId: "thread", turnId: "turn" });
-    const pending = queuePendingWebSubmission(sessionActor, "thread");
     const reply = deferred<Awaited<ReturnType<typeof host.turnPort.steerTurn>>>();
     steerTurn.mockReturnValue(reply.promise);
-    const submitting = claimedCommand(host).sendTurnText(webSubmissionRequest(pending));
+    const { sending: submitting } = sendWeb(host);
     await vi.waitFor(() => expect(steerTurn).toHaveBeenCalledOnce());
+    dispose();
     sessionActor.stop();
     const send = vi.spyOn(sessionActor, "send");
     reply.resolve(kind === "failed" ? { kind, error: new Error("steer rejected") } : { kind });
-    await expect(submitting).resolves.toBe(false);
+    await submitting;
     expect(send).not.toHaveBeenCalled();
     expect(host.addSystemMessage).not.toHaveBeenCalled();
   });
@@ -653,9 +598,8 @@ describe("TurnSubmissionCommand", () => {
       resumeThread(sessionActor, undefined, "second");
       return { kind: "failed", error: new Error("first thread rejected the steer") };
     });
-    const commands = claimedCommand(host);
 
-    await expect(commands.sendTurnText({ preparedInput: preparedText("follow up") })).resolves.toBe(false);
+    await expect(submitText(host, "follow up")).resolves.toBe(false);
 
     expect(activeThreadId(sessionActor.getSnapshot())).toBe("second");
     expect(host.addSystemMessage).not.toHaveBeenCalled();
@@ -667,7 +611,7 @@ describe("TurnSubmissionCommand", () => {
     resumeThread(sessionActor);
     sessionActor.send({ type: "turn.started", threadId: "thread", turnId: "first-turn" });
     steerTurn.mockImplementation(() => steering.promise);
-    const submitting = claimedCommand(host).sendTurnText({ preparedInput: preparedText("follow up") });
+    const submitting = submitText(host, "follow up");
     await vi.waitFor(() => expect(steerTurn).toHaveBeenCalledOnce());
     sessionActor.send({ type: "turn.completed", turnId: "first-turn", outcome: "completed", turnItems: [] });
     sessionActor.send({ type: "turn.started", threadId: "thread", turnId: "next-turn" });
@@ -692,9 +636,8 @@ describe("TurnSubmissionCommand", () => {
       target: { threadId: "thread", revision: sessionActor.getSnapshot().context.panelTargetRevision },
       item,
     });
-    const commands = claimedCommand(host);
 
-    await commands.sendTurnText({ preparedInput: preparedText("follow up") });
+    await submitText(host, "follow up");
 
     expect(host.addSystemMessage).toHaveBeenCalledWith("Current turn is not steerable yet.");
     expect(steerTurn).not.toHaveBeenCalled();
@@ -710,10 +653,10 @@ describe("TurnSubmissionCommand", () => {
         .mockResolvedValue(true),
     });
     resumeThread(sessionActor, false, "first");
-    const commands = claimedCommand(host);
-    const first = commands.sendTurnText({ preparedInput: preparedText("first") });
+    const first = submitText(host, "first");
+    await vi.waitFor(() => expect(host.ensureConnected).toHaveBeenCalledOnce());
     resumeThread(sessionActor, false, "second");
-    await expect(commands.sendTurnText({ preparedInput: preparedText("second") })).resolves.toBe(true);
+    await expect(submitText(host, "second")).resolves.toBe(true);
     connecting.resolve(true);
     await expect(first).resolves.toBe(false);
     expect(startTurn).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ threadId: "second", input: textInput("second") }));
@@ -728,8 +671,8 @@ describe("TurnSubmissionCommand", () => {
         resumeThread(host.sessionActor);
       }
 
-      await claimedCommand(first.host).sendTurnText({ preparedInput: preparedText("first") });
-      await claimedCommand(second.host).sendTurnText({ preparedInput: preparedText("second") });
+      await submitText(first.host, "first");
+      await submitText(second.host, "second");
 
       const firstId = first.startTurn.mock.calls[0]?.[0].clientUserMessageId;
       const secondId = second.startTurn.mock.calls[0]?.[0].clientUserMessageId;
@@ -749,9 +692,8 @@ describe("TurnSubmissionCommand", () => {
       sessionActor.send({ type: "active-thread.cleared" });
       return completed(undefined);
     });
-    const commands = claimedCommand(host);
 
-    await commands.sendTurnText({ preparedInput: preparedText("follow up") });
+    await submitText(host, "follow up");
 
     expect(startTurn).not.toHaveBeenCalled();
     expect(host.setStatus).not.toHaveBeenCalled();
@@ -802,12 +744,10 @@ describe("deferred fork submission", () => {
         display: { items: [], turnDiffs: new Map() },
       },
     });
-    const command = claimedCommand(host);
     return {
       hydrateCreatedFork,
       onThreadActivated,
       recordStartedThread,
-      command,
       host,
       sessionActor,
       startTurn,
@@ -825,7 +765,7 @@ describe("deferred fork submission", () => {
     const pending = deferred<EffectOutcome<{ turnId: string }>>();
     test.startTurn.mockReturnValue(pending.promise);
     expect(test.forkThread).not.toHaveBeenCalled();
-    const sending = test.command.sendTurnText({ preparedInput: preparedText("edited prompt") });
+    const sending = submitText(test.host, "edited prompt");
     await vi.waitFor(() => expect(test.startTurn).toHaveBeenCalledOnce());
     expect(test.forkThread).toHaveBeenCalledExactlyOnceWith(
       "source",
@@ -844,13 +784,28 @@ describe("deferred fork submission", () => {
     expect(test.publication.finish).toHaveBeenLastCalledWith(true);
   });
 
+  it("keeps an accepted fork committed when reflecting the acknowledgement throws", async () => {
+    const test = setup();
+    const input = test.host.composer;
+    const send = test.sessionActor.send.bind(test.sessionActor);
+    vi.spyOn(test.sessionActor, "send").mockImplementation((event) => {
+      send(event);
+      if (event.type === "turn.start-acknowledged") throw new Error("view update failed");
+    });
+    await submitComposer(test.host);
+    expect(input.draft).toBe("");
+    expect(test.sessionActor.getSnapshot().context.inputClaim).toBeNull();
+    expect(test.archiveSource).toHaveBeenCalledExactlyOnceWith("source", false);
+    await vi.waitFor(() => expect(test.publication.finish).toHaveBeenCalledExactlyOnceWith(true));
+  });
+
   it("allows steering an accepted fork while source archival is still pending", async () => {
     const test = setup();
     const archive = deferred<boolean>();
     test.archiveSource.mockReturnValue(archive.promise);
-    await expect(test.command.sendTurnText({ preparedInput: preparedText("edited prompt") })).resolves.toBe(true);
+    await expect(submitText(test.host, "edited prompt")).resolves.toBe(true);
     expect(test.publication.finish).not.toHaveBeenCalled();
-    await expect(test.command.sendTurnText({ preparedInput: preparedText("one more detail") })).resolves.toBe(true);
+    await expect(submitText(test.host, "one more detail")).resolves.toBe(true);
     expect(test.host.turnPort.steerTurn).toHaveBeenCalledOnce();
     archive.resolve(true);
     await vi.waitFor(() => expect(test.publication.finish).toHaveBeenCalledExactlyOnceWith(true));
@@ -862,7 +817,7 @@ describe("deferred fork submission", () => {
       resumeThread(test.sessionActor, undefined, "unrelated");
       if (selected === "forked") resumeThread(test.sessionActor, undefined, "forked");
     });
-    await expect(test.command.sendTurnText({ preparedInput: preparedText("edited prompt") })).resolves.toBe(false);
+    await expect(submitText(test.host, "edited prompt")).resolves.toBe(false);
     expect(test.host.applyPendingThreadSettings).not.toHaveBeenCalled();
     expect(test.startTurn).not.toHaveBeenCalled();
     expect(test.archiveSource).not.toHaveBeenCalled();
@@ -873,7 +828,7 @@ describe("deferred fork submission", () => {
     const test = setup();
     const history = deferred<void>();
     test.hydrateCreatedFork.mockReturnValue(history.promise);
-    const sending = test.command.sendTurnText({ preparedInput: preparedText("edited prompt") });
+    const sending = submitText(test.host, "edited prompt");
     await vi.waitFor(() => expect(test.hydrateCreatedFork).toHaveBeenCalledOnce());
     resumeThread(test.sessionActor, undefined, "unrelated");
     history.resolve();
@@ -894,16 +849,14 @@ describe("deferred fork submission", () => {
           for (const { rejected, web } of failures) {
             if (rejected) test.startTurn.mockRejectedValueOnce(new Error("turn rejected"));
             else test.startTurn.mockResolvedValueOnce(notStarted());
-            const request = web
-              ? webSubmissionRequest(queuePendingWebSubmission(test.sessionActor, activeThreadId(test.sessionActor.getSnapshot())))
-              : { preparedInput: preparedText("edited prompt") };
-            await expect(test.command.sendTurnText(request)).resolves.toBe(false);
+            if (web) await sendWeb(test.host).sending;
+            else await submitText(test.host, "edited prompt");
             expect(activeThreadId(test.sessionActor.getSnapshot())).toBe("forked");
             expect(test.sessionActor.getSnapshot().context.pendingSubmission).toBeNull();
             expect(test.archiveSource).not.toHaveBeenCalled();
             expect(test.publication.finish).toHaveBeenLastCalledWith(false);
           }
-          await expect(test.command.sendTurnText({ preparedInput: preparedText("edited prompt") })).resolves.toBe(true);
+          await expect(submitText(test.host, "edited prompt")).resolves.toBe(true);
           expect(test.forkThread).toHaveBeenCalledOnce();
           expect(test.startTurn).toHaveBeenCalledTimes(failures.length + 1);
           for (let attempt = 1; attempt <= failures.length + 1; attempt++) {
@@ -918,17 +871,25 @@ describe("deferred fork submission", () => {
     );
   });
 
+  it("releases the input claim when closing a failed fork publication throws", async () => {
+    const test = setup();
+    const input = test.host.composer;
+    test.forkThread.mockRejectedValueOnce(new Error("source boundary unavailable"));
+    test.publication.finish.mockImplementationOnce(() => {
+      throw new Error("publication cleanup failed");
+    });
+    await expect(submitComposer(test.host)).rejects.toThrow("publication cleanup failed");
+    expect(test.sessionActor.getSnapshot().context.inputClaim).toBeNull();
+    expect(input.draft).toBe("edited prompt");
+  });
+
   it("retains the draft when fork creation is rejected", async () => {
     const test = setup();
-    const { input } = createInput({ sessionActor: test.sessionActor });
-    const claim = await input.claimSubmission();
-    if (!claim) throw new Error("Expected a submission claim");
-    expect(input.draft).toBe("");
     test.forkThread.mockRejectedValueOnce(new Error("source boundary unavailable"));
-    await expect(test.command.sendTurnText({ preparedInput: preparedText("edited prompt"), submissionClaim: claim })).resolves.toBe(false);
+    await submitComposer(test.host);
     expect(test.sessionActor.getSnapshot().matches("fork-draft")).toBe(true);
     expect(test.sessionActor.getSnapshot().context.composer.draft).toBe("edited prompt");
-    expect(input.isSubmissionPreparing()).toBe(false);
+    expect(test.sessionActor.getSnapshot().context.inputClaim).toBeNull();
     expect(test.startTurn).not.toHaveBeenCalled();
     expect(test.archiveSource).not.toHaveBeenCalled();
     expect(test.publication.finish).toHaveBeenLastCalledWith(false);
@@ -938,7 +899,7 @@ describe("deferred fork submission", () => {
     const test = setup();
     const pending = deferred<EffectOutcome<{ turnId: string }>>();
     test.startTurn.mockReturnValue(pending.promise);
-    const sending = test.command.sendTurnText({ preparedInput: preparedText("edited prompt") });
+    const sending = submitText(test.host, "edited prompt");
     await vi.waitFor(() => expect(test.startTurn).toHaveBeenCalledOnce());
     test.sessionActor.send({ type: "connection.scoped-cleared" });
     expect(test.sessionActor.getSnapshot().matches("awaiting-resume")).toBe(true);
@@ -947,14 +908,14 @@ describe("deferred fork submission", () => {
     expect(test.archiveSource).toHaveBeenCalledOnce();
     resumeThread(test.sessionActor, undefined, "forked");
     test.startTurn.mockResolvedValue(completed({ turnId: "second" }));
-    await expect(test.command.sendTurnText({ preparedInput: preparedText("next message") })).resolves.toBe(true);
+    await expect(submitText(test.host, "next message")).resolves.toBe(true);
     expect(test.archiveSource).toHaveBeenCalledOnce();
   });
 
   it("keeps ordinary forks outside replacement publication", async () => {
     const test = setup(false);
     const beginPublication = vi.spyOn(test.host.forkReplacement, "beginPublication");
-    await expect(test.command.sendTurnText({ preparedInput: preparedText("new branch") })).resolves.toBe(true);
+    await expect(submitText(test.host, "new branch")).resolves.toBe(true);
     expect(test.recordStartedThread).toHaveBeenCalledExactlyOnceWith({ ...thread("forked"), preview: "new branch" });
     expect(beginPublication).not.toHaveBeenCalled();
     expect(test.archiveSource).not.toHaveBeenCalled();
@@ -964,7 +925,7 @@ describe("deferred fork submission", () => {
   it("discards replacement intent when returning to the source without creating the fork", async () => {
     const test = setup();
     resumeThread(test.sessionActor, undefined, "source");
-    await expect(test.command.sendTurnText({ preparedInput: preparedText("continue source") })).resolves.toBe(true);
+    await expect(submitText(test.host, "continue source")).resolves.toBe(true);
     expect(test.forkThread).not.toHaveBeenCalled();
     expect(test.archiveSource).not.toHaveBeenCalled();
     expect(test.startTurn).toHaveBeenCalledWith(expect.objectContaining({ threadId: "source" }));
@@ -973,7 +934,7 @@ describe("deferred fork submission", () => {
   it("does not archive a source that has advanced while the draft was open", async () => {
     const test = setup();
     test.latestTurnId.mockResolvedValue("newer-turn");
-    await expect(test.command.sendTurnText({ preparedInput: preparedText("edited prompt") })).resolves.toBe(true);
+    await expect(submitText(test.host, "edited prompt")).resolves.toBe(true);
     expect(test.archiveSource).not.toHaveBeenCalled();
     expect(test.notify).toHaveBeenCalledWith(expect.stringContaining("source changed"));
     expect(test.publication.finish).toHaveBeenLastCalledWith(false);
@@ -982,14 +943,8 @@ describe("deferred fork submission", () => {
   it("keeps a successful first turn successful when archiving fails", async () => {
     const test = setup();
     test.archiveSource.mockRejectedValue(new Error("archive unavailable"));
-    await expect(test.command.sendTurnText({ preparedInput: preparedText("edited prompt") })).resolves.toBe(true);
+    await expect(submitText(test.host, "edited prompt")).resolves.toBe(true);
     expect(test.notify).toHaveBeenCalledWith(expect.stringContaining("archive unavailable"));
     expect(test.publication.finish).toHaveBeenLastCalledWith(false);
   });
 });
-
-function queuePendingWebSubmission(sessionActor: ChatSessionActor, targetThreadId: string | null) {
-  const submission = pendingWebSubmissionFixture(targetThreadId);
-  sessionActor.send({ type: "web-submission.pending", submission });
-  return submission.item;
-}

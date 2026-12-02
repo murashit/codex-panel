@@ -155,7 +155,7 @@ function appendPendingDisplayItems(
   pendingSubmission: ChatPanelThreadStreamModel["pendingSubmission"],
 ): readonly ThreadStreamItem[] {
   if (pendingSteers.length === 0 && !pendingSubmission) return items;
-  return [...items, ...pendingSteers, ...(pendingSubmission ? [pendingSubmission.context.item] : [])];
+  return [...items, ...pendingSteers, ...(pendingSubmission ? [pendingSubmission.item] : [])];
 }
 
 function textActionTargetsForThreadStreamItems(

@@ -8,7 +8,7 @@ export function composerPrimaryAction(
   ownsSubmittedDraft = false,
 ): ComposerActionState & { blockedMessage: string | null } {
   const pending = state.context.pendingSubmission;
-  if (pending?.matches("cancellable")) {
+  if (pending?.phase === "cancellable") {
     return { action: "cancel-web", actionDisabled: false, inputReadOnly: true, blockedMessage: null };
   }
 

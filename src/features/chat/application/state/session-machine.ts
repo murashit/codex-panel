@@ -12,6 +12,7 @@ import {
   initialSessionContext,
   type SessionContext,
 } from "./model";
+import { ownsWebReservation } from "./pending-submission";
 import { mergeHistoryPage } from "./thread-stream";
 import {
   activateThread,
@@ -25,6 +26,7 @@ import {
   reduceTurnStartedTransition,
   reduceTurnStartFailedTransition,
   restoreThread,
+  settleForkAfterStart,
 } from "./transitions";
 
 type Args<E> = { context: SessionContext; event: E };
@@ -41,8 +43,12 @@ function currentOperation({ context, event }: Args<{ revision: number }>) {
 function sameThread({ context, event }: Args<{ threadId: string }>) {
   return dataThreadId(context) === event.threadId;
 }
-function settledTarget({ context, event }: Args<EventOf<"active-thread.fork-replacement-settled">>) {
-  return context.panelTargetRevision === event.target.revision && dataThreadId(context) === event.target.threadId;
+function settlesFork({ context, event }: Args<EventOf<"turn.start-acknowledged">>) {
+  return (
+    "forkReplacement" in context.panel &&
+    context.panelTargetRevision === event.target.revision &&
+    dataThreadId(context) === event.target.threadId
+  );
 }
 function resumeRequest(creatingFork: boolean) {
   return {
@@ -241,7 +247,7 @@ export const sessionMachine = setup<SessionContext, ChatSessionEvent>({}).create
             panel: ({ context, event }) => ({ ...context.panel, fallbackTitle: event.name }),
           }),
         },
-        "active-thread.fork-replacement-settled": { guard: settledTarget, actions: assign({ panel: settleReplacement }) },
+        "turn.start-acknowledged": { guard: settlesFork, ...onEvent(settleForkAfterStart) },
       },
     },
     active: {
@@ -258,8 +264,7 @@ export const sessionMachine = setup<SessionContext, ChatSessionEvent>({}).create
                 "thread" in context.panel &&
                 threadInputDecision(context.panel.thread).kind === "allowed" &&
                 (context.pendingSubmission
-                  ? !!event.pendingSubmissionId &&
-                    context.pendingSubmission.can({ type: "prompt/accepted", submissionId: event.pendingSubmissionId })
+                  ? !!event.pendingSubmissionId && ownsWebReservation(context.pendingSubmission, event.pendingSubmissionId, "committed")
                   : event.pendingSubmissionId === undefined),
               ...onEvent(reduceTurnOptimisticStartedTransition),
             },
@@ -303,7 +308,7 @@ export const sessionMachine = setup<SessionContext, ChatSessionEvent>({}).create
               "thread" in details ? { ...details, thread: { ...details.thread, name: event.name } } : details,
           }),
         },
-        "active-thread.fork-replacement-settled": { guard: settledTarget, actions: assign({ panel: settleReplacement }) },
+        "turn.start-acknowledged": { guard: settlesFork, ...onEvent(settleForkAfterStart) },
         "connection.scoped-cleared": [
           {
             target: "#session.empty",
@@ -328,9 +333,3 @@ export const sessionMachine = setup<SessionContext, ChatSessionEvent>({}).create
     },
   },
 });
-
-function settleReplacement({ context: { panel: details } }: { context: SessionContext }) {
-  if (!("forkReplacement" in details)) return details;
-  const { forkReplacement: _settled, ...remaining } = details;
-  return remaining;
-}

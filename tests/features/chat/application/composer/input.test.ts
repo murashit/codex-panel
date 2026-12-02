@@ -75,7 +75,7 @@ describe("ComposerInput", () => {
     const nextClaim = await input.claimSubmission();
     claim?.settle("failed");
     claim?.adoptPanelTarget("obsolete");
-    expect(input.isSubmissionPreparing()).toBe(true);
+    expect(sessionActor.getSnapshot().context.inputClaim).not.toBeNull();
     expect(nextClaim?.isCurrent()).toBe(true);
     input.setDraft("later message");
     nextClaim?.settle("failed");
@@ -93,7 +93,7 @@ describe("ComposerInput", () => {
     resumeComposerThread(sessionActor, "first");
     input.setDraft("returned-thread draft");
 
-    expect(input.isSubmissionPreparing()).toBe(false);
+    expect(sessionActor.getSnapshot().context.inputClaim).toBeNull();
     expect(staleClaim?.isCurrent()).toBe(false);
     staleClaim?.settle("failed");
     expect(sessionActor.getSnapshot().context.composer.draft).toBe("returned-thread draft");
@@ -112,7 +112,7 @@ describe("ComposerInput", () => {
     resumeComposerThread(sessionActor, "other");
 
     expect(sessionActor.getSnapshot().context.composer.draft).toBe("");
-    expect(input.isSubmissionPreparing()).toBe(false);
+    expect(sessionActor.getSnapshot().context.inputClaim).toBeNull();
     claim?.settle("failed");
     expect(sessionActor.getSnapshot().context.composer.draft).toBe("");
   });

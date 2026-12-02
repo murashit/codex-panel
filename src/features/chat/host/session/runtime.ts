@@ -297,7 +297,7 @@ export function createChatPanelSessionRuntime(host: ChatPanelSessionRuntimeHost)
       forkThreadFromTurn: (threadId, turnId, archiveSource) => {
         status.runPanelAction(() => threadCommands.commands.forkThreadFromTurn(threadId, turnId, archiveSource));
       },
-      implementPlan: (itemId) => void turn.submissionCommands.planImplementation.implement(itemId),
+      implementPlan: (itemId) => void turn.implementPlan(itemId),
       openThreadInAvailableView: (threadId) => {
         status.runPanelAction(() => environment.plugin.workspace.openThreadInAvailableView(threadId));
       },
@@ -326,7 +326,7 @@ export function createChatPanelSessionRuntime(host: ChatPanelSessionRuntimeHost)
       composer: {
         presenter: composerController,
         actions: {
-          submit: () => void turn.submissionCommands.composerSubmit.submit(),
+          submit: () => void turn.submitComposer(),
           cancelFork: host.cancelForkDraft,
         },
       },

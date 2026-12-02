@@ -1,11 +1,12 @@
 import { describe, expect, it, vi } from "vitest";
-import { type ChatSessionActor, createChatSessionActor } from "../../../../../src/features/chat/application/state/actor";
+import type { ChatSessionActor } from "../../../../../src/features/chat/application/state/actor";
 import { implementPlan, type PlanImplementationHost } from "../../../../../src/features/chat/application/submission/plan-implementation";
 import type { ThreadStreamItem } from "../../../../../src/features/chat/domain/thread-stream/items";
 import { deferred, waitForAsyncWork } from "../../../../support/async";
 import { openSideChatFixture, resumedThreadFixture } from "../../support/activation-event";
 import { createInput } from "../../support/composer-input-fixture";
 import { planDialogueFixture } from "../../support/dialogue";
+import { submissionFixture } from "./submission.test-support";
 
 const planItem = (id: string): ThreadStreamItem => planDialogueFixture(id, "Plan");
 
@@ -22,22 +23,24 @@ function resumeThread(sessionActor: ChatSessionActor, items: readonly ThreadStre
 }
 
 function createPlanImplementationHost() {
-  const sessionActor = createChatSessionActor();
+  const ensureConnected = vi.fn().mockResolvedValue(true);
+  const { host, sessionActor, startTurn } = submissionFixture({ ensureConnected });
   const { input } = createInput({ sessionActor });
   return {
+    ...host,
     input,
+    composer: input,
     sessionActor,
-    ensureConnected: vi.fn().mockResolvedValue(true),
-    claimSubmission: (text) => input.claimTextSubmission(text, { restoreOnFailure: false }),
-    sendTurnText: vi.fn().mockResolvedValue(undefined),
+    ensureConnected,
+    startTurn,
     requestDefaultCollaborationModeForNextTurn: vi.fn(),
-  } satisfies PlanImplementationHost & { input: typeof input };
+  } satisfies PlanImplementationHost & { input: typeof input; startTurn: typeof startTurn };
 }
 
 describe("implementPlan", () => {
   it("does not change plan mode while the composer already owns a submission", async () => {
     const host = createPlanImplementationHost();
-    const { input, sessionActor, sendTurnText } = host;
+    const { input, sessionActor, startTurn } = host;
     resumeThread(sessionActor, [planItem("plan")]);
     input.setDraft("existing draft");
     const claim = await input.claimSubmission();
@@ -46,7 +49,7 @@ describe("implementPlan", () => {
     expect(sessionActor.getSnapshot().context.runtime.active.collaborationMode).toBe("plan");
     expect(host.requestDefaultCollaborationModeForNextTurn).not.toHaveBeenCalled();
     expect(sessionActor.getSnapshot().context.ui.toolbarPanel).toBe("status-panel");
-    expect(sendTurnText).not.toHaveBeenCalled();
+    expect(startTurn).not.toHaveBeenCalled();
     claim?.settle("failed");
     expect(input.draft).toBe("existing draft");
   });
@@ -56,19 +59,19 @@ describe("implementPlan", () => {
     { type: "turn.started", threadId: "thread", turnId: "turn" },
   ] as const)("declines the plan before connecting after $type", async (event) => {
     const host = createPlanImplementationHost();
-    const { ensureConnected, sendTurnText, sessionActor } = host;
+    const { ensureConnected, startTurn, sessionActor } = host;
     resumeThread(sessionActor, [planItem("plan")]);
     sessionActor.send(event);
     await implementPlan(host, "plan");
     expect(ensureConnected).not.toHaveBeenCalled();
-    expect(sendTurnText).not.toHaveBeenCalled();
+    expect(startTurn).not.toHaveBeenCalled();
   });
 
   it.each(["persistent", "ephemeral"] as const)(
     "requests default mode and implements the latest completed plan without consuming the draft in a %s chat",
     async (kind) => {
       const host = createPlanImplementationHost();
-      const { ensureConnected, requestDefaultCollaborationModeForNextTurn, sendTurnText, sessionActor } = host;
+      const { ensureConnected, requestDefaultCollaborationModeForNextTurn, startTurn, sessionActor } = host;
       const plan = planItem("plan");
       resumeThread(sessionActor, [planItem("first"), plan, streamingPlanItem("streaming")], kind === "ephemeral");
       sessionActor.send({ type: "ui.panel-set", panel: "status-panel" });
@@ -77,20 +80,20 @@ describe("implementPlan", () => {
       await implementPlan(host, "first");
       await implementPlan(host, "streaming");
       expect(ensureConnected).not.toHaveBeenCalled();
-      expect(sendTurnText).not.toHaveBeenCalled();
+      expect(startTurn).not.toHaveBeenCalled();
       await implementPlan(host, plan.id);
 
       expect(ensureConnected).toHaveBeenCalledOnce();
       expect(requestDefaultCollaborationModeForNextTurn).toHaveBeenCalledOnce();
       expect(sessionActor.getSnapshot().context.ui.toolbarPanel).toBeNull();
       expect(sessionActor.getSnapshot().context.composer.draft).toBe("edit first");
-      expect(sendTurnText).toHaveBeenCalledWith(expect.objectContaining({ text: "Please implement this plan." }));
+      expect(startTurn).toHaveBeenCalledWith(expect.objectContaining({ input: [{ type: "text", text: "Please implement this plan." }] }));
     },
   );
 
   it.each(["source", "another fork"])("does not implement a shared plan after switching to %s while connecting", async (destination) => {
     const host = createPlanImplementationHost();
-    const { ensureConnected, requestDefaultCollaborationModeForNextTurn, sendTurnText, sessionActor } = host;
+    const { ensureConnected, requestDefaultCollaborationModeForNextTurn, startTurn, sessionActor } = host;
     const plan = planItem("shared-plan");
     resumeThread(sessionActor, [plan]);
     const preparation = {
@@ -108,7 +111,7 @@ describe("implementPlan", () => {
     connecting.resolve(true);
     await implementing;
     expect(requestDefaultCollaborationModeForNextTurn).not.toHaveBeenCalled();
-    expect(sendTurnText).not.toHaveBeenCalled();
+    expect(startTurn).not.toHaveBeenCalled();
     expect(sessionActor.getSnapshot().context.runtime.active.collaborationMode).toBe("plan");
   });
 });
