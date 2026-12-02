@@ -8,9 +8,7 @@ export const BUILT_IN_PINNED_THREAD_SECTION_ID = "01984de2-8f74-7c91-a3b2-5c5e93
 
 export type ThreadRecord = Pick<GeneratedThread, RequiredThreadRecordFields> &
   Partial<Omit<GeneratedThread, RequiredThreadRecordFields | "historyMode" | "source" | "status" | "turns">> & {
-    /** Kept unknown so archive export routes absent or newer modes through its legacy-history fallback. */
     historyMode?: unknown;
-    /** Kept unknown at the protocol edge so newer SessionSource variants do not break thread lists. */
     source?: unknown;
     status?: unknown;
     turns?: readonly GeneratedThread["turns"][number][];

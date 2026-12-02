@@ -27,7 +27,6 @@ export function openThreadPicker(host: ThreadPickerHost, onClosed: () => void) {
   return modal;
 }
 
-// A catalog update redraws native suggestions without requesting a search.
 class CatalogUpdateEvent extends Event {}
 
 class ThreadPickerModal extends SuggestModal<Thread> {
