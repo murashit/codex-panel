@@ -1,6 +1,5 @@
 import type { ServerRequest } from "../../../../app-server/connection/rpc-messages";
 import { pathRelativeToRoot } from "../../../../domain/files/paths";
-import { definedProp } from "../../../../domain/objects/optional-properties";
 import type { CommandExecutionRequestApprovalResponse } from "../../../../generated/app-server/v2/CommandExecutionRequestApprovalResponse";
 import type { FileChangeRequestApprovalResponse } from "../../../../generated/app-server/v2/FileChangeRequestApprovalResponse";
 import type { GrantedPermissionProfile } from "../../../../generated/app-server/v2/GrantedPermissionProfile";
@@ -16,14 +15,13 @@ import type {
   PendingApproval,
   PendingCommandApprovalOption,
   PendingMcpElicitation,
-  PendingMcpElicitationField,
-  PendingMcpElicitationOption,
   PendingUserInput,
   PendingUserInputQuestion,
 } from "../../domain/pending-requests/model";
 import { addOptional, stringValue } from "../display-values";
 import { permissionRows } from "../mappers/thread-stream/permission-rows";
 import { asRecordOrNull, nonEmptyString, nullableString } from "../value-readers";
+import { decodeElicitationFields } from "./mcp-elicitation-schema";
 
 type SimpleApprovalDecision = "accept" | "acceptForSession" | "decline" | "cancel";
 type CommandApprovalDecision = CommandExecutionRequestApprovalResponse["decision"];
@@ -130,7 +128,7 @@ export function appServerMcpElicitationRequest(
   const { turnId, serverName, environmentId, message } = params;
   const source = { turnId, serverName, environmentId, message };
   if (params.mode === "url") return { requestId: request.id, params: { ...source, mode: "url", url: params.url } };
-  const fields = mcpElicitationFieldsFromRequestedSchema(params.requestedSchema);
+  const fields = decodeElicitationFields(params.requestedSchema);
   return fields ? { requestId: request.id, params: { ...source, mode: "form", fields } } : null;
 }
 
@@ -432,131 +430,6 @@ function pendingUserInputQuestion(question: UserInputQuestion): PendingUserInput
         })
       : null,
   };
-}
-
-function mcpElicitationFieldsFromRequestedSchema(schema: unknown): PendingMcpElicitationField[] | null {
-  const record = asRecordOrNull(schema);
-  const properties = asRecordOrNull(record?.["properties"]);
-  if (record?.["type"] !== "object" || !properties) return null;
-  const required = new Set(
-    Array.isArray(record["required"]) ? record["required"].filter((item): item is string => typeof item === "string") : [],
-  );
-  if ([...required].some((id) => !Object.hasOwn(properties, id))) return null;
-  const fields: PendingMcpElicitationField[] = [];
-  for (const [id, fieldSchema] of Object.entries(properties)) {
-    const field = mcpElicitationFieldFromSchema(id, fieldSchema, required.has(id));
-    if (!field) return null;
-    fields.push(field);
-  }
-  return fields;
-}
-
-function mcpElicitationFieldFromSchema(id: string, value: unknown, required: boolean): PendingMcpElicitationField | null {
-  const schema = asRecordOrNull(value);
-  if (!schema) return null;
-  const base = {
-    id,
-    title: nonEmptyString(schema["title"]) ?? id,
-    description: nonEmptyString(schema["description"]),
-    required,
-  };
-  const defaultValue = schema["default"];
-  const type = schema["type"];
-  switch (type) {
-    case "boolean":
-      return { ...base, type, value: defaultValue === true };
-    case "number":
-    case "integer": {
-      const minimum = optionalMcpNumber(schema["minimum"]);
-      const maximum = optionalMcpNumber(schema["maximum"]);
-      if (minimum === null || maximum === null) return null;
-      return {
-        ...base,
-        type,
-        ...definedProp("minimum", minimum),
-        ...definedProp("maximum", maximum),
-        value: typeof defaultValue === "number" && Number.isFinite(defaultValue) ? String(defaultValue) : "",
-      };
-    }
-    case "array": {
-      const items = asRecordOrNull(schema["items"]);
-      const options = selectOptions(items?.["anyOf"], items?.["enum"]);
-      const minItems = optionalMcpCardinality(schema["minItems"]);
-      const maxItems = optionalMcpCardinality(schema["maxItems"]);
-      if (!options || minItems === null || maxItems === null) return null;
-      if (options.length === 0 && required && (minItems ?? 0n) > 0n) return null;
-      const allowed = new Set(options.map((option) => option.value));
-      return {
-        ...base,
-        type: "multi-select",
-        options,
-        value: Array.isArray(defaultValue)
-          ? [...new Set(defaultValue.filter((item): item is string => typeof item === "string" && allowed.has(item)))]
-          : [],
-        ...definedProp("minItems", minItems),
-        ...definedProp("maxItems", maxItems),
-      };
-    }
-    case "string": {
-      const minLength = optionalMcpLength(schema["minLength"]);
-      const maxLength = optionalMcpLength(schema["maxLength"]);
-      if (minLength === null || maxLength === null) return null;
-      const stringBase = { ...base, ...definedProp("minLength", minLength), ...definedProp("maxLength", maxLength) };
-      if (schema["oneOf"] !== undefined || schema["enum"] !== undefined) {
-        const options = selectOptions(schema["oneOf"], schema["enum"]);
-        if (!options || (options.length === 0 && required)) return null;
-        return {
-          ...stringBase,
-          type: "single-select",
-          options,
-          value: typeof defaultValue === "string" && options.some((option) => option.value === defaultValue) ? defaultValue : null,
-        };
-      }
-      return { ...stringBase, type: "string", value: typeof defaultValue === "string" ? defaultValue : "" };
-    }
-    default:
-      return null;
-  }
-}
-
-function optionalMcpNumber(value: unknown): number | undefined | null {
-  if (value === undefined) return undefined;
-  return typeof value === "number" && Number.isFinite(value) ? value : null;
-}
-
-function optionalMcpLength(value: unknown): number | undefined | null {
-  if (value === undefined) return undefined;
-  return typeof value === "number" && Number.isSafeInteger(value) && value >= 0 ? value : null;
-}
-
-function optionalMcpCardinality(value: unknown): bigint | undefined | null {
-  if (value === undefined) return undefined;
-  if (typeof value === "bigint") return value >= 0n ? value : null;
-  // JSON transport supplies numbers even though the generated Rust u64 binding is bigint.
-  const count = optionalMcpLength(value);
-  return count === null || count === undefined ? count : BigInt(count);
-}
-
-function selectOptions(choices: unknown, enumValues: unknown): PendingMcpElicitationOption[] | null {
-  if (choices !== undefined) {
-    if (!Array.isArray(choices) || choices.length === 0) return null;
-    const options: PendingMcpElicitationOption[] = [];
-    for (const choice of choices) {
-      const option = selectOption(choice);
-      if (!option) return null;
-      options.push(option);
-    }
-    return options;
-  }
-  if (!Array.isArray(enumValues) || !enumValues.every((value): value is string => typeof value === "string")) return null;
-  return enumValues.map((value) => ({ value, label: value }));
-}
-
-function selectOption(value: unknown): PendingMcpElicitationOption | null {
-  const record = asRecordOrNull(value);
-  const optionValue = nullableString(record?.["const"]);
-  if (optionValue === null) return null;
-  return { value: optionValue, label: nonEmptyString(record?.["title"]) ?? optionValue };
 }
 
 function toJsonContent(content: Record<string, McpElicitationContentValue> | null): McpServerElicitationRequestResponse["content"] {

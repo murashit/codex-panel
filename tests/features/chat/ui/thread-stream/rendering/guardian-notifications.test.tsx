@@ -90,6 +90,19 @@ function notificationBodies(parent: HTMLElement): (string | null | undefined)[] 
 }
 
 describe("Guardian notification presentation", () => {
+  it("keeps the assessment when a newer server sends an unfamiliar action", () => {
+    const display = reviewDisplay();
+    display.start();
+    const notification = completedReview();
+    // The notification envelope can carry a discriminator newer than the local bindings.
+    Object.assign(notification.params, { action: { type: "futureAction", reason: "Inspect project metadata" } });
+    display.send(notification);
+    expect(display.render(true)).toEqual(["Auto-review approved: Inspect project metadata"]);
+    expect(textContents(display.parent, "dd")).toEqual(
+      expect.arrayContaining(["futureAction", "low", "Running the requested test suite is allowed."]),
+    );
+  });
+
   it("retains independent native notices and folds only a complete command assessment in the live and settled UI", () => {
     const display = reviewDisplay();
     display.start();

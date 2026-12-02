@@ -1,7 +1,6 @@
 import { formatGoalElapsed, formatGoalTokens, type ThreadGoal } from "../../../../domain/threads/goal";
 import type { ThreadStreamAuditFact, ThreadStreamNoticeSection } from "../../domain/thread-stream/items";
-import { parseWebCommandArgs, resolveThreadCommand, usageError } from "./arguments";
-import { goalSubcommandDefinition, subcommandUsage } from "./catalog";
+import { parseGoalCommand, parseWebCommandArgs, resolveThreadCommand, usageError } from "./arguments";
 import type { SlashCommandExecutionContext, SlashCommandExecutionResult, SlashCommandHandler } from "./execution-contracts";
 
 type ContextSlashCommandContext = Pick<
@@ -50,32 +49,22 @@ export const contextSlashCommands = {
 } satisfies Record<string, SlashCommandHandler<ContextSlashCommandContext>>;
 
 async function executeGoalCommand(context: ContextSlashCommandContext, args: string): Promise<SlashCommandExecutionResult | undefined> {
-  const trimmed = args.trim();
-  if (!trimmed) {
-    const goal = context.goals.activeGoal();
-    if (!goal) context.addSystemMessage("No goal set.");
-    else context.addStructuredSystemMessage("Thread goal", goalDetails(goal));
+  const command = parseGoalCommand(args);
+  if (command.action === "invalid") {
+    context.addSystemMessage(command.message);
     return;
   }
-  const match = /^(\S+)(?:\s+([\s\S]*))?$/.exec(trimmed);
-  const definition = goalSubcommandDefinition(match?.[1] ?? "");
-  if (!definition) {
-    context.addSystemMessage(usageError("goal", "requires a valid subcommand"));
-    return;
-  }
-  const objective = match?.[2]?.trim() ?? "";
-  const action = definition.subcommand;
-  if ((action === "set") !== Boolean(objective)) {
-    const usage = subcommandUsage("/goal", definition);
-    const reason = action === "set" ? "requires an objective" : "does not take arguments";
-    context.addSystemMessage(`${usage} ${reason}. Usage: ${usage}`);
-    return;
-  }
-  if (action === "set") {
-    await context.goals.setObjective(objective, context.submission);
+  if (command.action === "set") {
+    await context.goals.setObjective(command.objective, context.submission);
     return;
   }
   const threadId = context.activeThreadId;
+  if (command.action === "show") {
+    const goal = context.goals.activeGoal();
+    if (goal) context.addStructuredSystemMessage("Thread goal", goalDetails(goal));
+    else context.addSystemMessage("No goal set.");
+    return;
+  }
   if (!threadId) {
     context.addSystemMessage("No active thread for goal management.");
     return;
@@ -85,19 +74,16 @@ async function executeGoalCommand(context: ContextSlashCommandContext, args: str
     context.addSystemMessage("No goal set.");
     return;
   }
-  if (action === "edit") return { composerDraft: `/goal set ${goal.objective}` };
-  switch (action) {
-    case "pause":
-      await context.goals.setStatus(threadId, "paused");
-      return;
-    case "resume":
-      await context.goals.setStatus(threadId, "active");
-      return;
+  switch (command.action) {
+    case "edit":
+      return { composerDraft: `/goal set ${goal.objective}` };
     case "clear":
       await context.goals.clear(threadId);
       return;
-    default:
-      return action satisfies never;
+    case "pause":
+    case "resume":
+      await context.goals.setStatus(threadId, command.action === "pause" ? "paused" : "active");
+      return;
   }
 }
 

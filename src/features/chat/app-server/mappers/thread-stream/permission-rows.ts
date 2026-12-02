@@ -2,27 +2,6 @@ import type { ThreadStreamAuditFact } from "../../../domain/thread-stream/items"
 import { addOptional, stringValue } from "../../display-values";
 import { asRecordOrNull, nonEmptyString, nullableString } from "../../value-readers";
 
-export interface AutoReviewPermissionProfile {
-  network?: { enabled?: boolean | null } | null;
-  fileSystem?: {
-    entries?: readonly { path: AutoReviewFileSystemPath; access?: unknown }[] | null;
-    read?: unknown;
-    write?: unknown;
-    globScanMaxDepth?: unknown;
-  } | null;
-}
-
-type AutoReviewFileSystemPath =
-  | { type: "path"; path: string }
-  | { type: "glob_pattern"; pattern: string }
-  | {
-      type: "special";
-      value:
-        | { kind: "project_roots"; subpath?: string | null }
-        | { kind: "unknown"; path: string; subpath?: string | null }
-        | { kind: string };
-    };
-
 export function permissionRows(permissions: unknown): ThreadStreamAuditFact[] {
   const profile = asRecordOrNull(permissions);
   if (!profile) return [];

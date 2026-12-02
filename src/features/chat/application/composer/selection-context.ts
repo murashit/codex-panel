@@ -34,43 +34,40 @@ export function captureSelectionContext(
       : snapshot.reference.range !== null &&
         formatComposerContextRange(snapshot.reference.range) === formatComposerContextRange(reference.range),
   );
-  if (existing) {
-    if (reference.range === null) {
-      const previous = existing.reference;
-      if (
-        previous.range !== null ||
-        previous.sourceSection?.firstLine !== reference.sourceSection?.firstLine ||
-        previous.sourceSection?.lastLine !== reference.sourceSection?.lastLine
-      ) {
-        // A shared citation can identify either capture; only their common provenance is reliable.
-        const { sourceSection: _section, ...shared } = reference;
-        return { ...existing, reference: shared };
-      }
-    }
-    return existing;
-  }
+  if (existing) return reuseSelection(existing, reference);
 
   const coordinates = reference.range !== null && sameText.length > 0 ? `(${formatComposerContextRange(reference.range)}) ` : "";
   const noteMarker = selectionNoteMarker(reference, reserved);
-  function candidate(size: number, suffix = ""): SelectionContextSnapshot | null {
+  const variants = citationVariants(first, characters.length);
+  for (;;) {
+    const { size, suffix } = variants.next().value;
     const quote = coordinates + quotation(characters, size);
     const lead = `${noteMarker}${suffix} `;
     const marker = lead + quote;
-    if (reserved.some((other) => marker.startsWith(other.marker) || other.marker.startsWith(marker))) return null;
-    return { reference, noteMarker, marker, promptMarker: lead + markdownCodeSpan(quote) };
+    if (reserved.every((other) => !marker.startsWith(other.marker) && !other.marker.startsWith(marker))) {
+      return { reference, noteMarker, marker, promptMarker: lead + markdownCodeSpan(quote) };
+    }
   }
-  for (let size = first; size <= characters.length; size += 1) {
-    const snapshot = candidate(size);
-    if (snapshot) return snapshot;
-  }
-  for (let size = first - 1; size > 0; size -= 1) {
-    const snapshot = candidate(size);
-    if (snapshot) return snapshot;
-  }
-  for (let number = 2; ; number += 1) {
-    const snapshot = candidate(first, ` (${String(number)})`);
-    if (snapshot) return snapshot;
-  }
+}
+
+function reuseSelection(existing: SelectionContextSnapshot, reference: SelectionContextReference): SelectionContextSnapshot {
+  const previous = existing.reference;
+  if (
+    reference.range !== null ||
+    (previous.range === null &&
+      previous.sourceSection?.firstLine === reference.sourceSection?.firstLine &&
+      previous.sourceSection?.lastLine === reference.sourceSection?.lastLine)
+  )
+    return existing;
+  // A shared citation can identify either capture; only their common provenance is reliable.
+  const { sourceSection: _section, ...shared } = reference;
+  return { ...existing, reference: shared };
+}
+
+function* citationVariants(first: number, length: number): Generator<{ size: number; suffix: string }, never> {
+  for (let size = first; size <= length; size++) yield { size, suffix: "" };
+  for (let size = first - 1; size > 0; size--) yield { size, suffix: "" };
+  for (let number = 2; ; number++) yield { size: first, suffix: ` (${String(number)})` };
 }
 
 export function selectionContextMatches(text: string, snapshots: readonly SelectionContextSnapshot[]) {

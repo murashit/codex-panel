@@ -1,7 +1,14 @@
 import { shortThreadId, type Thread } from "../../../../domain/threads/model";
 import { resolveThreadSearchQuery } from "../../../../domain/threads/search";
 import { threadDisplayTitle } from "../../../../domain/threads/title";
-import { isSlashCommandName, type SlashCommandName, slashCommandDefinition, slashCommandUsage } from "./catalog";
+import {
+  goalSubcommandDefinition,
+  isSlashCommandName,
+  type SlashCommandName,
+  slashCommandDefinition,
+  slashCommandUsage,
+  subcommandUsage,
+} from "./catalog";
 
 export function parseSlashCommand(text: string): { command: SlashCommandName; args: string } | null {
   const match = /^\/([A-Za-z-]+)(?:\s+([\s\S]*))?$/.exec(text);
@@ -9,6 +16,19 @@ export function parseSlashCommand(text: string): { command: SlashCommandName; ar
   const command = match[1];
   if (!command || !isSlashCommandName(command)) return null;
   return { command, args: match.at(2)?.trim() ?? "" };
+}
+
+export function parseGoalCommand(args: string) {
+  const match = /^(\S+)(?:\s+([\s\S]*))?$/.exec(args.trim());
+  if (!match) return { action: "show" } as const;
+  const definition = goalSubcommandDefinition(match[1] ?? "");
+  if (!definition) return { action: "invalid", message: usageError("goal", "requires a valid subcommand") } as const;
+  const objective = match[2]?.trim() ?? "";
+  if (definition.subcommand === "set" && objective) return { action: "set", objective } as const;
+  if (definition.subcommand !== "set" && !objective) return { action: definition.subcommand };
+  const usage = subcommandUsage("/goal", definition);
+  const reason = objective ? "does not take arguments" : "requires an objective";
+  return { action: "invalid", message: `${usage} ${reason}. Usage: ${usage}` } as const;
 }
 
 export function parseWebCommandArgs(args: string): { url: string; message: string } | null {
