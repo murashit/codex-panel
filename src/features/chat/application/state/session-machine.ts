@@ -82,6 +82,10 @@ export const sessionMachine = setup<SessionContext, ChatSessionEvent>({}).create
   context: () => initialSessionContext(),
   on: {
     ...dataTransitions,
+    "active-thread.read-receipt-set": {
+      guard: ({ context, event }) => context.threadReadReceipt !== event.receipt,
+      actions: assign({ threadReadReceipt: ({ event }) => event.receipt }),
+    },
     "input.deadline-elapsed": {
       guard: ({ context, event }) => context.requests.pendingUserInputs.includes(event.input),
       actions: ({ event }) => {

@@ -59,7 +59,9 @@ describe("session thread read state", () => {
     expect(f.sessionActor.getSnapshot().context.threadReadReceipt).toBeNull();
     expect(f.request).not.toHaveBeenCalledWith("thread/readState/update", expect.anything());
     f.notify("new");
+    expect(f.sessionActor.getSnapshot().context.threadReadReceipt).toEqual({ revision: "new", unread: true });
     await flush();
+    expect(f.sessionActor.getSnapshot().context.threadReadReceipt).toEqual({ revision: "read", unread: false });
     expect(f.request).toHaveBeenLastCalledWith(
       "thread/readState/update",
       expect.objectContaining({ threadId: "thread", expectedRevision: "new" }),
