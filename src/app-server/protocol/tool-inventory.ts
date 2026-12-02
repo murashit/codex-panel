@@ -39,7 +39,6 @@ function pluginUnavailableReason(plugin: PluginSummary): ToolInventoryPlugin["un
   }
 }
 
-// Tool names may be absent in status payloads; retain the map-key fallback at this boundary.
 type McpStatusRecord = Pick<McpServerStatus, "name" | "environmentId" | "runtimeStatus" | "authStatus" | "toolsError"> & {
   readonly tools: Readonly<Record<string, unknown>>;
 };
