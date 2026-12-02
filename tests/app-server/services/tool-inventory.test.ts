@@ -3,13 +3,12 @@ import { describe, expect, it, vi } from "vitest";
 import { readMcpServerInventory } from "../../../src/app-server/services/tool-inventory";
 
 describe("tool inventory", () => {
-  it("loads lightweight status pages and derives app ids only for the Codex apps server", async () => {
+  it("loads lightweight pages and identifies Codex apps by advertised tool name, falling back to the key", async () => {
     const apps = {
       ...mcpServerStatus("codex_apps"),
       tools: {
-        github_key: { name: "github.fetch_issue", inputSchema: {} },
+        "other.fetch_issue": { name: "github.fetch_issue", inputSchema: {} },
         "github.fetch_pr": { name: "github.fetch_pr", inputSchema: {} },
-        // Some status payloads expose a tool name only as its map key.
         "apple_music.get-track": {},
         malformed_tool: { name: "malformed_tool", inputSchema: {} },
       },
