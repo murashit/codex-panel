@@ -16,9 +16,14 @@ export interface ActiveNoteContextReference {
   linktext: string;
 }
 
+export interface SourceSection {
+  firstLine: number;
+  lastLine: number;
+}
+
 export type SelectionContextReference = ActiveNoteContextReference & {
   text: string;
-} & ({ range: ComposerContextRange } | { range: null; selectionId: string });
+} & ({ range: ComposerContextRange } | { range: null; selectionId: string; sourceSection?: SourceSection });
 
 export interface SelectionContextSnapshot {
   readonly reference: SelectionContextReference;
@@ -38,7 +43,7 @@ export interface ComposerSelectionEmphasis {
 }
 
 export interface ComposerContextReferenceProvider {
-  contextReferences(): ComposerContextReferences;
+  contextReferences(detail?: "source-section"): ComposerContextReferences;
   retainSelectionEmphasis(selection: SelectionContextReference): ComposerSelectionEmphasis | null;
   dispose(): void;
 }

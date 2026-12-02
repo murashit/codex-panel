@@ -25,19 +25,33 @@ export function captureSelectionContext(
   reference: SelectionContextReference,
   reserved: readonly SelectionContextSnapshot[],
 ): SelectionContextSnapshot {
+  const characters = previewCharacters(reference.text);
+  const first = Math.min(PREVIEW_LENGTH, characters.length);
   const sameText = reserved.filter((snapshot) => snapshot.reference.path === reference.path && snapshot.reference.text === reference.text);
-  const existing = sameText.find(
-    (snapshot) =>
-      reference.range === null ||
-      (snapshot.reference.range !== null &&
-        formatComposerContextRange(snapshot.reference.range) === formatComposerContextRange(reference.range)),
+  const existing = sameText.find((snapshot) =>
+    reference.range === null
+      ? snapshot.reference.range === null || snapshot.marker === `${snapshot.noteMarker} ${quotation(characters, first)}`
+      : snapshot.reference.range !== null &&
+        formatComposerContextRange(snapshot.reference.range) === formatComposerContextRange(reference.range),
   );
-  if (existing) return existing;
+  if (existing) {
+    if (reference.range === null) {
+      const previous = existing.reference;
+      if (
+        previous.range !== null ||
+        previous.sourceSection?.firstLine !== reference.sourceSection?.firstLine ||
+        previous.sourceSection?.lastLine !== reference.sourceSection?.lastLine
+      ) {
+        // A shared citation can identify either capture; only their common provenance is reliable.
+        const { sourceSection: _section, ...shared } = reference;
+        return { ...existing, reference: shared };
+      }
+    }
+    return existing;
+  }
 
   const coordinates = reference.range !== null && sameText.length > 0 ? `(${formatComposerContextRange(reference.range)}) ` : "";
   const noteMarker = selectionNoteMarker(reference, reserved);
-  const characters = previewCharacters(reference.text);
-  const first = Math.min(PREVIEW_LENGTH, characters.length);
   function candidate(size: number, suffix = ""): SelectionContextSnapshot | null {
     const quote = coordinates + quotation(characters, size);
     const lead = `${noteMarker}${suffix} `;
