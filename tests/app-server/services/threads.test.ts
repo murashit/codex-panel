@@ -10,7 +10,6 @@ import {
   setThreadGoal,
   threadFromAppServerRecord,
 } from "../../../src/app-server/services/threads";
-import type { ThreadHistoryMode } from "../../../src/generated/app-server/v2/ThreadHistoryMode";
 import {
   appServerAgentMessageFixture,
   appServerTurnFixture,
@@ -35,34 +34,24 @@ describe("app-server thread response adapters", () => {
     ]);
   });
 
-  it("preserves spawned subagent provenance in the domain thread", () => {
+  it.each([
+    { parent: "current-parent", expected: "current-parent" },
+    { parent: null, expected: "legacy-parent" },
+  ])("resolves the child owner to $expected when the current parent is $parent", ({ parent, expected }) => {
     const thread = threadFromAppServerRecord({
-      id: "child",
-      preview: "Inspect",
-      name: null,
-      createdAt: 1,
-      updatedAt: 2,
-      sessionId: "session",
-      parentThreadId: "parent",
-      source: {
-        subAgent: {
-          thread_spawn: {
-            parent_thread_id: "parent",
-            depth: 2,
-            agent_path: "/root/scout",
-            agent_nickname: "Scout",
-            agent_role: "explorer",
-          },
-        },
-      },
-      agentNickname: "Scout",
-      agentRole: "explorer",
+      ...threadListRecord({ id: "child" }),
+      parentThreadId: parent,
+      source: { subAgent: { thread_spawn: { parent_thread_id: "legacy-parent" } } },
     });
+    expect(thread.provenance).toEqual({ kind: "subagent", parentThreadId: expected });
+  });
 
-    expect(thread.provenance).toEqual({
-      kind: "subagent",
-      parentThreadId: "parent",
+  it("keeps threads from an unfamiliar source visible in the catalog", async () => {
+    const request = vi.fn().mockResolvedValue({
+      data: [{ ...threadListRecord({ id: "future" }), source: { futureClient: {} } }],
+      nextCursor: null,
     });
+    await expect(listThreads({ request }, "/vault", {})).resolves.toMatchObject([{ id: "future" }]);
   });
 
   it("identifies only the built-in pinned section when a custom section shares its name", () => {
@@ -92,87 +81,73 @@ describe("app-server thread response adapters", () => {
   });
 
   it("reads every paginated turn and item page for archive export", async () => {
-    const request = vi.fn((method: string, params: { cursor?: string | null }) => {
-      if (method === "thread/read") return Promise.resolve({ thread: archiveThread("paginated") });
-      if (method === "thread/turns/list") {
-        return params.cursor === null
-          ? Promise.resolve({ data: [archiveTurn("turn-1")], nextCursor: "turn-page-2", backwardsCursor: null })
-          : Promise.resolve({ data: [archiveTurn("turn-2")], nextCursor: null, backwardsCursor: null });
-      }
-      if (method === "thread/items/list") {
-        return params.cursor === null
-          ? Promise.resolve({
-              data: [{ turnId: "turn-1", item: userMessage("user-1", "First question") }],
-              nextCursor: "item-page-2",
-              backwardsCursor: null,
-            })
-          : Promise.resolve({
-              data: [
-                { turnId: "turn-1", item: agentMessage("agent-1", "First answer") },
-                { turnId: "turn-2", item: userMessage("user-2", "Second question") },
-                { turnId: "turn-2", item: agentMessage("agent-2", "Second answer") },
-              ],
-              nextCursor: null,
-              backwardsCursor: null,
-            });
-      }
-      throw new Error(`Unexpected request: ${method}`);
-    });
-    const client = { request } as unknown as AppServerRequestClient;
-
+    const { request, client } = paginatedArchiveFixture(
+      [
+        { cursor: null, nextCursor: "item-page-2", data: [{ turnId: "turn-1", item: userMessage("user-1", "First question") }] },
+        {
+          cursor: "item-page-2",
+          nextCursor: null,
+          data: [
+            { turnId: "turn-1", item: agentMessage("agent-1", "First answer") },
+            { turnId: "turn-2", item: userMessage("user-2", "Second question") },
+            { turnId: "turn-2", item: agentMessage("agent-2", "Second answer") },
+          ],
+        },
+      ],
+      [
+        { cursor: null, nextCursor: "turn-page-2", data: [archiveTurn("turn-1")] },
+        { cursor: "turn-page-2", nextCursor: null, data: [archiveTurn("turn-2")] },
+      ],
+    );
     const archived = await readThreadForArchiveExport(client, "thread");
 
+    expect(request).toHaveBeenCalledWith("thread/read", { threadId: "thread", includeTurns: false });
+    expect(request).toHaveBeenCalledWith(
+      "thread/turns/list",
+      expect.objectContaining({ threadId: "thread", sortDirection: "asc", itemsView: "notLoaded" }),
+    );
+    expect(request).toHaveBeenCalledWith("thread/items/list", expect.objectContaining({ threadId: "thread", sortDirection: "asc" }));
     expect(archived.transcriptEntries).toEqual([
       { kind: "user", text: "First question", timestamp: 1 },
       { kind: "assistant", text: "First answer", timestamp: 2 },
       { kind: "user", text: "Second question", timestamp: 1 },
       { kind: "assistant", text: "Second answer", timestamp: 2 },
     ]);
-    expect(request).toHaveBeenNthCalledWith(1, "thread/read", { threadId: "thread", includeTurns: false });
-    expect(request).toHaveBeenNthCalledWith(2, "thread/turns/list", {
-      threadId: "thread",
-      cursor: null,
-      limit: 100,
-      sortDirection: "asc",
-      itemsView: "notLoaded",
-    });
-    expect(request).toHaveBeenNthCalledWith(4, "thread/items/list", {
-      threadId: "thread",
-      cursor: null,
-      limit: 100,
-      sortDirection: "asc",
-    });
   });
 
-  it("reads legacy archive history through includeTurns", async () => {
-    const legacy = archiveThread("legacy", [archiveTurn("turn-1", [userMessage("user", "Legacy prompt")])]);
+  it.each(["legacy", undefined, "future-mode"])("exports inline archive history for historyMode %s", async (mode) => {
     const request = vi
       .fn()
-      .mockResolvedValueOnce({ thread: archiveThread("legacy") })
-      .mockResolvedValueOnce({ thread: legacy });
-    const client = { request } as unknown as AppServerRequestClient;
+      .mockResolvedValueOnce({ thread: archiveThread(mode) })
+      .mockResolvedValueOnce({ thread: archiveThread(mode, [archiveTurn("turn-1", [userMessage("user", "Legacy prompt")])]) });
 
-    await expect(readThreadForArchiveExport(client, "thread")).resolves.toMatchObject({
+    await expect(readThreadForArchiveExport({ request }, "thread")).resolves.toMatchObject({
       transcriptEntries: [{ kind: "user", text: "Legacy prompt" }],
     });
-    expect(request).toHaveBeenNthCalledWith(1, "thread/read", { threadId: "thread", includeTurns: false });
-    expect(request).toHaveBeenNthCalledWith(2, "thread/read", { threadId: "thread", includeTurns: true });
-    expect(request).toHaveBeenCalledTimes(2);
+    expect(request.mock.calls).toEqual([
+      ["thread/read", { threadId: "thread", includeTurns: false }],
+      ["thread/read", { threadId: "thread", includeTurns: true }],
+    ]);
   });
 
   it("rejects repeated archive item cursors", async () => {
-    const { request, client } = paginatedArchiveFixture({ data: [], nextCursor: "same", backwardsCursor: null });
+    const { request, client } = paginatedArchiveFixture([
+      { cursor: null, nextCursor: "same", data: [] },
+      { cursor: "same", nextCursor: "same", data: [] },
+    ]);
 
     await expect(readThreadForArchiveExport(client, "thread")).rejects.toThrow("repeated archive item cursor");
     expect(request).toHaveBeenCalledTimes(4);
   });
 
   it("rejects archive items that reference an unknown turn", async () => {
-    const { client } = paginatedArchiveFixture({
-      data: [{ turnId: "missing-turn", item: userMessage("user", "Orphaned") }],
-      nextCursor: null,
-      backwardsCursor: null,
-    });
+    const { client } = paginatedArchiveFixture([
+      {
+        cursor: null,
+        data: [{ turnId: "missing-turn", item: userMessage("user", "Orphaned") }],
+        nextCursor: null,
+      },
+    ]);
 
     await expect(readThreadForArchiveExport(client, "thread")).rejects.toThrow("archive item for unknown turn missing-turn");
   });
@@ -258,10 +233,10 @@ describe("app-server thread response adapters", () => {
   });
 });
 
-function archiveThread(historyMode: ThreadHistoryMode, turns: readonly TurnRecord[] = []): ThreadRecord {
+function archiveThread(historyMode: string | undefined, turns: readonly TurnRecord[] = []): ThreadRecord {
   return {
     id: "thread",
-    historyMode,
+    ...(historyMode !== undefined && { historyMode }),
     preview: "Archive",
     name: "Archive",
     createdAt: 1,
@@ -286,12 +261,22 @@ function agentMessage(id: string, text: string): TurnItem {
   return appServerAgentMessageFixture(id, text, { phase: null });
 }
 
-function paginatedArchiveFixture(itemPage: unknown) {
-  const request = vi.fn((method: string) => {
-    if (method === "thread/read") return Promise.resolve({ thread: archiveThread("paginated") });
-    if (method === "thread/turns/list") return Promise.resolve({ data: [archiveTurn("turn-1")], nextCursor: null, backwardsCursor: null });
-    if (method === "thread/items/list") return Promise.resolve(itemPage);
-    throw new Error(`Unexpected request: ${method}`);
+interface ArchivePage {
+  cursor: string | null;
+  nextCursor: string | null;
+  data: unknown[];
+}
+
+function paginatedArchiveFixture(
+  items: ArchivePage[],
+  turns: ArchivePage[] = [{ cursor: null, nextCursor: null, data: [archiveTurn("turn-1")] }],
+) {
+  const request = vi.fn(async (method: string, params: { cursor?: string | null }) => {
+    if (method === "thread/read") return { thread: archiveThread("paginated") };
+    const pages = method === "thread/turns/list" ? turns : method === "thread/items/list" ? items : [];
+    const page = pages.find((page) => page.cursor === params.cursor);
+    if (!page) throw new Error(`Unexpected ${method} cursor ${String(params.cursor)}`);
+    return { data: page.data, nextCursor: page.nextCursor, backwardsCursor: null };
   });
   return { request, client: { request } as unknown as AppServerRequestClient };
 }

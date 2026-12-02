@@ -37,7 +37,7 @@ function picker(read: ThreadListReader = async () => [recent]) {
 }
 
 describe("Open thread picker", () => {
-  it("uses recent pin order and searches older rows by title", async () => {
+  it("redraws pinned rows without fetching and searches older titles on input", async () => {
     const read = vi
       .fn<ThreadListReader>()
       .mockResolvedValueOnce([recent, older])
