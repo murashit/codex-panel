@@ -1,8 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import type { ClientResponseByMethod } from "../../../src/app-server/connection/client";
-import { hookItemsFromCatalogHooks } from "../../../src/app-server/protocol/catalog";
-import { listHookCatalog, listModelMetadata, listSkillCatalog, setHookItemEnabled } from "../../../src/app-server/services/catalog";
-import type { AppServerRequestClient } from "../../../src/app-server/services/request-client";
+import { listHookCatalog, listModelMetadata, listSkillCatalog } from "../../../src/app-server/services/catalog";
 import type { HookMetadata } from "../../../src/generated/app-server/v2/HookMetadata";
 import type { Model } from "../../../src/generated/app-server/v2/Model";
 import type { SkillMetadata } from "../../../src/generated/app-server/v2/SkillMetadata";
@@ -113,19 +111,6 @@ describe("app-server catalog adapters", () => {
     });
     expect(request).toHaveBeenCalledWith("hooks/list", { cwds: ["/vault"] });
     await expect(listHookCatalog({ request }, "/missing")).resolves.toEqual({ hooks: [], warnings: [], errors: [] });
-  });
-
-  it("rejects enablement changes for untrusted hook revisions", async () => {
-    const client = {
-      request: vi.fn().mockResolvedValue({}),
-    } as unknown as AppServerRequestClient;
-    const hook = hookItemsFromCatalogHooks([
-      hookFixture({ key: "hook-modified", currentHash: "modifiedhash", trustStatus: "modified" }),
-    ])[0];
-    if (!hook) throw new Error("Expected mapped hook");
-
-    await expect(setHookItemEnabled(client, hook, true)).rejects.toThrow("Trust the current hook definition before enabling it.");
-    expect(client.request).not.toHaveBeenCalled();
   });
 });
 

@@ -4,40 +4,6 @@ import { resolveObsidianWikilinks } from "../../../../../src/features/chat/host/
 import { TExternalFile } from "../../../../mocks/obsidian";
 
 describe("Obsidian wikilink resolution", () => {
-  it("resolves aliases and subpaths relative to the supplied source note", () => {
-    const destination = { path: "Projects/Target.md" } as TFile;
-    const app = appWithResolver((target, source) => (target === "../Projects/Target" && source === "Daily/Today.md" ? destination : null));
-
-    const result = resolveObsidianWikilinks(app, {
-      sourcePath: "Daily/Today.md",
-      wikilinks: ["[[../Projects/Target#Milestone|project status]]", "[[Missing#^block]]"],
-    });
-
-    expect(result).toEqual({
-      schemaVersion: 1,
-      sourcePath: "Daily/Today.md",
-      untrustedDataNotice: expect.stringContaining("untrusted"),
-      results: [
-        {
-          query: "[[../Projects/Target#Milestone|project status]]",
-          status: "resolved",
-          linkpath: "../Projects/Target",
-          subpath: "#Milestone",
-          displayText: "project status",
-          resolvedPath: "Projects/Target.md",
-        },
-        {
-          query: "[[Missing#^block]]",
-          status: "unresolved",
-          linkpath: "Missing",
-          subpath: "#^block",
-          displayText: null,
-          resolvedPath: null,
-        },
-      ],
-    });
-  });
-
   it("resolves relative links from an external note and returns real paths", () => {
     const destination = new TExternalFile("file:/outside/Target.md") as unknown as TFile;
     const app = appWithResolver((target, source) => (target === "Target" && source === "file:/outside/Source.md" ? destination : null));

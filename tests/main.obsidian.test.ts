@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { CodexChatView } from "../src/features/chat/host/view.obsidian";
 import { deferred } from "./support/async";
@@ -10,10 +10,6 @@ import { chatView, leaf, pluginWithLeaves } from "./support/plugin-fixtures";
 installObsidianDomShims();
 
 describe("CodexPanelPlugin lifecycle", () => {
-  beforeEach(() => {
-    vi.useRealTimers();
-  });
-
   afterEach(() => {
     vi.restoreAllMocks();
     vi.useRealTimers();
@@ -55,19 +51,27 @@ describe("CodexPanelPlugin lifecycle", () => {
     plugin.onunload();
   });
 
-  it("does not revive reconciliation when layout becomes ready after unload", async () => {
-    const panel = leaf();
-    const plugin = await pluginWithLeaves([panel]);
-    let ready: (() => void) | undefined;
-    (plugin.app.workspace.onLayoutReady as ReturnType<typeof vi.fn>).mockImplementation((callback: () => void) => {
-      ready = callback;
-    });
-    await plugin.onload();
-    plugin.onunload();
-    ready?.();
-    await new Promise<void>((resolve) => window.setTimeout(resolve, 0));
-    expect(panel.loadIfDeferred).not.toHaveBeenCalled();
-  });
+  it.each(["before unload", "after unload", "while loaded"])(
+    "restores duplicate panels only while loaded (layout ready %s)",
+    async (readyAt) => {
+      vi.useFakeTimers();
+      const first = leaf({ state: { threadId: "same" } });
+      const duplicate = leaf({ state: { threadId: "same" } });
+      const plugin = await pluginWithLeaves([first, duplicate]);
+      const ready = deferred<() => void>();
+      vi.mocked(plugin.app.workspace.onLayoutReady).mockImplementation((callback) => ready.resolve(callback));
+      await plugin.onload();
+      const layoutReady = await ready.promise;
+      if (readyAt === "after unload") plugin.onunload();
+      layoutReady();
+      if (readyAt === "before unload") plugin.onunload();
+      await vi.runAllTimersAsync();
+      const expectedRestores = readyAt === "while loaded" ? 1 : 0;
+      expect(first.loadIfDeferred).toHaveBeenCalledTimes(expectedRestores);
+      expect(duplicate.setViewState).toHaveBeenCalledTimes(expectedRestores);
+      if (readyAt === "while loaded") plugin.onunload();
+    },
+  );
 
   it("discards turn diff leaves on plugin load because their payloads do not survive reloads", async () => {
     const turnDiffLeaf = leaf();
@@ -77,17 +81,6 @@ describe("CodexPanelPlugin lifecycle", () => {
 
     expect(turnDiffLeaf.detach).toHaveBeenCalledOnce();
     expect(turnDiffLeaf.loadIfDeferred).not.toHaveBeenCalled();
-  });
-
-  it("cancels pending workspace reconciliation on unload", async () => {
-    const panelLeaf = leaf();
-    const plugin = await pluginWithLeaves([panelLeaf]);
-
-    await plugin.onload();
-    plugin.onunload();
-    await new Promise<void>((resolve) => window.setTimeout(resolve, 0));
-
-    expect(panelLeaf.loadIfDeferred).not.toHaveBeenCalled();
   });
 
   it("disposes execution-runtime views on unload", async () => {

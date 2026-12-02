@@ -1,5 +1,5 @@
 import { once } from "node:events";
-import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -169,14 +169,16 @@ test("discovers profile skills and persists trust independently of hook enableme
   expect((await listSkillCatalog(client, cwd)).skills).toContainEqual(
     expect.objectContaining({ name: "panel-smoke", description: "Test profile skill", enabled: true }),
   );
-  const readHook = async () => {
-    const hook = (await listHookCatalog(client, cwd)).hooks.find((h) => h.handlerSummary === "echo panel-smoke");
+  const readHook = async (command = "echo panel-smoke") => {
+    const hook = (await listHookCatalog(client, cwd)).hooks.find((h) => h.handlerSummary === command);
     if (!hook) throw new Error("Expected the profile hook");
     return hook;
   };
   const initial = await readHook();
   expect(initial.enabled).toBe(true);
   expect(initial.trustStatus).not.toBe("trusted");
+  await expect(setHookItemEnabled(client, initial, false)).rejects.toThrow("Trust the current hook definition before enabling it.");
+  expect((await readHook()).enabled).toBe(true);
   await trustHookItem(client, initial);
   const trusted = await readHook();
   expect(trusted.trustStatus).toBe("trusted");
@@ -185,6 +187,14 @@ test("discovers profile skills and persists trust independently of hook enableme
   expect(disabled).toMatchObject({ enabled: false, trustStatus: "trusted", currentHash: trusted.currentHash });
   await trustHookItem(client, disabled);
   expect((await readHook()).enabled).toBe(false);
+
+  const configPath = join(cwd, "profile", "config.toml");
+  const config = await readFile(configPath, "utf8");
+  await writeFile(configPath, config.replace("echo panel-smoke", "echo revised"));
+  const revised = await readHook("echo revised");
+  expect(revised).toMatchObject({ trustStatus: "modified", enabled: false });
+  await expect(setHookItemEnabled(client, revised, true)).rejects.toThrow("Trust the current hook definition before enabling it.");
+  expect((await readHook("echo revised")).enabled).toBe(false);
 });
 
 function waitForTurn(client: AppServerClient, threadId: string, turnId: string, status: "completed" | "interrupted" = "completed") {

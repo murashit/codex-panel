@@ -494,7 +494,7 @@ describe("ChatComposerController", () => {
     expect(composer(parent).selectionEnd).toBe(0);
   });
 
-  it("allows an interrupt after a pending attachment placeholder is removed", () => {
+  it("blocks steering while an attachment saves and allows interrupt once its placeholder is removed", () => {
     const saved = deferred<ComposerAttachment[]>();
     const submit = vi.fn();
     const sessionActor = createChatSessionActor();
@@ -509,6 +509,10 @@ describe("ChatComposerController", () => {
     });
     renderShell();
     composer(parent).dispatchEvent(transferEvent("paste", "clipboardData", [new File(["image"], "diagram.png", { type: "image/png" })]));
+    const steer = parent.querySelector<HTMLButtonElement>('button[aria-label="Steer"]');
+    expect(steer?.disabled).toBe(true);
+    steer?.click();
+    expect(submit).not.toHaveBeenCalled();
     const textarea = composer(parent);
     setTextAreaValue(textarea, "");
     textarea.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
