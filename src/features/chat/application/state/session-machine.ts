@@ -15,6 +15,7 @@ import {
 import { ownsWebReservation } from "./pending-submission";
 import { mergeHistoryPage } from "./thread-stream";
 import {
+  acceptPendingSteer,
   activateThread,
   applyThreadSettings,
   clearConnectionScopedState,
@@ -30,6 +31,10 @@ import {
 } from "./transitions";
 
 type Args<E> = { context: SessionContext; event: E };
+function reservationIn(phase: "cancellable" | "committed") {
+  return ({ context, event }: Args<{ submissionId: string }>) => ownsWebReservation(context.pendingSubmission, event.submissionId, phase);
+}
+
 function matchesStartAnchor({ context, event }: Args<EventOf<"turn.start-failed" | "turn.start-acknowledged">>) {
   return contextHasActiveTarget(context, event.target) && context.activeTurn.anchorItemId === event.anchorItemId;
 }
@@ -88,6 +93,20 @@ export const sessionMachine = setup<SessionContext, ChatSessionEvent>({}).create
   context: () => initialSessionContext(),
   on: {
     ...dataTransitions,
+    "web-submission.pending": {
+      guard: ({ context }) => context.pendingSubmission === null,
+      actions: assign({ pendingSubmission: ({ event }) => ({ ...event.submission, phase: "cancellable" as const }) }),
+    },
+    "web-submission.committed": {
+      guard: reservationIn("cancellable"),
+      actions: assign({
+        pendingSubmission: ({ context }) => context.pendingSubmission && { ...context.pendingSubmission, phase: "committed" as const },
+      }),
+    },
+    "web-submission.cancelled": { guard: reservationIn("cancellable"), actions: assign({ pendingSubmission: null }) },
+    "web-submission.failed": { guard: reservationIn("committed"), actions: assign({ pendingSubmission: null }) },
+    "web-submission.steer-pending": { guard: reservationIn("committed"), ...onEvent(acceptPendingSteer) },
+
     "active-thread.read-receipt-set": {
       guard: ({ context, event }) => context.threadReadReceipt !== event.receipt,
       actions: assign({ threadReadReceipt: ({ event }) => event.receipt }),

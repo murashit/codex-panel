@@ -32,7 +32,11 @@ export async function submitComposer(host: ComposerSubmitCommandHost): Promise<v
   const draft = host.composer.draft.trim();
   const initial = composerPrimaryAction(state, draft);
   if (initial.action === "cancel-web" && state.context.pendingSubmission) {
-    rollbackPendingWebSubmission(host, state.context.pendingSubmission.id);
+    const id = state.context.pendingSubmission.id;
+    if (pendingSubmissionMatches(state, id)) {
+      host.sessionActor.send({ type: "web-submission.cancelled", submissionId: id });
+      state.context.inputClaim?.settle("failed");
+    }
     return;
   }
   // Resume can reveal a different direct-input policy for this thread.
@@ -104,13 +108,6 @@ async function executeCommand(
   if (!id) host.showLatest();
   return "sendInput" in result ? result.sendInput : prepareComposerInput(result.sendText, claim.inputSnapshot, host.resolveFileReference);
 }
-function rollbackPendingWebSubmission(host: ComposerSubmitCommandHost, id: string): void {
-  const state = host.sessionActor.getSnapshot();
-  if (!pendingSubmissionMatches(state, id, "cancellable")) return;
-  host.sessionActor.send({ type: "web-submission.cancelled", submissionId: id });
-  state.context.inputClaim?.settle("failed");
-}
-
 async function interruptTurn(host: ComposerSubmitCommandHost, state: ChatSessionSnapshot): Promise<void> {
   const threadId = activeThreadState(state)?.id;
   const turnId = state.context.activeTurn.turnId;
