@@ -184,13 +184,11 @@ async function* checkpoints(current) {
   }
 }
 
-function trustedRun(run, current) {
-  return (
-    run.workflow_id === current.workflow_id &&
-    run.head_branch === "main" &&
-    run.head_repository?.full_name === process.env.GITHUB_REPOSITORY &&
-    ["schedule", "workflow_dispatch"].includes(run.event)
-  );
+function untrustedSource(run) {
+  if (run.head_branch !== "main") return "head branch";
+  if (run.head_repository?.full_name !== process.env.GITHUB_REPOSITORY) return "head repository";
+  if (!["schedule", "workflow_dispatch"].includes(run.event)) return "event";
+  return null;
 }
 
 // A null result means the retrieved bytes are invalid. Acquisition and reader
@@ -239,7 +237,8 @@ async function checkpointRun(artifact, current) {
   const run = source.id === current.id ? current : await api(`actions/runs/${source.id}`);
   const attempt = Number(artifact.name.split("-").at(-1));
   if (
-    !trustedRun(run, current) ||
+    untrustedSource(run) ||
+    run.workflow_id !== current.workflow_id ||
     run.path !== current.path ||
     run.id !== source.id ||
     run.head_sha !== source.head_sha ||
@@ -266,20 +265,18 @@ async function checkpointRun(artifact, current) {
 
 async function selectCheckpoints(prune) {
   const env = process.env;
-  if (prune && (env.GITHUB_REPOSITORY !== "murashit/codex-panel" || env.GITHUB_REF !== "refs/heads/main"))
-    throw new Error("Expected a trusted main run");
+  if (prune && env.GITHUB_REPOSITORY !== "murashit/codex-panel") throw new Error("Unexpected cleanup repository");
+  if (prune && env.GITHUB_REF !== "refs/heads/main") throw new Error("Unexpected cleanup ref");
   if (!prune) rmSync(directory, { recursive: true, force: true });
   const current = await api(`actions/runs/${env.GITHUB_RUN_ID}`);
-  if (
-    prune &&
-    (!trustedRun(current, current) ||
-      current.path !== ".github/workflows/mutation.yml" ||
-      current.head_sha !== env.GITHUB_SHA ||
-      String(current.id) !== env.GITHUB_RUN_ID ||
-      String(current.run_attempt) !== env.GITHUB_RUN_ATTEMPT ||
-      current.status !== "in_progress")
-  )
-    throw new Error("Unexpected cleanup run");
+  if (prune) {
+    const untrusted = untrustedSource(current);
+    if (untrusted) throw new Error(`Unexpected cleanup run ${untrusted}`);
+    if (current.path !== ".github/workflows/mutation.yml") throw new Error("Unexpected cleanup workflow path");
+    if (current.head_sha !== env.GITHUB_SHA) throw new Error("Unexpected cleanup commit SHA");
+    if (String(current.id) !== env.GITHUB_RUN_ID) throw new Error("Unexpected cleanup run ID");
+    if (String(current.run_attempt) !== env.GITHUB_RUN_ATTEMPT) throw new Error("Unexpected cleanup run attempt");
+  }
 
   const keepers = [];
   const obsolete = [];
