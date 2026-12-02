@@ -17,7 +17,7 @@ export function readingSourceSection(app: App, root: HTMLElement, range: Range, 
   const common = range.commonAncestorContainer;
   const win = root.ownerDocument.defaultView;
   if (!win) return;
-  const container = common instanceof win.Element ? common : common.parentElement;
+  const container = common.instanceOf(win.Element) ? common : common.parentElement;
   if (!sections || !container?.isConnected || !root.contains(container)) return;
   if (
     container.closest(".internal-embed") ||

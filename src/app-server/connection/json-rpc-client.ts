@@ -1,4 +1,4 @@
-/* eslint-disable obsidianmd/prefer-window-timers -- RPC deadlines belong to the shared connection, which also runs in Node. */
+import nodeTimers from "node:timers";
 import { errorMessage } from "../../domain/text/error-message";
 import type { RequestId } from "../../generated/app-server/RequestId";
 import type {
@@ -53,6 +53,7 @@ export class AppServerRequestTimeoutError extends Error {
 }
 
 export class JsonRpcClient {
+  private readonly timers = typeof window === "undefined" ? nodeTimers : window;
   private nextId = 1;
   private readonly pending = new Map<RequestId, PendingRequest>();
   private readonly suppressedOrphanResponses = new Set<RequestId>();
@@ -66,7 +67,7 @@ export class JsonRpcClient {
   ): Promise<R> {
     const id = this.nextId++;
     const promise = new Promise<R>((resolve, reject) => {
-      const timeout = setTimeout(() => {
+      const timeout = this.timers.setTimeout(() => {
         this.pending.delete(id);
         this.suppressOrphanResponse(id);
         reject(new AppServerRequestTimeoutError(method));
@@ -95,7 +96,7 @@ export class JsonRpcClient {
     } catch (error) {
       const pending = this.pending.get(id);
       if (pending) {
-        clearTimeout(pending.timeout);
+        this.timers.clearTimeout(pending.timeout);
         this.pending.delete(id);
       }
       throw error;
@@ -166,7 +167,7 @@ export class JsonRpcClient {
 
   rejectAll(error: Error): void {
     for (const pending of this.pending.values()) {
-      clearTimeout(pending.timeout);
+      this.timers.clearTimeout(pending.timeout);
       pending.reject(error);
     }
     this.pending.clear();
@@ -180,7 +181,7 @@ export class JsonRpcClient {
       this.options.onLog(`Orphan app-server response: ${JSON.stringify(message)}`);
       return;
     }
-    clearTimeout(pending.timeout);
+    this.timers.clearTimeout(pending.timeout);
     this.pending.delete(message.id);
     if ("error" in message) {
       if (!isRpcError(message.error)) {
@@ -288,5 +289,3 @@ function requiredStringFields(method: string): readonly string[] | null {
 function isRpcError(value: unknown): value is RpcError {
   return value !== null && typeof value === "object" && "message" in value && typeof value.message === "string";
 }
-
-/* eslint-enable obsidianmd/prefer-window-timers -- End of the window-independent RPC client. */
