@@ -31,7 +31,12 @@ describe("slash command thread arguments", () => {
 
         expect(partialThreadTitleQuery(incompleteArgument)).toBe(title);
       }),
-      { seed: 221614, numRuns: 100 },
+      {
+        examples: [
+          ["A ", '"', "quoted"],
+          ["", "\\", ""],
+        ],
+      },
     );
   });
 
@@ -48,7 +53,6 @@ describe("slash command thread arguments", () => {
     expect(threadCommandTargetForDraft('/archive "Thread title"', target)).toBeNull();
     expect(threadCommandTargetForDraft("/resume Other", target)).toBeNull();
     expect(partialThreadTitleQuery('"Thread')).toBe("Thread");
-    expect(partialThreadTitleQuery('"A \\"quoted')).toBe('A "quoted');
     expect(partialThreadTitleQuery('"A \\n')).toBe("A \\n");
     expect(partialThreadTitleQuery('"Thread title"')).toBeNull();
     expect(partialThreadTitleQuery("Thread title")).toBeNull();

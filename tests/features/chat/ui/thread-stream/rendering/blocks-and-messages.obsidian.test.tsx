@@ -4,7 +4,6 @@ import { Component, MarkdownRenderer } from "obsidian";
 import { act } from "preact/test-utils";
 import { describe, expect, it, onTestFinished, vi } from "vitest";
 import { createChatSessionActor } from "../../../../../../src/features/chat/application/state/actor";
-import { pendingWebSubmissionItem } from "../../../../../../src/features/chat/application/submission/web-submission";
 import type { ThreadStreamItem } from "../../../../../../src/features/chat/domain/thread-stream/items";
 import { createChatThreadStreamDependencies } from "../../../../../../src/features/chat/host/thread-stream/context.obsidian";
 import {
@@ -208,36 +207,6 @@ describe("panel thread stream rendering and action menu", () => {
     expect(actions.rollbackThread).toHaveBeenCalledExactlyOnceWith("thread");
   });
 
-  it("renders copy actions for copyable messages", () => {
-    const copyText = vi.fn();
-    const { blocks, context } = projectedThreadStream({
-      items: [
-        userDialogueFixture("u1", "rendered user", { copyText: "**user**", turnId: "turn-1" }),
-        {
-          id: "a1",
-          kind: "dialogue",
-          role: "assistant",
-          text: "# Answer",
-          turnId: "turn-1",
-          dialogueKind: "assistantResponse",
-          dialogueState: "completed",
-        },
-      ],
-      copyText,
-    });
-
-    const rendered = blocks.map((block) => renderThreadStreamBlockElement(block, context));
-    const userButton = expectPresent(rendered[0]).querySelector<HTMLButtonElement>(".codex-panel__copy-dialogue");
-    const assistantButton = expectPresent(rendered[1]).querySelector<HTMLButtonElement>(".codex-panel__copy-dialogue");
-
-    expect(userButton?.getAttribute("aria-label")).toBe("Copy message");
-    expect(assistantButton?.getAttribute("aria-label")).toBe("Copy message");
-    userButton?.click();
-    assistantButton?.click();
-    expect(copyText).toHaveBeenNthCalledWith(1, "**user**");
-    expect(copyText).toHaveBeenNthCalledWith(2, "# Answer");
-  });
-
   it("expands assistant fork actions in the copy region and dispatches both fork choices", () => {
     const { parent, render, actions } = renderConversation([assistantDialogueFixture("a1", "answer", { turnId: "turn-1" })]);
     const button = (label: string) => expectPresent(parent.querySelector<HTMLButtonElement>(`[aria-label="${label}"]`));
@@ -331,29 +300,14 @@ describe("panel thread stream rendering and action menu", () => {
     expect(content()).toBe("latest");
   });
 
-  it("does not render copy actions for tool items", () => {
-    const { blocks, context } = projectedThreadStream({
-      items: [
-        {
-          id: "tool-1",
-          kind: "tool",
-          role: "tool",
-          text: "tool summary",
-          turnId: "turn",
-          toolName: "web search",
-        },
-      ],
-    });
-
-    expect(renderThreadStreamBlockElement(expectPresent(blocks[0]), context).querySelector(".codex-panel__copy-dialogue")).toBeNull();
-  });
-
-  it("collapses tall user dialogues without changing the copy payload", () => {
+  it("copies the full collapsed prompt and assistant Markdown, and offers no copy action on tool output", () => {
     withStreamItemContentScrollHeight(500, () => {
       const writeText = vi.fn().mockResolvedValue(undefined);
       vi.stubGlobal("navigator", Object.create(navigator, { clipboard: { value: { writeText } } }));
       const { parent, render } = renderConversation([
         userDialogueFixture("u1", "visible text", { copyText: "full copied text", turnId: "turn-1" }),
+        { id: "tool", kind: "tool", role: "tool", text: "tool summary", turnId: "turn-1", toolName: "web search" },
+        assistantDialogueFixture("a1", "# Answer", { turnId: "turn-1" }),
       ]);
       const content = () => parent.querySelector<HTMLElement>(".codex-panel__stream-item-content");
       const details = () => parent.querySelector<HTMLDetailsElement>(".codex-panel__stream-item-collapse-details");
@@ -378,8 +332,10 @@ describe("panel thread stream rendering and action menu", () => {
       expect(content()?.classList.contains("codex-panel__stream-item-content--collapsed")).toBe(true);
       expect(details()?.hidden).toBe(false);
 
-      parent.querySelector<HTMLButtonElement>(".codex-panel__copy-dialogue")?.click();
-      expect(writeText).toHaveBeenCalledExactlyOnceWith("full copied text");
+      const buttons = parent.querySelectorAll<HTMLButtonElement>('[aria-label="Copy message"]');
+      expect(buttons).toHaveLength(2);
+      for (const button of buttons) button.click();
+      expect(writeText.mock.calls).toEqual([["full copied text"], ["# Answer"]]);
       unmountUiRootInAct(parent);
       parent.remove();
     });
@@ -575,18 +531,6 @@ describe("panel thread stream rendering and action menu", () => {
     expect(user.querySelector(".codex-panel__context-items")?.textContent).toContain("thoughts/Alpha.md");
     expect(user.querySelector(".codex-panel__context-items")?.textContent).toContain("Web page");
     expect(user.querySelector(".codex-panel__context-items")?.textContent).toContain("https://example.com/");
-  });
-
-  it("renders pending web submissions immediately as running user dialogue", () => {
-    const pending = pendingWebSubmissionItem("local-web", "https://example.com", "summarize");
-    if (!pending) throw new Error("Expected pending web submission");
-    const { blocks, context } = projectedThreadStream({ items: [pending] });
-
-    const user = renderThreadStreamBlockElement(expectPresent(blocks.find((block) => block.key === "item:local-web")), context);
-
-    expect(user.querySelector(".codex-panel__stream-item-content")?.textContent).toBe("https://example.com/ summarize");
-    expect(user.querySelector(".codex-panel__context-items summary")?.textContent).toBe("Context · 1 item");
-    expect(user.classList.contains("codex-panel__execution--running")).toBe(true);
   });
 });
 

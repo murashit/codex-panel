@@ -39,42 +39,23 @@ describe("runtime config protocol mapping", () => {
     expect(runtimeConfigFromAppServerFixture({ sandbox_mode: mode }).startupPermissions.sandboxPolicy).toEqual(expected);
   });
 
-  it("keeps startup permission defaults in the runtime config snapshot", () => {
+  it.each([
+    { profile: ":workspace", legacy: {} },
+    {
+      profile: "DevProfile",
+      legacy: { sandbox_mode: "workspace-write", sandbox_workspace_write: { writable_roots: ["/vault"], network_access: true } },
+    },
+  ])("uses the named $profile permissions without synthesizing a legacy policy", ({ profile, legacy }) => {
     expect(
       runtimeConfigFromAppServerFixture({
-        default_permissions: ":workspace",
+        default_permissions: profile,
         approval_policy: "on-request",
         approvals_reviewer: "auto_review",
+        ...legacy,
       }),
     ).toMatchObject({
       approvalsReviewer: "auto_review",
-      startupPermissions: {
-        activePermissionProfile: { id: ":workspace", extends: null },
-        approvalPolicy: "on-request",
-        sandboxPolicy: null,
-      },
-    });
-  });
-
-  it("keeps default permissions separate from legacy sandbox fields", () => {
-    expect(
-      runtimeConfigFromAppServerFixture({
-        default_permissions: "DevProfile",
-        approval_policy: "on-request",
-        sandbox_mode: "workspace-write",
-        sandbox_workspace_write: {
-          writable_roots: ["/vault"],
-          network_access: false,
-          exclude_tmpdir_env_var: false,
-          exclude_slash_tmp: false,
-        },
-      }),
-    ).toMatchObject({
-      startupPermissions: {
-        activePermissionProfile: { id: "DevProfile", extends: null },
-        approvalPolicy: "on-request",
-        sandboxPolicy: null,
-      },
+      startupPermissions: { activePermissionProfile: { id: profile, extends: null }, approvalPolicy: "on-request", sandboxPolicy: null },
     });
   });
 

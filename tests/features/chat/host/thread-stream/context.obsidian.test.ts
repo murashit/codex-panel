@@ -36,10 +36,6 @@ function renderThreadStreamSurface(
   scrollPortBinding: ChatThreadStreamScrollBinding,
   state: ChatSessionSnapshot,
 ): void {
-  onTestFinished(() => {
-    unmountUiRoot(parent);
-    parent.remove();
-  });
   const projection = projectThreadStream(state, context);
   renderUiRoot(
     parent,
@@ -54,7 +50,7 @@ function renderThreadStreamSurface(
 }
 
 describe("thread stream surface", () => {
-  it("keeps a pending web submission visible after the canonical turn completes", () => {
+  it("keeps a pending web submission visible after the canonical turn completes", async () => {
     const pending = pendingWebSubmissionItem("pending-web", "https://example.com", "Summarize");
     if (!pending) throw new Error("Expected pending web submission item");
     const store = createChatSessionActor(sessionFixture({ activeThread: { id: "thread" } }));
@@ -68,6 +64,25 @@ describe("thread stream surface", () => {
       },
     });
 
+    const parent = document.createElement("div");
+    document.body.append(parent);
+    const { context, scrollPortBinding } = threadStreamSurface(store);
+    onTestFinished(() => {
+      unmountUiRoot(parent);
+      parent.remove();
+    });
+    onTestFinished(() => {
+      store.stop();
+    });
+    const expectRunningSubmission = async () => {
+      renderThreadStreamSurface(parent, context, scrollPortBinding, store.getSnapshot());
+      await vi.waitFor(() => {
+        const row = parent.querySelector(".codex-panel__execution--running");
+        expect(row?.querySelector(".codex-panel__stream-item-content")?.textContent).toBe("https://example.com/ Summarize");
+        expect(row?.querySelector(".codex-panel__context-items summary")?.textContent).toBe("Context · 1 item");
+      });
+    };
+    await expectRunningSubmission();
     store.send({
       type: "turn.completed",
       turnId: "turn",
@@ -75,9 +90,7 @@ describe("thread stream surface", () => {
       turnItems: [assistantDialogueFixture("assistant", "Previous answer", { turnId: "turn" })],
     });
 
-    const projection = projectThreadStream(store.getSnapshot(), threadStreamDependenciesFixture({ vaultPath: "/vault" }));
-
-    expect(projection.blocks.map((block) => block.key)).toContain(`item:${pending.id}`);
+    await expectRunningSubmission();
   });
 
   it("keeps pending steers at the active transcript tail", () => {
@@ -273,7 +286,11 @@ describe("thread stream surface", () => {
     let state = sessionFixture({ activeThread: { id: "thread" } });
     state = withStableItems(state, [assistantDialogueFixture("message", "Streaming message", { turnId: "turn" })]);
     const parent = document.createElement("div");
-    const { context, scrollPortBinding } = threadStreamSurface(state);
+    const { context, scrollPortBinding } = threadStreamSurface(createChatSessionActor(state));
+    onTestFinished(() => {
+      unmountUiRoot(parent);
+      parent.remove();
+    });
     renderThreadStreamSurface(parent, context, scrollPortBinding, state);
     const viewport = threadStreamViewport(parent);
     let scrollTop = 0;
@@ -379,9 +396,9 @@ interface TestThreadStreamSurface {
   openThreadInAvailableView: ReturnType<typeof vi.fn<(threadId: string) => void>>;
 }
 
-function threadStreamSurface(state = sessionFixture()): TestThreadStreamSurface {
+function threadStreamSurface(sessionActor = createChatSessionActor(sessionFixture())): TestThreadStreamSurface {
   const scrollPortBinding = createChatThreadStreamScrollBinding();
-  const sessionActor = createChatSessionActor(state);
+
   const openThreadInAvailableView = vi.fn<(threadId: string) => void>();
   const context = createChatThreadStreamDependencies({
     panelId: "test-panel",

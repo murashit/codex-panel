@@ -53,10 +53,17 @@ describe("wikilink context", () => {
     expect(result.input.some((item) => item.type === "fileReference")).toBe(false);
   });
 
-  it("parses aliases, subpaths, and duplicate links", () => {
+  it("keeps the prompt intact and emits one reference per resolved path, including links with aliases and subpaths", () => {
     const text =
-      "See [[Alpha|label]], [[Beta#Heading]], [[Gamma^block]], [[Delta#Heading^block]], [[Epsilon^block#Heading]], and [[Alpha]].";
-    const input = userInputWithWikiLinkReferencesAndSkills(text, (target) => ({ name: target, path: `${target}.md` }), []);
+      "See [[Alpha|label]], [[Beta#Heading]], [[Gamma^block]], [[Delta#Heading^block]], [[Epsilon^block#Heading]], [[Alpha]], [[Missing]], and [[Alias]].";
+    const input = userInputWithWikiLinkReferencesAndSkills(
+      text,
+      (target) => {
+        const name = target === "Alias" ? "Alpha" : target;
+        return target === "Missing" ? null : { name, path: `${name}.md` };
+      },
+      [],
+    );
 
     expect(input).toEqual([
       { type: "text", text },
@@ -99,50 +106,6 @@ describe("wikilink context", () => {
         "- [[References/Paper.pdf]] -> References/Paper.pdf",
         "- [[Assets/Diagram.png#crop|Diagram]] -> Assets/Diagram.png",
       ),
-    ]);
-  });
-
-  it("keeps the visible prompt and emits one reference per resolved path", () => {
-    const text = "Read [[Alpha#Heading|A]], [[Missing]], [[Alpha]], and [[Alias|A]].";
-    const input = userInputWithWikiLinkReferencesAndSkills(
-      text,
-      (target) => (target === "Alpha" || target === "Alias" ? { name: "Alpha", path: "thoughts/Alpha.md" } : null),
-      [],
-    );
-
-    expect(input).toEqual([
-      { type: "text", text },
-      { type: "fileReference", name: "Alpha", path: "thoughts/Alpha.md" },
-      obsidianContext("- [[Alpha#Heading|A]] -> thoughts/Alpha.md"),
-    ]);
-  });
-
-  it("adds resolved skill input without changing the visible prompt body", () => {
-    const text = "Please use $obsidian-codex-panel-maintain with [[Alpha]].";
-    const input = userInputWithWikiLinkReferencesAndSkills(
-      text,
-      (target) => (target === "Alpha" ? { name: "Alpha", path: "thoughts/Alpha.md" } : null),
-      [
-        {
-          name: "obsidian-codex-panel-maintain",
-          description: "Maintain Codex Panel",
-          path: "/vault/___/skills/obsidian-codex-panel-maintain/SKILL.md",
-          scope: "repo",
-          pluginId: null,
-          enabled: true,
-        },
-      ],
-    );
-
-    expect(input).toEqual([
-      { type: "text", text },
-      { type: "fileReference", name: "Alpha", path: "thoughts/Alpha.md" },
-      {
-        type: "skill",
-        name: "obsidian-codex-panel-maintain",
-        path: "/vault/___/skills/obsidian-codex-panel-maintain/SKILL.md",
-      },
-      obsidianContext("- [[Alpha]] -> thoughts/Alpha.md"),
     ]);
   });
 
@@ -191,7 +154,7 @@ describe("wikilink context", () => {
 
   it("does not resolve wikilinks or skills written as Markdown code", () => {
     const text = [
-      "Use [[Visible]] and $Visible.",
+      "Use [[Visible]] and $visible-skill.",
       "",
       "`[[Inline]] $Inline`",
       "",
@@ -201,7 +164,7 @@ describe("wikilink context", () => {
       "",
       "    [[Indented]] $Indented",
     ].join("\n");
-    const skills = ["Visible", "Inline", "Fenced", "Indented"].map(
+    const skills = ["visible-skill", "Inline", "Fenced", "Indented"].map(
       (name): SkillMetadata => ({
         name,
         description: name,
@@ -217,7 +180,7 @@ describe("wikilink context", () => {
     expect(input).toEqual([
       { type: "text", text },
       { type: "fileReference", name: "Visible", path: "Visible.md" },
-      { type: "skill", name: "Visible", path: "/skills/visible/SKILL.md" },
+      { type: "skill", name: "visible-skill", path: "/skills/visible-skill/SKILL.md" },
       obsidianContext("- [[Visible]] -> Visible.md"),
     ]);
   });

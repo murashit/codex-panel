@@ -25,24 +25,26 @@ it("retains drafts and exactly one owner per thread, preferring attached panels 
       }
       expect([...duplicates].every((entry) => panels.includes(entry))).toBe(true);
     }),
+    {
+      examples: [
+        [
+          [
+            { threadId: "a", attached: false },
+            { threadId: "a", attached: true },
+            { threadId: "a", attached: true },
+          ],
+          0,
+        ],
+        [
+          [
+            { threadId: "a", attached: true },
+            { threadId: "a", attached: true },
+            { threadId: "b", attached: false },
+            { threadId: "b", attached: false },
+          ],
+          1,
+        ],
+      ],
+    },
   );
-});
-
-it("keeps the first attached panel when the active duplicate is only a restored leaf", () => {
-  const restored = { threadId: "a", attached: false, active: true };
-  const attached = { threadId: "a", attached: true, active: false };
-  const later = { ...attached, leaf: "later" };
-  const panels = [restored, attached, later];
-  const duplicates = duplicatePanels(panels);
-  expect(panels.filter((panel) => !duplicates.has(panel))).toEqual([attached]);
-});
-
-it("keeps the active attached panel and the first restored panel of a different thread", () => {
-  const first = { threadId: "a", attached: true, active: false };
-  const active = { ...first, active: true };
-  const restored = { threadId: "b", attached: false, active: false };
-  const later = { ...restored, leaf: "later" };
-  const panels = [first, active, restored, later];
-  const duplicates = duplicatePanels(panels);
-  expect(panels.filter((panel) => !duplicates.has(panel))).toEqual([active, restored]);
 });

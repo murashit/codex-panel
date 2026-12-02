@@ -10,19 +10,13 @@ import type { Thread } from "../../../src/domain/threads/model";
 import { panelThreadFixture } from "../../support/panel-thread";
 
 describe("active thread inventory", () => {
-  it("flattens pages, removes duplicate ids, and sorts by recency stably", () => {
+  it("shows only visible threads across pages, keeping the first duplicate and stable recency order", () => {
     const data = inventory([
       page([thread("older", 1), thread("same", 3), thread("peer", 3)], "next", 3),
-      page([thread("same", 3), thread("newer", 5)], null, 2),
+      page([thread("same", 10), subagent("child", 12), thread("newer", 5)], null, 3),
     ]);
 
     expect(activeThreadsFromData(data).map((item) => item.id)).toEqual(["newer", "same", "peer", "older"]);
-  });
-
-  it("keeps subagent threads out of the catalog inventory", () => {
-    expect(
-      activeThreadsFromData(inventory([page([thread("interactive", 2), subagent("child", 3)], null, 2)])).map((item) => item.id),
-    ).toEqual(["interactive"]);
   });
 
   it("keeps the fetched recent window while retaining at least one thread", () => {
@@ -42,13 +36,6 @@ describe("active thread inventory", () => {
     expect(activeThreadDataHasMore(inventory([page([], null, 0)]))).toBe(false);
   });
 
-  it("preserves inventory identity when an upsert has identical thread data", () => {
-    const original = inventory([page([thread("existing", 1)], "next", 1), page([thread("other", 2)], null, 1)]);
-    const unchanged = applyActiveThreadMutation(original, { kind: "upsert", thread: thread("existing", 1) });
-    // Identity is consumed by the catalogue to avoid publishing unchanged data.
-    expect(unchanged).toBe(original);
-  });
-
   it("updates each page containing a thread and inserts new threads only on the first page", () => {
     const existing = thread("existing", 1);
     const other = thread("other", 2);
@@ -56,6 +43,8 @@ describe("active thread inventory", () => {
     const renamed = { ...existing, name: "Renamed" };
     const updated = applyActiveThreadMutation(original, { kind: "upsert", thread: renamed });
     expect(updated?.pages.map((page) => page.threads)).toEqual([[other], [renamed], [renamed]]);
+
+    expect(applyActiveThreadMutation(updated, { kind: "upsert", thread: { ...renamed } })).toBe(updated);
 
     const newThread = thread("new", 4);
     const inserted = applyActiveThreadMutation(original, { kind: "upsert", thread: newThread });

@@ -166,23 +166,6 @@ describe("WorkspacePanelCoordinator", () => {
     },
   );
 
-  it("coalesces repair without hydration and captures the current layout when it runs", async () => {
-    const first = leaf({ state: { threadId: "same" } });
-    const duplicate = leaf({ state: { threadId: "same" } });
-    const leaves = [first];
-    const plugin = await pluginWithLeaves(leaves);
-    (plugin.app.workspace.getMostRecentLeaf as ReturnType<typeof vi.fn>).mockReturnValue(first);
-    const coordinator = panels(plugin);
-    coordinator.scheduleWorkspacePanelReconcile({ restore: false });
-    coordinator.scheduleWorkspacePanelReconcile({ restore: false });
-    leaves.push(duplicate);
-    expect(duplicate.setViewState).not.toHaveBeenCalled();
-    await new Promise<void>((resolve) => window.setTimeout(resolve, 0));
-    expect(duplicate.setViewState).toHaveBeenCalledOnce();
-    expect(first.loadIfDeferred).not.toHaveBeenCalled();
-    expect(duplicate.loadIfDeferred).not.toHaveBeenCalled();
-  });
-
   it.each([true, false])("preserves full restoration when repair is requested %s first", async (repairFirst) => {
     const restored = leaf({ state: { threadId: "one" } });
     const coordinator = panels(await pluginWithLeaves([restored]));

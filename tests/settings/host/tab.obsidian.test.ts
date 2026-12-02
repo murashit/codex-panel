@@ -530,25 +530,6 @@ describe("settings tab", () => {
     expect(tab.containerEl.textContent).toContain("Could not load archived threads: archive unavailable");
   });
 
-  it("confirms archived thread deletion inline and cancels from outside clicks", async () => {
-    const client = settingsClient();
-    const tab = newSettingsTab({ client });
-
-    tab.display();
-    await flushPromises();
-
-    clickButtonByLabel(tab, "Delete thread");
-
-    expect(tab.containerEl.querySelector(".codex-panel-settings__archived-row--delete-confirming")).not.toBeNull();
-
-    act(() => {
-      tab.containerEl.dispatchEvent(new MouseEvent("pointerdown", { bubbles: true }));
-    });
-
-    expect(tab.containerEl.querySelector(".codex-panel-settings__archived-row--delete-confirming")).toBeNull();
-    expect(client.requestHandlers["thread/delete"]).not.toHaveBeenCalled();
-  });
-
   it("preserves an in-progress Codex executable edit while dynamic sections update", async () => {
     const saveSettings = vi.fn().mockResolvedValue(undefined);
     const client = settingsClient();
@@ -665,7 +646,7 @@ describe("settings tab", () => {
     expect(notices).toEqual([]);
   });
 
-  it("keeps an archived thread after a rejected deletion and removes it when a confirmed retry succeeds", async () => {
+  it("requires fresh confirmation after outside dismissal and keeps the archived thread until deletion succeeds", async () => {
     const client = settingsClient();
     const retry = deferred<undefined>();
     const deletion = client.requestHandlers["thread/delete"]
@@ -678,6 +659,11 @@ describe("settings tab", () => {
     await flushPromises();
 
     clickButtonByLabel(tab, "Delete thread");
+    act(() => {
+      tab.containerEl.dispatchEvent(new MouseEvent("pointerdown", { bubbles: true }));
+    });
+    clickButtonByLabel(tab, "Delete thread");
+    expect(deletion).not.toHaveBeenCalled();
     clickButtonByLabel(tab, "Delete thread");
     await flushPromises();
 
