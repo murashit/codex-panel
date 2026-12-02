@@ -58,7 +58,7 @@ describe("settings tab", () => {
     expect(client.request).not.toHaveBeenCalled();
   });
 
-  it("publishes model and effort changes from a representative declarative helper renderer", async () => {
+  it("keeps the selected automatic naming model when saving its reasoning effort", async () => {
     const saveSettings = vi.fn().mockResolvedValue(undefined);
     const tab = newSettingsTab({
       saveSettings,
@@ -74,14 +74,14 @@ describe("settings tab", () => {
     modelSelect.dispatchEvent(new Event("change"));
     await flushPromises();
 
+    expect(saveSettings).toHaveBeenLastCalledWith(expect.objectContaining({ threadNamingModel: "gpt-5.5" }));
     const effortSelect = container.querySelectorAll("select")[1];
     if (!effortSelect) throw new Error("Missing declarative helper effort dropdown");
     effortSelect.value = "extreme";
     effortSelect.dispatchEvent(new Event("change"));
     await flushPromises();
 
-    expect(saveSettings).toHaveBeenNthCalledWith(1, expect.objectContaining({ threadNamingModel: "gpt-5.5" }));
-    expect(saveSettings).toHaveBeenNthCalledWith(2, expect.objectContaining({ threadNamingEffort: "extreme" }));
+    expect(saveSettings).toHaveBeenLastCalledWith(expect.objectContaining({ threadNamingModel: "gpt-5.5", threadNamingEffort: "extreme" }));
   });
 
   it.each([

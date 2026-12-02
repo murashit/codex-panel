@@ -276,7 +276,7 @@ describe("createChatRuntimeSettingsCommands", () => {
     await expect(slash("fast")).resolves.toBeUndefined();
     await expect(slash("auto-review")).resolves.toBeUndefined();
     await expect(slash("plan", "Review the draft")).resolves.toEqual({ sendText: "Review the draft" });
-    expect(store.getSnapshot().context.runtime.pending.collaborationMode).toEqual(setCollaborationModeIntent("plan"));
+    expect(store.getSnapshot().context.runtime.pending.collaborationMode).toEqual({ kind: "set", value: "plan" });
     await expect(slash("plan")).resolves.toBeUndefined();
 
     expect(port.updateThreadSettings).not.toHaveBeenCalled();
@@ -285,7 +285,7 @@ describe("createChatRuntimeSettingsCommands", () => {
     expect(store.getSnapshot().context.runtime.pending.reasoningEffort).toEqual({ kind: "set", value: "high" });
     expect(store.getSnapshot().context.runtime.pending.fastMode).toEqual({ kind: "set", value: "enabled" });
     expect(store.getSnapshot().context.runtime.pending.approvalsReviewer).toEqual({ kind: "set", value: "auto_review" });
-    expect(store.getSnapshot().context.runtime.pending.collaborationMode).toEqual(setCollaborationModeIntent("default"));
+    expect(store.getSnapshot().context.runtime.pending.collaborationMode).toEqual({ kind: "set", value: "default" });
     expect(messages).toEqual([
       "Fast mode on for subsequent turns.",
       "Auto-review on for subsequent turns.",
@@ -463,7 +463,7 @@ describe("createChatRuntimeSettingsCommands", () => {
     await expect(commands.setCollaborationMode("plan")).resolves.toBe(true);
 
     expect(port.updateThreadSettings).not.toHaveBeenCalled();
-    expect(store.getSnapshot().context.runtime.pending.collaborationMode).toEqual(setCollaborationModeIntent("plan"));
+    expect(store.getSnapshot().context.runtime.pending.collaborationMode).toEqual({ kind: "set", value: "plan" });
     expect(store.getSnapshot().context.runtime.active.collaborationMode).toBeNull();
     expect(messages).toEqual(["Plan mode is selected, but No effective model is available. Sending without a mode override."]);
   });
@@ -482,7 +482,7 @@ describe("createChatRuntimeSettingsCommands", () => {
     commands.requestDefaultCollaborationModeForNextTurn();
 
     expect(port.updateThreadSettings).not.toHaveBeenCalled();
-    expect(store.getSnapshot().context.runtime.pending.collaborationMode).toEqual(setCollaborationModeIntent("default"));
+    expect(store.getSnapshot().context.runtime.pending.collaborationMode).toEqual({ kind: "set", value: "default" });
     expect(store.getSnapshot().context.runtime.active.collaborationMode).toBe("plan");
     expect(messages).toEqual([]);
   });
