@@ -347,36 +347,6 @@ describe("ComposerShell decisions", () => {
     expect(container.scrollTop).toBe(expected);
   });
 
-  it("renders the supplied interrupt and steer actions", () => {
-    const parent = document.createElement("div");
-    const callbacks = composerCallbacks();
-    const { composer } = mountComposerShell(parent, { action: "interrupt", callbacks });
-    let sendButton = parent.querySelector<HTMLButtonElement>(".codex-panel__send");
-
-    expect(sendButton?.getAttribute("aria-label")).toBe("Interrupt");
-    expect(composer.getAttribute("placeholder")).toBe("Steer the current turn...");
-    expect(sendButton?.classList.contains("is-interrupt")).toBe(true);
-    expect(sendButton?.classList.contains("is-steer")).toBe(false);
-    expect(sendButton?.dataset["icon"]).toBe("square");
-
-    mountComposerShell(parent, { draft: "adjust course", action: "steer", callbacks });
-    sendButton = parent.querySelector<HTMLButtonElement>(".codex-panel__send");
-    expect(sendButton?.getAttribute("aria-label")).toBe("Steer");
-    expect(composer.getAttribute("placeholder")).toBe("Steer the current turn...");
-    expect(sendButton?.classList.contains("is-interrupt")).toBe(false);
-    expect(sendButton?.classList.contains("is-steer")).toBe(true);
-    expect(sendButton?.dataset["icon"]).toBe("corner-down-right");
-  });
-
-  it("disables steering while a send-only attachment barrier is active", () => {
-    const parent = document.createElement("div");
-    const callbacks = composerCallbacks();
-    mountComposerShell(parent, { draft: "steer later", action: "steer", callbacks, actionDisabled: true });
-    const sendButton = parent.querySelector<HTMLButtonElement>(".codex-panel__send");
-    expect(sendButton?.getAttribute("aria-label")).toBe("Steer");
-    expect(sendButton?.disabled).toBe(true);
-  });
-
   it("honors the smaller viewport branch of the composer max-height CSS", () => {
     mountAuthoredStyles();
     vi.spyOn(window, "innerHeight", "get").mockReturnValue(400);

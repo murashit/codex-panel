@@ -20,27 +20,40 @@ type SessionConnectionInput = Parameters<typeof createSessionConnection>[1];
 
 describe("session connection", () => {
   it("answers wikilink tool calls through the host resolver", async () => {
-    const getFirstLinkpathDest = vi.fn(() => markdownFileFixture("topics/Alpha.md"));
+    const getFirstLinkpathDest = (target: string, source: string) =>
+      target === "../Projects/Target" && source === "Daily/Today.md" ? markdownFileFixture("Projects/Target.md") : null;
     const fixture = sessionConnectionFixture(undefined, {
       metadataCache: { getFirstLinkpathDest },
     } as unknown as App);
     await fixture.connect();
-    const response = callPanelTool(fixture, "resolve_wikilinks", { sourcePath: "notes/source.md", wikilinks: ["[[Alpha#Heading|note]]"] });
+    const response = callPanelTool(fixture, "resolve_wikilinks", {
+      sourcePath: "Daily/Today.md",
+      wikilinks: ["[[../Projects/Target#Milestone|project status]]", "[[Missing#^block]]"],
+    });
     expect(response).toMatchObject({ success: true, contentItems: [{ type: "inputText" }] });
-    expect(JSON.parse(response.contentItems[0].text)).toMatchObject({
-      sourcePath: "notes/source.md",
+    expect(JSON.parse(response.contentItems[0].text)).toEqual({
+      schemaVersion: 1,
+      sourcePath: "Daily/Today.md",
+      untrustedDataNotice: expect.stringContaining("untrusted"),
       results: [
         {
-          query: "[[Alpha#Heading|note]]",
+          query: "[[../Projects/Target#Milestone|project status]]",
           status: "resolved",
-          linkpath: "Alpha",
-          subpath: "#Heading",
-          displayText: "note",
-          resolvedPath: "topics/Alpha.md",
+          linkpath: "../Projects/Target",
+          subpath: "#Milestone",
+          displayText: "project status",
+          resolvedPath: "Projects/Target.md",
+        },
+        {
+          query: "[[Missing#^block]]",
+          status: "unresolved",
+          linkpath: "Missing",
+          subpath: "#^block",
+          displayText: null,
+          resolvedPath: null,
         },
       ],
     });
-    expect(getFirstLinkpathDest).toHaveBeenCalledExactlyOnceWith("Alpha", "notes/source.md");
     fixture.deactivate();
   });
   it.each([

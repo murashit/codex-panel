@@ -21,7 +21,7 @@ import { threadListRecord } from "../../support/thread-catalog";
 describe("app-server thread response adapters", () => {
   it("marks explicit goal edits, status changes, and clearing as user instructions", async () => {
     const request = vi.fn().mockResolvedValue({});
-    const client = { request } as unknown as AppServerRequestClient;
+    const client = { request };
 
     await setThreadGoal(client, "thread", { objective: "Draft without sending", tokenBudget: null });
     await setThreadGoal(client, "thread", { status: "paused" });
@@ -69,7 +69,7 @@ describe("app-server thread response adapters", () => {
   it("stops a complete thread-list scan before requesting another page after cancellation", async () => {
     const firstPage = deferred<{ data: never[]; nextCursor: string }>();
     const request = vi.fn().mockImplementationOnce(() => firstPage.promise);
-    const client = { request } as unknown as AppServerRequestClient;
+    const client = { request };
     const abort = new AbortController();
 
     const scan = listThreads(client, "/vault", { signal: abort.signal });
@@ -199,34 +199,33 @@ describe("app-server thread response adapters", () => {
           kinds.flatMap((kind, row) => (kind === "interactive" ? [`thread-${index}-${row}`] : [])),
         );
         for (const cycle of [false, true]) {
-          const request = vi.fn();
-          for (const [index, data] of records.entries()) {
-            const nextCursor = index + 1 < records.length ? `cursor-${index + 1}` : null;
-            const repeated = `cursor-${1 + (cycleIndex % (records.length - 1))}`;
-            request.mockResolvedValueOnce({
-              data,
-              nextCursor: nextCursor ?? (cycle ? repeated : null),
-              readStates: null,
-              backwardsCursor: null,
-            });
-          }
-
-          const scan = listThreads({ request }, "/vault", { archived }).then((threads) => threads.map((thread) => thread.id));
+          // The server selects a page by cursor. Returning canned replies in call order
+          // would let a client advance even if it sent the wrong cursor.
+          const pageIndex = new Map<string | null, number>(records.map((_, i) => [i === 0 ? null : `cursor-${i}`, i]));
+          const finalCursor = cycle ? `cursor-${1 + (cycleIndex % (records.length - 1))}` : null;
+          const request = vi
+            .fn()
+            .mockImplementation(
+              (method: string, params: { cursor?: string; archived: boolean; cwd: string; sortKey: string; sortDirection: string }) => {
+                expect(method).toBe("thread/list");
+                expect(params).toMatchObject({ archived, cwd: "/vault", sortKey: "recency_at", sortDirection: "desc" });
+                const cursor = params.cursor ?? null;
+                const index = pageIndex.get(cursor);
+                if (index === undefined) throw new Error(`Unexpected or already visited cursor ${cursor}`);
+                pageIndex.delete(cursor);
+                return Promise.resolve({
+                  data: records[index],
+                  nextCursor: index + 1 < records.length ? `cursor-${index + 1}` : finalCursor,
+                  readStates: null,
+                  backwardsCursor: null,
+                });
+              },
+            );
+          const scan = listThreads({ request }, "/vault", { archived });
           const cycleError = expect.stringContaining("repeated thread list cursor");
           const outcome = cycle ? { status: "rejected", reason: { message: cycleError } } : { status: "fulfilled", value: visible };
-          await expect(Promise.allSettled([scan])).resolves.toMatchObject([outcome]);
-          expect(request.mock.calls).toEqual(
-            records.map((_, index) => [
-              "thread/list",
-              {
-                cwd: "/vault",
-                archived,
-                sortKey: "recency_at",
-                sortDirection: "desc",
-                ...(index === 0 ? {} : { cursor: `cursor-${index}` }),
-              },
-            ]),
-          );
+          await expect(Promise.allSettled([scan.then((threads) => threads.map((thread) => thread.id))])).resolves.toMatchObject([outcome]);
+          expect(pageIndex.size).toBe(0);
         }
       }),
     );

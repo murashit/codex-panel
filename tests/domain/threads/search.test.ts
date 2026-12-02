@@ -1,3 +1,4 @@
+import * as fc from "fast-check";
 import { describe, expect, it } from "vitest";
 
 import type { Thread } from "../../../src/domain/threads/model";
@@ -5,42 +6,27 @@ import { resolveThreadSearchQuery, threadSearchMatches } from "../../../src/doma
 import { panelThreadFixture } from "../../support/panel-thread";
 
 describe("thread search", () => {
-  it("ranks title prefixes and title includes before fuzzy matches", () => {
-    const threads = [
-      thread({ id: "thread-alpha", name: "Older Alpha", updatedAt: 10 }),
-      thread({ id: "thread-beta", name: "Recent unrelated alpha mention", updatedAt: 30 }),
-      thread({ id: "alpha-thread", name: "Newest unrelated", updatedAt: 40 }),
-      thread({ id: "thread-title", name: "Alpha starts", updatedAt: 5 }),
-      thread({ id: "thread-fuzzy", name: "Architecture proposal", updatedAt: 50 }),
-    ];
-
-    expect(threadSearchMatches(threads, "alpha").map((match) => match.thread.id)).toEqual(["thread-title", "thread-beta", "thread-alpha"]);
-    expect(threadSearchMatches(threads, "ctpr").map((match) => match.thread.id)).toEqual(["thread-fuzzy"]);
-  });
-
-  it("resolves a unique stronger match without using recency to break same-score ambiguity", () => {
-    expect(
-      resolveThreadSearchQuery(
-        [thread({ id: "thread-alpha", name: "Alpha plan" }), thread({ id: "thread-beta", name: "Older Alpha plan" })],
-        "alpha",
+  it("ranks exact, prefix, substring and fuzzy titles independently of inventory order and age", () => {
+    const kinds = ["exact", "prefix", "substring", "fuzzy"] as const;
+    fc.assert(
+      fc.property(
+        fc.shuffledSubarray([...kinds], { minLength: kinds.length }),
+        fc.tuple(fc.nat(), fc.nat(), fc.nat(), fc.nat()),
+        (order, ages) => {
+          const names = { exact: "Alpha", prefix: "Alpha plan", substring: "An Alpha plan", fuzzy: "a-l-p-h-a" };
+          const threads = order.map((id, index) => thread({ id, name: names[id], updatedAt: ages[index] ?? 0 }));
+          expect(threadSearchMatches(threads, "alpha").map((match) => match.thread.id)).toEqual(kinds);
+          expect(resolveThreadSearchQuery(threads, "alpha")).toMatchObject({ kind: "match", match: { thread: { id: "exact" } } });
+          const partial = threads.filter((thread) => thread.id !== "exact");
+          expect(resolveThreadSearchQuery(partial, "alpha")).toMatchObject({ kind: "match", match: { thread: { id: "prefix" } } });
+          const ambiguous = [...partial, thread({ id: "newer", name: "Alpha notes", updatedAt: Number.MAX_SAFE_INTEGER })];
+          const resolution = resolveThreadSearchQuery(ambiguous, "alpha");
+          expect(resolution.kind).toBe("multiple");
+          const matches = resolution.kind === "multiple" ? resolution.matches : [];
+          expect(matches.map((match) => match.thread.id)).toEqual(["newer", "prefix"]);
+        },
       ),
-    ).toMatchObject({ kind: "match", match: { thread: { id: "thread-alpha" } } });
-
-    expect(
-      resolveThreadSearchQuery(
-        [
-          thread({ id: "thread-alpha", name: "Alpha plan", updatedAt: 1 }),
-          thread({ id: "thread-beta", name: "Alpha notes", updatedAt: 2 }),
-        ],
-        "alpha",
-      ),
-    ).toMatchObject({ kind: "multiple" });
-  });
-
-  it("prefers an exact title over another title with the same prefix", () => {
-    expect(
-      resolveThreadSearchQuery([thread({ id: "exact", name: "Alpha" }), thread({ id: "prefix", name: "Alpha notes" })], "alpha"),
-    ).toMatchObject({ kind: "match", match: { thread: { id: "exact" } } });
+    );
   });
 
   it("does not match full or short ids", () => {
@@ -82,7 +68,6 @@ describe("thread search", () => {
   });
 
   it.each([
-    ["alpha", "Pre alpha notes", "a-l-p-h-a", "ahpla"],
     ["🚀plan", "Pre 🚀plan notes", "🚀 Launch Plan", "nalp🚀"],
     ["𠮷計画", "𠮷計画案", "𠮷野家の計画", "画計𠮷"],
   ])("ranks a contiguous match above a newer fuzzy match (%s)", (query, contiguous, fuzzy, reversedQuery) => {
