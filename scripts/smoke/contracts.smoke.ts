@@ -32,7 +32,15 @@ import { panelDynamicTools } from "../../src/features/chat/app-server/adapters/d
 import { createChatAppServerGateway } from "../../src/features/chat/app-server/session-gateway";
 import { executePanelDynamicTool } from "../../src/features/chat/application/dynamic-tools";
 
-const test = it.extend<{ profile: { cwd: string; binary: string; holdNextResponse: () => Promise<void>; client: AppServerClient } }>({
+const test = it.extend<{
+  profile: {
+    cwd: string;
+    binary: string;
+    holdNextResponse: () => Promise<() => void>;
+    modelInput: () => readonly unknown[];
+    client: AppServerClient;
+  };
+}>({
   profile: async ({ task }, use) => {
     const binary = process.env["PANEL_CODEX_BINARY"];
     if (!binary) throw new Error(`Set PANEL_CODEX_BINARY to run "${task.name}" with the supported native Codex executable.`);
@@ -40,17 +48,11 @@ const test = it.extend<{ profile: { cwd: string; binary: string; holdNextRespons
     const home = join(cwd, "profile");
     const previous = process.env["CODEX_HOME"];
     let responseCount = 0;
-    let responseStarted: (() => void) | undefined;
+    let hold: ((finish: () => void) => void) | undefined;
+    let modelInput: readonly unknown[] = [];
     const model = createServer(async (req, res) => {
       if (req.method !== "POST" || req.url !== "/v1/responses") {
         res.writeHead(404).end();
-        return;
-      }
-      // Keep a turn in flight until the client interrupts it.
-      if (responseStarted) {
-        res.writeHead(200, { "Content-Type": "text/event-stream" });
-        res.write('data: {"type":"response.created","response":{"id":"pending"}}\n\n');
-        responseStarted();
         return;
       }
       const body = (await json(req)) as {
@@ -58,6 +60,10 @@ const test = it.extend<{ profile: { cwd: string; binary: string; holdNextRespons
         tools?: { type: string; name?: string; tools?: { type: string; name: string }[] }[];
         input?: { type: string; call_id?: string; output?: unknown }[];
       };
+      modelInput = body.input ?? [];
+      const responseId = `resp_${++responseCount}`;
+      res.writeHead(200, { "Content-Type": "text/event-stream" });
+      res.write(`data: ${JSON.stringify({ type: "response.created", response: { id: responseId } })}\n\n`);
       const namespace = body.tools?.find((tool) => tool.type === "namespace" && tool.name === "codex_panel");
       const backlinkTool = namespace?.tools?.find((tool) => tool.type === "function" && tool.name === "list_backlink_notes");
       const result = body.input?.find((i) => i.type === "function_call_output" && i.call_id === "panel_call");
@@ -66,9 +72,7 @@ const test = it.extend<{ profile: { cwd: string; binary: string; holdNextRespons
         : JSON.stringify(result?.output ?? "").includes("Found note.md")
           ? "Found note.md"
           : "Ready.";
-      const responseId = `resp_${++responseCount}`;
       const events = [
-        { type: "response.created", response: { id: responseId } },
         {
           type: "response.output_item.done",
           item:
@@ -84,7 +88,11 @@ const test = it.extend<{ profile: { cwd: string; binary: string; holdNextRespons
         },
         { type: "response.completed", response: { id: responseId } },
       ];
-      res.writeHead(200, { "Content-Type": "text/event-stream" }).end(events.map((event) => `data: ${JSON.stringify(event)}\n\n`).join(""));
+      const finish = () => res.end(events.map((event) => `data: ${JSON.stringify(event)}\n\n`).join(""));
+      if (hold) {
+        hold(finish);
+        hold = undefined;
+      } else finish();
     });
     const client = new AppServerClient({
       codexPath: binary,
@@ -139,9 +147,10 @@ command = "echo panel-smoke"
         cwd,
         binary,
         client,
+        modelInput: () => modelInput,
         holdNextResponse: () =>
-          new Promise<void>((resolve) => {
-            responseStarted = resolve;
+          new Promise((resolve) => {
+            hold = resolve;
           }),
       });
     } finally {
@@ -178,6 +187,12 @@ test("discovers profile skills and persists trust independently of hook enableme
   expect((await readHook()).enabled).toBe(false);
 });
 
+function waitForTurn(client: AppServerClient, threadId: string, turnId: string, status: "completed" | "interrupted" = "completed") {
+  return expect
+    .poll(async () => (await listThreadTurns(client, threadId)).data.find((turn) => turn.id === turnId)?.status, { timeout: 10000 })
+    .toBe(status);
+}
+
 test("pages chat history and forks the selected conversation prefix before archiving", async ({ profile: { client, cwd } }) => {
   const { thread } = await startThread(client, { cwd, dynamicTools: panelDynamicTools() });
   const id = thread.id;
@@ -188,9 +203,7 @@ test("pages chat history and forks the selected conversation prefix before archi
       clientUserMessageId: crypto.randomUUID(),
       input: [{ type: "text", text }],
     });
-    await expect
-      .poll(async () => (await listThreadTurns(client, id)).data.find((t) => t.id === turn.id)?.status, { timeout: 10000 })
-      .toBe("completed");
+    await waitForTurn(client, id, turn.id);
     return turn.id;
   }
   const first = await completeTurn("Status?");
@@ -236,6 +249,45 @@ test("pages chat history and forks the selected conversation prefix before archi
   expect((await listThreads(client, cwd, { archived: true })).map((t) => t.id)).not.toContain(fork.id);
 });
 
+test.for(["new turn", "steer"] as const)(
+  "retires earlier client context while keeping its history on a plain %s",
+  async (flow, { profile }) => {
+    const { client, cwd } = profile;
+    const { thread } = await startThread(client, { cwd });
+    const input = [{ type: "text" as const, text: "Plain follow-up", text_elements: [] }];
+    const marker = "Excerpt from the planning note";
+    const sendAttachment = () =>
+      client.request("turn/start", {
+        threadId: thread.id,
+        input: [{ type: "text", text: "Use the attachment", text_elements: [] }],
+        additionalContext: { note: { kind: "untrusted", value: marker } },
+      });
+    const attachedMessages = () => profile.modelInput().filter((item) => JSON.stringify(item).includes(marker));
+
+    const pending = flow === "steer" ? profile.holdNextResponse() : undefined;
+    const first = await sendAttachment();
+    if (!pending) await waitForTurn(client, thread.id, first.turn.id);
+    const finish = await pending;
+    expect(attachedMessages()).toHaveLength(1);
+    if (finish) {
+      const steer = steerTurn(client, thread.id, first.turn.id, input, crypto.randomUUID());
+      if (steer.kind === "not-dispatched") throw steer.error;
+      await steer.completion;
+      finish();
+      await waitForTurn(client, thread.id, first.turn.id);
+    } else {
+      const plain = await startTurn(client, { cwd, threadId: thread.id, input, clientUserMessageId: crypto.randomUUID() });
+      await waitForTurn(client, thread.id, plain.turn.id);
+    }
+    expect(attachedMessages()).toHaveLength(1);
+    expect(JSON.stringify(profile.modelInput())).toContain("Plain follow-up");
+    // Resubmitting the same stable source distinguishes historical text from a still-active, deduplicated entry.
+    const again = await sendAttachment();
+    await waitForTurn(client, thread.id, again.turn.id);
+    expect(attachedMessages()).toHaveLength(2);
+  },
+);
+
 test("receives a structured answer without adding a chat to the catalog", async ({ profile: { client, cwd, binary } }) => {
   const answer = await runEphemeralStructuredTurn({
     codexPath: binary,
@@ -263,10 +315,11 @@ test("steers and interrupts an active turn", async ({ profile: { client, cwd, ho
     clientUserMessageId: crypto.randomUUID(),
     input: [{ type: "text", text: "Wait for more instructions" }],
   });
-  await pending;
+  const finish = await pending;
   const steering = steerTurn(client, thread.id, turn.id, [{ type: "text", text: "Stop here" }], crypto.randomUUID());
   if (steering.kind === "not-dispatched") throw steering.error;
   await expect(steering.completion).resolves.toMatchObject({ turnId: turn.id });
   await interruptTurn(client, thread.id, turn.id);
-  await expect.poll(async () => (await listThreadTurns(client, thread.id)).data[0]?.status).toBe("interrupted");
+  finish();
+  await waitForTurn(client, thread.id, turn.id, "interrupted");
 });
