@@ -116,7 +116,7 @@ if (import.meta.main) {
       const size = await composerSize();
       return size.height > emptyHeight && size.overflow === "hidden" && size;
     });
-    await setDraft("wrapped word ".repeat(400));
+    await setDraft("wrapped word ".repeat(400).trimEnd());
     await until(async () => {
       const size = await composerSize();
       return size.height > expanded.height && size.height < size.scrollHeight && size.overflow === "auto";
@@ -125,7 +125,7 @@ if (import.meta.main) {
       const composer = popout.doc.querySelector(".codex-panel__composer-input");
       composer.focus();
       const length = composer.value.length;
-      return [1, Math.floor(length / 2), length - 1].map(offset => {
+      return [1, Math.floor(length / 2), length].map(offset => {
         composer.setSelectionRange(offset, offset);
         return ["ArrowUp", "ArrowDown"].map(key => {
           const event = new popout.win.KeyboardEvent("keydown", { key, bubbles: true, cancelable: true });
