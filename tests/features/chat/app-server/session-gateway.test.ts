@@ -31,6 +31,15 @@ describe("steering through the app-server client", () => {
     expect(transport.sent).not.toContainEqual(expect.objectContaining({ method: "turn/steer" }));
   });
 
+  it("clears previous attachment context when steering with plain text", async () => {
+    const { client, transport } = await connectedClient();
+    const sending = gatewayWithClient(client).turn.steerTurn(steerRequest());
+    const sent = transport.lastRequest("turn/steer");
+    expect(sent.params).toHaveProperty("additionalContext", {});
+    transport.emitLine({ id: sent.id, result: { turnId: "turn" } });
+    await expect(sending).resolves.toMatchObject({ kind: "completed" });
+  });
+
   it("reports a failed write before dispatch as definitive", async () => {
     const { client, transport } = await connectedClient();
     transport.sendError = new Error("write failed");

@@ -86,7 +86,7 @@ describe("chat submissions", () => {
       threadId: "thread-1",
       input: [{ type: "text", text: "Please implement this plan." }],
     });
-    expect(start.mock.calls[0]?.[0]).not.toHaveProperty("additionalContext");
+    expect(start.mock.calls[0]?.[0]).toHaveProperty("additionalContext", {});
     return view;
   }
 
