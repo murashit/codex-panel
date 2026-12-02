@@ -151,10 +151,6 @@
   font-weight: var(--nav-item-weight-active, var(--font-medium));
 }
 
-.codex-panel-ui__nav-item.is-selected:where(:hover, :focus, :focus-visible, :active, :focus-within) {
-  background: var(--nav-item-background-active, var(--background-modifier-active));
-}
-
 .codex-panel-ui__nav-item.is-disabled,
 .codex-panel-ui__nav-item:disabled {
   cursor: default;
@@ -184,32 +180,27 @@
 }
 
 .codex-panel-ui__nav-row--actions-visible,
-.codex-panel-ui__nav-row:hover,
-.codex-panel-ui__nav-row:focus-within {
+.codex-panel-ui__nav-row:is(:hover, :focus-within) {
   grid-template-columns: minmax(0, 1fr) auto;
   gap: var(--codex-panel-panel-gap);
 }
 
 .codex-panel-ui__nav-row--actions-visible > .codex-panel-ui__nav-row-actions,
-.codex-panel-ui__nav-row:hover > .codex-panel-ui__nav-row-actions,
-.codex-panel-ui__nav-row:focus-within > .codex-panel-ui__nav-row-actions {
+.codex-panel-ui__nav-row:is(:hover, :focus-within) > .codex-panel-ui__nav-row-actions {
   overflow: visible;
 }
 
-.codex-panel-ui__nav-row:hover,
-.codex-panel-ui__nav-row:focus-within {
+.codex-panel-ui__nav-row:is(:hover, :focus-within) {
   background: var(--background-modifier-hover);
 }
 
-.codex-panel-ui__nav-row.is-selected,
-.codex-panel-ui__nav-row.is-selected:hover,
-.codex-panel-ui__nav-row.is-selected:focus-within {
-  background: var(--nav-item-background-active, var(--background-modifier-active));
+.codex-panel-ui__nav-row:is(:hover, :focus-within) .codex-panel-ui__nav-item {
+  color: var(--nav-item-color-hover, var(--text-normal));
 }
 
-.codex-panel-ui__nav-row:hover .codex-panel-ui__nav-item,
-.codex-panel-ui__nav-row:focus-within .codex-panel-ui__nav-item {
-  color: var(--nav-item-color-hover, var(--text-normal));
+.codex-panel-ui__nav-row.is-selected,
+.codex-panel-ui__nav-row.is-selected:is(:hover, :focus-within) {
+  background: var(--nav-item-background-active, var(--background-modifier-active));
 }
 
 .codex-panel-ui__nav-row.is-selected .codex-panel-ui__nav-item {
@@ -223,8 +214,7 @@
   transform: none;
 }
 
-.codex-panel-ui__nav-row.is-selected:hover .codex-panel-ui__nav-item,
-.codex-panel-ui__nav-row.is-selected:focus-within .codex-panel-ui__nav-item {
+.codex-panel-ui__nav-row.is-selected:is(:hover, :focus-within) .codex-panel-ui__nav-item {
   color: var(--nav-item-color-active, var(--text-normal));
 }
 
