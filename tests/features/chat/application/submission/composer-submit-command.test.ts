@@ -109,20 +109,25 @@ function createHost(draft: string, options: { subagent?: boolean; input?: Partia
 }
 
 describe("submitComposer", () => {
-  it("consumes the draft before restored-thread loading and sends that input after a newer edit", async () => {
+  it("sends the claimed draft while the next draft is still saving an attachment", async () => {
     const restored = deferred<boolean>();
-    const { host, input, startTurn } = createHost("first message");
+    const saved = deferred<ReturnType<typeof attachmentSaveResult>>();
+    const { host, input, startTurn } = createHost("first message", { input: { attachmentHandler: { saveFiles: () => saved.promise } } });
     host.ensureRestoredThreadLoaded.mockImplementation(() => restored.promise);
     const submitting = submitComposer(host);
     expect(input.draft).toBe("");
     expect(input.isSubmissionPreparing()).toBe(true);
     expect(startTurn).not.toHaveBeenCalled();
     input.setDraft("next message");
+    input.transferAttachments([new File(["later"], "diagram.png")]);
     restored.resolve(true);
     await submitting;
     expect(startTurn).toHaveBeenCalledWith(expect.objectContaining({ input: [{ type: "text", text: "first message" }] }));
-    expect(input.draft).toBe("next message");
     expect(input.isSubmissionPreparing()).toBe(false);
+    const attachment = attachmentFixture("diagram");
+    saved.resolve(attachmentSaveResult([attachment]));
+    await vi.waitFor(() => expect(input.draft).toBe(`next message\n${attachment.marker}`));
+    expect(input.captureInputSnapshot().attachments).toEqual([attachment]);
   });
 
   it("keeps the submitted draft when resume reveals a running read-only thread", async () => {
@@ -189,12 +194,16 @@ describe("submitComposer", () => {
     expect(host.status.addSystemMessage).toHaveBeenCalledWith("Messages are unavailable in agent threads. Start a new chat to continue.");
   });
 
-  it("shows the latest message before sending plain text and consumes accepted input", async () => {
+  it("shows the latest messages while a plain submission awaits acknowledgement", async () => {
     const { host, input, startTurn, showLatest } = createHost("hello");
-    await submitComposer(host);
+    const reply = deferred<{ kind: "completed"; value: { turnId: string } }>();
+    startTurn.mockReturnValue(reply.promise);
+    const sending = submitComposer(host);
+    await vi.waitFor(() => expect(startTurn).toHaveBeenCalled());
     expect(startTurn).toHaveBeenCalledWith(expect.objectContaining({ input: [{ type: "text", text: "hello" }] }));
     expect(showLatest).toHaveBeenCalledOnce();
-    expect(showLatest.mock.invocationCallOrder[0]).toBeLessThan(startTurn.mock.invocationCallOrder[0] ?? 0);
+    reply.resolve({ kind: "completed", value: { turnId: "turn" } });
+    await sending;
     expect(input.draft).toBe("");
     expect(input.isSubmissionPreparing()).toBe(false);
   });
