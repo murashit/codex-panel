@@ -35,9 +35,6 @@ const tokenUsage = onEvent((state, event: EventOf<"active-thread.token-usage-set
     ? patchObject(state, { panel: patchObject(panel, { thread: patchObject(panel.thread, { tokenUsage: event.tokenUsage }) }) })
     : state;
 });
-const readReceipt = onEvent((state, event: EventOf<"active-thread.read-receipt-set">) =>
-  patchObject(state, { threadReadReceipt: event.receipt }),
-);
 const runtime = onEvent((state, event: RuntimeAction) => patchObject(state, { runtime: reduceRuntimeSlice(state.runtime, event) }));
 const composer = onEvent((state, event: ComposerAction) => patchObject(state, { composer: reduceComposerSlice(state.composer, event) }));
 export function inputDeadlineId(id: string | number) {
@@ -90,7 +87,6 @@ export const dataTransitions = {
   "request.*": requests,
   "composer.*": composer,
   "active-thread.token-usage-set": tokenUsage,
-  "active-thread.read-receipt-set": readReceipt,
   "web-submission.pending": onEvent((state, event: EventOf<"web-submission.pending">) =>
     patchObject(state, { pendingSubmission: beginSubmission(event.submission) }),
   ),
