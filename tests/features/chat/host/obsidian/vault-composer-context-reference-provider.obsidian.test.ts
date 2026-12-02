@@ -577,6 +577,25 @@ describe("Composer selection context", () => {
     expect(fixture.provider.contextReferences().selection).toBeNull();
   });
 
+  it("discards a partially installed binding and captures again on the replacement root", () => {
+    const fixture = readingFixture();
+    fixture.select("old selection");
+    const replacement = document.createElement("div");
+    fixture.view.containerEl.append(replacement);
+    fixture.view.previewMode.containerEl = replacement;
+    vi.spyOn(MutationObserver.prototype, "observe").mockImplementationOnce(() => {
+      throw new Error("observer unavailable");
+    });
+    expect(() => fixture.provider.contextReferences()).toThrow("observer unavailable");
+    expect(fixture.provider.contextReferences().selection).toBeNull();
+    replacement.textContent = "new selection";
+    selectNodeText(replacement);
+    replacement.dispatchEvent(new Event("pointerup", { bubbles: true }));
+    expect(fixture.provider.contextReferences().selection?.text).toBe("new selection");
+    fixture.root.dispatchEvent(new KeyboardEvent("keydown", { bubbles: true, key: "Escape" }));
+    expect(fixture.provider.contextReferences().selection?.text).toBe("new selection");
+  });
+
   it("recovers only on a fresh selection gesture after invalidation", () => {
     const fixture = readingFixture();
     fixture.select("old selection");
