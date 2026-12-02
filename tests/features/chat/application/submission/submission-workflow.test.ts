@@ -574,7 +574,7 @@ describe("turn submission", () => {
   });
 
   it.each(["failed", "not-started"] as const)("discards a %s steer reply after the panel closes", async (kind) => {
-    const { host, sessionActor, steerTurn, dispose } = createHost();
+    const { host, sessionActor, steerTurn, startTurn, dispose } = createHost();
     resumeThread(sessionActor);
     sessionActor.send({ type: "turn.started", threadId: "thread", turnId: "turn" });
     const reply = deferred<Awaited<ReturnType<typeof host.turnPort.steerTurn>>>();
@@ -583,10 +583,9 @@ describe("turn submission", () => {
     await vi.waitFor(() => expect(steerTurn).toHaveBeenCalledOnce());
     dispose();
     sessionActor.stop();
-    const send = vi.spyOn(sessionActor, "send");
     reply.resolve(kind === "failed" ? { kind, error: new Error("steer rejected") } : { kind });
     await submitting;
-    expect(send).not.toHaveBeenCalled();
+    expect(startTurn).not.toHaveBeenCalled();
     expect(host.addSystemMessage).not.toHaveBeenCalled();
   });
 

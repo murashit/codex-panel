@@ -7,39 +7,43 @@ import { obsidianFuzzyMatcher } from "../../../../../src/features/chat/host/obsi
 
 afterEach(() => vi.restoreAllMocks());
 
-it("ranks the best host-provided name or path score, retaining zero and negative matches", () => {
+it("ranks note suggestions by best matching name or path score, then recency, name and path", () => {
   const scores = new Map([
     ["Name winner", 0],
-    ["notes/Name winner.md", -20],
+    ["older", -20],
+    ["notes/Another.md", 0],
     ["Path winner", -30],
     ["notes/Path winner.md", -5],
     ["Negative match", -10],
   ]);
-  const search = vi.fn((text: string) => {
-    const score = scores.get(text);
+  vi.spyOn(obsidian, "prepareFuzzySearch").mockImplementation((query) => (text) => {
+    const score = query === "host query" ? scores.get(text) : undefined;
     return score === undefined ? null : { score, matches: [] };
   });
-  const prepare = vi.spyOn(obsidian, "prepareFuzzySearch").mockReturnValue(search);
-  const notes = ["Unmatched", "Negative match", "Path winner", "Name winner"].map(
-    (name, index): NoteCandidate => ({
-      basename: name,
-      displayName: name,
-      path: `notes/${name}.md`,
-      linktext: `notes/${name}`,
-      mtime: 100 - index,
-      headings: [],
-      recentIndex: null,
-    }),
-  );
+  const notes = Object.freeze([
+    note("Unmatched"),
+    note("Negative match"),
+    note("Path winner"),
+    note("Name winner", "older", 1),
+    note("Another", "notes/Another.md", 5),
+    note("Name winner", "z", 5),
+    note("Name winner", "a", 5),
+  ]);
 
   const suggestions = activeComposerSuggestions("[[host query", () => notes, [], [], [], null, {
     fuzzyMatcher: obsidianFuzzyMatcher,
   });
 
-  expect(prepare).toHaveBeenCalledExactlyOnceWith("host query");
   expect(suggestions.map((suggestion) => suggestion.replacement)).toEqual([
-    "[[notes/Name winner]]",
-    "[[notes/Path winner]]",
-    "[[notes/Negative match]]",
+    "[[notes/Another.md]]",
+    "[[a]]",
+    "[[z]]",
+    "[[older]]",
+    "[[notes/Path winner.md]]",
+    "[[notes/Negative match.md]]",
   ]);
 });
+
+function note(name: string, path = `notes/${name}.md`, mtime = 100): NoteCandidate {
+  return { basename: name, displayName: name, path, linktext: path, mtime, headings: [], recentIndex: null };
+}

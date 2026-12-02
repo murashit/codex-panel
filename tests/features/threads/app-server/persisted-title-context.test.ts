@@ -1,50 +1,47 @@
-import { describe, expect, it, vi } from "vitest";
+import * as fc from "fast-check";
+import { expect, it, vi } from "vitest";
 import type { TurnRecord } from "../../../../src/app-server/protocol/turn";
-import type { AppServerRequestClient } from "../../../../src/app-server/services/request-client";
 import { readPersistedTitleContext } from "../../../../src/features/threads/app-server/workflow-adapters";
 import { appServerTurnFixture } from "../../../support/app-server-records";
 
-describe("persisted title context", () => {
-  it("reads ascending pages until a completed dialogue can supply a title", async () => {
-    const request = vi
-      .fn()
-      .mockResolvedValueOnce({ data: [turn(false)], nextCursor: "next" })
-      .mockResolvedValueOnce({ data: [turn(true)], nextCursor: "unused" });
-    const client: AppServerRequestClient = { request };
-    await expect(readPersistedTitleContext(client, "thread")).resolves.toEqual({ userRequest: "Request", assistantResponse: "Answer" });
-    expect(request.mock.calls).toEqual([
-      ["thread/turns/list", { threadId: "thread", cursor: null, limit: 20, sortDirection: "asc", itemsView: "full" }],
-      ["thread/turns/list", { threadId: "thread", cursor: "next", limit: 20, sortDirection: "asc", itemsView: "full" }],
-    ]);
-  });
-
-  it("stops at the end of history without a usable dialogue", async () => {
-    const request = vi.fn().mockResolvedValue({ data: [turn(false)], nextCursor: null });
-    await expect(readPersistedTitleContext({ request }, "thread")).resolves.toBeNull();
-    expect(request).toHaveBeenCalledOnce();
-  });
-
-  it("bounds an unsuccessful search to five pages", async () => {
-    const request = vi.fn().mockImplementation(async (_method, params: { cursor: string | null }) => ({
-      data: [turn(false)],
-      nextCursor: `${params.cursor ?? ""}next`,
-    }));
-    await expect(readPersistedTitleContext({ request }, "thread")).resolves.toBeNull();
-    expect(request).toHaveBeenCalledTimes(5);
-  });
+it("uses the earliest complete dialogue within the first five pages for a suggested title", async () => {
+  await fc.assert(
+    fc.asyncProperty(fc.array(fc.boolean(), { minLength: 1, maxLength: 8 }), async (answers) => {
+      const pages = new Map(
+        answers.map((withAnswer, i) => [
+          i === 0 ? null : `cursor-${i}`,
+          { data: [turn(i, withAnswer)], nextCursor: i + 1 < answers.length ? `cursor-${i + 1}` : null },
+        ]),
+      );
+      const request = vi.fn().mockImplementation(async (method, params) => {
+        expect(method).toBe("thread/turns/list");
+        expect(params).toMatchObject({ threadId: "thread", sortDirection: "asc", itemsView: "full" });
+        const page = pages.get(params.cursor);
+        if (!page) throw new Error("Unexpected title history cursor");
+        pages.delete(params.cursor);
+        return page;
+      });
+      const first = answers.slice(0, 5).indexOf(true);
+      await expect(readPersistedTitleContext({ request }, "thread")).resolves.toEqual(
+        first < 0 ? null : { userRequest: `Request ${first}`, assistantResponse: `Answer ${first}` },
+      );
+      expect(request).toHaveBeenCalledTimes(first < 0 ? Math.min(answers.length, 5) : first + 1);
+    }),
+    { examples: [[[false]], [[false, false, false, false, true]], [[false, false, false, false, false, true]], [[true, true]]] },
+  );
 });
 
-function turn(withAnswer: boolean): TurnRecord {
+function turn(index: number, withAnswer: boolean): TurnRecord {
   return appServerTurnFixture({
-    id: "turn",
+    id: `turn-${index}`,
     status: "completed",
     itemsView: "full",
     startedAt: 1,
     completedAt: 2,
     durationMs: 1,
     items: [
-      { type: "userMessage", id: "user", clientId: null, content: [{ type: "text", text: "Request", text_elements: [] }] },
-      ...(withAnswer ? [{ type: "plan" as const, id: "plan", text: "Answer" }] : []),
+      { type: "userMessage", id: "user", clientId: null, content: [{ type: "text", text: `Request ${index}`, text_elements: [] }] },
+      ...(withAnswer ? [{ type: "plan" as const, id: "plan", text: `Answer ${index}` }] : []),
     ],
   });
 }

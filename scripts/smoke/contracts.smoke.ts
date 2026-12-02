@@ -222,7 +222,6 @@ test("pages chat history and forks the selected conversation prefix before archi
     { kind: "assistant", text: "Found note.md" },
   ];
   expect((await readReferencedThreadTranscriptPage(client, id)).turns).toEqual([{ messages }]);
-  expect((await readThreadForArchiveExport(client, id)).transcriptEntries).toMatchObject(messages);
   const receipt = await readThreadReceipt(client, id);
   if (!receipt) throw new Error("Expected a read receipt for the completed turn");
   expect((await acknowledgeThreadReceipt(client, id, receipt.revision)).unread).toBe(false);
@@ -230,6 +229,11 @@ test("pages chat history and forks the selected conversation prefix before archi
     expect.objectContaining({ id: first, status: "completed" }),
   );
   const second = await completeTurn("Second question");
+  expect((await readThreadForArchiveExport(client, id)).transcriptEntries).toMatchObject([
+    ...messages,
+    { kind: "user", text: "Second question" },
+    { kind: "assistant", text: "Found note.md" },
+  ]);
   const gateway = createChatAppServerGateway({ vaultPath: cwd, currentClient: () => client, recordThreadSubscription() {} });
   const newest = await gateway.threadHistory.readHistoryPage(id, null, 1);
   expect(newest?.turns.map((t) => t.id)).toEqual([second]);

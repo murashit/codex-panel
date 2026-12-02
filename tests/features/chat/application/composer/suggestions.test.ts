@@ -137,37 +137,6 @@ describe("composer suggestions", () => {
     expect(suggest("/plan [[missing")).toEqual([]);
   });
 
-  it("ranks scores before recency, then names and paths without mutating candidates", () => {
-    const candidates = Object.freeze(
-      [
-        ["B", "b.md", 10, 5],
-        ["A", "z.md", 10, 5],
-        ["A", "a.md", 10, 5],
-        ["Recent", "recent.md", 20, 5],
-        ["Best", "best.md", 0, 10],
-      ].map(([name, path, mtime, score]) => ({
-        ...expectPresent(notes[0]),
-        basename: String(name),
-        displayName: String(name),
-        path: String(path),
-        linktext: String(path),
-        mtime: Number(mtime),
-        score: Number(score),
-      })),
-    );
-    const suggestions = activeComposerSuggestionsWithMatcher("[[query", () => candidates, [], [], [], null, {
-      fuzzyMatcher: {
-        prepare: () => ({
-          match: (text) => {
-            const note = candidates.find((candidate) => candidate.path === text);
-            return note ? { score: note.score } : null;
-          },
-        }),
-      },
-    });
-    expect(suggestions.map((suggestion) => suggestion.detail)).toEqual(["best.md", "recent.md", "a.md", "z.md", "b.md"]);
-  });
-
   it("uses recent files only for empty wikilink suggestions", () => {
     expect(suggestionReplacements(wikiLinkSuggestions("", notes))).toEqual([
       "[[projects/Alpha]]",

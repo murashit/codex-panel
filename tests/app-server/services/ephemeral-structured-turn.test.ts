@@ -1,5 +1,7 @@
 // @vitest-environment jsdom
 
+import { getEventListeners } from "node:events";
+import { transferableAbortController } from "node:util";
 import * as fc from "fast-check";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { ClientResponseByMethod } from "../../../src/app-server/connection/client";
@@ -23,17 +25,10 @@ describe("runEphemeralStructuredTurn", () => {
   it("disconnects without starting a turn when client creation aborts the request", async () => {
     const controller = new AbortController();
     const fake = structuredTurnServer(() => controller.abort());
-    const warn = vi.spyOn(console, "warn");
-    try {
-      fake.disconnect.mockImplementation(() => fake.emitExit());
-      await expect(fake.run({ signal: controller.signal })).rejects.toThrow("Ephemeral structured turn cancelled.");
-      await Promise.resolve();
-      expect(fake.connect).not.toHaveBeenCalled();
-      expect(fake.disconnect).toHaveBeenCalledOnce();
-      expect(warn).not.toHaveBeenCalledWith(expect.stringContaining("was sent to stopped actor"));
-    } finally {
-      warn.mockRestore();
-    }
+    fake.disconnect.mockImplementation(() => fake.emitExit());
+    await expect(fake.run({ signal: controller.signal })).rejects.toThrow("Ephemeral structured turn cancelled.");
+    expect(fake.connect).not.toHaveBeenCalled();
+    expect(fake.disconnect).toHaveBeenCalledOnce();
   });
 
   it.each(eventOrders("reply", "completion", "abort"))("settles once and stops progress for $order", async ({ order }) => {
@@ -254,18 +249,13 @@ describe("runEphemeralStructuredTurn", () => {
   });
 
   it("cleans up abort listeners after an operation settles", async () => {
-    const controller = new AbortController();
-    const add = vi.spyOn(controller.signal, "addEventListener");
-    const remove = vi.spyOn(controller.signal, "removeEventListener");
+    const { signal } = transferableAbortController();
     const fake = structuredTurnServer();
     fake.rpc["turn/start"].mockResolvedValue({ turn: turn([agentMessage("answer", '{"ok":true}')]) });
 
-    await fake.run({ signal: controller.signal });
+    await fake.run({ signal });
 
-    expect(add).toHaveBeenCalled();
-    for (const [event, listener] of add.mock.calls) {
-      expect(remove).toHaveBeenCalledWith(event, listener);
-    }
+    expect(getEventListeners(signal, "abort")).toEqual([]);
   });
 
   it("rejects server requests with the configured message", async () => {

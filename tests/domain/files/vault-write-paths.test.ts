@@ -21,6 +21,7 @@ describe("vault write paths", () => {
       fc.property(segment, (value) => {
         const result = sanitizeVaultPathSegment(value);
 
+        expect(sanitizeVaultPathSegment(result)).toBe(result);
         expect(result.length).toBeLessThanOrEqual(120);
         expect(Buffer.byteLength(result)).toBeLessThanOrEqual(255);
         expect(result).toBe(result.trim());
