@@ -8,6 +8,11 @@ import { commandApprovalRequestFixture } from "../../support/server-requests";
 
 import { clientFixture, connectedClient, type FakeTransport } from "./fake-transport";
 
+function useFakeWindowTimers(): void {
+  vi.useFakeTimers();
+  vi.stubGlobal("window", globalThis);
+}
+
 function latestSent(transport: FakeTransport): RpcOutboundMessage {
   const message = transport.sent.at(-1);
   if (!message) throw new Error("Expected an outbound app-server message.");
@@ -38,6 +43,7 @@ describe("AppServerClient", () => {
 
   afterEach(() => {
     vi.useRealTimers();
+    vi.unstubAllGlobals();
   });
 
   it.each([false, true])("adopts a response before coalesced replay (adoption fails=%s)", async (fails) => {
@@ -368,7 +374,7 @@ describe("AppServerClient", () => {
   });
 
   it("cleans up the active transport when initialize times out", async () => {
-    vi.useFakeTimers();
+    useFakeWindowTimers();
     const onExit = vi.fn();
     const fixture = clientFixture({ onExit });
     const { client } = fixture;
@@ -475,7 +481,7 @@ describe("AppServerClient", () => {
   it.each(eventOrders("reply", "deadline", "disconnect"))(
     "settles an RPC once and handles its repeated reply for $order",
     async ({ order }) => {
-      vi.useFakeTimers();
+      useFakeWindowTimers();
       const onLog = vi.fn();
       const { client, transport } = await connectedClient({ onLog });
       const settled = Promise.allSettled([readFile(client, "/tmp/slow.jsonl", { timeoutMs: 10 })]);
@@ -503,7 +509,7 @@ describe("AppServerClient", () => {
   );
 
   it("eventually forgets old timeouts while still suppressing recent late responses", async () => {
-    vi.useFakeTimers();
+    useFakeWindowTimers();
     const onLog = vi.fn();
     const { client, transport } = await connectedClient({ onLog });
     const requests = Array.from({ length: 1024 }, () => readFile(client, "/tmp/slow.jsonl", { timeoutMs: 10 }));
@@ -523,7 +529,7 @@ describe("AppServerClient", () => {
   });
 
   it("clears the request timeout after a synchronous transport send failure", async () => {
-    vi.useFakeTimers();
+    useFakeWindowTimers();
     const { client, transport } = await connectedClient();
     transport.sendError = new Error("write failed");
 

@@ -8,9 +8,11 @@ import { registerReadingSourceSections } from "../../../../../src/features/chat/
 import { VaultComposerContextReferenceProvider } from "../../../../../src/features/chat/host/obsidian/vault-composer-context-reference-provider.obsidian";
 import { editorSelectionEmphasisExtension } from "../../../../../src/shared/ui/editor-selection-emphasis.obsidian";
 import { TExternalFile } from "../../../../mocks/obsidian";
-import { popoutWindow } from "../../../../support/dom";
+import { installObsidianDomShims, popoutWindow } from "../../../../support/dom";
 import { markdownFileFixture } from "../../../../support/vault-file";
 import { createInput } from "../../support/composer-input-fixture";
+
+installObsidianDomShims();
 
 const cleanups: (() => void)[] = [];
 afterEach(() => {

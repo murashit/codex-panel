@@ -24,6 +24,12 @@ export function installObsidianElementHelpers(): void {
   if (typeof HTMLElement === "undefined") return;
 
   const NodeCtor = nodeConstructor();
+  Object.defineProperty(NodeCtor.prototype, "instanceOf", {
+    configurable: true,
+    value(this: Node, type: typeof Element) {
+      return this instanceof type;
+    },
+  });
   if (!Object.getOwnPropertyDescriptor(NodeCtor.prototype, "doc")) {
     Object.defineProperty(NodeCtor.prototype, "doc", {
       configurable: true,
