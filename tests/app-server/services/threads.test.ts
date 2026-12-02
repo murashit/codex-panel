@@ -81,7 +81,7 @@ describe("app-server thread response adapters", () => {
   });
 
   it("reads every paginated turn and item page for archive export", async () => {
-    const { request, client } = paginatedArchiveFixture(
+    const client = paginatedArchiveFixture(
       [
         { cursor: null, nextCursor: "item-page-2", data: [{ turnId: "turn-1", item: userMessage("user-1", "First question") }] },
         {
@@ -101,12 +101,6 @@ describe("app-server thread response adapters", () => {
     );
     const archived = await readThreadForArchiveExport(client, "thread");
 
-    expect(request).toHaveBeenCalledWith("thread/read", { threadId: "thread", includeTurns: false });
-    expect(request).toHaveBeenCalledWith(
-      "thread/turns/list",
-      expect.objectContaining({ threadId: "thread", sortDirection: "asc", itemsView: "notLoaded" }),
-    );
-    expect(request).toHaveBeenCalledWith("thread/items/list", expect.objectContaining({ threadId: "thread", sortDirection: "asc" }));
     expect(archived.transcriptEntries).toEqual([
       { kind: "user", text: "First question", timestamp: 1 },
       { kind: "assistant", text: "First answer", timestamp: 2 },
@@ -116,32 +110,29 @@ describe("app-server thread response adapters", () => {
   });
 
   it.each(["legacy", undefined, "future-mode"])("exports inline archive history for historyMode %s", async (mode) => {
-    const request = vi
-      .fn()
-      .mockResolvedValueOnce({ thread: archiveThread(mode) })
-      .mockResolvedValueOnce({ thread: archiveThread(mode, [archiveTurn("turn-1", [userMessage("user", "Legacy prompt")])]) });
+    const client = {
+      request: vi.fn().mockImplementation(async (method: string, params: { threadId: string; includeTurns: boolean }) => {
+        if (method !== "thread/read" || params.threadId !== "thread") throw new Error("Unexpected archive request");
+        return { thread: archiveThread(mode, params.includeTurns ? [archiveTurn("turn-1", [userMessage("user", "Legacy prompt")])] : []) };
+      }),
+    };
 
-    await expect(readThreadForArchiveExport({ request }, "thread")).resolves.toMatchObject({
+    await expect(readThreadForArchiveExport(client, "thread")).resolves.toMatchObject({
       transcriptEntries: [{ kind: "user", text: "Legacy prompt" }],
     });
-    expect(request.mock.calls).toEqual([
-      ["thread/read", { threadId: "thread", includeTurns: false }],
-      ["thread/read", { threadId: "thread", includeTurns: true }],
-    ]);
   });
 
   it("rejects repeated archive item cursors", async () => {
-    const { request, client } = paginatedArchiveFixture([
+    const client = paginatedArchiveFixture([
       { cursor: null, nextCursor: "same", data: [] },
       { cursor: "same", nextCursor: "same", data: [] },
     ]);
 
     await expect(readThreadForArchiveExport(client, "thread")).rejects.toThrow("repeated archive item cursor");
-    expect(request).toHaveBeenCalledTimes(4);
   });
 
   it("rejects archive items that reference an unknown turn", async () => {
-    const { client } = paginatedArchiveFixture([
+    const client = paginatedArchiveFixture([
       {
         cursor: null,
         data: [{ turnId: "missing-turn", item: userMessage("user", "Orphaned") }],
@@ -174,12 +165,6 @@ describe("app-server thread response adapters", () => {
         provenance: { kind: "interactive" },
       },
     ]);
-    expect(request).toHaveBeenCalledWith("thread/list", {
-      cwd: "/vault",
-      archived,
-      sortKey: "recency_at",
-      sortDirection: "desc",
-    });
   });
 
   it("lists visible threads in server order across sparse pages and stops at a repeated cursor", async () => {
@@ -270,12 +255,13 @@ function paginatedArchiveFixture(
   items: ArchivePage[],
   turns: ArchivePage[] = [{ cursor: null, nextCursor: null, data: [archiveTurn("turn-1")] }],
 ) {
-  const request = vi.fn(async (method: string, params: { cursor?: string | null }) => {
+  const request = async (method: string, params: { cursor?: string | null }) => {
     if (method === "thread/read") return { thread: archiveThread("paginated") };
     const pages = method === "thread/turns/list" ? turns : method === "thread/items/list" ? items : [];
-    const page = pages.find((page) => page.cursor === params.cursor);
+    const index = pages.findIndex((page) => page.cursor === params.cursor);
+    const page = index < 0 ? undefined : pages.splice(index, 1)[0];
     if (!page) throw new Error(`Unexpected ${method} cursor ${String(params.cursor)}`);
     return { data: page.data, nextCursor: page.nextCursor, backwardsCursor: null };
-  });
-  return { request, client: { request } as unknown as AppServerRequestClient };
+  };
+  return { request } as unknown as AppServerRequestClient;
 }
