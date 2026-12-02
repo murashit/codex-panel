@@ -43,7 +43,6 @@ export function appServerTurnInputFromCodexInput(input: readonly CodexInputItem[
   }
   return {
     input: input.flatMap(appServerUserInputItemFromCodexInputItem),
-    // An empty map retires the previous prompt's context when this input is delivered.
     additionalContext,
   };
 }
