@@ -274,6 +274,8 @@ export class Plugin extends Component {
     super();
   }
 
+  registerMarkdownPostProcessor(): void {}
+
   registerEditorExtension(_extension: unknown): void {
     // Test mock placeholder.
   }

@@ -13,6 +13,7 @@ import type {
 } from "../../application/composer/context-references";
 import { createLocalIdSource } from "../../application/local-id-source";
 import { readingSelectionEmphases } from "./reading-selection-emphasis.dom";
+import { readingSourceSection } from "./reading-source-section.obsidian";
 import { displayNameForFile, linktextForFile } from "./vault-note-links.obsidian";
 
 interface SelectionTarget {
@@ -66,8 +67,8 @@ export class VaultComposerContextReferenceProvider implements ComposerContextRef
     sharedComposerContexts.set(app, this.shared);
   }
 
-  contextReferences(): ComposerContextReferences {
-    return this.shared.tracker.contextReferences();
+  contextReferences(detail?: "source-section"): ComposerContextReferences {
+    return this.shared.tracker.contextReferences(detail);
   }
 
   retainSelectionEmphasis(selection: ComposerContextReferences["selection"]): ComposerSelectionEmphasis | null {
@@ -187,7 +188,7 @@ class VaultComposerContextTracker extends Component {
     this.candidateEmphasis?.setVisible(this.isPanelForeground() && !sourceFocused);
   }
 
-  contextReferences(): ComposerContextReferences {
+  contextReferences(detail?: "source-section"): ComposerContextReferences {
     this.syncSelectionTarget();
     this.refreshReadingEmphases();
     const activeFile = this.openActiveFile();
@@ -199,14 +200,31 @@ class VaultComposerContextTracker extends Component {
         linktext: path === file.path ? linktextForFile(this.app, file) : pathToFileURL(path).href,
       };
     };
-    const activeNote = activeFile ? noteReference(activeFile) : null;
-    const selectionTarget = this.selectionTarget;
-    const selectionView = selectionTarget?.view;
-    const selection = selectionTarget
-      ? selectionContextReference(selectionTarget.view, noteReference(selectionTarget.file), this.readingSelection)
-      : null;
-    if (selection?.range && selectionView) this.selectionViews.set(selection, selectionView);
-    return { activeNote, selection };
+    const target = this.selectionTarget;
+    return {
+      activeNote: activeFile ? noteReference(activeFile) : null,
+      selection: target ? this.selectionReference(target, noteReference(target.file), detail) : null,
+    };
+  }
+
+  private selectionReference(
+    target: SelectionTarget,
+    note: ActiveNoteContextReference,
+    detail?: "source-section",
+  ): SelectionContextReference | null {
+    if (target.mode === "preview") {
+      const reading = this.readingSelection;
+      if (!reading) return null;
+      const sourceSection =
+        detail === "source-section" && reading.range && readingSourceSection(this.app, target.root, reading.range, target.file.path);
+      return { ...note, range: null, text: reading.text, selectionId: reading.id, ...(sourceSection && { sourceSection }) };
+    }
+    const editor = target.view.editor;
+    const text = editor.getSelection();
+    if (!text.trim()) return null;
+    const selection = { ...note, range: editorSelectionRange(editor.getCursor("from"), editor.getCursor("to")), text };
+    this.selectionViews.set(selection, target.view);
+    return selection;
   }
 
   retainSelectionEmphasis(selection: NonNullable<ComposerContextReferences["selection"]>): SelectionEmphasis | null {
@@ -370,17 +388,24 @@ class VaultComposerContextTracker extends Component {
     const target = this.selectionTarget;
     if (target?.mode !== "preview") return;
     this.refreshReadingEmphases();
-    const text = readingSelectionText(target.root);
-    if (text === null) {
+    const selected = currentReadingSelection(target.root);
+    if (!selected) {
       if (clearEmpty) this.clearSelectionCandidate();
       return;
     }
+    const { range, text } = selected;
     const previous = this.readingSelection;
-    if (previous?.text === text) return;
+    if (
+      previous?.text === text &&
+      previous.range &&
+      previous.range.compareBoundaryPoints(Range.START_TO_START, range) === 0 &&
+      previous.range.compareBoundaryPoints(Range.END_TO_END, range) === 0
+    )
+      return;
     this.clearSelectionCandidate();
-    const range = target.document.getSelection()?.getRangeAt(0).cloneRange() ?? null;
-    this.readingSelection = { text, id: this.selectionIds.next("selection"), range };
-    this.candidateEmphasis = range ? (this.readingEmphases?.retain(range) ?? null) : null;
+    const captured = range.cloneRange();
+    this.readingSelection = { text, id: this.selectionIds.next("selection"), range: captured };
+    this.candidateEmphasis = this.readingEmphases?.retain(captured) ?? null;
     this.syncCandidateVisibility();
   }
 
@@ -436,30 +461,13 @@ class VaultComposerContextTracker extends Component {
   }
 }
 
-function readingSelectionText(root: HTMLElement): string | null {
+function currentReadingSelection(root: HTMLElement): { text: string; range: Range } | null {
   const selection = root.ownerDocument.getSelection();
   if (selection?.rangeCount !== 1 || selection.isCollapsed) return null;
   const range = selection.getRangeAt(0);
   if (!root.contains(range.startContainer) || !root.contains(range.endContainer)) return null;
   const text = selection.toString();
-  return text.trim() ? text : null;
-}
-
-function selectionContextReference(
-  view: MarkdownView,
-  note: ActiveNoteContextReference,
-  reading: ReadingSelection | null,
-): ComposerContextReferences["selection"] {
-  if (view.getMode() === "preview") {
-    return reading ? { ...note, range: null, text: reading.text, selectionId: reading.id } : null;
-  }
-  const text = view.editor.getSelection();
-  if (!text.trim()) return null;
-  return {
-    ...note,
-    range: editorSelectionRange(view.editor.getCursor("from"), view.editor.getCursor("to")),
-    text,
-  };
+  return text.trim() ? { text, range } : null;
 }
 
 function editorSelectionRange(from: EditorPosition, to: EditorPosition): ComposerContextRange {

@@ -143,10 +143,15 @@ function additionalContext(
   const lines = ["Obsidian references for the current user input:"];
   for (const [path, marker] of links) lines.push(`- ${marker} -> ${path}`);
   for (const { marker, reference } of selections) {
-    const source = reference.range
-      ? `(source range ${formatComposerContextRange(reference.range)}) (inline excerpt below)`
-      : "(viewed note context, not verified excerpt provenance or an edit location; inline excerpt below)";
-    lines.push(`- ${marker} -> ${reference.path} ${source}`);
+    if (reference.range === null && reference.sourceSection) {
+      const { firstLine, lastLine } = reference.sourceSection;
+      lines.push(`- ${marker} -> Source section: ${reference.path}, lines ${String(firstLine)}–${String(lastLine)}`);
+    } else {
+      const source = reference.range
+        ? `(source range ${formatComposerContextRange(reference.range)}) (inline excerpt below)`
+        : "(viewed note context, not verified excerpt provenance or an edit location; inline excerpt below)";
+      lines.push(`- ${marker} -> ${reference.path} ${source}`);
+    }
   }
   if (activeNote) lines.push(`- ${ACTIVE_FILE_REFERENCE_NAME} -> ${activeNote.path}`);
   if (selections.length) {

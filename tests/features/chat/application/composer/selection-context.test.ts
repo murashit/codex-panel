@@ -41,9 +41,27 @@ describe("selection quotation labels", () => {
     expect(first.reference.range).toEqual({ from: { line: 1, ch: 0 }, to: { line: 1, ch: 9 } });
     expect(second.marker).toBe('[[Note]] (20:1-20:10) "same text"');
     expect(captureSelectionContext(editor("same text", 19), [first, second])).toBe(second);
-    expect(captureSelectionContext(reading("same text"), [first, second])).toBe(first);
+    expect(captureSelectionContext(reading("same text"), [first, second]).marker).toBe(first.marker);
     const fromReading = captureSelectionContext(reading("same text"), []);
     expect(captureSelectionContext(editor("same text", 19), [fromReading]).marker).toBe('[[Note]] (20:1-20:10) "same text"');
+  });
+
+  it("keeps a surviving editor coordinate citation separate from an identical Reading excerpt", () => {
+    const plain = captureSelectionContext(editor("Platform closed", 0), []);
+    const located = captureSelectionContext(editor("Platform closed", 19), [plain]);
+    const current = captureSelectionContext(
+      { ...reading("Platform closed"), range: null, selectionId: "news", sourceSection: { firstLine: 90, lastLine: 90 } },
+      [located],
+    );
+    expect(current.marker).toBe('[[Note]] "Platform closed"');
+    const sent = prepareComposerInput(
+      `${located.marker} ${current.marker}`,
+      { ...emptyComposerInputSnapshot(), selectionSnapshots: [located, current] },
+      () => null,
+    );
+    const context = sent.input.find((item) => item.type === "additionalContext")?.value;
+    expect(context).toContain('[[Note]] (20:1-20:16) "Platform closed" -> Note.md (source range 20:1-20:16)');
+    expect(context).toContain("Source section: Note.md, lines 90–90");
   });
 
   it("prettifies whitespace without escaping content or merging different original texts", () => {

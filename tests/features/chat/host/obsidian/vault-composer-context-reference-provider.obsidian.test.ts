@@ -2,13 +2,15 @@
 
 import { EditorView } from "@codemirror/view";
 import type { App, EventRef, TFile } from "obsidian";
-import { FileView, MarkdownView } from "obsidian";
+import { FileView, MarkdownView, Plugin } from "obsidian";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { registerReadingSourceSections } from "../../../../../src/features/chat/host/obsidian/reading-source-section.obsidian";
 import { VaultComposerContextReferenceProvider } from "../../../../../src/features/chat/host/obsidian/vault-composer-context-reference-provider.obsidian";
 import { editorSelectionEmphasisExtension } from "../../../../../src/shared/ui/editor-selection-emphasis.obsidian";
 import { TExternalFile } from "../../../../mocks/obsidian";
 import { popoutWindow } from "../../../../support/dom";
 import { markdownFileFixture } from "../../../../support/vault-file";
+import { createInput } from "../../support/composer-input-fixture";
 
 const cleanups: (() => void)[] = [];
 afterEach(() => {
@@ -18,6 +20,55 @@ afterEach(() => {
 });
 
 describe("Composer active note context", () => {
+  it.each(["same note", "no section", "foreign section", "another render", "embedded content", "replaced before acceptance"] as const)(
+    "sends the selected Reading excerpt with only a verified enclosing source section (%s)",
+    (scenario) => {
+      const { app, provider, root } = readingFixture();
+      const plugin = new (class extends Plugin {})(app, {} as never);
+      const register = vi.spyOn(plugin, "registerMarkdownPostProcessor");
+      registerReadingSourceSections(plugin);
+      const processor = register.mock.calls[0]?.[0];
+      if (!processor) throw new Error("Missing Reading postprocessor");
+      const sectionInfo = vi.fn((index: number) =>
+        scenario === "no section" && index === 1 ? null : { text: "", lineStart: 2 + index * 2, lineEnd: 3 + index * 2 },
+      );
+      ["Train leaves", " at ", "noon"].forEach((text, index) => {
+        const el = root.appendChild(document.createElement("span"));
+        el.textContent = text;
+        if (scenario === "embedded content" && index === 1) el.className = "internal-embed";
+        void processor(el, {
+          docId: scenario === "another render" && index === 1 ? "different" : "reading",
+          sourcePath: scenario === "foreign section" && index === 1 ? "Other.md" : "Alpha.md",
+          addChild: vi.fn(),
+          frontmatter: null,
+          getSectionInfo: () => sectionInfo(index),
+        });
+      });
+      const range = document.createRange();
+      range.setStart(root, 0);
+      range.setEnd(root, root.childNodes.length);
+      root.dispatchEvent(new Event("pointerdown", { bubbles: true }));
+      document.getSelection()?.removeAllRanges();
+      document.getSelection()?.addRange(range);
+      root.dispatchEvent(new Event("pointerup", { bubbles: true }));
+      const { input, edit, insertFirstSuggestion, prepareInput } = createInput({ contextReferenceProvider: provider });
+      edit("@selection");
+      expect(sectionInfo).not.toHaveBeenCalled();
+      if (scenario === "replaced before acceptance") root.replaceChildren();
+      insertFirstSuggestion();
+      expect(input.draft).toBe('[[Alpha]] "Train leaves at noon"');
+      const context = prepareInput(input.draft).input.find((item) => item.type === "additionalContext")?.value;
+      const citation = '[[Alpha]] "Train leaves at noon"';
+      const source =
+        scenario === "same note"
+          ? "Source section: Alpha.md, lines 3–8"
+          : "Alpha.md (viewed note context, not verified excerpt provenance or an edit location; inline excerpt below)";
+      expect(context).toBe(
+        `Obsidian references for the current user input:\n- ${citation} -> ${source}\n\nInline excerpts:\n${citation}:\nTrain leaves at noon`,
+      );
+    },
+  );
+
   it("encodes file URIs while retaining the real path and source filename for external active and selected context", () => {
     const fixture = editorFixture();
     fixture.view.file = new TExternalFile("file:/outside/A%20B#C|D.md") as unknown as TFile;

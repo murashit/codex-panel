@@ -328,6 +328,33 @@ describe("ComposerInput", () => {
     expect(context.value).toContain(`${secondDraft}:\n${prefix}12:00.`);
   });
 
+  it.each(["Reading", "editor"])(
+    "keeps the citation and omits ambiguous locations when Reading recaptures identical text from a different %s location",
+    (mode) => {
+      const original = readingReference("original", "The platform is closed.");
+      let selection = mode === "editor" ? editorReference(original.text, 2) : { ...original, sourceSection: { firstLine: 3, lastLine: 4 } };
+      const { input, edit, insertFirstSuggestion, prepareInput } = createInput({
+        contextReferenceProvider: contextProvider(() => ({
+          activeNote: null,
+          selection,
+        })),
+      });
+      edit("@selection");
+      insertFirstSuggestion();
+      const citation = '[[Alpha]] "The platform is closed."';
+      expect(input.draft).toBe(citation);
+      const context = () => prepareInput(input.draft).input.find((item) => item.type === "additionalContext")?.value;
+      expect(context()).toContain(mode === "editor" ? "source range 3:1-3:24" : "Source section: Alpha.md, lines 3–4");
+      selection = { ...readingReference("later", original.text), sourceSection: { firstLine: 10, lastLine: 10 } };
+      edit(`${citation} and @selection`);
+      insertFirstSuggestion();
+      expect(input.draft).toBe(`${citation} and ${citation}`);
+      expect(context()).toContain(`${citation}:\nThe platform is closed.`);
+      expect(context()).not.toContain("Source section");
+      expect(context()).not.toContain("source range");
+    },
+  );
+
   it("keeps later exact source locations separate when the quoted text is identical", async () => {
     const first = editorReference("same text", 0);
     let selection = first;

@@ -387,13 +387,14 @@ export class ComposerInput {
       suggestion = { ...suggestion, activeNoteContext: activeNote, replacement: activeNoteContextReferenceMarker(activeNote) };
     }
 
-    const selection = suggestion.selectionContext;
+    let selection = suggestion.selectionContext;
     if (selection?.range === null) {
-      const current = this.options.contextReferenceProvider.contextReferences().selection;
+      const current = this.options.contextReferenceProvider.contextReferences("source-section").selection;
       if (current?.range !== null || current.selectionId !== selection.selectionId || current.path !== selection.path) {
         this.updateSuggestions();
         return;
       }
+      selection = current;
     }
 
     const snapshot = selection
