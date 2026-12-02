@@ -20,7 +20,6 @@ export function composerPrimaryAction(
     return { action: "interrupt", actionDisabled: busy, inputReadOnly, blockedMessage: null };
   }
 
-  // After a claim, pending attachment saves belong to the next draft.
   const waiting = busy || (!ownsSubmittedDraft && state.context.composer.attachmentSavePending) || (!running && state.hasTag("turn-busy"));
   const blockedMessage = !waiting && permission.kind === "blocked" ? permission.message : null;
   return { action: running ? "steer" : "send", actionDisabled: waiting || inputReadOnly, inputReadOnly, blockedMessage };

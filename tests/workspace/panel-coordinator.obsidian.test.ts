@@ -643,7 +643,7 @@ describe("WorkspacePanelCoordinator", () => {
     expect(newFocus).not.toHaveBeenCalled();
   });
 
-  it("opens a thread in a new panel through its activation surface", async () => {
+  it("reveals the new panel while its thread loads and focuses it after activation", async () => {
     const newLeaf = leaf();
     const leaves = [] as ReturnType<typeof leaf>[];
     const plugin = await pluginWithLeaves(leaves);
@@ -653,20 +653,25 @@ describe("WorkspacePanelCoordinator", () => {
       newLeaf.view = view;
       leaves.push(newLeaf);
     });
-    const open = vi.spyOn(view.surface, "activateThread").mockResolvedValue(true);
+    const activation = deferred<boolean>();
+    const open = vi.spyOn(view.surface, "activateThread").mockReturnValue(activation.promise);
+    const focus = vi.spyOn(view.surface, "focusComposer");
     const displaySnapshot = { items: [], turnDiffs: new Map([["turn", "diff"]]) };
     const reveal = vi.mocked(plugin.app.workspace.revealLeaf);
 
-    await panels(plugin).openThreadInNewView("thread-1", displaySnapshot);
+    const opening = panels(plugin).openThreadInNewView("thread-1", displaySnapshot);
 
+    await vi.waitFor(() => expect(reveal).toHaveBeenCalledWith(newLeaf));
     expect(newLeaf.setViewState).toHaveBeenCalledWith({
       type: VIEW_TYPE_CODEX_PANEL,
       active: false,
       state: { version: 1 },
     });
     expect(open).toHaveBeenCalledWith("thread-1", { focus: false, displaySnapshot });
-    expect(reveal).toHaveBeenCalledWith(newLeaf);
-    expect(open).toHaveBeenCalledBefore(reveal);
+    expect(focus).not.toHaveBeenCalled();
+    activation.resolve(true);
+    await opening;
+    expect(focus).toHaveBeenCalled();
   });
 
   it("reveals a pending side chat immediately without focusing it when creation fails", async () => {
