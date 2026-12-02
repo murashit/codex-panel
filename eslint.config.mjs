@@ -27,8 +27,6 @@ export default defineConfig([
       "@typescript-eslint/no-unsafe-type-assertion": "error",
       // Obsidian's replacement ignores its chaining `then` without weakening Promise checks.
       "@typescript-eslint/no-misused-promises": "off",
-      // Allow local, explained exceptions under docs/development.md; the preset still requires descriptions.
-      "eslint-comments/no-restricted-disable": "off",
       "obsidianmd/ui/sentence-case": [
         "error",
         {
