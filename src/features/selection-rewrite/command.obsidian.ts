@@ -1,6 +1,7 @@
 import type { ReadonlySignal } from "@preact/signals";
-import { type Editor, MarkdownView, Notice, type Plugin } from "obsidian";
+import { MarkdownView, Notice, type Plugin } from "obsidian";
 import type { SendShortcut } from "../../domain/input/send-shortcut";
+import { editorSelectionRange } from "../../shared/obsidian/editor-selection.obsidian";
 import { fileReferencePath } from "../../shared/obsidian/file-path.obsidian";
 import { openSelectionRewritePopover, type SelectionRewritePopoverHandle } from "./popover.dom";
 import type { GenerateSelectionRewrite, SelectionRewriteRuntimeSettings } from "./port";
@@ -45,10 +46,7 @@ export function registerSelectionRewriteCommand(
         return false;
       }
 
-      const targetRange = {
-        from: clonePosition(editor.getCursor("from")),
-        to: clonePosition(editor.getCursor("to")),
-      };
+      const targetRange = editorSelectionRange(editor);
       const input: SelectionRewriteInput = {
         filePath: fileReferencePath(view.file),
         targetRange,
@@ -78,8 +76,4 @@ export function registerSelectionRewriteCommand(
   });
 
   return { closeAll };
-}
-
-function clonePosition(position: ReturnType<Editor["getCursor"]>): ReturnType<Editor["getCursor"]> {
-  return { line: position.line, ch: position.ch };
 }
