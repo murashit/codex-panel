@@ -69,7 +69,7 @@ export class CodexChatView extends RuntimeItemView<ChatPanelSession> {
       try {
         this.detachedState = this.session.persistedState();
       } catch {
-        // Retain the previous workspace state if collection fails during unload.
+        // The base view owns both the session and its Obsidian component; it releases them together.
       }
     }
     return super.detachRuntime();

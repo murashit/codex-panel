@@ -212,6 +212,21 @@ describe("CodexChatView workspace restoration", () => {
     expect(() => view.surface).toThrow("not attached");
   });
 
+  it("can reattach a panel after its closing session fails to read thread metadata", async () => {
+    const host = chatHost();
+    const view = await chatView({ host });
+    await view.setState({ threadId: "previous-thread" }, {} as never);
+    vi.spyOn(host.threadCatalog, "activeThreadsSnapshot").mockImplementationOnce(() => {
+      throw new Error("Catalog unavailable");
+    });
+
+    await view.detachRuntime();
+    expect(view.isRuntimeAttached()).toBe(false);
+    view.attachRuntime(host);
+    await view.setState({ threadId: "reopened", threadTitle: "Working again" }, {} as never);
+    expect(view.getState()).toMatchObject({ threadId: "reopened", threadTitle: "Working again" });
+  });
+
   it("removes the open panel's pointer listener when its runtime detaches", async () => {
     const view = await chatView();
     view.load();
