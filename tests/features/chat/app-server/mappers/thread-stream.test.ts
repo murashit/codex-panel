@@ -785,6 +785,29 @@ describe("turn item conversion preserves app-server semantics", () => {
 
   it.each([
     {
+      name: "shell command",
+      action: { type: "command", command: "pwd", cwd: "/vault", source: "shell" },
+      summary: "pwd",
+      auditFacts: [
+        { key: "action", value: "command" },
+        { key: "command", value: "pwd" },
+        { key: "cwd", value: "/vault" },
+        { key: "action source", value: "shell" },
+      ],
+    },
+    {
+      name: "executable without arguments",
+      action: { type: "execve", program: "pwd", argv: [], cwd: "/vault", source: "unifiedExec" },
+      summary: "pwd",
+      auditFacts: [
+        { key: "action", value: "execve" },
+        { key: "program", value: "pwd" },
+        { key: "argv", value: "" },
+        { key: "cwd", value: "/vault" },
+        { key: "action source", value: "unifiedExec" },
+      ],
+    },
+    {
       name: "terminal input",
       action: {
         type: "writeStdin",
@@ -864,6 +887,8 @@ describe("turn item conversion preserves app-server semantics", () => {
         permissions: {
           network: { enabled: true },
           fileSystem: {
+            read: null,
+            write: null,
             entries: [
               { path: { type: "path", path: "/vault/notes.md" }, access: "read" },
               { path: { type: "glob_pattern", pattern: "/vault/**/*.md" }, access: "write" },
@@ -887,6 +912,8 @@ describe("turn item conversion preserves app-server semantics", () => {
         permissions: {
           network: { enabled: false },
           fileSystem: {
+            read: null,
+            write: null,
             entries: [{ path: { type: "special", value: { kind: "project_roots", subpath: "src" } }, access: "read" }],
           },
         },
@@ -898,7 +925,12 @@ describe("turn item conversion preserves app-server semantics", () => {
         { key: "filesystem", value: "project_roots/src (read)" },
       ],
     },
-  ] as const)("preserves $name metadata in completed audit history", ({ action, summary, auditFacts }) => {
+  ] satisfies {
+    name: string;
+    action: Parameters<typeof createAutoReviewResultItem>[0]["action"];
+    summary: string;
+    auditFacts: { key: string; value: string }[];
+  }[])("preserves $name metadata in completed audit history", ({ action, summary, auditFacts }) => {
     const completed = createAutoReviewResultItem({
       threadId: "thread",
       turnId: "turn",
@@ -1053,7 +1085,7 @@ function dynamicToolCallItem(overrides: DynamicToolCallOverrides = {}): ThreadSt
   );
 }
 
-function autoReviewItem(status: string): ThreadStreamItem {
+function autoReviewItem(status: Parameters<typeof createAutoReviewResultItem>[0]["review"]["status"]): ThreadStreamItem {
   return createAutoReviewResultItem({
     threadId: "thread",
     turnId: "turn",

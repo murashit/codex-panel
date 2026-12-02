@@ -1,7 +1,9 @@
+import type { ServerNotification } from "../../../../../app-server/connection/rpc-messages";
 import { pathRelativeToRoot } from "../../../../../domain/files/paths";
 import type { ExecutionState, ReviewResultThreadStreamItem, ThreadStreamAuditFact } from "../../../domain/thread-stream/items";
+import { asRecordOrNull, nonEmptyString, nullableString } from "../../value-readers";
 import { type ExecutionStateByStatus, executionStateFromStatus, RUNNING_EXECUTION_STATE } from "./execution-state";
-import { type AutoReviewPermissionProfile, permissionRows } from "./permission-rows";
+import { permissionRows } from "./permission-rows";
 
 const AUTO_REVIEW_STATES: ExecutionStateByStatus = {
   inProgress: RUNNING_EXECUTION_STATE,
@@ -11,45 +13,10 @@ const AUTO_REVIEW_STATES: ExecutionStateByStatus = {
   aborted: "failed",
 };
 
-type AutoReviewNotification = AutoReviewStartedNotification | AutoReviewCompletedNotification;
-
-interface AutoReviewStartedNotification {
-  threadId: string;
-  turnId: string;
-  startedAtMs: number;
-  reviewId: string;
-  targetItemId: string | null;
-  review: AutoReview;
-  action: AutoReviewAction;
-}
-
-interface AutoReviewCompletedNotification extends AutoReviewStartedNotification {
-  completedAtMs: number;
-  decisionSource: string;
-}
-
-interface AutoReview {
-  status: string;
-  riskLevel: string | null;
-  userAuthorization: string | null;
-  rationale: string | null;
-}
-
-type AutoReviewAction =
-  | { type: "command"; source: string; command: string; cwd: string }
-  | { type: "execve"; source: string; program: string; argv: readonly string[]; cwd: string }
-  | { type: "writeStdin"; approvalId: string; processId: string; stdin: string; cwd: string }
-  | { type: "applyPatch"; cwd: string; files: readonly string[] }
-  | { type: "networkAccess"; target: string; host: string; protocol: string; port: number }
-  | {
-      type: "mcpToolCall";
-      server: string;
-      toolName: string;
-      connectorId: string | null;
-      connectorName: string | null;
-      toolTitle: string | null;
-    }
-  | { type: "requestPermissions"; reason: string | null; permissions: AutoReviewPermissionProfile };
+type AutoReviewNotification = Extract<
+  ServerNotification,
+  { method: "item/autoApprovalReview/started" | "item/autoApprovalReview/completed" }
+>["params"];
 
 export function createReviewResultItem(id: string, text: string): ReviewResultThreadStreamItem {
   const parsed = parseAutomaticApprovalReviewMessage(text);
@@ -79,15 +46,15 @@ export function createReviewResultItem(id: string, text: string): ReviewResultTh
 export function createAutoReviewResultItem(params: AutoReviewNotification): ReviewResultThreadStreamItem {
   const completed = "decisionSource" in params;
   const status = params.review.status;
-  const action = autoReviewActionLabel(params.action);
-  const text = completed ? `Auto-review ${status}: ${action}` : `Auto-review started: ${action}`;
+  const { label, facts } = presentReviewAction(params.action);
+  const text = completed ? `Auto-review ${status}: ${label}` : `Auto-review started: ${label}`;
   const assessmentMessage = completed ? autoReviewAssessmentMessage(params.review) : null;
   const rows = [
     { key: "status", value: status },
-    ...("decisionSource" in params ? [{ key: "source", value: params.decisionSource }] : []),
+    ...(completed ? [{ key: "source", value: params.decisionSource }] : []),
     ...(params.review.riskLevel ? [{ key: "risk", value: params.review.riskLevel }] : []),
     ...(params.review.userAuthorization ? [{ key: "authorization", value: params.review.userAuthorization }] : []),
-    ...autoReviewActionRows(params.action),
+    ...facts,
     ...(params.targetItemId ? [{ key: "target", value: params.targetItemId }] : []),
     ...(params.review.rationale ? [{ key: "rationale", value: params.review.rationale }] : []),
   ];
@@ -126,7 +93,7 @@ function parseAutomaticApprovalReviewMessage(
   };
 }
 
-function autoReviewAssessmentMessage(review: AutoReview): string | null {
+function autoReviewAssessmentMessage(review: AutoReviewNotification["review"]): string | null {
   if (
     (review.status !== "approved" && review.status !== "denied") ||
     review.riskLevel === null ||
@@ -140,76 +107,64 @@ function autoReviewAssessmentMessage(review: AutoReview): string | null {
   return `Automatic approval review ${review.status} (risk: ${review.riskLevel}, authorization: ${review.userAuthorization}): ${review.rationale}`;
 }
 
-function autoReviewActionRows(action: AutoReviewAction): ThreadStreamAuditFact[] {
-  if (action.type === "command") {
-    return [
-      { key: "action", value: "command" },
-      { key: "command", value: action.command },
-      { key: "cwd", value: action.cwd },
-      { key: "action source", value: action.source },
-    ];
+function presentReviewAction(action: AutoReviewNotification["action"]) {
+  switch (action.type) {
+    case "command":
+      return actionPresentation(action.command, "command", { command: action.command, cwd: action.cwd, "action source": action.source });
+    case "execve":
+      return actionPresentation([action.program, ...action.argv].join(" "), "execve", {
+        program: action.program,
+        argv: action.argv.join(" "),
+        cwd: action.cwd,
+        "action source": action.source,
+      });
+    case "writeStdin":
+      return actionPresentation(`write stdin to ${action.processId}`, "terminal input", {
+        process: action.processId,
+        input: action.stdin,
+        cwd: action.cwd,
+      });
+    case "applyPatch":
+      return actionPresentation(`apply patch (${String(action.files.length)} files)`, "apply patch", {
+        cwd: action.cwd,
+        files: action.files.length ? action.files.map((file) => pathRelativeToRoot(file, action.cwd)).join("\n") : "(none)",
+      });
+    case "networkAccess":
+      return actionPresentation(`${action.protocol}://${action.host}:${String(action.port)}`, "network access", {
+        target: action.target,
+        protocol: action.protocol,
+        host: action.host,
+        port: String(action.port),
+      });
+    case "mcpToolCall":
+      return actionPresentation(`${action.server}.${action.toolName}`, "MCP tool call", {
+        server: action.server,
+        tool: action.toolName,
+        title: action.toolTitle || null,
+        connector: action.connectorName || null,
+        "connector id": action.connectorId || null,
+      });
+    case "requestPermissions":
+      return actionPresentation(
+        action.reason ?? "permission request",
+        "request permissions",
+        { reason: action.reason || null },
+        permissionRows(action.permissions),
+      );
   }
-  if (action.type === "execve") {
-    return [
-      { key: "action", value: "execve" },
-      { key: "program", value: action.program },
-      { key: "argv", value: action.argv.join(" ") },
-      { key: "cwd", value: action.cwd },
-      { key: "action source", value: action.source },
-    ];
-  }
-  if (action.type === "writeStdin") {
-    return [
-      { key: "action", value: "terminal input" },
-      { key: "process", value: action.processId },
-      { key: "input", value: action.stdin },
-      { key: "cwd", value: action.cwd },
-    ];
-  }
-  if (action.type === "applyPatch") {
-    return [
-      { key: "action", value: "apply patch" },
-      { key: "cwd", value: action.cwd },
-      {
-        key: "files",
-        value: action.files.length > 0 ? action.files.map((file) => pathRelativeToRoot(file, action.cwd)).join("\n") : "(none)",
-      },
-    ];
-  }
-  if (action.type === "networkAccess") {
-    return [
-      { key: "action", value: "network access" },
-      { key: "target", value: action.target },
-      { key: "protocol", value: action.protocol },
-      { key: "host", value: action.host },
-      { key: "port", value: String(action.port) },
-    ];
-  }
-  if (action.type === "mcpToolCall") {
-    return [
-      { key: "action", value: "MCP tool call" },
-      { key: "server", value: action.server },
-      { key: "tool", value: action.toolName },
-      ...(action.toolTitle ? [{ key: "title", value: action.toolTitle }] : []),
-      ...(action.connectorName ? [{ key: "connector", value: action.connectorName }] : []),
-      ...(action.connectorId ? [{ key: "connector id", value: action.connectorId }] : []),
-    ];
-  }
-  return [
-    { key: "action", value: "request permissions" },
-    ...(action.reason ? [{ key: "reason", value: action.reason }] : []),
-    ...permissionRows(action.permissions),
-  ];
+  // A newer server can send an action outside the generated protocol union.
+  const raw = asRecordOrNull(action satisfies never);
+  const kind = nonEmptyString(raw?.["type"]) ?? "unknown action";
+  const reason = nullableString(raw?.["reason"]);
+  return actionPresentation(reason ?? kind, kind, { reason: reason || null }, permissionRows(raw?.["permissions"]));
 }
 
-function autoReviewActionLabel(action: AutoReviewAction): string {
-  if (action.type === "command") return action.command;
-  if (action.type === "execve") return [action.program, ...action.argv].join(" ");
-  if (action.type === "writeStdin") return `write stdin to ${action.processId}`;
-  if (action.type === "applyPatch") return `apply patch (${String(action.files.length)} files)`;
-  if (action.type === "networkAccess") return `${action.protocol}://${action.host}:${String(action.port)}`;
-  if (action.type === "mcpToolCall") return `${action.server}.${action.toolName}`;
-  return action.reason ?? "permission request";
+function actionPresentation(label: string, action: string, details: Record<string, string | null>, extra: ThreadStreamAuditFact[] = []) {
+  const facts = [{ key: "action", value: action }];
+  for (const [key, value] of Object.entries(details)) {
+    if (value !== null) facts.push({ key, value });
+  }
+  return { label, facts: facts.concat(extra) };
 }
 
 function autoReviewExecutionState(status: string): ExecutionState {
