@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import {
   type ComposerBoundaryScrollAction,
@@ -10,6 +10,7 @@ import {
 import { installObsidianDomShims } from "../../../../support/dom";
 
 installObsidianDomShims();
+afterEach(() => vi.restoreAllMocks());
 
 describe("composer boundary scroll shortcuts", () => {
   it.each([
@@ -46,13 +47,40 @@ describe("composer boundary scroll shortcuts", () => {
     expect(direction("ArrowDown", "first\nsecond", 3)).toBeNull();
   });
 
-  it("keeps cursor movement when the visual line has not reached the composer edge", () => {
-    expect(direction("ArrowUp", "wrapped first line", 8, { wrapped: true })).toBeNull();
-    expect(direction("ArrowDown", "wrapped last line", 8, { wrapped: true })).toBeNull();
+  // jsdom supplies no text layout; these measurements test navigation decisions, not wrapping.
+  it.each([
+    { key: "ArrowUp", cursorTop: 20, expected: true },
+    { key: "ArrowUp", cursorTop: 40, expected: false },
+    { key: "ArrowDown", cursorTop: 40, expected: false },
+    { key: "ArrowDown", cursorTop: 60, expected: true },
+  ])("shortcut $key at measured row $cursorTop returns $expected", ({ key, cursorTop, expected }) => {
+    const textarea = document.createElement("textarea");
+    textarea.value = "a long wrapped line";
+    textarea.setSelectionRange(8, 8);
+    vi.spyOn(textarea, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 0, 120, 80));
+    const positions = new Map([
+      [0, 20],
+      [8, cursorTop],
+      [textarea.value.length, 60],
+    ]);
+    vi.spyOn(HTMLElement.prototype, "offsetTop", "get").mockImplementation(function (this: HTMLElement) {
+      // The mirror must preserve textarea wrapping inputs before its measurements can be meaningful.
+      expect(this.parentElement?.style.whiteSpace).toBe("pre-wrap");
+      expect(this.parentElement?.style.overflowWrap).toBe("break-word");
+      expect(this.parentElement?.style.width).toBe("120px");
+      const position = this.previousSibling?.textContent?.length;
+      const top = positions.get(position ?? -1);
+      if (top === undefined) throw new Error(`Unexpected caret position: ${String(position)}`);
+      return top;
+    });
+
+    const action = composerBoundaryScrollActionFromElement(new KeyboardEvent("keydown", { key }), textarea);
+    expect(action !== null).toBe(expected);
   });
 
   it("keeps arrow-key selections", () => {
-    expect(direction("ArrowUp", "first\nsecond", 3, { cursorEnd: 4 })).toBeNull();
+    expect(direction("ArrowUp", "draft", 2, { cursorEnd: 4 })).toBeNull();
+    expect(direction("ArrowDown", "draft", 2, { cursorEnd: 4 })).toBeNull();
   });
 
   it.each(["Home", "End"])("ignores composition and modified %s keys", (key) => {
@@ -76,24 +104,10 @@ function direction(
     isComposing: boolean;
     repeat: boolean;
     cursorEnd: number;
-    wrapped: boolean;
   }> = {},
 ): ComposerBoundaryScrollAction | null {
   const composer = document.createElement("textarea");
   composer.value = value;
   composer.setSelectionRange(cursorStart, options.cursorEnd ?? cursorStart);
-  // jsdom has no text layout. Supply geometry while exercising the real caret measurement and scroll decision.
-  const bounds = vi.spyOn(composer, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 0, 120, 80));
-  const caretTop = vi.spyOn(HTMLElement.prototype, "offsetTop", "get").mockImplementation(function (this: HTMLElement) {
-    const position = this.previousSibling?.textContent?.length ?? 0;
-    if (!options.wrapped) return 0;
-    if (position < cursorStart) return 0;
-    return position === cursorStart ? 20 : 40;
-  });
-  try {
-    return composerBoundaryScrollActionFromElement(new KeyboardEvent("keydown", { ...options, key }), composer);
-  } finally {
-    caretTop.mockRestore();
-    bounds.mockRestore();
-  }
+  return composerBoundaryScrollActionFromElement(new KeyboardEvent("keydown", { ...options, key }), composer);
 }

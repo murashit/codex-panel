@@ -326,7 +326,6 @@ function selectionRewriteInstructionHistoryDirection(
 
   const direction = selectionRewriteInstructionHistoryKeyDirection(event);
   if (direction === null) return null;
-  if (!selectionRewriteInstructionCursorOnLogicalBoundary(direction, instruction)) return null;
   return textareaCursorAtVisualBoundary(direction, instruction) ? direction : null;
 }
 
@@ -343,16 +342,6 @@ function selectionRewriteInstructionHistoryKeyDirection(
   if (key === "p") return -1;
   if (key === "n") return 1;
   return null;
-}
-
-function selectionRewriteInstructionCursorOnLogicalBoundary(
-  direction: SelectionRewriteInstructionHistoryDirection,
-  instruction: HTMLTextAreaElement,
-): boolean {
-  if (instruction.selectionStart !== instruction.selectionEnd) return false;
-  return direction === -1
-    ? !instruction.value.slice(0, instruction.selectionStart).includes("\n")
-    : !instruction.value.slice(instruction.selectionEnd).includes("\n");
 }
 
 function SelectionRewriteStatus({ status }: { status: RewriteStatus }): UiNode {
