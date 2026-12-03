@@ -1,5 +1,5 @@
 import { micromark } from "micromark";
-import { type App, type Component, Keymap, MarkdownPreviewRenderer, MarkdownRenderer, Notice, parseLinktext } from "obsidian";
+import { type App, Component, Keymap, MarkdownPreviewRenderer, MarkdownRenderer, Notice, parseLinktext } from "obsidian";
 import { isFilesystemAbsolutePath, isVaultConfigPath, vaultRelativePath } from "../../../../domain/files/paths";
 import { errorMessage } from "../../../../domain/text/error-message";
 import { codexThreadIdFromHref } from "../../../../domain/threads/links";
@@ -27,7 +27,6 @@ interface ObsidianAppWithInternalPlugins extends App {
 }
 
 export class ThreadStreamMarkdownRenderer {
-  private readonly renderGenerations = new WeakMap<HTMLElement, number>();
   private readonly renderRoots = new WeakSet<HTMLElement>();
 
   constructor(private readonly options: ThreadStreamMarkdownRendererOptions) {
@@ -45,29 +44,33 @@ export class ThreadStreamMarkdownRenderer {
     });
   }
 
-  renderObsidianMarkdown(parent: HTMLElement, text: string): void {
-    const generation = (this.renderGenerations.get(parent) ?? 0) + 1;
-    this.renderGenerations.set(parent, generation);
-    const staging = parent.createDiv();
-    staging.remove();
+  renderObsidianMarkdown(parent: HTMLElement, text: string): () => void {
+    const owner = this.options.owner.addChild(new Component());
+    const staging = parent.doc.createElement("div");
     this.renderRoots.add(staging);
-    void MarkdownRenderer.render(this.options.app, text, staging, "", this.options.owner)
+    owner.register(() => this.renderRoots.delete(staging));
+    const dispose = () => {
+      if (this.renderRoots.has(staging)) this.options.owner.removeChild(owner);
+    };
+    void MarkdownRenderer.render(this.options.app, text, staging, "", owner)
       .then(() => {
-        if (!parent.isConnected || this.renderGenerations.get(parent) !== generation) return;
+        if (!this.renderRoots.has(staging)) return;
+        if (!parent.isConnected) {
+          dispose();
+          return;
+        }
         parent.replaceChildren(...Array.from(staging.childNodes));
         notifyThreadStreamContentRendered(parent);
       })
       .catch((error: unknown) => {
-        if (!parent.isConnected || this.renderGenerations.get(parent) !== generation) return;
-        new Notice(`Failed to render Codex message: ${errorMessage(error)}`);
-      })
-      .finally(() => {
-        this.renderRoots.delete(staging);
+        if (this.renderRoots.has(staging) && parent.isConnected) new Notice(`Failed to render Codex message: ${errorMessage(error)}`);
+        dispose();
       });
+    return dispose;
   }
 }
 
-export function renderStreamMarkdown(parent: HTMLElement, text: string): void {
+export function renderStreamMarkdown(parent: HTMLElement, text: string): undefined {
   const html = micromark(text, { extensions: [{ disable: { null: ["labelStartLink", "labelStartImage", "autolink"] } }] });
   const DOMParserConstructor = parent.ownerDocument.defaultView?.DOMParser ?? DOMParser;
   const parser = new DOMParserConstructor();

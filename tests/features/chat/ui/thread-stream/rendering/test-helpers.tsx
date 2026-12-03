@@ -59,7 +59,7 @@ export function testDisclosures(
 }
 
 function renderingContext(overrides: Partial<ThreadStreamContext>): ThreadStreamContext {
-  const renderText = (parent: HTMLElement, text: string) => {
+  const renderText = (parent: HTMLElement, text: string): undefined => {
     parent.textContent = text;
   };
   return {
@@ -75,7 +75,10 @@ function renderingContext(overrides: Partial<ThreadStreamContext>): ThreadStream
     onFork: () => {},
     openTurnDiff: () => {},
     openThreadInNewView: () => {},
-    renderObsidianMarkdown: renderText,
+    renderObsidianMarkdown: (element, text) => {
+      renderText(element, text);
+      return () => {};
+    },
     renderStreamMarkdown: renderText,
     pendingRequests: { controlNamespace: "test-panel", actions: pendingRequestActions(), consumeAutoFocus: () => false },
     ...overrides,

@@ -90,20 +90,11 @@ export function TextContent({ view, context, contentRef, collapsed = false }: Te
 function MarkdownTextContent({ view, context, contentRef, collapsed = false }: TextContentProps): UiNode {
   const text = view.body;
   const localRef = useRef<HTMLDivElement | null>(null);
-  const contextRef = useRef(context);
-  useLayoutEffect(() => {
-    contextRef.current = context;
-  });
+  const render = view.renderMode === "obsidianMarkdown" ? context.renderObsidianMarkdown : context.renderStreamMarkdown;
   useLayoutEffect(() => {
     const content = localRef.current;
-    if (!content) return;
-    const currentContext = contextRef.current;
-    if (view.renderMode === "obsidianMarkdown") {
-      currentContext.renderObsidianMarkdown(content, text);
-    } else {
-      currentContext.renderStreamMarkdown(content, text);
-    }
-  }, [view.renderMode, text]);
+    return content ? render(content, text) : undefined;
+  }, [render, text]);
   return (
     <TextContentContainer
       contentRef={(element) => {

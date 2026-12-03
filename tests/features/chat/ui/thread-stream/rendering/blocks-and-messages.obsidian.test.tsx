@@ -273,7 +273,13 @@ describe("panel thread stream rendering and action menu", () => {
   it("keeps the last rendered message while edits render and ignores a late result for an older edit", async () => {
     const parent = document.createElement("div");
     const slow = deferred<void>();
-    const renderMarkdown = vi.spyOn(MarkdownRenderer, "render").mockImplementation(async (_app, text, element) => {
+    const liveChildren = new Set<string>();
+    const renderMarkdown = vi.spyOn(MarkdownRenderer, "render").mockImplementation(async (_app, text, element, _source, owner) => {
+      const child = owner.addChild(new Component());
+      liveChildren.add(text);
+      child.register(() => {
+        liveChildren.delete(text);
+      });
       if (text === "second") await slow.promise;
       element.textContent = text;
     });
@@ -298,6 +304,9 @@ describe("panel thread stream rendering and action menu", () => {
     // Flush the host render and its continuation before checking the final DOM.
     await new Promise((resolve) => setTimeout(resolve, 0));
     expect(content()).toBe("latest");
+    expect([...liveChildren]).toEqual(["latest"]);
+    unmountUiRootInAct(parent);
+    expect(liveChildren.size).toBe(0);
   });
 
   it("copies the full collapsed prompt and assistant Markdown, and offers no copy action on tool output", () => {

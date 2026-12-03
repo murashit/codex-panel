@@ -39,7 +39,7 @@ export function threadStreamDependenciesFixture(overrides: Partial<ChatThreadStr
     setDisclosureOpen: vi.fn(),
     setForkMenuItem: vi.fn(),
     loadOlderTurns: vi.fn(),
-    renderObsidianMarkdown: vi.fn(),
+    renderObsidianMarkdown: () => () => {},
     renderStreamMarkdown: vi.fn(),
     copyDialogueText: vi.fn(),
     actions: threadStreamActionsFixture(),
