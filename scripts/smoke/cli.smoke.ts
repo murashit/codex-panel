@@ -84,7 +84,9 @@ function findServers(binary: string): number[] {
         "-NoProfile",
         "-NonInteractive",
         "-Command",
-        "Get-CimInstance Win32_Process | Where-Object ExecutablePath -eq $env:PANEL_SMOKE_EXE | Select-Object -ExpandProperty ProcessId",
+        `$ErrorActionPreference = 'Stop'
+$name = [IO.Path]::GetFileNameWithoutExtension($env:PANEL_SMOKE_EXE)
+[Diagnostics.Process]::GetProcessesByName($name) | Where-Object Path -eq $env:PANEL_SMOKE_EXE | Select-Object -ExpandProperty Id`,
       ],
       { encoding: "utf8", timeout: 8000, env: { ...process.env, PANEL_SMOKE_EXE: binary } },
     ).trim();
