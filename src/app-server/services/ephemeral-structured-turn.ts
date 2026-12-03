@@ -3,6 +3,7 @@ import { isObjectValue } from "../../domain/objects/object-value";
 import { AppServerClient, type AppServerClientHandlers } from "../connection/client";
 import { codexPanelAppServerInitializeParams } from "../connection/client-profile";
 import type { ClientRequestParams, ServerNotification } from "../connection/rpc-messages";
+import type { AppServerLaunchOptions } from "../connection/transport";
 import { lastAgentMessageText, type TurnRecord } from "../protocol/turn";
 import type { AppServerRequestClient } from "./request-client";
 import { type RuntimeOverride, type RuntimeOverrideSettings, validatedRuntimeOverrideForClient } from "./runtime-overrides";
@@ -19,14 +20,11 @@ export interface EphemeralStructuredTurnClient {
 }
 
 type EphemeralStructuredTurnClientFactory = (
-  codexPath: string,
-  cwd: string,
+  launch: AppServerLaunchOptions,
   handlers: AppServerClientHandlers,
 ) => EphemeralStructuredTurnClient;
 
-interface RunEphemeralStructuredTurnOptions {
-  codexPath: string;
-  cwd: string;
+interface StructuredTurnOptions {
   serviceName: string;
   developerInstructions: string;
   prompt: string;
@@ -41,21 +39,20 @@ interface RunEphemeralStructuredTurnOptions {
   onProgress?: (event: StructuredTurnProgressEvent) => void;
 }
 
-export type EphemeralStructuredTurnRunner = (
-  options: Omit<RunEphemeralStructuredTurnOptions, "codexPath" | "cwd">,
-) => Promise<string | null>;
+export type EphemeralStructuredTurnRunner = (options: StructuredTurnOptions) => Promise<string | null>;
 
 export async function runEphemeralStructuredTurn(
-  options: RunEphemeralStructuredTurnOptions,
-  clientFactory: EphemeralStructuredTurnClientFactory = (codexPath, cwd, handlers) =>
-    new AppServerClient({ codexPath, cwd, handlers, initializeParams: codexPanelAppServerInitializeParams() }),
+  launch: AppServerLaunchOptions,
+  options: StructuredTurnOptions,
+  clientFactory: EphemeralStructuredTurnClientFactory = (launch, handlers) =>
+    new AppServerClient({ ...launch, handlers, initializeParams: codexPanelAppServerInitializeParams() }),
 ): Promise<string | null> {
   if (options.signal?.aborted) throw ephemeralStructuredTurnAbortError(options.abortMessage);
   let actor: ActorRefFrom<ReturnType<typeof structuredTurnMachine>> | undefined;
   const send = (event: StructuredTurnEvent): void => {
     if (actor?.getSnapshot().status === "active") actor.send(event);
   };
-  const client: EphemeralStructuredTurnClient = clientFactory(options.codexPath, options.cwd, {
+  const client: EphemeralStructuredTurnClient = clientFactory(launch, {
     onNotification: (notification) => {
       const event = notificationEvent(notification);
       if (event) send(event);
@@ -77,7 +74,7 @@ export async function runEphemeralStructuredTurn(
   try {
     options.signal?.addEventListener("abort", cancel, { once: true });
     if (options.signal?.aborted) throw ephemeralStructuredTurnAbortError(options.abortMessage);
-    actor = createActor(structuredTurnMachine(options, client));
+    actor = createActor(structuredTurnMachine({ ...options, cwd: launch.cwd }, client));
     const done = toPromise(actor);
     actor.start();
     const result = await done;
@@ -130,7 +127,7 @@ function matchesTurn({ context, event }: { context: TurnContext; event: Notifica
   );
 }
 
-function structuredTurnMachine(options: RunEphemeralStructuredTurnOptions, client: EphemeralStructuredTurnClient) {
+function structuredTurnMachine(options: StructuredTurnOptions & { cwd: string }, client: EphemeralStructuredTurnClient) {
   const types: {
     context?: TurnContext;
     events?: StructuredTurnEvent;

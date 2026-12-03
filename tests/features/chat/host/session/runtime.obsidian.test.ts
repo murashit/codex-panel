@@ -773,8 +773,7 @@ describe("chat panel session runtime", () => {
       return options.initialization ?? Promise.resolve(serverInitializationFixture());
     });
     const connection = new AppServerContextConnection(
-      "codex",
-      "/vault",
+      { codexPath: "codex", cwd: "/vault" },
       {} as never,
       { onNotification: () => false, onSubscriptionError: vi.fn(), onExit: vi.fn() },
       {

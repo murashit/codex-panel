@@ -7,10 +7,8 @@ import { appServerCompletedTurnFixture as turn } from "../../support/app-server-
 import { deferred } from "../../support/async";
 import type { modelMetadataFixture } from "../../support/model-metadata";
 
-function runOptions(): Parameters<typeof runEphemeralStructuredTurn>[0] {
+function runOptions(): Parameters<typeof runEphemeralStructuredTurn>[1] {
   return {
-    codexPath: "/bin/codex",
-    cwd: "/vault",
     serviceName: "structured-test",
     developerInstructions: "Return JSON.",
     prompt: "Run.",
@@ -46,12 +44,20 @@ export function structuredTurnServer(onCreate?: () => void) {
     disconnect,
     request,
     structuredTurnStarted: started.promise,
-    run(options: Partial<Parameters<typeof runEphemeralStructuredTurn>[0]> = {}) {
-      return runEphemeralStructuredTurn({ ...runOptions(), ...options }, (_path, _cwd, callbacks) => {
-        handlers = callbacks;
-        onCreate?.();
-        return { connect, disconnect, request: (method, params) => (request as EphemeralStructuredTurnClient["request"])(method, params) };
-      });
+    run(options: Partial<Parameters<typeof runEphemeralStructuredTurn>[1]> = {}) {
+      return runEphemeralStructuredTurn(
+        { codexPath: "/bin/codex", cwd: "/vault" },
+        { ...runOptions(), ...options },
+        (_launch, callbacks) => {
+          handlers = callbacks;
+          onCreate?.();
+          return {
+            connect,
+            disconnect,
+            request: (method, params) => (request as EphemeralStructuredTurnClient["request"])(method, params),
+          };
+        },
+      );
     },
     emit(notification: ServerNotification) {
       handlers.onNotification(notification);

@@ -10,6 +10,12 @@ interface AppServerSpawnSpec {
   windowsVerbatimArguments?: boolean;
 }
 
+export interface AppServerLaunchOptions {
+  codexPath: string;
+  cwd: string;
+  readLaunchVariables?: ((inherited: NodeJS.ProcessEnv) => NodeJS.ProcessEnv | undefined) | undefined;
+}
+
 export interface AppServerTransport {
   start(): void;
   send(message: RpcOutboundMessage): void;
@@ -45,15 +51,15 @@ function quoteWindowsCmdArgument(value: string): string {
   return `"${value.replace(/"/g, '""')}"`;
 }
 
-function createAppServerEnvironment(codexPath: string): NodeJS.ProcessEnv | undefined {
-  if (process.platform === "win32" || !path.isAbsolute(codexPath)) return undefined;
-
-  const executableDirectory = path.dirname(codexPath);
-  const inheritedPath = process.env["PATH"];
-  return {
-    ...process.env,
-    PATH: inheritedPath ? `${executableDirectory}${path.delimiter}${inheritedPath}` : executableDirectory,
-  };
+function createAppServerEnvironment({ codexPath, readLaunchVariables }: AppServerLaunchOptions): NodeJS.ProcessEnv {
+  let inherited = process.env;
+  if (process.platform !== "win32" && path.isAbsolute(codexPath)) {
+    const directory = path.dirname(codexPath);
+    const previous = inherited["PATH"];
+    inherited = { ...inherited, PATH: previous ? `${directory}${path.delimiter}${previous}` : directory };
+  }
+  const additions = readLaunchVariables?.(inherited);
+  return additions ? { ...inherited, ...additions } : inherited;
 }
 
 export class StdioAppServerTransport implements AppServerTransport {
@@ -64,8 +70,7 @@ export class StdioAppServerTransport implements AppServerTransport {
   private stderrBuffer = "";
 
   constructor(
-    private readonly codexPath: string,
-    private readonly cwd: string,
+    private readonly launch: AppServerLaunchOptions,
     private readonly handlers: AppServerTransportHandlers,
     private readonly spawnProcess: typeof spawn = spawn,
   ) {}
@@ -75,13 +80,12 @@ export class StdioAppServerTransport implements AppServerTransport {
       throw new Error("Codex app-server is already running.");
     }
 
-    const launch = createAppServerSpawnSpec(this.codexPath);
-    const environment = createAppServerEnvironment(this.codexPath);
+    const launch = createAppServerSpawnSpec(this.launch.codexPath);
     const child = this.spawnProcess(launch.command, launch.args, {
-      cwd: this.cwd,
+      cwd: this.launch.cwd,
       stdio: ["pipe", "pipe", "pipe"],
       windowsVerbatimArguments: launch.windowsVerbatimArguments,
-      ...(environment ? { env: environment } : {}),
+      env: createAppServerEnvironment(this.launch),
     });
 
     child.once("error", (error) => {

@@ -72,8 +72,7 @@ function contextConnectionMock(
 ): CodexChatHost["appServerConnection"] {
   let client: AppServerClient | null = null;
   return new AppServerContextConnection(
-    "codex",
-    "/vault",
+    { codexPath: "codex", cwd: "/vault" },
     { clientInfo: { name: "test", title: "Test", version: "0" }, capabilities: { experimentalApi: true, requestAttestation: false } },
     {
       onNotification: (notification) => handleContextNotification?.(notification) ?? false,

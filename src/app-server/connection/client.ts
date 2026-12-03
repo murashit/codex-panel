@@ -40,7 +40,12 @@ import type { TurnSteerResponse } from "../../generated/app-server/v2/TurnSteerR
 import { JsonRpcClient } from "./json-rpc-client";
 import type { ClientRequestMethod, ClientRequestParams, RpcOutboundMessage } from "./rpc-messages";
 import { startupDiagnostic, startupError, startupExitError } from "./startup-error";
-import { type AppServerTransport, type AppServerTransportHandlers, StdioAppServerTransport } from "./transport";
+import {
+  type AppServerLaunchOptions,
+  type AppServerTransport,
+  type AppServerTransportHandlers,
+  StdioAppServerTransport,
+} from "./transport";
 
 const DEFAULT_REQUEST_TIMEOUT_MS = 120_000;
 
@@ -58,9 +63,7 @@ export interface AppServerServerRequestResponder {
 
 type AppServerTransportFactory = (handlers: AppServerTransportHandlers) => AppServerTransport;
 
-export interface AppServerClientOptions {
-  codexPath: string;
-  cwd: string;
+export interface AppServerClientOptions extends AppServerLaunchOptions {
   handlers: AppServerClientHandlers;
   initializeParams: InitializeParams;
   requestTimeoutMs?: number;
@@ -162,7 +165,7 @@ export class AppServerClient {
       throw new Error("Codex app-server client is already connecting or connected.");
     }
 
-    const { handlers, transportFactory, codexPath, cwd, initializeParams } = this.options;
+    const { handlers, transportFactory, initializeParams } = this.options;
     let diagnostic: string | null = null;
     const current = () => !this.lifecycle.getSnapshot().matches("disconnected") && this.isActiveTransport(transport);
     const transportHandlers: AppServerTransportHandlers = {
@@ -191,7 +194,7 @@ export class AppServerClient {
       },
     };
     const transport: AppServerTransport =
-      transportFactory?.(transportHandlers) ?? new StdioAppServerTransport(codexPath, cwd, transportHandlers);
+      transportFactory?.(transportHandlers) ?? new StdioAppServerTransport(this.options, transportHandlers);
     this.lifecycle.send({ type: "start", transport });
     try {
       transport.start();

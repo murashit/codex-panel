@@ -22,6 +22,8 @@ You can adjust the model and permissions from the panel, check context and usage
 
 For a side question, `/btw` opens a temporary chat. You can also fork from a completed turn or roll back the latest turn. To bring context from another conversation into your prompt, use `/refer` for its recent turns.
 
+You can use Obsidian secrets as environment variables for Codex.
+
 ## Manage conversations
 
 The **Open thread...** picker lets you search for past conversations and resume earlier work. You can also start a temporary conversation without adding it to your history.
@@ -52,9 +54,11 @@ Use `/doctor` for CLI and connection diagnostics, `/reconnect` to reconnect to C
 
 Codex Panel depends on the experimental `codex app-server` API.
 
-## Development
+## Privacy and security
 
-See [Development](docs/development.md) for implementation, review, validation, and contribution guidance.
+Notes and files you include in a prompt are passed to Codex as context. Codex enforces its sandbox and approval settings.
+
+Linked secrets are available to the Codex app-server processes Panel starts and to any child processes that inherit those environment variables.
 
 ## License
 

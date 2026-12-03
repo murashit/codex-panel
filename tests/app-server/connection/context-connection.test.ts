@@ -187,7 +187,7 @@ function contextFixture(
       }
     };
   });
-  const connection = new AppServerContextConnection("codex", "/vault", TEST_INITIALIZE_PARAMS, {
+  const connection = new AppServerContextConnection({ codexPath: "codex", cwd: "/vault" }, TEST_INITIALIZE_PARAMS, {
     onNotification: () => false,
     onExit: () => undefined,
     onSubscriptionError: () => undefined,

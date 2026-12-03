@@ -109,8 +109,7 @@ describe("session connection", () => {
     const client = { request } as unknown as AppServerClient;
     const disconnect = vi.fn();
     const shared = new AppServerContextConnection(
-      "codex",
-      "/vault",
+      { codexPath: "codex", cwd: "/vault" },
       { clientInfo: { name: "test", title: "Test", version: "0" }, capabilities: { experimentalApi: true, requestAttestation: false } },
       { onNotification: () => false, onSubscriptionError: vi.fn(), onExit: vi.fn() },
       {

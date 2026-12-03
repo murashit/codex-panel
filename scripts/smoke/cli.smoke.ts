@@ -61,7 +61,7 @@ it.each(windows ? ["exe", "cmd", "bat"] : ["native"])("starts and stops the %s l
     handlers: { onNotification() {}, onExit() {}, onLog() {}, onServerRequest() {} },
     requestTimeoutMs: 8000,
     ...(command !== binary && {
-      transportFactory: (handlers) => new StdioAppServerTransport(command, directory, handlers, spawnProcess),
+      transportFactory: (handlers) => new StdioAppServerTransport({ codexPath: command, cwd: directory }, handlers, spawnProcess),
     }),
   });
   const initialized = await client.connect();

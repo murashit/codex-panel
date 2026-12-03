@@ -4,6 +4,7 @@ import type { InitializeParams } from "../../generated/app-server/InitializePara
 import type { ServerNotification } from "../../generated/app-server/ServerNotification";
 import type { ServerRequest } from "../../generated/app-server/ServerRequest";
 import { AppServerClient, type AppServerClientHandlers, type AppServerServerRequestResponder } from "./client";
+import type { AppServerLaunchOptions } from "./transport";
 
 export interface ConnectionManagerHandlers {
   onNotification: (notification: ServerNotification) => void;
@@ -12,7 +13,7 @@ export interface ConnectionManagerHandlers {
   onExit: () => void;
 }
 
-type AppServerClientFactory = (codexPath: string, cwd: string, handlers: AppServerClientHandlers) => AppServerClient;
+type AppServerClientFactory = (launch: AppServerLaunchOptions, handlers: AppServerClientHandlers) => AppServerClient;
 
 const initialize = fromPromise<ServerInitialization, AppServerClient>(({ input }) => input.connect());
 interface ConnectionAttempt {
@@ -32,11 +33,10 @@ export class ConnectionManager {
   private attempt: ConnectionAttempt | undefined;
 
   constructor(
-    private readonly codexPath: string,
-    private readonly cwd: string,
+    private readonly launch: AppServerLaunchOptions,
     initializeParams: InitializeParams,
-    private readonly clientFactory: AppServerClientFactory = (codexPath, cwd, handlers) =>
-      new AppServerClient({ codexPath, cwd, handlers, initializeParams }),
+    private readonly clientFactory: AppServerClientFactory = (launch, handlers) =>
+      new AppServerClient({ ...launch, handlers, initializeParams }),
   ) {}
 
   currentClient(): AppServerClient | null {
@@ -63,7 +63,7 @@ export class ConnectionManager {
 
   private createAttempt(handlers: ConnectionManagerHandlers): ConnectionAttempt {
     const isCurrent = () => this.attempt?.client === client;
-    const client = this.clientFactory(this.codexPath, this.cwd, {
+    const client = this.clientFactory(this.launch, {
       onNotification: (notification) => {
         if (!isCurrent()) return;
         handlers.onNotification(notification);

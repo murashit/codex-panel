@@ -609,8 +609,7 @@ function sharedConnectionFixture(client: ReturnType<typeof connectedClient>) {
   const transport = { handlers: null as ConnectionManagerHandlers | null };
   const disconnect = vi.fn();
   const connection = new AppServerContextConnection(
-    "codex",
-    "/vault",
+    { codexPath: "codex", cwd: "/vault" },
     { clientInfo: { name: "test", title: "Test", version: "0" }, capabilities: { experimentalApi: true, requestAttestation: false } },
     {
       onNotification: () => false,
