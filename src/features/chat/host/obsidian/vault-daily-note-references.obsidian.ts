@@ -1,4 +1,4 @@
-import { type App, moment, normalizePath, TFile } from "obsidian";
+import { type App, moment, normalizePath } from "obsidian";
 import { appHasDailyNotesPluginLoaded, getDailyNoteSettings, type IPeriodicNoteSettings } from "obsidian-daily-notes-interface";
 
 import type { DailyNoteReferenceCandidate } from "../../application/composer/note-context";
@@ -38,13 +38,13 @@ function dailyNoteReferencesFromSettings(
   return RELATIVE_DAILY_NOTES.map(({ keyword, display, dayOffset }) => {
     const filename = createMoment(referenceDate).add(dayOffset, "day").format(format);
     const path = dailyNotePath(settings.folder ?? "", filename);
-    const existingFile = app.vault.getAbstractFileByPath(path);
+    const existingFile = app.vault.getFileByPath(path);
     return {
       keyword,
       display,
-      name: existingFile instanceof TFile ? displayNameForFile(existingFile) : dailyNoteName(filename),
+      name: existingFile ? displayNameForFile(existingFile) : dailyNoteName(filename),
       path,
-      linktext: existingFile instanceof TFile ? linktextForFile(app, existingFile) : path.replace(/\.md$/i, ""),
+      linktext: existingFile ? linktextForFile(app, existingFile) : path.replace(/\.md$/i, ""),
     };
   });
 }

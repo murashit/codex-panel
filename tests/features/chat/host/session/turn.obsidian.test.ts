@@ -45,7 +45,7 @@ describe("chat submissions", () => {
     const note = markdownFileFixture("Alpha.md");
     const noteView = Object.assign(Object.create(FileView.prototype) as FileView, { file: note });
     vi.mocked(view.app.workspace.getActiveFile).mockReturnValue(note);
-    vi.mocked(view.app.vault.getAbstractFileByPath).mockImplementation((path) => (path === note.path ? note : null));
+    vi.mocked(view.app.vault.getFileByPath).mockImplementation((path) => (path === note.path ? note : null));
     view.app.workspace.iterateAllLeaves = (visit) => {
       visit(Object.assign(Object.create(view.leaf) as typeof view.leaf, { view: noteView }));
     };

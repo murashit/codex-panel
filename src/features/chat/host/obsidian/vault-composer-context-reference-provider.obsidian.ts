@@ -1,6 +1,6 @@
 import { pathToFileURL } from "node:url";
-import type { App, TAbstractFile } from "obsidian";
-import { Component, FileView, MarkdownView, TFile } from "obsidian";
+import type { App, TAbstractFile, TFile } from "obsidian";
+import { Component, FileView, MarkdownView } from "obsidian";
 import { fileReferencePath } from "../../../../shared/obsidian/file-path.obsidian";
 import { retainEditorSelectionEmphasis, type SelectionEmphasis } from "../../../../shared/ui/editor-selection-emphasis.obsidian";
 import type {
@@ -191,12 +191,7 @@ class VaultComposerContextTracker extends Component {
 
   private retainEditorEmphasis(selection: Exclude<SelectionContextReference, { range: null }>) {
     const view = this.selectionViews.get(selection);
-    if (
-      !view?.file ||
-      fileReferencePath(view.file) !== selection.path ||
-      !(this.app.vault.getAbstractFileByPath(view.file.path) instanceof TFile)
-    )
-      return null;
+    if (!view?.file || fileReferencePath(view.file) !== selection.path || !this.app.vault.getFileByPath(view.file.path)) return null;
     if (view.editor.getRange(selection.range.from, selection.range.to) !== selection.text) return null;
     return retainEditorSelectionEmphasis(view.editor, selection.range);
   }
@@ -245,7 +240,7 @@ class VaultComposerContextTracker extends Component {
 
   private openActiveFile(): TFile | null {
     const file = this.app.workspace.getActiveFile();
-    if (!file || this.app.vault.getAbstractFileByPath(file.path) !== file) return null;
+    if (!file || this.app.vault.getFileByPath(file.path) !== file) return null;
     let openFile: TFile | null = null;
     this.app.workspace.iterateAllLeaves((leaf) => {
       if (leaf.view instanceof FileView && leaf.view.file === file) openFile = file;
@@ -256,6 +251,6 @@ class VaultComposerContextTracker extends Component {
   private validLastMarkdownView(): MarkdownView | null {
     const view = this.lastMarkdownView;
     if (!view?.file) return null;
-    return this.app.vault.getAbstractFileByPath(view.file.path) instanceof TFile ? view : null;
+    return this.app.vault.getFileByPath(view.file.path) ? view : null;
   }
 }
