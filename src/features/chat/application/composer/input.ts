@@ -332,7 +332,7 @@ export class ComposerInput {
     const controls = resolveRuntimeControls(snapshot, runtimeConfigOrDefault(snapshot.runtimeConfig));
     return activeComposerSuggestions(
       beforeCursor,
-      () => this.options.noteCandidateProvider.candidates(),
+      this.options.noteCandidateProvider,
       this.options.sharedResources.skillsSnapshot() ?? [],
       this.options.sharedResources.activeThreadsSnapshot() ?? [],
       snapshot.availableModels,
@@ -346,9 +346,7 @@ export class ComposerInput {
           return !operation || activePanelOperationDecision(state, operation).kind === "allowed";
         },
         contextReferences: this.options.contextReferenceProvider.contextReferences(),
-        dailyNoteReferences: () => this.options.noteCandidateProvider.dailyNoteReferences(),
         permissionProfiles: this.options.sharedResources.permissionProfilesSnapshot() ?? [],
-        tagCandidates: () => this.options.noteCandidateProvider.tags(),
         fuzzyMatcher: this.options.fuzzyMatcher,
       },
     );

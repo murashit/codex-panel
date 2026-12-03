@@ -308,17 +308,24 @@ describe("ChatComposerController", () => {
   });
 
   it("updates Obsidian tag suggestions when the input changes", () => {
+    const tags = vi.fn(() => ["project/codex"]);
     const { controller, parent, sessionActor } = composerControllerFixture({
       controller: {
-        noteCandidateProvider: noteProvider({ tags: () => ["project/codex"] }),
+        noteCandidateProvider: noteProvider({ tags }),
       },
     });
 
     renderComposerController(parent, controller, sessionActor);
+    setTextAreaValue(composer(parent), "plain text");
+    composer(parent).dispatchEvent(new Event("input", { bubbles: true }));
+    expect(tags).not.toHaveBeenCalled();
+    expect(sessionActor.getSnapshot().context.composer.suggestions).toEqual([]);
+
     setTextAreaValue(composer(parent), "#pro");
     composer(parent).setSelectionRange(4, 4);
     composer(parent).dispatchEvent(new Event("input", { bubbles: true }));
 
+    expect(tags).toHaveBeenCalledOnce();
     expect(sessionActor.getSnapshot().context.composer.suggestions[0]).toMatchObject({
       display: "#project/codex",
       replacement: "#project/codex",

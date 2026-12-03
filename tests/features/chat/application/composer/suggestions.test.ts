@@ -5,20 +5,18 @@ import { prepareComposerInput } from "../../../../../src/features/chat/applicati
 import { applyComposerSuggestionInsertion } from "../../../../../src/features/chat/application/composer/suggestion";
 import { activeComposerSuggestions as activeComposerSuggestionsWithMatcher } from "../../../../../src/features/chat/application/composer/suggestions";
 import { emptyComposerInputSnapshot } from "../../support/composer-input";
+import { noteProvider } from "../../support/composer-input-fixture";
 import { substringMatcher } from "./fuzzy-matcher.test-support";
 
 type ActiveComposerSuggestionsArguments = Parameters<typeof activeComposerSuggestionsWithMatcher>;
 
 function activeComposerSuggestions(
   beforeCursor: ActiveComposerSuggestionsArguments[0],
-  notes: ReturnType<ActiveComposerSuggestionsArguments[1]>,
+  notes: ActiveComposerSuggestionsArguments[1],
   skills: ActiveComposerSuggestionsArguments[2],
-  threads: ActiveComposerSuggestionsArguments[3] = [],
-  models: ActiveComposerSuggestionsArguments[4] = [],
-  currentModel: ActiveComposerSuggestionsArguments[5] = null,
   options: Omit<ActiveComposerSuggestionsArguments[6], "fuzzyMatcher"> = {},
 ): ReturnType<typeof activeComposerSuggestionsWithMatcher> {
-  return activeComposerSuggestionsWithMatcher(beforeCursor, () => notes, skills, threads, models, currentModel, {
+  return activeComposerSuggestionsWithMatcher(beforeCursor, notes, skills, [], [], null, {
     ...options,
     fuzzyMatcher: substringMatcher,
   });
@@ -53,7 +51,7 @@ describe("composer suggestions", () => {
     );
   });
 
-  const notes = [
+  const candidates = [
     {
       basename: "Alpha",
       displayName: "Alpha",
@@ -113,6 +111,8 @@ describe("composer suggestions", () => {
     },
   ];
 
+  const notes = noteProvider({ candidates: () => candidates });
+
   it("uses matching candidates and preserves host-provided linktext", () => {
     const suggestions = wikiLinkSuggestions("alp", notes);
     expect(suggestions[0]).toMatchObject({
@@ -127,9 +127,8 @@ describe("composer suggestions", () => {
   });
 
   it("loads notes only for open wikilinks and preserves empty wikilink precedence", () => {
-    const loadNotes = vi.fn(() => notes);
-    const suggest = (text: string) =>
-      activeComposerSuggestionsWithMatcher(text, loadNotes, [], [], [], null, { fuzzyMatcher: substringMatcher });
+    const loadNotes = vi.fn(() => candidates);
+    const suggest = (text: string) => activeComposerSuggestions(text, noteProvider({ candidates: loadNotes }), []);
     for (const text of ["plain text", "/pla", "@active", "#tag", "[[Alpha]]", "[[line\nbreak"]) suggest(text);
     expect(loadNotes).not.toHaveBeenCalled();
     expect(suggest("[[alp")[0]?.replacement).toBe("[[projects/Alpha]]");
@@ -191,9 +190,9 @@ describe("composer suggestions", () => {
 
   it("uses one active suggestion family at a time", () => {
     expect(activeComposerSuggestions("[[bet", notes, [])[0]?.replacement).toBe("[[Beta Note]]");
-    expect(activeComposerSuggestions("@sel", notes, [], [], [], null, { contextReferences: emptyComposerContextReferences() })).toEqual([]);
+    expect(activeComposerSuggestions("@sel", notes, [], { contextReferences: emptyComposerContextReferences() })).toEqual([]);
     expect(
-      activeComposerSuggestions("@active", notes, [], [], [], null, {
+      activeComposerSuggestions("@active", notes, [], {
         contextReferences: {
           activeNote: { name: "Beta Note", path: "topics/Beta Note.md", linktext: "Beta Note" },
           selection: null,
@@ -205,7 +204,7 @@ describe("composer suggestions", () => {
       replacement: "[[Beta Note]]",
     });
     expect(
-      activeComposerSuggestions("@active-note", notes, [], [], [], null, {
+      activeComposerSuggestions("@active-note", notes, [], {
         contextReferences: {
           activeNote: { name: "Beta Note", path: "topics/Beta Note.md", linktext: "Beta Note" },
           selection: null,
@@ -214,7 +213,7 @@ describe("composer suggestions", () => {
     ).toEqual([]);
     for (const selectionQuery of ["@sel", "@selection"]) {
       expect(
-        activeComposerSuggestions(selectionQuery, notes, [], [], [], null, {
+        activeComposerSuggestions(selectionQuery, notes, [], {
           contextReferences: {
             activeNote: null,
             selection: {
@@ -244,12 +243,12 @@ describe("composer suggestions", () => {
   });
 
   it("honors slash command availability", () => {
-    expect(activeComposerSuggestions("/", notes, [], [], [], null, { slashCommandAvailable: () => false })).toEqual([]);
+    expect(activeComposerSuggestions("/", notes, [], { slashCommandAvailable: () => false })).toEqual([]);
   });
 
   it("bounds selection preview text before rendering it in the suggestion list", () => {
     const selectionText = `A recognizable selection excerpt. ${"x".repeat(600)}`;
-    const suggestion = activeComposerSuggestions("@sel", notes, [], [], [], null, {
+    const suggestion = activeComposerSuggestions("@sel", notes, [], {
       contextReferences: {
         activeNote: null,
         selection: {
@@ -268,46 +267,28 @@ describe("composer suggestions", () => {
   });
 
   it("suggests Obsidian tags after a hash trigger", () => {
-    const options = {
-      tagCandidates: ["project/codex", "project/obsidian", "daily-note", "web"],
-    };
+    const tags = noteProvider({ tags: () => ["project/codex", "project/obsidian", "daily-note", "web"] });
 
-    expect(activeComposerSuggestions("#pro", notes, [], [], [], null, options)[0]).toMatchObject({
+    expect(activeComposerSuggestions("#pro", tags, [])[0]).toMatchObject({
       display: "#project/codex",
       detail: "Obsidian tag",
       replacement: "#project/codex",
       appendSpaceOnInsert: true,
     });
-    expect(suggestionReplacements(activeComposerSuggestions("please tag #project/o", notes, [], [], [], null, options))).toEqual([
-      "#project/obsidian",
-    ]);
-    expect(suggestionReplacements(activeComposerSuggestions("#", notes, [], [], [], null, options))).toEqual([
+    expect(suggestionReplacements(activeComposerSuggestions("please tag #project/o", tags, []))).toEqual(["#project/obsidian"]);
+    expect(suggestionReplacements(activeComposerSuggestions("#", tags, []))).toEqual([
       "#daily-note",
       "#project/codex",
       "#project/obsidian",
       "#web",
     ]);
-    expect(activeComposerSuggestions("#project/codex", notes, [], [], [], null, options)).toEqual([]);
-    expect(activeComposerSuggestions("https://example.com/#pro", notes, [], [], [], null, options)).toEqual([]);
-    expect(activeComposerSuggestions("[Section](#pro", notes, [], [], [], null, options)).toEqual([]);
-    expect(
-      applyComposerSuggestionInsertion("#pro", 4, expectPresent(activeComposerSuggestions("#pro", notes, [], [], [], null, options)[0])),
-    ).toEqual({
+    expect(activeComposerSuggestions("#project/codex", tags, [])).toEqual([]);
+    expect(activeComposerSuggestions("https://example.com/#pro", tags, [])).toEqual([]);
+    expect(activeComposerSuggestions("[Section](#pro", tags, [])).toEqual([]);
+    expect(applyComposerSuggestionInsertion("#pro", 4, expectPresent(activeComposerSuggestions("#pro", tags, [])[0]))).toEqual({
       value: "#project/codex ",
       cursor: 15,
     });
-  });
-
-  it("loads Obsidian tags lazily only after a hash trigger", () => {
-    const tagCandidates = vi.fn(() => ["project/codex"]);
-
-    expect(activeComposerSuggestions("plain text", notes, [], [], [], null, { tagCandidates })).toEqual([]);
-    expect(tagCandidates).not.toHaveBeenCalled();
-
-    expect(activeComposerSuggestions("#pro", notes, [], [], [], null, { tagCandidates })[0]).toMatchObject({
-      replacement: "#project/codex",
-    });
-    expect(tagCandidates).toHaveBeenCalledOnce();
   });
 
   it("adds a trailing space for slash command and skill insertions only", () => {
