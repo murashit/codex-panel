@@ -16,6 +16,7 @@ import { listenDomEvent } from "../../shared/ui/events.dom";
 import { IconButton } from "../../shared/ui/icon.dom";
 import { unmountUiRoot } from "../../shared/ui/preact-root.dom";
 import { renderObsidianUiRoot } from "../../shared/ui/preact-root.obsidian";
+import type { SettingsResources } from "../application/resources";
 import {
   type CodexPanelSettings,
   DEFAULT_ARCHIVE_EXPORT_FILENAME_TEMPLATE,
@@ -328,7 +329,7 @@ export class CodexPanelSettingTab extends PluginSettingTab {
               effortValue={savedEffort.value}
               models={this.resources.models.value}
               onModelChange={(model) =>
-                void this.queueSettingsMutation((settings) => {
+                void this.queueSettingsUpdate((settings) => {
                   settings[modelKey] = model;
                   if (!this.resources.effortSupported(model, settings[effortKey])) settings[effortKey] = null;
                 })
@@ -341,19 +342,30 @@ export class CodexPanelSettingTab extends PluginSettingTab {
   }
 
   private setPreference<Key extends keyof CodexPanelSettings>(key: Key, value: CodexPanelSettings[Key]): Promise<void> {
-    return this.queueSettingsMutation((settings) => {
+    return this.queueSettingsUpdate((settings) => {
       if (key === "codexPath" && settings[key] === value) return false;
       settings[key] = value;
       return true;
     });
   }
 
-  private queueSettingsMutation(mutate: (settings: CodexPanelSettings) => boolean | undefined): Promise<void> {
+  reloadSettings(): Promise<void> {
+    return this.queueSettingsUpdate();
+  }
+
+  private queueSettingsUpdate(mutate?: (settings: CodexPanelSettings) => boolean | undefined): Promise<void> {
     const operation = this.settingsMutationQueue.then(async () => {
-      const candidateSettings: CodexPanelSettings = { ...this.plugin.settings.peek() };
-      if (mutate(candidateSettings) === false) return;
       try {
-        const { replacementResources } = await this.plugin.publishSettings(candidateSettings);
+        const previous = this.plugin.settings.peek();
+        let replacementResources: SettingsResources | null;
+        if (mutate) {
+          const settings = { ...previous };
+          if (mutate(settings) === false) return;
+          replacementResources = await this.plugin.publishSettings(settings);
+        } else {
+          replacementResources = await this.plugin.reloadSettings();
+          if (previous !== this.plugin.settings.peek()) this.settingsRefreshNeeded = true;
+        }
         if (replacementResources) {
           this.resources.replaceResources(replacementResources);
           if (this.displayed) this.resources.maybeAutoLoad();
@@ -364,16 +376,13 @@ export class CodexPanelSettingTab extends PluginSettingTab {
         return;
       }
     });
-    const settledOperation = operation.catch(() => undefined);
-    this.settingsMutationQueue = settledOperation;
-    void settledOperation.then(() => {
-      if (this.settingsMutationQueue !== settledOperation) return;
-      if (this.settingsRefreshNeeded) {
+    this.settingsMutationQueue = operation;
+    return operation.then(() => {
+      if (this.settingsMutationQueue === operation && this.settingsRefreshNeeded) {
         this.settingsRefreshNeeded = false;
         if (this.displayed) this.update();
       }
     });
-    return operation;
   }
 }
 
