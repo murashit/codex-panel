@@ -3,15 +3,6 @@
   margin-top: var(--size-4-6);
 }
 
-.codex-panel-settings__refresh-button {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: var(--input-height);
-  height: var(--input-height);
-  padding: 0;
-}
-
 .codex-panel-settings__dynamic-list {
   margin: var(--size-4-4) 0 0;
   overflow: auto;

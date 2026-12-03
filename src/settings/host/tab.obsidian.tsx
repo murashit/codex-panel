@@ -73,7 +73,7 @@ export class CodexPanelSettingTab extends PluginSettingTab {
             <IconButton
               icon="refresh-cw"
               label={this.resources.canRefresh() ? "Refresh Codex details" : "Refreshing Codex details"}
-              className="clickable-icon codex-panel-settings__refresh-button"
+              className="clickable-icon"
               disabled={!this.resources.canRefresh()}
               onClick={() => void this.resources.refresh()}
             />
