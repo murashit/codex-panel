@@ -130,7 +130,7 @@ describe("ConnectionManager", () => {
             ["log", handlers.onLog],
           ]);
           const factory = testClientFactory({ requestTimeoutMs: 60_000, onTransport: (next) => transports.push(next) });
-          const manager = new ConnectionManager("/bin/codex", "/vault", TEST_INITIALIZE_PARAMS, (...args) => {
+          const manager = new ConnectionManager({ codexPath: "/bin/codex", cwd: "/vault" }, TEST_INITIALIZE_PARAMS, (...args) => {
             const client = factory(...args);
             clients.push(client);
             return client;
@@ -254,16 +254,15 @@ function silentConnectionHandlers(): ConnectionManagerHandlers {
   };
 }
 
-type AppServerClientFactory = NonNullable<ConstructorParameters<typeof ConnectionManager>[3]>;
+type AppServerClientFactory = NonNullable<ConstructorParameters<typeof ConnectionManager>[2]>;
 
 function testClientFactory(options: {
   requestTimeoutMs?: number;
   onTransport: (transport: FakeTransport) => void;
 }): AppServerClientFactory {
-  return (codexPath, cwd, handlers) =>
+  return (launch, handlers) =>
     new AppServerClient({
-      codexPath,
-      cwd,
+      ...launch,
       handlers,
       initializeParams: TEST_INITIALIZE_PARAMS,
       requestTimeoutMs: options.requestTimeoutMs ?? 500,
@@ -278,8 +277,7 @@ function testClientFactory(options: {
 function managerFixture() {
   let transport: FakeTransport;
   const manager = new ConnectionManager(
-    "/bin/codex",
-    "/vault",
+    { codexPath: "/bin/codex", cwd: "/vault" },
     TEST_INITIALIZE_PARAMS,
     testClientFactory({
       onTransport: (next) => {

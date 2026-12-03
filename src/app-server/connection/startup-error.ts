@@ -1,6 +1,6 @@
 import { AppServerRequestTimeoutError } from "./json-rpc-client";
 
-class AppServerStartupError extends Error {
+export class AppServerStartupError extends Error {
   constructor(message: string, cause?: unknown) {
     super(message, { cause });
     this.name = "AppServerStartupError";

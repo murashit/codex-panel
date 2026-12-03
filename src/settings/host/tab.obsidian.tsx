@@ -30,6 +30,7 @@ import { ArchivedThreadsContent, type ArchivedThreadsViewModel } from "../ui/arc
 import { CodexHooksContent, type CodexHooksViewModel } from "../ui/codex-hooks";
 import { ObsidianCommitTextInput } from "../ui/controls.obsidian";
 import { ModelEffortControl } from "../ui/panel-helpers";
+import { renderSecretEnvironment } from "../ui/secret-environment.obsidian";
 import type { SettingsTabHost } from "./contracts";
 import { SettingsTabResources } from "./tab-resources";
 
@@ -94,6 +95,21 @@ export class CodexPanelSettingTab extends PluginSettingTab {
         name: "Temporary by default",
         desc: "Starts new conversations without saving them to history.",
         control: { type: "toggle", key: "newConversationsEphemeral" },
+      },
+      {
+        type: "group",
+        heading: "Environment variables",
+        cls: "codex-panel-settings__section",
+        items: [
+          {
+            name: "Secret environment variable mappings",
+            searchable: false,
+            render: (setting) => {
+              setting.setClass("codex-panel-settings__declarative-section-island");
+              renderSecretEnvironment(this.app, setting.settingEl);
+            },
+          },
+        ],
       },
       {
         type: "group",

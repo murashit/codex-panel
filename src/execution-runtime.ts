@@ -2,6 +2,7 @@ import { computed, signal } from "@preact/signals";
 import { type App, Notice } from "obsidian";
 import { codexPanelAppServerInitializeParams } from "./app-server/connection/client-profile";
 import { AppServerContextConnection } from "./app-server/connection/context-connection";
+import type { AppServerLaunchOptions } from "./app-server/connection/transport";
 import { AppServerMetadataQueries } from "./app-server/query/metadata-queries";
 import { AppServerQueryScope } from "./app-server/query/query-scope";
 import { ThreadCatalog } from "./app-server/query/thread-catalog-queries";
@@ -23,6 +24,7 @@ import type { ThreadsViewHost } from "./features/threads-view/session";
 import type { ThreadsRuntimeView } from "./features/threads-view/view.obsidian";
 import type { SettingsResources } from "./settings/application/resources";
 import type { CodexPanelSettings } from "./settings/preferences";
+import { secretEnvironment } from "./settings/secret-environment";
 import { createKeyedOperationCoordinator } from "./shared/async/keyed-operation-coordinator";
 import { createObsidianVaultMarkdownDestination } from "./shared/vault/write-destination.obsidian";
 
@@ -41,6 +43,7 @@ interface ExecutionWorkspaceOperations extends RuntimePanelOperations, Workspace
 
 export class CodexExecutionRuntime {
   private readonly context: Readonly<AppServerExecutionContext>;
+  private readonly launch: AppServerLaunchOptions;
   readonly appServerConnection: AppServerContextConnection;
   private readonly queryScope: AppServerQueryScope;
   private readonly appServerQueries: AppServerMetadataQueries;
@@ -63,52 +66,52 @@ export class CodexExecutionRuntime {
 
   constructor(private readonly options: CodexExecutionRuntimeOptions) {
     this.context = Object.freeze({ ...options.context });
-    this.appServerConnection = new AppServerContextConnection(
-      this.context.codexPath,
-      this.context.vaultPath,
-      codexPanelAppServerInitializeParams(true),
-      {
-        onNotification: (notification) => {
-          if (this.lifetime.signal.aborted) return true;
-          if (notification.method === "thread/goal/updated" || notification.method === "thread/goal/cleared") {
-            this.threadGoalQueries.applyNotification(notification);
-            return true;
-          }
-          const fact = threadFactFromLifecycleNotification(notification);
-          if (fact) {
-            this.threadCatalog.facts.apply(fact);
-            return true;
-          }
-          if (notification.method === "skills/changed") {
-            this.appServerQueries.handleSkillsChanged();
-            return true;
-          }
-          if (notification.method === "account/rateLimits/updated") {
-            this.appServerQueries.handleRateLimitsUpdated();
-            return true;
-          }
-          if (notification.method === "app/list/updated") {
-            this.toolInventoryQueries.handleAppListUpdated();
-            return true;
-          }
-          if (notification.method === "mcpServer/oauthLogin/completed") {
-            this.toolInventoryQueries.handleMcpOauthLoginCompleted(notification.params.threadId);
-            return true;
-          }
-          if (notification.method === "mcpServer/startupStatus/updated") {
-            this.toolInventoryQueries.handleMcpStartupStatusUpdated(notification.params);
-            return true;
-          }
-          return false;
-        },
-        onSubscriptionError: (message) => {
-          new Notice(message);
-        },
-        onExit: () => {
-          this.queryScope.invalidate();
-        },
+    this.launch = {
+      codexPath: this.context.codexPath,
+      cwd: this.context.vaultPath,
+      readLaunchVariables: (inherited) => secretEnvironment(options.app, inherited),
+    };
+    this.appServerConnection = new AppServerContextConnection(this.launch, codexPanelAppServerInitializeParams(true), {
+      onNotification: (notification) => {
+        if (this.lifetime.signal.aborted) return true;
+        if (notification.method === "thread/goal/updated" || notification.method === "thread/goal/cleared") {
+          this.threadGoalQueries.applyNotification(notification);
+          return true;
+        }
+        const fact = threadFactFromLifecycleNotification(notification);
+        if (fact) {
+          this.threadCatalog.facts.apply(fact);
+          return true;
+        }
+        if (notification.method === "skills/changed") {
+          this.appServerQueries.handleSkillsChanged();
+          return true;
+        }
+        if (notification.method === "account/rateLimits/updated") {
+          this.appServerQueries.handleRateLimitsUpdated();
+          return true;
+        }
+        if (notification.method === "app/list/updated") {
+          this.toolInventoryQueries.handleAppListUpdated();
+          return true;
+        }
+        if (notification.method === "mcpServer/oauthLogin/completed") {
+          this.toolInventoryQueries.handleMcpOauthLoginCompleted(notification.params.threadId);
+          return true;
+        }
+        if (notification.method === "mcpServer/startupStatus/updated") {
+          this.toolInventoryQueries.handleMcpStartupStatusUpdated(notification.params);
+          return true;
+        }
+        return false;
       },
-    );
+      onSubscriptionError: (message) => {
+        new Notice(message);
+      },
+      onExit: () => {
+        this.queryScope.invalidate();
+      },
+    });
     this.queryScope = new AppServerQueryScope(this.context, this.appServerConnection);
     this.appServerQueries = new AppServerMetadataQueries(this.queryScope);
     this.toolInventoryQueries = new AppServerToolInventoryQueries(this.queryScope);
@@ -230,7 +233,7 @@ export class CodexExecutionRuntime {
   private readonly runStructuredTurn: EphemeralStructuredTurnRunner = async (options) => {
     this.assertActive();
     const signal = options.signal ? AbortSignal.any([options.signal, this.lifetime.signal]) : this.lifetime.signal;
-    return runEphemeralStructuredTurn({ ...options, codexPath: this.context.codexPath, cwd: this.context.vaultPath, signal });
+    return runEphemeralStructuredTurn(this.launch, { ...options, signal });
   };
 
   private assertActive(): void {

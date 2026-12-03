@@ -844,7 +844,10 @@ describe("CodexPanelPlugin runtime integration", () => {
         signal: new AbortController().signal,
       }),
     ).resolves.toBe("updated");
-    expect(runner).toHaveBeenCalledWith(expect.objectContaining({ codexPath: "codex-next", cwd: "/vault" }));
+    expect(runner).toHaveBeenCalledWith(
+      expect.objectContaining({ codexPath: "codex-next", cwd: "/vault" }),
+      expect.objectContaining({ prompt: expect.stringContaining("Rewrite this") }),
+    );
   });
 
   it("updates open panels from saved preferences while retaining a local conversation choice", async () => {

@@ -23,8 +23,9 @@
   margin-top: 0;
 }
 
-.codex-panel-settings__archived-list {
-  max-height: min(var(--codex-panel-size-settings-archived-list-max-height), 45vh);
+.codex-panel-settings__archived-list,
+.codex-panel-settings__secret-list {
+  max-height: min(var(--codex-panel-size-settings-short-list-max-height), 45vh);
 }
 
 .codex-panel-settings__hook-list {
@@ -61,4 +62,55 @@
 .codex-panel-settings__archived-row--delete-confirming .setting-item-description,
 .codex-panel-settings__archived-delete-confirm {
   color: var(--codex-panel-color-danger);
+}
+
+.codex-panel-settings__secret-list {
+  margin-top: 0;
+  --no-tooltip: true;
+}
+
+.codex-panel-settings__secret-list .clickable-icon {
+  --no-tooltip: false;
+}
+
+.codex-panel-settings__secret-row.setting-item {
+  align-items: center;
+}
+
+.codex-panel-settings__secret-row .setting-item-info {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.codex-panel-settings__secret-editor.setting-items {
+  --setting-items-background: transparent;
+  --setting-items-border-color: transparent;
+}
+
+.codex-panel-settings__secret-editor:empty {
+  display: none;
+}
+
+.codex-panel-settings__secret-editor:has(+ .codex-panel-settings__secret-list) > .codex-panel-settings__secret-row::after {
+  content: "";
+  position: absolute;
+  bottom: 0;
+  inset-inline: var(--setting-items-padding-x);
+  border-top: var(--setting-items-divider-width) solid var(--setting-items-divider-color);
+}
+
+.codex-panel-settings__secret-fields {
+  display: flex;
+  align-items: center;
+  gap: var(--size-4-2);
+}
+
+.codex-panel-settings__secret-fields > :is(input, select) {
+  min-width: 0;
+  max-width: 100%;
+  --no-tooltip: true;
+}
+
+.codex-panel-settings__secret-row > .setting-item-control {
+  flex: none;
 }

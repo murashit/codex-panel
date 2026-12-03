@@ -2,7 +2,11 @@ import { EventEmitter } from "node:events";
 import { PassThrough } from "node:stream";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { type AppServerTransportHandlers, StdioAppServerTransport } from "../../../src/app-server/connection/transport";
+import {
+  type AppServerLaunchOptions,
+  type AppServerTransportHandlers,
+  StdioAppServerTransport,
+} from "../../../src/app-server/connection/transport";
 
 const spawnMock = vi.fn();
 
@@ -51,6 +55,21 @@ describe("StdioAppServerTransport", () => {
         }),
       }),
     );
+  });
+
+  it("resolves the environment at each launch and leaves the running child unchanged", () => {
+    let value = "first";
+    const { instance } = transportInstance("codex", () => ({ PANEL_TEST_SECRET: value }));
+    spawnMock.mockImplementation(fakeChildProcess);
+    instance.start();
+    value = "second";
+    expect(spawnMock.mock.calls[0]?.[2].env.PANEL_TEST_SECRET).toBe("first");
+    instance.stop();
+    instance.start();
+    expect(spawnMock.mock.calls.at(-1)?.[2].env.PANEL_TEST_SECRET).toBe("second");
+    expect(spawnMock.mock.calls.at(-1)?.[1]).toEqual(["app-server"]);
+    expect(process.env["PANEL_TEST_SECRET"]).toBeUndefined();
+    instance.stop();
   });
 
   it("serializes outbound messages and reports asynchronous write failures", () => {
@@ -173,7 +192,7 @@ describe("StdioAppServerTransport", () => {
   });
 });
 
-function transportInstance(codexPath = "codex") {
+function transportInstance(codexPath = "codex", readLaunchVariables?: AppServerLaunchOptions["readLaunchVariables"]) {
   const handlers: AppServerTransportHandlers = {
     onLine: vi.fn(),
     onLog: vi.fn(),
@@ -182,7 +201,7 @@ function transportInstance(codexPath = "codex") {
   };
   return {
     handlers,
-    instance: new StdioAppServerTransport(codexPath, "/vault", handlers, spawnMock),
+    instance: new StdioAppServerTransport({ codexPath, cwd: "/vault", readLaunchVariables }, handlers, spawnMock),
   };
 }
 

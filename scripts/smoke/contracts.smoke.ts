@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { once } from "node:events";
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { createServer } from "node:http";
@@ -36,6 +37,7 @@ const test = it.extend<{
   profile: {
     cwd: string;
     binary: string;
+    readLaunchVariables: () => { PANEL_FIXTURE_TOKEN: string };
     holdNextResponse: () => Promise<() => void>;
     modelInput: () => readonly unknown[];
     client: AppServerClient;
@@ -47,12 +49,18 @@ const test = it.extend<{
     const cwd = await mkdtemp(join(tmpdir(), "panel-contract-"));
     const home = join(cwd, "profile");
     const previous = process.env["CODEX_HOME"];
+    const fixtureToken = randomUUID();
+    const readLaunchVariables = () => ({ PANEL_FIXTURE_TOKEN: fixtureToken });
     let responseCount = 0;
     let hold: ((finish: () => void) => void) | undefined;
     let modelInput: readonly unknown[] = [];
     const model = createServer(async (req, res) => {
       if (req.method !== "POST" || req.url !== "/v1/responses") {
         res.writeHead(404).end();
+        return;
+      }
+      if (req.headers.authorization !== `Bearer ${fixtureToken}`) {
+        res.writeHead(401).end();
         return;
       }
       const body = (await json(req)) as {
@@ -96,6 +104,7 @@ const test = it.extend<{
     });
     const client = new AppServerClient({
       codexPath: binary,
+      readLaunchVariables,
       cwd,
       initializeParams: codexPanelAppServerInitializeParams(),
       handlers: {
@@ -133,6 +142,7 @@ name = "Fixture"
 base_url = "http://127.0.0.1:${address.port}/v1"
 wire_api = "responses"
 requires_openai_auth = false
+env_key = "PANEL_FIXTURE_TOKEN"
 request_max_retries = 0
 stream_max_retries = 0
 [[hooks.PreToolUse]]
@@ -146,6 +156,7 @@ command = "echo panel-smoke"
       await use({
         cwd,
         binary,
+        readLaunchVariables,
         client,
         modelInput: () => modelInput,
         holdNextResponse: () =>
@@ -302,20 +313,23 @@ test.for(["new turn", "steer"] as const)(
   },
 );
 
-test("receives a structured answer without adding a chat to the catalog", async ({ profile: { client, cwd, binary } }) => {
-  const answer = await runEphemeralStructuredTurn({
-    codexPath: binary,
-    cwd,
-    serviceName: "panel-smoke",
-    developerInstructions: "Return the requested JSON.",
-    prompt: "Status?",
-    outputSchema: structuredStringOutput("answer").schema,
-    runtimeSettings: { model: null, effort: null },
-    timeoutMs: 15000,
-    serverRequestRejectionMessage: "Unexpected server request",
-    exitedMessage: "Server exited",
-    timedOutMessage: "Turn timed out",
-  });
+test("receives a structured answer without adding a chat to the catalog", async ({
+  profile: { client, cwd, binary, readLaunchVariables },
+}) => {
+  const answer = await runEphemeralStructuredTurn(
+    { codexPath: binary, cwd, readLaunchVariables },
+    {
+      serviceName: "panel-smoke",
+      developerInstructions: "Return the requested JSON.",
+      prompt: "Status?",
+      outputSchema: structuredStringOutput("answer").schema,
+      runtimeSettings: { model: null, effort: null },
+      timeoutMs: 15000,
+      serverRequestRejectionMessage: "Unexpected server request",
+      exitedMessage: "Server exited",
+      timedOutMessage: "Turn timed out",
+    },
+  );
   expect(answer).toBe('{"answer":"ready"}');
   expect(await listThreads(client, cwd)).toEqual([]);
 });

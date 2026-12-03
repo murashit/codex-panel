@@ -8,7 +8,7 @@
   --codex-panel-size-icon-s: var(--icon-s, 16px);
   --codex-panel-size-icon-xs: var(--icon-xs, 14px);
   --codex-panel-size-nav-item: var(--nav-item-size, 28px);
-  --codex-panel-size-settings-archived-list-max-height: 360px;
+  --codex-panel-size-settings-short-list-max-height: 360px;
   --codex-panel-size-settings-hook-list-max-height: 420px;
   --codex-panel-size-toolbar-panel-max-height: 232px;
   --codex-panel-size-toolbar-status-panel-max-height: 384px;

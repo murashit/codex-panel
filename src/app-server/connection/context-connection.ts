@@ -6,6 +6,7 @@ import type { AppServerClientAccess } from "./client-access";
 import { ConnectionManager, type ConnectionManagerHandlers, StaleConnectionError } from "./connection-manager";
 import type { ServerNotification, ServerRequest } from "./rpc-messages";
 import { ThreadSubscriptions } from "./thread-subscriptions";
+import type { AppServerLaunchOptions } from "./transport";
 
 export interface AppServerContextConnectionLeaseHandlers {
   onNotification(notification: ServerNotification): void;
@@ -56,13 +57,12 @@ export class AppServerContextConnection implements AppServerClientAccess {
   private readonly subscriptions: ThreadSubscriptions;
 
   constructor(
-    codexPath: string,
-    cwd: string,
+    launch: AppServerLaunchOptions,
     initializeParams: InitializeParams,
     private readonly handlers: AppServerContextConnectionHandlers,
     manager?: ContextConnectionManager,
   ) {
-    this.manager = manager ?? new ConnectionManager(codexPath, cwd, initializeParams);
+    this.manager = manager ?? new ConnectionManager(launch, initializeParams);
     this.subscriptions = new ThreadSubscriptions(
       () => this.manager.currentClient(),
       () => this.activeLeases().flatMap((lease) => [...lease.interests()]),

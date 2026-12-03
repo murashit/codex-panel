@@ -1,5 +1,5 @@
 import { spawn, spawnSync } from "node:child_process";
-import { cp, mkdir, readFile, writeFile } from "node:fs/promises";
+import { cp, mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { connect, targets, until } from "./desktop.mjs";
 
@@ -17,40 +17,58 @@ await writeFile(
   `${profile}/obsidian.json`,
   JSON.stringify({ vaults: { "123456789abcdeff": { path: vault, ts: Date.now(), open: true } }, updateDisabled: true }),
 );
-const app = spawn(
-  "/opt/obsidian/obsidian",
-  [
-    "--no-sandbox",
-    "--disable-gpu",
-    "--ozone-platform=x11",
-    "--enable-logging=stderr",
-    `--user-data-dir=${profile}`,
-    "--remote-debugging-port=0",
-    "--remote-debugging-address=127.0.0.1",
-  ],
-  { stdio: "inherit" },
-);
-try {
-  const port = await until(async () => {
-    if (app.exitCode !== null || app.signalCode) throw Error("Obsidian exited during startup");
-    try {
-      return Number((await readFile(`${profile}/DevToolsActivePort`, "utf8")).split("\n")[0]);
-    } catch (error) {
-      if (error.code !== "ENOENT") throw error;
+const probe = process.argv[2] ?? join(import.meta.dirname, "desktop.mjs");
+const defaultProbe = process.argv[2] === undefined;
+if ((await runDesktop([], defaultProbe)) && defaultProbe) await runDesktop(["--after-restart"]);
+
+async function runDesktop(args, restart = false) {
+  await rm(`${profile}/DevToolsActivePort`, { force: true });
+  const app = spawn(
+    "/opt/obsidian/obsidian",
+    [
+      "--no-sandbox",
+      "--disable-gpu",
+      "--ozone-platform=x11",
+      "--enable-logging=stderr",
+      `--user-data-dir=${profile}`,
+      "--remote-debugging-port=0",
+      "--remote-debugging-address=127.0.0.1",
+    ],
+    { stdio: "inherit" },
+  );
+  try {
+    const port = await until(async () => {
+      if (app.exitCode !== null || app.signalCode) throw Error("Obsidian exited during startup");
+      try {
+        return Number((await readFile(`${profile}/DevToolsActivePort`, "utf8")).split("\n")[0]);
+      } catch (error) {
+        if (error.code !== "ENOENT") throw error;
+      }
+    });
+    const listeners = (await readFile("/proc/net/tcp", "utf8"))
+      .split("\n")
+      .map((line) => line.trim().split(/\s+/))
+      .filter((row) => row[3] === "0A" && parseInt(row[1].split(":")[1], 16) === port);
+    if (listeners.length !== 1 || !listeners[0][1].startsWith("0100007F:")) throw Error("Expected loopback debug port");
+    process.env.PANEL_CDP = `http://127.0.0.1:${port}`;
+    process.env.PANEL_VAULT = vault;
+    const check = spawnSync(process.execPath, [probe, ...args], {
+      stdio: "inherit",
+      timeout: 100000,
+    });
+    if (check.status === 0) {
+      if (restart) {
+        const browser = await connect(await (await fetch(`${process.env.PANEL_CDP}/json/version`)).json());
+        try {
+          browser.quitBrowser();
+          await until(() => app.exitCode !== null || app.signalCode !== null);
+          if (app.exitCode !== 0) throw Error(`Obsidian did not exit cleanly: ${app.exitCode ?? app.signalCode}`);
+        } finally {
+          browser.close();
+        }
+      }
+      return true;
     }
-  });
-  const listeners = (await readFile("/proc/net/tcp", "utf8"))
-    .split("\n")
-    .map((line) => line.trim().split(/\s+/))
-    .filter((row) => row[3] === "0A" && parseInt(row[1].split(":")[1], 16) === port);
-  if (listeners.length !== 1 || !listeners[0][1].startsWith("0100007F:")) throw Error("Expected loopback debug port");
-  process.env.PANEL_CDP = `http://127.0.0.1:${port}`;
-  process.env.PANEL_VAULT = vault;
-  const check = spawnSync(process.execPath, [process.argv[2] ?? join(import.meta.dirname, "desktop.mjs")], {
-    stdio: "inherit",
-    timeout: 100000,
-  });
-  if (check.status !== 0) {
     process.exitCode = check.status ?? 1;
     if (check.error) console.error(check.error);
     try {
@@ -67,7 +85,8 @@ try {
     } catch (error) {
       console.error("Failed to capture Obsidian screenshot", error);
     }
+    return false;
+  } finally {
+    app.kill();
   }
-} finally {
-  app.kill();
 }
