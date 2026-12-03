@@ -6,7 +6,7 @@ import type { SlashCommandName } from "../slash-commands/catalog";
 import { activeSlashCommandSuggestions } from "../slash-commands/suggestions";
 import { activeNoteContextReferenceMarker, type ComposerContextReferences, type SelectionContextReference } from "./context-references";
 import type { FuzzyMatch, FuzzyMatcher } from "./fuzzy-search";
-import type { DailyNoteReferenceCandidate, NoteCandidate, NoteHeadingCandidate } from "./note-context";
+import type { NoteCandidate, NoteCandidateProvider, NoteHeadingCandidate } from "./note-context";
 import { selectionContextPreview } from "./selection-context";
 import type { ComposerSuggestion } from "./suggestion";
 
@@ -14,11 +14,11 @@ export interface ComposerSuggestionOptions {
   activeThreadId?: string | null;
   slashCommandAvailable?: (command: SlashCommandName) => boolean;
   contextReferences?: ComposerContextReferences;
-  dailyNoteReferences?: readonly DailyNoteReferenceCandidate[] | (() => readonly DailyNoteReferenceCandidate[]);
   permissionProfiles?: readonly RuntimePermissionProfileSummary[];
-  tagCandidates?: readonly string[] | (() => readonly string[]);
   fuzzyMatcher: FuzzyMatcher;
 }
+
+type SuggestionProvider = Pick<NoteCandidateProvider, "candidates" | "dailyNoteReferences" | "tags">;
 
 interface NoteCandidateMatch {
   file: NoteCandidate;
@@ -32,7 +32,7 @@ const SELECTION_SUGGESTION_PREVIEW_LIMIT = 500;
 
 export function activeComposerSuggestions(
   beforeCursor: string,
-  notes: () => readonly NoteCandidate[],
+  provider: SuggestionProvider,
   skills: readonly SkillMetadata[],
   threads: readonly Thread[] = [],
   models: readonly ModelMetadata[] = [],
@@ -50,9 +50,9 @@ export function activeComposerSuggestions(
     slashCommandAvailable,
   );
   return (
-    activeWikiLinkSuggestions(beforeCursor, notes, options.fuzzyMatcher) ??
-    activeContextReferenceSuggestions(beforeCursor, options.contextReferences, options.dailyNoteReferences) ??
-    activeTagSuggestions(beforeCursor, options.tagCandidates ?? []) ??
+    activeWikiLinkSuggestions(beforeCursor, provider, options.fuzzyMatcher) ??
+    activeContextReferenceSuggestions(beforeCursor, options.contextReferences, provider) ??
+    activeTagSuggestions(beforeCursor, provider) ??
     slashSuggestions ??
     activeSkillSuggestions(beforeCursor, skills) ??
     []
@@ -62,7 +62,7 @@ export function activeComposerSuggestions(
 function activeContextReferenceSuggestions(
   beforeCursor: string,
   references: ComposerContextReferences | undefined,
-  dailyNoteReferences: readonly DailyNoteReferenceCandidate[] | (() => readonly DailyNoteReferenceCandidate[]) | undefined,
+  provider: SuggestionProvider,
 ): ComposerSuggestion[] | null {
   const match = /(^|[\s([{])@([A-Za-z-]{0,120})$/.exec(beforeCursor);
   if (!match) return null;
@@ -90,7 +90,7 @@ function activeContextReferenceSuggestions(
       selectionContext: references.selection,
     });
   }
-  const matchingDailyNotes = dailyNoteReferenceList(dailyNoteReferences).filter((candidate) => candidate.keyword.startsWith(query));
+  const matchingDailyNotes = provider.dailyNoteReferences().filter((candidate) => candidate.keyword.startsWith(query));
   suggestions.push(
     ...matchingDailyNotes.map((candidate) => ({
       display: `${candidate.display} · ${candidate.name}`,
@@ -107,16 +107,9 @@ function selectionSuggestionPreview(selection: SelectionContextReference): strin
   return preview.length > SELECTION_SUGGESTION_PREVIEW_LIMIT ? `${preview.slice(0, SELECTION_SUGGESTION_PREVIEW_LIMIT - 1)}…` : preview;
 }
 
-function dailyNoteReferenceList(
-  references: readonly DailyNoteReferenceCandidate[] | (() => readonly DailyNoteReferenceCandidate[]) | undefined,
-): readonly DailyNoteReferenceCandidate[] {
-  if (!references) return [];
-  return typeof references === "function" ? references() : references;
-}
-
 function activeWikiLinkSuggestions(
   beforeCursor: string,
-  notes: () => readonly NoteCandidate[],
+  provider: SuggestionProvider,
   fuzzyMatcher: FuzzyMatcher,
 ): ComposerSuggestion[] | null {
   const start = beforeCursor.lastIndexOf("[[");
@@ -124,13 +117,10 @@ function activeWikiLinkSuggestions(
 
   const queryText = beforeCursor.slice(start + 2);
   if (queryText.includes("]]") || queryText.includes("\n") || queryText.length > 120) return null;
-  return findWikiLinkSuggestions(queryText, start, notes(), fuzzyMatcher);
+  return findWikiLinkSuggestions(queryText, start, provider.candidates(), fuzzyMatcher);
 }
 
-function activeTagSuggestions(
-  beforeCursor: string,
-  tagCandidates: readonly string[] | (() => readonly string[]),
-): ComposerSuggestion[] | null {
+function activeTagSuggestions(beforeCursor: string, provider: SuggestionProvider): ComposerSuggestion[] | null {
   const match = /(^|[\s[{])#([^\s\]})#]{0,120})$/.exec(beforeCursor);
   if (match?.index === undefined) return null;
 
@@ -138,7 +128,7 @@ function activeTagSuggestions(
   const rawQuery = match[2];
   if (prefix === undefined || rawQuery === undefined) return null;
   const query = normalizeTag(rawQuery).toLowerCase();
-  const normalizedTags = normalizedUniqueTags(tagCandidateList(tagCandidates));
+  const normalizedTags = normalizedUniqueTags(provider.tags());
   if (query.length > 0 && normalizedTags.some((tag) => tag.toLowerCase() === query)) return null;
 
   const start = match.index + prefix.length;
@@ -154,10 +144,6 @@ function activeTagSuggestions(
       start,
       appendSpaceOnInsert: true,
     }));
-}
-
-function tagCandidateList(tagCandidates: readonly string[] | (() => readonly string[])): readonly string[] {
-  return typeof tagCandidates === "function" ? tagCandidates() : tagCandidates;
 }
 
 function tagSuggestionScore(tag: string, query: string): number {

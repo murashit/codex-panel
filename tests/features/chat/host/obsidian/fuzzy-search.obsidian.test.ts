@@ -5,6 +5,8 @@ import type { NoteCandidate } from "../../../../../src/features/chat/application
 import { activeComposerSuggestions } from "../../../../../src/features/chat/application/composer/suggestions";
 import { obsidianFuzzyMatcher } from "../../../../../src/features/chat/host/obsidian/fuzzy-search.obsidian";
 
+import { noteProvider } from "../../support/composer-input-fixture";
+
 afterEach(() => vi.restoreAllMocks());
 
 it("ranks note suggestions by best matching name or path score, then recency, name and path", () => {
@@ -30,7 +32,7 @@ it("ranks note suggestions by best matching name or path score, then recency, na
     note("Name winner", "a", 5),
   ]);
 
-  const suggestions = activeComposerSuggestions("[[host query", () => notes, [], [], [], null, {
+  const suggestions = activeComposerSuggestions("[[host query", noteProvider({ candidates: () => notes }), [], [], [], null, {
     fuzzyMatcher: obsidianFuzzyMatcher,
   });
 
