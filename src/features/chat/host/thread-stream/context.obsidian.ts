@@ -34,12 +34,8 @@ export function createChatThreadStreamDependencies(options: ChatThreadStreamDepe
       options.sessionActor.send({ type: "ui.thread-stream-fork-menu-set", itemId });
     },
     loadOlderTurns: options.loadOlderTurns,
-    renderObsidianMarkdown: (element, text) => {
-      obsidianMarkdownRenderer.renderObsidianMarkdown(element, text);
-    },
-    renderStreamMarkdown: (element, text) => {
-      renderStreamMarkdown(element, text);
-    },
+    renderObsidianMarkdown: (element, text) => obsidianMarkdownRenderer.renderObsidianMarkdown(element, text),
+    renderStreamMarkdown,
     copyDialogueText: (text) => {
       void copyTextWithNotice(text, "Copied message.", "Could not copy message.");
     },

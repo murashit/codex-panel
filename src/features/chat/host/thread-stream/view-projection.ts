@@ -32,14 +32,12 @@ export interface ChatThreadStreamActions {
   openTurnDiff: (state: TurnDiffViewState) => void;
 }
 
-export interface ChatThreadStreamDependencies {
+export interface ChatThreadStreamDependencies extends Pick<ThreadStreamContext, "renderObsidianMarkdown" | "renderStreamMarkdown"> {
   panelId: string;
   vaultPath: string;
   setDisclosureOpen: (bucket: ThreadStreamDisclosureBucket, id: string, open: boolean) => void;
   setForkMenuItem: (itemId: string | null) => void;
   loadOlderTurns: () => void;
-  renderObsidianMarkdown: (element: HTMLElement, text: string) => void;
-  renderStreamMarkdown: (element: HTMLElement, text: string) => void;
   copyDialogueText: (text: string) => void;
   actions: ChatThreadStreamActions;
   requests: PendingRequestActions;

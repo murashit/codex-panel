@@ -29,8 +29,8 @@ export interface TextItemDetailStateContext {
 }
 
 export interface TextItemContentContext extends TextItemDetailStateContext {
-  renderObsidianMarkdown: (parent: HTMLElement, text: string) => void;
-  renderStreamMarkdown: (parent: HTMLElement, text: string) => void;
+  renderObsidianMarkdown: (parent: HTMLElement, text: string) => () => void;
+  renderStreamMarkdown: (parent: HTMLElement, text: string) => undefined;
 }
 
 export interface TextItemActionContext extends TextItemDetailStateContext {
