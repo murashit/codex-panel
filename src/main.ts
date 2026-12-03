@@ -15,6 +15,7 @@ import { disposeDocumentTextareaHeightMirrors, disposeTextareaHeightMirrors } fr
 
 export default class CodexPanelPlugin extends Plugin {
   readonly preferences = signal(DEFAULT_SETTINGS);
+  private settingsTab: CodexPanelSettingTab | undefined;
   private loadGeneration = 0;
   readonly runtime = new CodexPanelRuntime(this);
 
@@ -94,15 +95,21 @@ export default class CodexPanelPlugin extends Plugin {
 
     this.runtime.setSelectionRewriteController(registerSelectionRewriteCommand(this, this.runtime.generateSelectionRewrite));
 
-    this.addSettingTab(new CodexPanelSettingTab(this.app, this, this.runtime.settingTabHost()));
+    this.settingsTab = new CodexPanelSettingTab(this.app, this, this.runtime.settingTabHost());
+    this.addSettingTab(this.settingsTab);
 
     this.app.workspace.onLayoutReady(() => {
       this.runtime.scheduleWorkspacePanelReconcile();
     });
   }
 
+  override async onExternalSettingsChange(): Promise<void> {
+    await this.settingsTab?.reloadSettings();
+  }
+
   override onunload(): void {
     this.loadGeneration++;
+    this.settingsTab = undefined;
     this.runtime.cancelWorkspacePanelReconcile();
     this.runtime.reset();
     disposeTextareaHeightMirrors();

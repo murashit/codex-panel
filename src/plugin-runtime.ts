@@ -13,13 +13,14 @@ import { CodexTurnDiffView } from "./features/turn-diff/view.obsidian";
 import { getVaultPath } from "./plugin-vault.obsidian";
 import type { SettingsResources } from "./settings/application/resources";
 import type { SettingsTabHost } from "./settings/host/contracts";
-import type { CodexPanelSettings } from "./settings/preferences";
+import { type CodexPanelSettings, normalizeSettings, settingsMatchStoredSettings } from "./settings/preferences";
 import { OwnerLifetime } from "./shared/async/owner-lifetime";
 import { WorkspacePanelCoordinator } from "./workspace/panel-coordinator";
 
 interface CodexPanelRuntimeHost {
   app: App;
   preferences: Signal<CodexPanelSettings>;
+  loadData(): Promise<unknown>;
   saveData(settings: CodexPanelSettings): Promise<void>;
 }
 
@@ -123,24 +124,29 @@ export class CodexPanelRuntime implements ChatViewRuntimeOwner, ThreadsViewRunti
     return {
       settings: this.host.preferences,
       resources: this.currentExecutionRuntime().settingsResources,
-      publishSettings: (settings) => this.publishSettings(settings, workspace),
+      publishSettings: async (settings) => {
+        if (!this.workspaceLifetime.isCurrent(workspace)) throw new Error("Workspace runtime reset before saving settings.");
+        await this.host.saveData(settings);
+        return this.applySettings(settings, workspace);
+      },
+      reloadSettings: async () => {
+        const settings = normalizeSettings(await this.host.loadData());
+        if (!this.workspaceLifetime.isCurrent(workspace) || settingsMatchStoredSettings(settings, this.host.preferences.peek()))
+          return null;
+        return this.applySettings(settings, workspace);
+      },
     };
   }
 
-  private async publishSettings(
-    settings: CodexPanelSettings,
-    workspace: AbortSignal,
-  ): Promise<{ replacementResources: SettingsResources | null }> {
-    if (!this.workspaceLifetime.isCurrent(workspace)) throw new Error("Workspace runtime reset before saving settings.");
+  private applySettings(settings: CodexPanelSettings, workspace: AbortSignal): SettingsResources | null {
+    if (!this.workspaceLifetime.isCurrent(workspace)) throw new Error("Workspace runtime reset before applying settings.");
     const previousSettings = this.host.preferences.peek();
     const previousRuntime = this.execution;
-    await this.host.saveData(settings);
-    if (!this.workspaceLifetime.isCurrent(workspace)) throw new Error("Workspace runtime reset while saving settings.");
     if (previousSettings.codexPath === settings.codexPath) {
       this.host.preferences.value = settings;
-      return { replacementResources: null };
+      return null;
     }
-    if (!previousRuntime || this.execution !== previousRuntime) {
+    if (!previousRuntime) {
       throw new Error("Codex execution runtime reset while replacing the execution runtime.");
     }
     previousRuntime.lifetime.dispose();
@@ -156,7 +162,7 @@ export class CodexPanelRuntime implements ChatViewRuntimeOwner, ThreadsViewRunti
     const nextRuntime = this.createExecutionRuntime(settings.codexPath);
     this.execution = nextRuntime;
     this.reattachWorkspaceViews(nextRuntime.runtime);
-    return { replacementResources: nextRuntime.runtime.settingsResources };
+    return nextRuntime.runtime.settingsResources;
   }
 
   private async openTurnDiff(state: TurnDiffViewState): Promise<void> {

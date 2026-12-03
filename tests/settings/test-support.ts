@@ -107,10 +107,11 @@ export function settingsTabHost(options: SettingsTabHostOptions = {}) {
   return {
     settings: preferences,
     resources: settingsResources(options.client),
+    reloadSettings: async () => null,
     publishSettings: async (nextSettings) => {
       await options.saveSettings?.(nextSettings);
       preferences.value = nextSettings;
-      return { replacementResources: options.replacementResources ?? null };
+      return options.replacementResources ?? null;
     },
   } satisfies SettingsTabHost;
 }

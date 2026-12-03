@@ -12,6 +12,7 @@ import { CodexChatView } from "../src/features/chat/host/view.obsidian";
 import { CodexThreadsView } from "../src/features/threads-view/view.obsidian";
 import { CodexTurnDiffView } from "../src/features/turn-diff/view.obsidian";
 import type CodexPanelPlugin from "../src/main";
+import { CodexPanelSettingTab } from "../src/settings/host/tab.obsidian";
 import type { FakeTransport } from "./app-server/connection/fake-transport";
 import {
   completedTurn,
@@ -553,6 +554,32 @@ describe("CodexPanelPlugin runtime integration", () => {
     expect(threadCatalog(plugin).activeThreadsSnapshot()).toMatchObject([{ id: "second" }]);
     await publishCodexPath(plugin, "codex-a");
     expect(threadCatalog(plugin).activeThreadsSnapshot()).toBeNull();
+  });
+
+  it("applies external preferences before saving a queued edit from the settings tab", async () => {
+    const plugin = await pluginWithLeaves([]);
+    const registerTab = vi.spyOn(plugin, "addSettingTab");
+    const read = vi.spyOn(plugin, "loadData").mockResolvedValue(plugin.preferences.peek());
+    await plugin.onload();
+    onTestFinished(() => plugin.onunload());
+    const tab = registerTab.mock.calls[0]?.[0];
+    if (!(tab instanceof CodexPanelSettingTab)) throw new Error("Expected the registered Panel settings tab");
+    const external = deferred<unknown>();
+    read.mockReturnValueOnce(external.promise);
+    const write = vi.spyOn(plugin, "saveData");
+    const reload = plugin.onExternalSettingsChange();
+    const edit = tab.setControlValue("showToolbar", false);
+    external.resolve({ ...plugin.preferences.peek(), codexPath: "  external-codex  ", sendShortcut: "mod-enter" });
+    await Promise.all([reload, edit]);
+    expect(write).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({
+        codexPath: "external-codex",
+        sendShortcut: "mod-enter",
+        showToolbar: false,
+      }),
+    );
+    expect(currentChatHost(plugin).appServerContext.codexPath).toBe("external-codex");
+    expect(tab.getControlValue("showToolbar")).toBe(false);
   });
 
   it("persists the new context before restarting its runtime", async () => {
