@@ -38,7 +38,7 @@ describe("VaultNoteCandidateProvider", () => {
     });
     const existingToday = tFile("Journal/2026/07/2026-07-10.md", "2026-07-10");
     const app = appFixture({
-      abstractFiles: new Map([[existingToday.path, existingToday]]),
+      filesByPath: new Map([[existingToday.path, existingToday]]),
       fileToLinktext: (file, sourcePath, omitExtension) =>
         file === existingToday && sourcePath === "" && omitExtension ? "2026-07-10" : file.path,
       getFirstLinkpathDest: (target) => (target === "2026-07-10" ? existingToday : null),
@@ -167,7 +167,7 @@ describe("VaultNoteCandidateProvider", () => {
     const external = new TExternalFile("file:/outside/Target.md") as unknown as TFile;
     const app = appFixture({
       getFirstLinkpathDest: (target) => (target === "Target" ? external : null),
-      abstractFiles: new Map([[external.path, external]]),
+      filesByPath: new Map([[external.path, external]]),
     });
     const provider = new VaultNoteCandidateProvider(app);
     onTestFinished(() => provider.dispose());
@@ -182,7 +182,7 @@ describe("VaultNoteCandidateProvider", () => {
     const provider = new VaultNoteCandidateProvider(
       appFixture({
         getFirstLinkpathDest: (target, source) => (target === direct.path && source === "" ? linked : null),
-        abstractFiles: new Map([[direct.path, direct]]),
+        filesByPath: new Map([[direct.path, direct]]),
       }),
     );
     onTestFinished(() => provider.dispose());
@@ -203,7 +203,7 @@ function appFixture(
     lastOpenFiles?: string[];
     files?: { basename: string; path: string; stat: { mtime: number } }[];
     getFiles?: () => TFile[];
-    abstractFiles?: Map<string, TFile>;
+    filesByPath?: Map<string, TFile>;
     linktexts?: Map<string, string>;
     fileToLinktext?: (file: TFile, sourcePath: string, omitMdExtension?: boolean) => string;
     headings?: Map<string, { heading: string; level: number }[]>;
@@ -257,7 +257,7 @@ function appFixture(
       on: on("vault"),
       offref: offref("vault"),
       getFiles: options.getFiles ?? (() => vaultFiles(options.files ?? [])),
-      getAbstractFileByPath: (path: string) => options.abstractFiles?.get(path) ?? null,
+      getFileByPath: (path: string) => options.filesByPath?.get(path) ?? null,
     },
   } as unknown as AppFixture;
 }

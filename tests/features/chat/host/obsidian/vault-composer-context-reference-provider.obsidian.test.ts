@@ -97,7 +97,7 @@ describe("Composer active note context", () => {
     vi.spyOn(fixture.app.workspace, "iterateAllLeaves").mockImplementation((visit) => {
       for (const openView of openViews) visit({ view: openView } as never);
     });
-    vi.spyOn(fixture.app.vault, "getAbstractFileByPath").mockImplementation((path) => (path === file.path ? file : fixture.view.file));
+    vi.spyOn(fixture.app.vault, "getFileByPath").mockImplementation((path) => (path === file.path ? file : fixture.view.file));
 
     const references = fixture.provider.contextReferences();
     expect(references.activeNote).toEqual({ name: "Beta.pdf", path: "Beta.pdf", linktext: "Beta.pdf" });
@@ -681,7 +681,7 @@ function readingFixture(ownerDocument = document) {
         visit({ view });
       },
     },
-    vault: { on, getAbstractFileByPath: (path: string) => (view.file.path === path ? view.file : null) },
+    vault: { on, getFileByPath: (path: string) => (view.file.path === path ? view.file : null) },
     metadataCache: { fileToLinktext: (file: TFile) => file.basename },
   } as unknown as App;
   const provider = new VaultComposerContextReferenceProvider(app, () => panelForeground);

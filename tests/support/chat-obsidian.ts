@@ -6,7 +6,7 @@ export function chatVaultFixture() {
     offref: vi.fn(),
     getFiles: vi.fn(() => []),
     getMarkdownFiles: vi.fn(() => []),
-    getAbstractFileByPath: vi.fn(() => null),
+    getFileByPath: vi.fn(() => null),
   };
 }
 
