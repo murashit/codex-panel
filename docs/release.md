@@ -1,6 +1,6 @@
 # Release
 
-[Check](../.github/workflows/check.yml) runs tagpr. The [publisher](../scripts/release/publish.mjs) attaches verified install assets and publishes the merged release PR body. See [credentials](automation.md#github-app-setup).
+[Check](../.github/workflows/check.yml) runs tagpr. The [publisher](../scripts/release/publish.mjs) attaches verified install assets and publishes the merged release PR body.
 
 ## Authorization
 
@@ -45,8 +45,14 @@ Immediately before merge, fetch the current body, head, base/main SHA, version f
 
 Monitor the run. Compare merged body and published notes to approval. Verify main.js, manifest.json and styles.css. If interrupted, inspect run, exact tag, merged PR and current release/assets before retrying. Follow [recovery authorization](#authorization).
 
-For an existing tag on main's history use `gh workflow run check.yml --ref main -f tag=X.Y.Z`. This uses main's publisher and builds the immutable tag. After a publisher fix, merge it before dispatching a new run. A job retry uses its original workflow. Preserve the tag. Recovery derives notes from the unique tagpr PR merged at that commit and validates the current format. Resolve mismatches with the user. Never edit metadata to bypass verification or rerun tagpr to recreate a tag.
+For an existing tag on main's history use `gh workflow run check.yml --ref main -f tag=X.Y.Z`. This uses main's publisher and builds the immutable tag. After a publisher fix, merge it before dispatching a new run. A job retry uses its original workflow. Preserve the tag. Recovery derives notes from the unique tagpr PR merged at that commit and validates the current format. If the tag, notes or assets differ from the approved release, pause recovery and confirm the intended contents with the release approver. Never edit metadata to bypass verification or rerun tagpr to recreate a tag.
 
 ## Verify Community publication
 
-Using the owner's signed-in [dashboard](https://community.obsidian.md/account/plugins/codex-panel), check existing submissions before submitting. If needed use **Check for new releases** ([FAQ](https://docs.obsidian.md/community-directory/faq)). Verify Current release, Completed review and Pass build match. Report pending states separately.
+Using the owner's signed-in [dashboard](https://community.obsidian.md/account/plugins/codex-panel), check existing submissions before submitting. If needed use **Check for new releases** ([FAQ](https://docs.obsidian.md/community-directory/faq)). Community publication is verified when Current release shows the target version, review is Completed and build match is Pass. GitHub publication can succeed while Community review is pending.
+
+## Automated PR authentication
+
+For CLI update PRs and tagpr, install the dedicated GitHub App only on this repository with Contents and Pull requests write, Issues read and no branch-protection bypass. Set both Actions secrets `CODEX_PANEL_APP_CLIENT_ID` and `CODEX_PANEL_APP_PRIVATE_KEY`. Verify automatic checks on the next tagpr PR and by dispatching the CLI update on main when a newer series is available.
+
+Without App secrets, tagpr uses `GITHUB_TOKEN`. Enable **Allow GitHub Actions to create and approve pull requests** in Settings → Actions → General. Checks may need approval. Release publication uses `GITHUB_TOKEN`.
