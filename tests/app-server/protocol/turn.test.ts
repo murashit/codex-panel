@@ -81,97 +81,54 @@ describe("app-server turn records", () => {
     expect(referencedThreadTurnsFromNewestFirstTurnRecords([turn([commandItem("cmd")])])).toEqual([]);
   });
 
-  it("keeps local image attachments out of user transcript text when text is present", () => {
-    expect(
-      transcriptEntriesFromTurnRecords([
-        turn([
-          {
-            type: "userMessage",
-            id: "u1",
-            clientId: null,
-            content: [
-              { type: "text", text: "![[Codex Attachments/diagram.png]]", text_elements: [] },
-              { type: "localImage", path: "Codex Attachments/diagram.png" },
-            ],
-          },
-        ]),
-      ]),
-    ).toEqual([{ kind: "user", text: "![[Codex Attachments/diagram.png]]", timestamp: null }]);
-  });
-
-  it("keeps image attachment stubs when user text does not contain the image reference", () => {
-    expect(
-      transcriptEntriesFromTurnRecords([
-        turn([
-          {
-            type: "userMessage",
-            id: "u1",
-            clientId: null,
-            content: [
-              { type: "text", text: "Look at this image", text_elements: [] },
-              { type: "localImage", path: "Codex Attachments/diagram.png" },
-              { type: "image", url: "https://example.com/diagram.png" },
-            ],
-          },
-        ]),
-      ]),
-    ).toEqual([
-      {
-        kind: "user",
-        text: "Look at this image\n[local image] Codex Attachments/diagram.png\n[image] https://example.com/diagram.png",
-        timestamp: null,
-      },
-    ]);
-  });
-
-  it("omits image attachments already represented by visible text", () => {
-    expect(
-      transcriptEntriesFromTurnRecords([
-        turn([
-          {
-            type: "userMessage",
-            id: "u1",
-            clientId: null,
-            content: [
-              { type: "text", text: "https://example.com/diagram.png", text_elements: [] },
-              { type: "image", url: "https://example.com/diagram.png" },
-            ],
-          },
-        ]),
-      ]),
-    ).toEqual([{ kind: "user", text: "https://example.com/diagram.png", timestamp: null }]);
-  });
-
-  it("shows an image attachment without exposing its app-server file ID", () => {
-    expect(
-      transcriptEntriesFromTurnRecords([
-        turn([{ type: "userMessage", id: "u1", clientId: null, content: [{ type: "image", fileId: "file-123" }] }]),
-      ]),
-    ).toEqual([{ kind: "user", text: "[image]", timestamp: null }]);
-  });
-
-  it("keeps skill references when a user message has no visible text", () => {
-    expect(
-      transcriptEntriesFromTurnRecords([
-        turn([
-          {
-            type: "userMessage",
-            id: "u1",
-            clientId: null,
-            content: [{ type: "skill", name: "review", path: "/skills/review" }],
-          },
-        ]),
-      ]),
-    ).toEqual([{ kind: "user", text: "[$review] /skills/review", timestamp: null }]);
-  });
-
-  it("keeps native plugin mentions when a user message has no visible text", () => {
-    expect(
-      transcriptEntriesFromTurnRecords([
-        turn([{ type: "userMessage", id: "u1", clientId: null, content: [{ type: "mention", name: "sample", path: "plugin://sample" }] }]),
-      ]),
-    ).toEqual([{ kind: "user", text: "[@sample] plugin://sample", timestamp: null }]);
-  });
+  it.each([
+    {
+      name: "keeps local image attachments out of user transcript text when text is present",
+      content: [
+        { type: "text", text: "![[Codex Attachments/diagram.png]]", text_elements: [] },
+        { type: "localImage", path: "Codex Attachments/diagram.png" },
+      ],
+      text: "![[Codex Attachments/diagram.png]]",
+    },
+    {
+      name: "keeps image attachment stubs when user text does not contain the image reference",
+      content: [
+        { type: "text", text: "Look at this image", text_elements: [] },
+        { type: "localImage", path: "Codex Attachments/diagram.png" },
+        { type: "image", url: "https://example.com/diagram.png" },
+      ],
+      text: "Look at this image\n[local image] Codex Attachments/diagram.png\n[image] https://example.com/diagram.png",
+    },
+    {
+      name: "omits image attachments already represented by visible text",
+      content: [
+        { type: "text", text: "https://example.com/diagram.png", text_elements: [] },
+        { type: "image", url: "https://example.com/diagram.png" },
+      ],
+      text: "https://example.com/diagram.png",
+    },
+    {
+      name: "shows an image attachment without exposing its app-server file ID",
+      content: [{ type: "image", fileId: "file-123" }],
+      text: "[image]",
+    },
+    {
+      name: "keeps skill references when a user message has no visible text",
+      content: [{ type: "skill", name: "review", path: "/skills/review" }],
+      text: "[$review] /skills/review",
+    },
+    {
+      name: "keeps native plugin mentions when a user message has no visible text",
+      content: [{ type: "mention", name: "sample", path: "plugin://sample" }],
+      text: "[@sample] plugin://sample",
+    },
+  ] satisfies { name: string; content: Extract<TurnItem, { type: "userMessage" }>["content"]; text: string }[])(
+    "$name",
+    ({ content, text }) => {
+      const item = { type: "userMessage", id: "u1", clientId: null, content } as const;
+      expect(transcriptEntriesFromTurnRecords([turn([item])])).toEqual([{ kind: "user", text, timestamp: null }]);
+    },
+  );
 
   it("extracts the final non-empty agent message text from a turn", () => {
     expect(

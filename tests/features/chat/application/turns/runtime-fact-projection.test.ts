@@ -4,16 +4,8 @@ import type { ChatSessionSnapshot } from "../../../../../src/features/chat/appli
 import { projectTurnRuntimeFact } from "../../../../../src/features/chat/application/turns/runtime-fact-projection";
 import type { ThreadStreamItem } from "../../../../../src/features/chat/domain/thread-stream/items";
 import { assistantDialogueFixture, userDialogueFixture } from "../../support/dialogue";
-import { sessionFixture, transitionSession } from "../../support/state";
+import { activeRunningState, transitionSession } from "../../support/state";
 import { assistantDelta, sessionStreamItems, withStableItems } from "../../support/thread-stream";
-
-function activeRunningState(): ChatSessionSnapshot {
-  return transitionSession(sessionFixture({ activeThread: { id: "thread-active" } }), {
-    type: "turn.started",
-    threadId: "thread-active",
-    turnId: "turn-active",
-  });
-}
 
 function applyActions(state: ChatSessionSnapshot, actions: readonly ChatSessionEvent[]): ChatSessionSnapshot {
   return actions.reduce(transitionSession, state);

@@ -5,14 +5,10 @@ import {
   appServerMcpElicitationRequest as toPendingMcpElicitation,
 } from "../../../../../../src/features/chat/app-server/inbound/server-request-adapter";
 import type { JsonValue } from "../../../../../../src/generated/app-server/serde_json/JsonValue";
-import { mcpFormRequestFixture } from "../../../../../support/server-requests";
+import { expectPresent } from "../../../../../support/expect-present";
+import { mcpFormRequestFixture, mcpUrlRequestFixture } from "../../../../../support/server-requests";
 
 type McpRequest = Extract<ServerRequest, { method: "mcpServer/elicitation/request" }>;
-
-function expectPresent<T>(value: T | null | undefined): T {
-  if (value === null || value === undefined) throw new Error("Expected value to be present");
-  return value;
-}
 
 describe("MCP elicitation request model", () => {
   it("maps form schema fields and adapts accepted content", () => {
@@ -123,7 +119,7 @@ describe("MCP elicitation request model", () => {
   });
 
   it("maps url mode separately from form content", () => {
-    const input = expectPresent(toPendingMcpElicitation(urlRequest()));
+    const input = expectPresent(toPendingMcpElicitation(mcpUrlRequestFixture(43, "thread", "turn")));
 
     expect(input).toMatchObject({
       requestId: 43,
@@ -193,24 +189,6 @@ function formRequest(): McpRequest {
     },
     { turnId: null },
   );
-}
-
-function urlRequest(): McpRequest {
-  return {
-    id: 43,
-    method: "mcpServer/elicitation/request",
-    params: {
-      threadId: "thread",
-      turnId: "turn",
-      serverName: "github",
-      environmentId: null,
-      mode: "url",
-      _meta: null,
-      message: "Confirm in browser",
-      url: "https://example.com/confirm",
-      elicitationId: "elicit-1",
-    },
-  };
 }
 
 function openAiFormRequest(mode: "openai/form" | "openaiForm"): McpRequest {

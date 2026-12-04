@@ -12,6 +12,7 @@ import {
 } from "../../../../../../src/features/chat/host/thread-stream/markdown-renderer.obsidian";
 import { deferred } from "../../../../../support/async";
 import { textContents, topLevelDetailsSummaries } from "../../../../../support/dom";
+import { expectPresent } from "../../../../../support/expect-present";
 import { assistantDialogueFixture, planDialogueFixture, userDialogueFixture } from "../../../support/dialogue";
 import { sessionFixture } from "../../../support/state";
 import { projectThreadStream, serverRequestActionsFixture, threadStreamActionsFixture } from "../../../support/thread-stream-dependencies";
@@ -23,7 +24,6 @@ setupThreadStreamRendering();
 
 import {
   actEvent,
-  expectPresent,
   projectedThreadStream,
   renderThreadStreamBlockElement,
   renderThreadStreamBlocksInAct,

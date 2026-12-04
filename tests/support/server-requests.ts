@@ -90,3 +90,21 @@ export function mcpFormRequestFixture(
     },
   };
 }
+
+export function mcpUrlRequestFixture(id: number, threadId: string, turnId: string | null): McpElicitationRequest {
+  return {
+    id,
+    method: "mcpServer/elicitation/request",
+    params: {
+      threadId,
+      turnId,
+      serverName: "github",
+      environmentId: null,
+      mode: "url",
+      _meta: null,
+      message: "Confirm in browser",
+      url: "https://example.com/confirm",
+      elicitationId: "elicit-1",
+    },
+  };
+}

@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import type { ComposerContextReferences } from "../../../../../src/features/chat/application/composer/context-references";
 import { createChatSessionActor } from "../../../../../src/features/chat/application/state/actor";
 import { sideChatDraft } from "../../../../../src/features/chat/application/threads/fork-draft";
+import { expectPresent } from "../../../../support/expect-present";
 import { panelThreadFixture } from "../../../../support/panel-thread";
 import {
   contextProvider,
@@ -527,8 +528,3 @@ describe("ComposerInput", () => {
     expect(input.captureInputSnapshot().selectionSnapshots).toEqual([]);
   });
 });
-function expectPresent<T>(value: T | null | undefined): T {
-  expect(value).not.toBeNull();
-  expect(value).not.toBeUndefined();
-  return value as T;
-}

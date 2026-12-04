@@ -15,6 +15,7 @@ import { pendingRequestBlockNode } from "../../../../../../src/features/chat/ui/
 import { pendingRequestBlockSnapshotFromState } from "../../../../../../src/features/chat/ui/thread-stream/pending-requests";
 import { ThreadStreamViewport } from "../../../../../../src/features/chat/ui/thread-stream/stream-blocks";
 import { renderUiRoot, unmountUiRoot } from "../../../../../../src/shared/ui/preact-root.dom";
+import { expectPresent } from "../../../../../support/expect-present";
 import { serverRequestActionsFixture } from "../../../support/thread-stream-dependencies";
 
 interface TestThreadStreamProjection {
@@ -83,11 +84,6 @@ function renderingContext(overrides: Partial<ThreadStreamContext>): ThreadStream
     pendingRequests: { controlNamespace: "test-panel", actions: pendingRequestActions(), consumeAutoFocus: () => false },
     ...overrides,
   };
-}
-
-export function expectPresent<T>(value: T | null | undefined): T {
-  if (value === null || value === undefined) throw new Error("Expected value to be present");
-  return value;
 }
 
 export function renderThreadStreamBlockElement(block: ThreadStreamViewBlock, context: ThreadStreamContext): HTMLElement {

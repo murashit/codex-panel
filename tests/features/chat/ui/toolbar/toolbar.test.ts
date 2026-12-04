@@ -7,17 +7,13 @@ import { Toolbar, type ToolbarActions } from "../../../../../src/features/chat/u
 import { renderUiRoot, unmountUiRoot } from "../../../../../src/shared/ui/preact-root.dom";
 import { mountAuthoredStyles } from "../../../../support/authored-styles";
 import { changeInputValue, installObsidianDomShims } from "../../../../support/dom";
+import { expectPresent } from "../../../../support/expect-present";
 import { toolbarActionsFixture } from "../../support/toolbar-actions";
 
 installObsidianDomShims();
 beforeEach(() => {
   mountAuthoredStyles();
 });
-
-function expectPresent<T>(value: T | null | undefined): T {
-  if (value === null || value === undefined) throw new Error("Expected value to be present");
-  return value;
-}
 
 function mountToolbar(parent: HTMLElement, model: ToolbarViewModel, actions: ToolbarActions): void {
   onTestFinished(() => {

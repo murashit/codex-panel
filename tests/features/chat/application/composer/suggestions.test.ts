@@ -4,6 +4,7 @@ import type { ComposerContextReferences } from "../../../../../src/features/chat
 import { prepareComposerInput } from "../../../../../src/features/chat/application/composer/prepared-input";
 import { applyComposerSuggestionInsertion } from "../../../../../src/features/chat/application/composer/suggestion";
 import { activeComposerSuggestions as activeComposerSuggestionsWithMatcher } from "../../../../../src/features/chat/application/composer/suggestions";
+import { expectPresent } from "../../../../support/expect-present";
 import { emptyComposerInputSnapshot } from "../../support/composer-input";
 import { noteProvider } from "../../support/composer-input-fixture";
 import { substringMatcher } from "./fuzzy-matcher.test-support";
@@ -20,11 +21,6 @@ function activeComposerSuggestions(
     ...options,
     fuzzyMatcher: substringMatcher,
   });
-}
-
-function expectPresent<T>(value: T | null | undefined): T {
-  if (value === null || value === undefined) throw new Error("Expected value to be present");
-  return value;
 }
 
 function wikiLinkSuggestions(query: string, notes: Parameters<typeof activeComposerSuggestions>[1]) {

@@ -11,7 +11,7 @@ import type { ServerRequest } from "../../../../../src/app-server/connection/rpc
 import { createChatSessionActor } from "../../../../../src/features/chat/application/state/actor";
 import { createSessionConnection } from "../../../../../src/features/chat/host/session/connection";
 import { waitForAsyncWork } from "../../../../support/async";
-import { userInputRequestFixture } from "../../../../support/server-requests";
+import { commandApprovalRequestFixture, userInputRequestFixture } from "../../../../support/server-requests";
 import { markdownFileFixture } from "../../../../support/vault-file";
 import { sessionFixture } from "../../support/state";
 
@@ -284,29 +284,6 @@ function userInputRequest(id: number) {
   return userInputRequestFixture(id, { isBlocking: true });
 }
 
-function commandApprovalRequest(
-  id: number,
-  threadId: string,
-  turnId: string,
-): Extract<ServerRequest, { method: "item/commandExecution/requestApproval" }> {
-  return {
-    id,
-    method: "item/commandExecution/requestApproval",
-    params: {
-      kind: "command",
-      command: "npm test",
-      cwd: "/vault",
-      threadId,
-      turnId,
-      itemId: "shared-command",
-      approvalId: null,
-      environmentId: null,
-      startedAtMs: 1,
-      reason: null,
-      commandActions: [],
-      proposedExecpolicyAmendment: null,
-      proposedNetworkPolicyAmendments: [],
-      availableDecisions: ["accept", "acceptForSession", "decline", "cancel"],
-    },
-  };
+function commandApprovalRequest(id: number, threadId: string, turnId: string) {
+  return commandApprovalRequestFixture(id, { threadId, turnId, cwd: "/vault", itemId: "shared-command", approvalId: null });
 }

@@ -12,14 +12,16 @@ import {
   appServerTurnFixture,
   appServerUserMessageFixture,
 } from "../../../../support/app-server-records";
+import { expectPresent } from "../../../../support/expect-present";
 import {
   commandApprovalRequestFixture,
   mcpFormRequestFixture,
+  mcpUrlRequestFixture,
   permissionsApprovalRequestFixture,
   userInputRequestFixture,
 } from "../../../../support/server-requests";
 import { userDialogueFixture } from "../../support/dialogue";
-import { sessionFixture, transitionSession, withSessionPatch } from "../../support/state";
+import { activeRunningState, sessionFixture, transitionSession, withSessionPatch } from "../../support/state";
 import { sessionStreamItems, withStableItems } from "../../support/thread-stream";
 import { projectThreadStream, threadStreamDependenciesFixture } from "../../support/thread-stream-dependencies";
 
@@ -46,14 +48,6 @@ function turnNotification(
   return { method, params: { threadId, turn } };
 }
 
-function activeRunningState(): ChatSessionSnapshot {
-  return transitionSession(sessionFixture({ activeThread: { id: "thread-active" } }), {
-    type: "turn.started",
-    threadId: "thread-active",
-    turnId: "turn-active",
-  });
-}
-
 function projectedTextViews(handler: TestChatInboundHandler) {
   return projectThreadStream(handler.currentState(), threadStreamDependenciesFixture()).blocks.flatMap((block) =>
     block.kind === "text" ? [block.view] : [],
@@ -71,11 +65,6 @@ function activeRequestState(): ChatSessionSnapshot {
     activeThread: { id: "thread" },
     activeTurn: { turnId: "turn" },
   });
-}
-
-function expectPresent<T>(value: T | null | undefined): T {
-  if (value === null || value === undefined) throw new Error("Expected value to be present");
-  return value;
 }
 
 function commandApprovalAction(handler: TestChatInboundHandler, requestId: number, intent: "accept" | "decline") {
@@ -313,36 +302,16 @@ describe("ChatInboundHandler", () => {
   });
 
   describe("app-server source of truth updates", () => {
-    it("stores the latest aggregated turn diff for the active turn", () => {
-      const state = activeRunningState();
-      const handler = handlerForState(state);
-
-      handler.handleNotification({
-        method: "turn/diff/updated",
-        params: { threadId: "thread-active", turnId: "turn-active", diff: "@@\n-old\n+first" },
-      } satisfies Extract<ServerNotification, { method: "turn/diff/updated" }>);
-      handler.handleNotification({
-        method: "turn/diff/updated",
-        params: { threadId: "thread-active", turnId: "turn-active", diff: "@@\n-old\n+second" },
-      } satisfies Extract<ServerNotification, { method: "turn/diff/updated" }>);
-
-      expect(handler.currentState().context.threadStream.turnDiffs.get("turn-active")).toBe("@@\n-old\n+second");
-    });
-
-    it("ignores aggregated turn diffs outside the active scope", () => {
-      const state = activeRunningState();
-      const handler = handlerForState(state);
-
-      handler.handleNotification({
-        method: "turn/diff/updated",
-        params: { threadId: "thread-other", turnId: "turn-active", diff: "@@\n-wrong\n+wrong" },
-      } satisfies Extract<ServerNotification, { method: "turn/diff/updated" }>);
-      handler.handleNotification({
-        method: "turn/diff/updated",
-        params: { threadId: "thread-active", turnId: "turn-other", diff: "@@\n-wrong\n+wrong" },
-      } satisfies Extract<ServerNotification, { method: "turn/diff/updated" }>);
-
-      expect(handler.currentState().context.threadStream.turnDiffs.size).toBe(0);
+    it("keeps the latest diff for the active turn when notifications arrive from other scopes", () => {
+      const handler = handlerForState(activeRunningState());
+      for (const params of [
+        { ...activeScope, diff: "@@\n-old\n+first" },
+        { ...activeScope, diff: "@@\n-old\n+second" },
+        { ...activeScope, threadId: "thread-other", diff: "@@\n-wrong\n+wrong" },
+        { ...activeScope, turnId: "turn-other", diff: "@@\n-wrong\n+wrong" },
+      ])
+        handler.handleNotification({ method: "turn/diff/updated", params });
+      expect(handler.currentState().context.threadStream.turnDiffs).toEqual(new Map([["turn-active", "@@\n-old\n+second"]]));
     });
 
     it("leaves non-prompt unscoped hook runs outside the active turn", () => {
@@ -501,42 +470,26 @@ describe("ChatInboundHandler", () => {
       expect(handler.currentState().context.requests.pendingUserInputs).toEqual([]);
     });
 
-    it("records the accepted URL in the MCP elicitation result item", () => {
-      const state = activeRunningState();
-      const respondToServerRequest = vi.fn();
-      const handler = handlerForState(state, { respondToServerRequest });
-
-      handler.handleServerRequest(mcpUrlRequestFixture());
-
-      handler.pendingRequests.resolveMcpElicitation(46, "accept");
-
-      expect(respondToServerRequest).toHaveBeenCalledWith(46, { action: "accept", content: null, _meta: null });
-      expect(sessionStreamItems(handler.currentState()).at(-1)).toMatchObject({
-        kind: "userInputResult",
+    it.each([
+      {
+        decision: "accept",
         text: "MCP request from github accepted.",
         executionState: "completed",
-        questions: [{ id: "url", answer: "https://example.com/confirm" }],
-      });
-    });
-
-    it("declines MCP elicitation URL server requests", () => {
-      const state = activeRunningState();
+        question: { id: "url", answer: "https://example.com/confirm" },
+      },
+      { decision: "decline", text: "MCP request from github declined.", executionState: "failed", question: { id: "url" } },
+    ] as const)("records and clears a URL elicitation on $decision", ({ decision, text, executionState, question }) => {
       const respondToServerRequest = vi.fn();
-      const handler = handlerForState(state, { respondToServerRequest });
-
-      handler.handleServerRequest(mcpUrlRequestFixture());
-
-      handler.pendingRequests.resolveMcpElicitation(46, "decline");
-
-      expect(respondToServerRequest).toHaveBeenCalledWith(46, { action: "decline", content: null, _meta: null });
+      const handler = handlerForState(activeRunningState(), { respondToServerRequest });
+      handler.handleServerRequest(mcpUrlRequestFixture(46, "thread-active", "turn-active"));
+      handler.pendingRequests.resolveMcpElicitation(46, decision);
+      expect(respondToServerRequest).toHaveBeenCalledWith(46, { action: decision, content: null, _meta: null });
       expect(handler.currentState().context.requests.pendingMcpElicitations).toEqual([]);
-      expect(sessionStreamItems(handler.currentState()).at(-1)).toMatchObject({
-        kind: "userInputResult",
-        text: "MCP request from github declined.",
-        executionState: "failed",
-        questions: [{ id: "url" }],
-      });
-      expect(sessionStreamItems(handler.currentState()).at(-1)).not.toHaveProperty("questions.0.answer");
+      const result = sessionStreamItems(handler.currentState()).at(-1);
+      expect(result).toMatchObject({ kind: "userInputResult", text, executionState });
+      expect(result?.kind === "userInputResult" && result.questions).toStrictEqual([
+        { header: "URL", question: "Confirm in browser", ...question },
+      ]);
     });
 
     it("records manual permission approvals as colored result items", () => {
@@ -1389,20 +1342,16 @@ function userInputRequest(id: number): ServerRequest {
 }
 
 function mcpElicitationRequest(id: number): ServerRequest {
-  return {
+  return mcpFormRequestFixture(
     id,
-    method: "mcpServer/elicitation/request",
-    params: {
+    { type: "object", properties: {} },
+    {
       threadId: "thread",
       turnId: null,
       serverName: "server",
-      environmentId: null,
-      mode: "form",
-      _meta: null,
       message: "Need input",
-      requestedSchema: { type: "object", properties: {} },
     },
-  };
+  );
 }
 
 function commandApprovalRequest(
@@ -1498,22 +1447,4 @@ function unknownRequest(): ServerRequest {
     method: "appServer/newFutureRequest",
     params: { secret: "do-not-render" },
   } as unknown as ServerRequest;
-}
-
-function mcpUrlRequestFixture(): Extract<ServerRequest, { method: "mcpServer/elicitation/request" }> {
-  return {
-    id: 46,
-    method: "mcpServer/elicitation/request",
-    params: {
-      threadId: "thread-active",
-      turnId: "turn-active",
-      serverName: "github",
-      environmentId: null,
-      mode: "url",
-      _meta: null,
-      message: "Confirm in browser",
-      url: "https://example.com/confirm",
-      elicitationId: "elicit-1",
-    },
-  };
 }

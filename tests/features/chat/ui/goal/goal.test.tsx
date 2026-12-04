@@ -7,6 +7,7 @@ import type { ThreadGoal } from "../../../../../src/domain/threads/goal";
 import { GoalPanel, type GoalPanelActions, type GoalPanelEditorState } from "../../../../../src/features/chat/ui/goal/goal";
 import { renderUiRoot, unmountUiRoot } from "../../../../../src/shared/ui/preact-root.dom";
 import { installObsidianDomShims } from "../../../../support/dom";
+import { expectPresent } from "../../../../support/expect-present";
 import { threadGoalFixture as goal } from "../../../../support/thread-goal";
 
 installObsidianDomShims();
@@ -94,7 +95,12 @@ describe("GoalPanel", () => {
       details.open = true;
       details.dispatchEvent(new Event("toggle"));
     });
-    expect(callbacks.onObjectiveExpandedChange).toHaveBeenCalledWith(true);
+    // The control closes itself after opening. Its close notification must not request expansion again.
+    expect(details.open).toBe(false);
+    await act(async () => {
+      details.dispatchEvent(new Event("toggle"));
+    });
+    expect(callbacks.onObjectiveExpandedChange).toHaveBeenCalledExactlyOnceWith(true);
     measurements.clientHeight = 120;
     await act(async () => renderGoal(parent, currentGoal, callbacks, "enter", null, true));
     expect(details.hidden).toBe(true);
@@ -314,9 +320,4 @@ async function textareaKeydown(
       }),
     );
   });
-}
-
-function expectPresent<T>(value: T | null | undefined): T {
-  if (value === null || value === undefined) throw new Error("Expected value to be present");
-  return value;
 }

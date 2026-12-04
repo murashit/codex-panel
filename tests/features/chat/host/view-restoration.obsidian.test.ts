@@ -6,6 +6,7 @@ import type { ForkDraftPreparation } from "../../../../src/features/chat/applica
 import { ThreadTranscript } from "../../../../src/features/chat/domain/thread-stream/transcript";
 import { appServerTurnFixture } from "../../../support/app-server-records";
 import { waitForAsyncWork } from "../../../support/async";
+import { userInputRequestFixture } from "../../../support/server-requests";
 import { assistantDialogueFixture } from "../support/dialogue";
 import { sessionFixture } from "../support/state";
 import { transcriptFromItems } from "../support/transcript";
@@ -422,18 +423,11 @@ describe("CodexChatView workspace restoration", () => {
     expect(notifyPanelActivityChanged).not.toHaveBeenCalled();
 
     connectionMockState().onServerRequest?.(
-      {
-        id: 7,
-        method: "item/tool/requestUserInput",
-        params: {
-          threadId: "thread-1",
-          turnId: "turn-1",
-          itemId: "input-1",
-          questions: [{ id: "note", header: "Note", question: "What now?", isOther: false, isSecret: false, options: null }],
-          isBlocking: true,
-          autoResolutionMs: null,
-        },
-      },
+      userInputRequestFixture(7, {
+        threadId: "thread-1",
+        turnId: "turn-1",
+        isBlocking: true,
+      }),
       { respond: vi.fn(), reject: vi.fn() },
     );
     expect(notifyPanelActivityChanged).toHaveBeenCalledExactlyOnceWith("status");
