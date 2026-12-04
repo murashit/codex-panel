@@ -1,6 +1,6 @@
 {
-  "entry": ["scripts/**/*.mjs", "*.config.{ts,mjs}", "tests/**/*.test.{ts,tsx}"],
-  "project": ["src/**/*.{ts,tsx}", "tests/**/*.{ts,tsx}", "scripts/**/*.mjs", "*.config.{ts,mjs}"],
+  "entry": ["scripts/smoke/**/*.smoke.{ts,mts}", "scripts/**/*.mjs", "*.config.{ts,mjs}", "tests/**/*.test.{ts,tsx}"],
+  "project": ["scripts/smoke/**/*.{ts,mts}", "src/**/*.{ts,tsx}", "tests/**/*.{ts,tsx}", "scripts/**/*.mjs", "*.config.{ts,mjs}"],
   "ignore": ["src/generated/**", "upstream/codex/**"],
   "ignoreBinaries": ["codex"]
 }

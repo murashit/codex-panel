@@ -49,7 +49,7 @@ export default defineConfig([
   },
   {
     ...vitest.configs.recommended,
-    files: ["tests/**/*.{ts,tsx}"],
+    files: ["tests/**/*.{ts,tsx}", "scripts/smoke/**/*.{ts,mts}"],
     languageOptions: {
       parser: tseslint.parser,
     },
