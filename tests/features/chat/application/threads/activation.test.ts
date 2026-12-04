@@ -12,10 +12,10 @@ import type { ThreadStreamItem } from "../../../../../src/features/chat/domain/t
 import { appServerTurnFixture } from "../../../../support/app-server-records";
 import { deferred, waitForAsyncWork } from "../../../../support/async";
 import { panelThreadFixture } from "../../../../support/panel-thread";
-import { threadActivationFixture } from "../../../../support/thread-activation";
 import { resumeSnapshot as activation, createThreadActivationFixture } from "../../support/activation";
 import { applyPersistentForkFixture, resumedThreadFixture } from "../../support/activation-event";
 import { userDialogueFixture } from "../../support/dialogue";
+import { threadActivationFixture } from "../../support/thread-activation";
 import { historyPage, taskProgressFixture as taskProgress } from "../../support/thread-stream";
 
 describe("ThreadActivation", () => {

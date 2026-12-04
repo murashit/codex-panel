@@ -36,7 +36,6 @@ import { installObsidianDomShims } from "../../../../support/dom";
 import { modelMetadataFixture } from "../../../../support/model-metadata";
 import { panelThreadFixture } from "../../../../support/panel-thread";
 import { runtimeConfigFixture } from "../../../../support/runtime-config";
-import { threadActivationFixture } from "../../../../support/thread-activation";
 import { threadGoalFixture } from "../../../../support/thread-goal";
 import { noThreadActivity, threadMutationCommandsMock } from "../../../../support/thread-mutations";
 import { openSideChatFixture, resumedThreadFixture } from "../../support/activation-event";
@@ -50,6 +49,7 @@ import {
   toolInventoryQueriesFixture,
 } from "../../support/host-contracts";
 import { chatComposerSharedValuesFixture } from "../../support/shared-display-values";
+import { threadActivationFixture } from "../../support/thread-activation";
 
 installObsidianDomShims();
 

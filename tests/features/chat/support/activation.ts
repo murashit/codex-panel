@@ -10,7 +10,7 @@ import {
 import { HistoryController, type ThreadHistorySource } from "../../../../src/features/chat/application/threads/history-controller";
 import { createSystemItem } from "../../../../src/features/chat/domain/thread-stream/factories/system-items";
 import { panelThreadFixture } from "../../../support/panel-thread";
-import { threadActivationFixture } from "../../../support/thread-activation";
+import { threadActivationFixture } from "./thread-activation";
 
 export function resumeSnapshot(threadId: string, overrides: Partial<ThreadResumeSnapshot> = {}): ThreadResumeSnapshot {
   return {

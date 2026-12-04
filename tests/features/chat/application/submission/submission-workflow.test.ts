@@ -16,11 +16,11 @@ import {
 import { createThreadStartCommand } from "../../../../../src/features/chat/application/threads/thread-start-command";
 import { deferred } from "../../../../support/async";
 import { panelThreadFixture } from "../../../../support/panel-thread";
-import { threadActivationFixture } from "../../../../support/thread-activation";
 import { createThreadActivationFixture } from "../../support/activation";
 import { openSideChatFixture, resumedThreadFixture } from "../../support/activation-event";
 import { createInput } from "../../support/composer-input-fixture";
 import { userDialogueFixture } from "../../support/dialogue";
+import { threadActivationFixture } from "../../support/thread-activation";
 import { sessionStreamItems } from "../../support/thread-stream";
 import { panelSlashHost } from "../slash-commands/panel-host.test-support";
 import { submissionFixture } from "./submission.test-support";

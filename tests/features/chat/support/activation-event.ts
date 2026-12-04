@@ -4,7 +4,7 @@ import type { ActiveThreadResumedAction } from "../../../../src/features/chat/ap
 import { sideChatDraft } from "../../../../src/features/chat/application/threads/fork-draft";
 import type { ThreadStreamItem } from "../../../../src/features/chat/domain/thread-stream/items";
 import { panelThreadFixture } from "../../../support/panel-thread";
-import { threadActivationFixture } from "../../../support/thread-activation";
+import { threadActivationFixture } from "./thread-activation";
 export function resumedThreadFixture(
   thread: Thread | string,
   fields: Partial<Omit<ActiveThreadResumedAction, "type" | "thread">> = {},

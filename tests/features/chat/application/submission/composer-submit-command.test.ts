@@ -15,7 +15,6 @@ import { canSwitchToThread } from "../../../../../src/features/chat/application/
 import { appServerTurnFixture } from "../../../../support/app-server-records";
 import { deferred, waitForAsyncWork } from "../../../../support/async";
 import { panelThreadFixture } from "../../../../support/panel-thread";
-import { threadActivationFixture } from "../../../../support/thread-activation";
 import { threadGoalFixture } from "../../../../support/thread-goal";
 import { createThreadActivationFixture } from "../../support/activation";
 import { openSideChatFixture, resumedThreadFixture } from "../../support/activation-event";
@@ -28,6 +27,7 @@ import {
   sharedResourcesFixture,
 } from "../../support/composer-input-fixture";
 import { sessionFixture } from "../../support/state";
+import { threadActivationFixture } from "../../support/thread-activation";
 import { sessionStreamItems } from "../../support/thread-stream";
 import { pendingWebSubmissionFixture } from "../../support/web-submission";
 import { panelSlashHost } from "../slash-commands/panel-host.test-support";
