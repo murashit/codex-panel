@@ -1,7 +1,7 @@
 import type { InfiniteData } from "@tanstack/query-core";
-import { applyThreadCatalogChange, type ThreadCatalogChange, threadCatalogChangeList } from "../../domain/threads/catalog";
-import { compareThreadsPinnedFirst, isThreadVisibleInCatalog, type Thread } from "../../domain/threads/model";
-import type { ThreadPage } from "../services/threads";
+import { applyThreadCatalogChange, type ThreadCatalogChange, threadCatalogChangeList } from "../../../domain/threads/catalog";
+import { compareThreadsPinnedFirst, isThreadVisibleInCatalog, type Thread } from "../../../domain/threads/model";
+import type { ThreadPage } from "../../services/threads";
 
 export type ActiveThreadCursor = string | null;
 export type ActiveThreadData = InfiniteData<ThreadPage, ActiveThreadCursor>;

@@ -4,11 +4,12 @@ import {
   type InfiniteQueryObserverOptions,
   type InfiniteQueryObserverResult,
 } from "@tanstack/query-core";
-import { applyThreadCatalogChange, type ThreadCatalogChange, threadCatalogChangeList } from "../../domain/threads/catalog";
-import type { ThreadFact, ThreadFactSink } from "../../domain/threads/facts";
-import type { Thread } from "../../domain/threads/model";
-import type { ObservedPaginatedResult, ObservedPaginatedResultListener, ResultListener } from "../../shared/async/observed-result";
-import { listPinnedThreads, listThreads, readThreadPage, type ThreadPage } from "../services/threads";
+import { applyThreadCatalogChange, type ThreadCatalogChange, threadCatalogChangeList } from "../../../domain/threads/catalog";
+import type { ThreadFact, ThreadFactSink } from "../../../domain/threads/facts";
+import type { Thread } from "../../../domain/threads/model";
+import type { ObservedPaginatedResult, ObservedPaginatedResultListener, ResultListener } from "../../../shared/async/observed-result";
+import { listPinnedThreads, listThreads, readThreadPage, type ThreadPage } from "../../services/threads";
+import type { AppServerQueryOptions, AppServerQueryScope } from "../query-scope";
 import {
   type ActiveThreadCursor,
   type ActiveThreadData,
@@ -18,7 +19,6 @@ import {
   recentActiveThreadsFromData,
 } from "./active-thread-inventory";
 import { PendingReplacement } from "./pending-replacement";
-import type { AppServerQueryOptions, AppServerQueryScope } from "./query-scope";
 import { projectThreadFacts } from "./thread-projection";
 
 const ACTIVE_THREADS_QUERY_KEY = ["threads", "active"] as const;

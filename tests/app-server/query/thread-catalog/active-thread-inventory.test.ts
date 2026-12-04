@@ -5,9 +5,9 @@ import {
   activeThreadsFromData,
   applyActiveThreadMutation,
   recentActiveThreadsFromData,
-} from "../../../src/app-server/query/active-thread-inventory";
-import type { Thread } from "../../../src/domain/threads/model";
-import { panelThreadFixture } from "../../support/panel-thread";
+} from "../../../../src/app-server/query/thread-catalog/active-thread-inventory";
+import type { Thread } from "../../../../src/domain/threads/model";
+import { panelThreadFixture } from "../../../support/panel-thread";
 
 describe("active thread inventory", () => {
   it("shows only visible threads across pages, keeping the first duplicate and stable recency order", () => {

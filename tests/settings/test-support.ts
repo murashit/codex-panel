@@ -4,7 +4,7 @@ import type { AppServerClient } from "../../src/app-server/connection/client";
 import type { CatalogHookMetadata, CatalogModel } from "../../src/app-server/protocol/catalog";
 import { AppServerMetadataQueries } from "../../src/app-server/query/metadata-queries";
 import { AppServerQueryScope } from "../../src/app-server/query/query-scope";
-import { ThreadCatalog } from "../../src/app-server/query/thread-catalog-queries";
+import { ThreadCatalog } from "../../src/app-server/query/thread-catalog/thread-catalog";
 import type { HookItem, ReasoningEffort } from "../../src/domain/runtime/catalog";
 import { createThreadMutationAdapter } from "../../src/features/threads/app-server/workflow-adapters";
 import type { SettingsResources } from "../../src/settings/application/resources";
