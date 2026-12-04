@@ -70,14 +70,13 @@ describe("AppServerClient", () => {
       onServerRequest: (request) => serverRequests.push(request),
     });
 
+    const correlation = { threadId: "thread", turnId: null, serverName: "github", environmentId: null };
     const requests = [
       {
         id: 12,
         method: "mcpServer/elicitation/request",
         params: {
-          threadId: "thread",
-          turnId: null,
-          serverName: "github",
+          ...correlation,
           environmentId: "tools",
           mode: "form",
           _meta: null,
@@ -89,10 +88,7 @@ describe("AppServerClient", () => {
         id: 13,
         method: "mcpServer/elicitation/request",
         params: {
-          threadId: "thread",
-          turnId: null,
-          serverName: "github",
-          environmentId: null,
+          ...correlation,
           mode: "openai/form",
           _meta: null,
           message: "Provide extended issue details",
@@ -107,10 +103,7 @@ describe("AppServerClient", () => {
         id: 14,
         method: "mcpServer/elicitation/request",
         params: {
-          threadId: "thread",
-          turnId: null,
-          serverName: "github",
-          environmentId: null,
+          ...correlation,
           mode: "openaiForm",
           _meta: null,
           message: "Provide extended issue details",
@@ -121,10 +114,8 @@ describe("AppServerClient", () => {
         id: 15,
         method: "mcpServer/elicitation/request",
         params: {
-          threadId: "thread",
+          ...correlation,
           turnId: "turn",
-          serverName: "github",
-          environmentId: null,
           mode: "url",
           _meta: null,
           message: "Confirm in browser",

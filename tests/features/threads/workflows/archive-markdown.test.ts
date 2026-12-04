@@ -109,6 +109,22 @@ describe("thread archive export", () => {
   });
 
   it("normalizes exported markdown links for vault and external absolute paths", () => {
+    const preservedLines = [
+      "[Relative](topics/Other.md)",
+      "[File URL](file:///Users/example/Repos/project/README.md)",
+      "[Vault file URL](file:///Users/example/Vault/topics/Note.md)",
+      "[Website](https://example.com/docs)",
+      "[Other thread](codex://threads/019abcde-0000-7000-8000-000000000001)",
+      "![Image](/Users/example/Repos/project/image.png)",
+      "`[Code link](/Users/example/Repos/project/README.md)`",
+      "``[Double-fenced code link](/Users/example/Repos/project/README.md)``",
+      "```",
+      "[Code block link](/Users/example/Repos/project/README.md)",
+      "```",
+      "~~~",
+      "[Tilde code block link](/Users/example/Repos/project/README.md)",
+      "~~~",
+    ];
     const output = archivedThreadMarkdown(
       thread({
         transcriptEntries: [
@@ -127,20 +143,7 @@ describe("thread archive export", () => {
               "[External file](/Users/example/Repos/project/README.md)",
               "[Escaped vault file](/Users/example/Vault/../project/README.md)",
               "[External file with backticks](/Users/example/Repos/project/a\\`b``c.md)",
-              "[Relative](topics/Other.md)",
-              "[File URL](file:///Users/example/Repos/project/README.md)",
-              "[Vault file URL](file:///Users/example/Vault/topics/Note.md)",
-              "[Website](https://example.com/docs)",
-              "[Other thread](codex://threads/019abcde-0000-7000-8000-000000000001)",
-              "![Image](/Users/example/Repos/project/image.png)",
-              "`[Code link](/Users/example/Repos/project/README.md)`",
-              "``[Double-fenced code link](/Users/example/Repos/project/README.md)``",
-              "```",
-              "[Code block link](/Users/example/Repos/project/README.md)",
-              "```",
-              "~~~",
-              "[Tilde code block link](/Users/example/Repos/project/README.md)",
-              "~~~",
+              ...preservedLines,
             ].join("\n"),
             1,
           ),
@@ -164,20 +167,7 @@ describe("thread archive export", () => {
         "External file (`/Users/example/Repos/project/README.md`)",
         "Escaped vault file (`/Users/example/Vault/../project/README.md`)",
         "External file with backticks (```/Users/example/Repos/project/a`b``c.md```)",
-        "[Relative](topics/Other.md)",
-        "[File URL](file:///Users/example/Repos/project/README.md)",
-        "[Vault file URL](file:///Users/example/Vault/topics/Note.md)",
-        "[Website](https://example.com/docs)",
-        "[Other thread](codex://threads/019abcde-0000-7000-8000-000000000001)",
-        "![Image](/Users/example/Repos/project/image.png)",
-        "`[Code link](/Users/example/Repos/project/README.md)`",
-        "``[Double-fenced code link](/Users/example/Repos/project/README.md)``",
-        "```",
-        "[Code block link](/Users/example/Repos/project/README.md)",
-        "```",
-        "~~~",
-        "[Tilde code block link](/Users/example/Repos/project/README.md)",
-        "~~~",
+        ...preservedLines,
       ].join("\n"),
     );
   });

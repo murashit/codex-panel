@@ -5,17 +5,13 @@ import {
   appServerApprovalRequest as toPendingApproval,
 } from "../../../../../../src/features/chat/app-server/inbound/server-request-adapter";
 import type { PendingApproval } from "../../../../../../src/features/chat/domain/pending-requests/model";
+import { expectPresent } from "../../../../../support/expect-present";
 import { commandApprovalRequestFixture, permissionsApprovalRequestFixture } from "../../../../../support/server-requests";
 
 type ApprovalRequest = Extract<
   ServerRequest,
   { method: "item/commandExecution/requestApproval" | "item/fileChange/requestApproval" | "item/permissions/requestApproval" }
 >;
-
-function expectPresent<T>(value: T | null | undefined): T {
-  if (value === null || value === undefined) throw new Error("Expected value to be present");
-  return value;
-}
 
 function approvalActionOptions(approval: PendingApproval) {
   return approval.actionOptions ?? [];

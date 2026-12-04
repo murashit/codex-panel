@@ -9,7 +9,7 @@ import { appServerAgentMessageFixture, appServerTurnFixture } from "../../../sup
 import { deferred, waitForAsyncWork } from "../../../support/async";
 import { changeInputValue, popoutWindow } from "../../../support/dom";
 import { modelMetadataFixture } from "../../../support/model-metadata";
-import { commandApprovalRequestFixture } from "../../../support/server-requests";
+import { commandApprovalRequestFixture, userInputRequestFixture } from "../../../support/server-requests";
 import { threadGoalFixture } from "../../../support/thread-goal";
 import {
   chatHost,
@@ -206,18 +206,13 @@ describe("CodexChatView connection lifecycle", () => {
     });
     const responder = { respond: vi.fn(), reject: vi.fn() };
     connectionMockState().onServerRequest?.(
-      {
-        id: 901,
-        method: "item/tool/requestUserInput",
-        params: {
-          threadId: "thread-1",
-          turnId: "running",
-          itemId: "question",
-          isBlocking: true,
-          autoResolutionMs: null,
-          questions: [{ id: "next", header: "Next", question: "What now?", isOther: false, isSecret: false, options: null }],
-        },
-      },
+      userInputRequestFixture(901, {
+        threadId: "thread-1",
+        turnId: "running",
+        itemId: "question",
+        isBlocking: true,
+        questions: [{ id: "next", header: "Next", question: "What now?", isOther: false, isSecret: false, options: null }],
+      }),
       responder,
     );
     await opening;

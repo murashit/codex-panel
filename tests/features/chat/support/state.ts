@@ -115,3 +115,11 @@ function runtimeWithPatch(
 export function transitionSession(state: ChatSessionSnapshot, event: ChatSessionEvent): ChatSessionSnapshot {
   return transition(sessionMachine, state, event)[0];
 }
+
+export function activeRunningState(): ChatSessionSnapshot {
+  return transitionSession(sessionFixture({ activeThread: { id: "thread-active" } }), {
+    type: "turn.started",
+    threadId: "thread-active",
+    turnId: "turn-active",
+  });
+}

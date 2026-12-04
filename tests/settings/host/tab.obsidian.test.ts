@@ -154,8 +154,7 @@ describe("settings tab", () => {
 
     tab.display();
     const toggle = toolbarVisibilityToggle(tab);
-    toggle.checked = false;
-    toggle.dispatchEvent(new Event("change"));
+    setToggle(toggle, false);
     await Promise.resolve();
 
     tab.hide();
@@ -204,10 +203,8 @@ describe("settings tab", () => {
     tab.display();
     const toggle = toolbarVisibilityToggle(tab);
 
-    toggle.checked = false;
-    toggle.dispatchEvent(new Event("change"));
-    toggle.checked = true;
-    toggle.dispatchEvent(new Event("change"));
+    setToggle(toggle, false);
+    setToggle(toggle, true);
     await Promise.resolve();
 
     expect(toggle.checked).toBe(true);
@@ -231,8 +228,7 @@ describe("settings tab", () => {
 
     shortcut.value = "mod-enter";
     shortcut.dispatchEvent(new Event("change"));
-    toggle.checked = true;
-    toggle.dispatchEvent(new Event("change"));
+    setToggle(toggle, true);
     await flushPromises();
 
     expect(selectForSetting(tab, "Send shortcut")?.value).toBe("mod-enter");
@@ -304,10 +300,7 @@ describe("settings tab", () => {
     try {
       await flushPromises();
       expect(client.requestHandlers["model/list"]).toHaveBeenCalledOnce();
-      const toggle = inputForSetting(tab, "Show chat toolbar");
-      if (!toggle) throw new Error("Missing toolbar toggle");
-      toggle.checked = false;
-      toggle.dispatchEvent(new Event("change"));
+      setToggle(toolbarVisibilityToggle(tab), false);
       await flushPromises();
       expect(saveSettings).toHaveBeenCalledOnce();
 
@@ -556,8 +549,7 @@ describe("settings tab", () => {
       expect([currentInput?.selectionStart, currentInput?.selectionEnd]).toEqual([5, 10]);
     };
 
-    archiveToggle.checked = true;
-    archiveToggle.dispatchEvent(new Event("change"));
+    setToggle(archiveToggle, true);
     await flushPromises();
 
     expect(saveSettings).toHaveBeenCalledOnce();
@@ -751,6 +743,11 @@ function selectOptions(tab: CodexPanelSettingTab, name: string, index = 0): stri
   const select = settingElement(tab, name)?.querySelectorAll<HTMLSelectElement>("select")[index] ?? null;
   if (!select) throw new Error(`Missing select: ${name}`);
   return Array.from(select.options).map((option) => option.textContent);
+}
+
+function setToggle(toggle: HTMLInputElement, checked: boolean) {
+  toggle.checked = checked;
+  toggle.dispatchEvent(new Event("change"));
 }
 
 function toolbarVisibilityToggle(tab: CodexPanelSettingTab): HTMLInputElement {

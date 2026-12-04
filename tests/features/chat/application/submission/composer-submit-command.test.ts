@@ -185,32 +185,26 @@ describe("submitComposer", () => {
     expect(sessionActor.getSnapshot().context.activeTurn.turnId).toBe("running");
   });
 
-  it("restores consumed input when a web submission appears during thread loading", async () => {
+  it.each([
+    ["a web submission arrives", "first message"],
+    ["the panel switches threads", "other draft"],
+  ])("preserves the correct draft when %s during thread loading", async (event, expectedDraft) => {
     const restored = deferred<boolean>();
     const { host, input, startTurn, sessionActor } = createHost("first message");
     host.ensureRestoredThreadLoaded.mockImplementation(() => restored.promise);
     const submitting = submitComposer(host);
     expect(input.draft).toBe("");
-    sessionActor.send({ type: "web-submission.pending", submission: pendingWebSubmissionFixture(null) });
+    if (event === "a web submission arrives") {
+      sessionActor.send({ type: "web-submission.pending", submission: pendingWebSubmissionFixture(null) });
+    } else {
+      resumeActiveThread(sessionActor, "other");
+      input.setDraft("other draft");
+    }
     restored.resolve(true);
     await submitting;
     expect(startTurn).not.toHaveBeenCalled();
-    expect(input.draft).toBe("first message");
-    expect(host.sessionActor.getSnapshot().context.inputClaim).toBeNull();
-  });
-
-  it("does not restore a consumed draft into another panel after thread loading", async () => {
-    const restored = deferred<boolean>();
-    const { host, input, startTurn, sessionActor } = createHost("first message");
-    host.ensureRestoredThreadLoaded.mockImplementation(() => restored.promise);
-    const submitting = submitComposer(host);
-    resumeActiveThread(sessionActor, "other");
-    input.setDraft("other draft");
-    restored.resolve(true);
-    await submitting;
-    expect(startTurn).not.toHaveBeenCalled();
-    expect(input.draft).toBe("other draft");
-    expect(host.sessionActor.getSnapshot().context.inputClaim).toBeNull();
+    expect(input.draft).toBe(expectedDraft);
+    expect(sessionActor.getSnapshot().context.inputClaim).toBeNull();
   });
 
   it("does not cancel or restore a committed web submission", async () => {

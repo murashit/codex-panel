@@ -7,6 +7,7 @@ import type { PendingUserInput } from "../../../../../../src/features/chat/domai
 import { pendingRequestFocusSignature } from "../../../../../../src/features/chat/domain/pending-requests/signatures";
 import { appServerAgentMessageFixture, appServerTurnFixture, appServerUserMessageFixture } from "../../../../../support/app-server-records";
 import { changeInputValue, popoutWindow, textContents } from "../../../../../support/dom";
+import { expectPresent } from "../../../../../support/expect-present";
 import {
   commandApprovalRequestFixture,
   mcpFormRequestFixture,
@@ -24,7 +25,6 @@ setupThreadStreamRendering();
 
 import {
   actEvent,
-  expectPresent,
   pendingApproval,
   pendingFreeformUserInput,
   pendingOtherUserInput,

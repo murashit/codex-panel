@@ -1,3 +1,4 @@
+import { expectPresent } from "../../../../support/expect-present";
 import { applyPersistentForkFixture } from "../../support/activation-event";
 // @vitest-environment jsdom
 
@@ -798,10 +799,4 @@ function transferEvent(type: "paste" | "drop", key: "clipboardData" | "dataTrans
     value: { files },
   });
   return event;
-}
-
-function expectPresent<T>(value: T | null | undefined): T {
-  expect(value).not.toBeNull();
-  expect(value).not.toBeUndefined();
-  return value as T;
 }

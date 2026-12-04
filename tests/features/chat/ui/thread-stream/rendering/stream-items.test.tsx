@@ -3,6 +3,7 @@
 import { describe, expect, it, vi } from "vitest";
 import type { ThreadStreamItem } from "../../../../../../src/features/chat/domain/thread-stream/items";
 import { textContents, topLevelDetailsSummaries } from "../../../../../support/dom";
+import { expectPresent } from "../../../../../support/expect-present";
 import { userDialogueFixture } from "../../../support/dialogue";
 import { agentItemFixture } from "./fixtures";
 import { setupThreadStreamRendering } from "./setup";
@@ -10,7 +11,6 @@ import { setupThreadStreamRendering } from "./setup";
 setupThreadStreamRendering();
 
 import {
-  expectPresent,
   projectedThreadStream,
   renderThreadStreamBlockElement,
   renderThreadStreamBlocksInAct,
@@ -114,27 +114,26 @@ describe("panel thread stream item rendering", () => {
     expect(element.querySelector(".codex-panel__stream-summary")?.textContent).toBe("also check tests and keep the summary compact");
   });
 
-  it("derives generic tool summaries from primary targets instead of item text", () => {
+  it.each([
+    {
+      name: "explicit primary target",
+      fields: {
+        text: "fallback text",
+        toolName: "web search",
+        operation: "search",
+        primaryTarget: { kind: "value", value: "codex app-server" },
+      },
+      expected: "search: codex app-server",
+    },
+    { name: "unmarked path-like text", fields: { text: "/vault/project", toolName: "example.tool" }, expected: "/vault/project" },
+  ] as const)("renders the summary for $name", ({ fields, expected }) => {
     const { blocks, context } = projectedThreadStream({
       activeTurnId: "turn",
       workspaceRoot: "/vault/project",
-      items: [
-        {
-          id: "tool-1",
-          kind: "tool",
-          role: "tool",
-          text: "fallback text",
-          toolName: "web search",
-          operation: "search",
-          primaryTarget: { kind: "value", value: "codex app-server" },
-          turnId: "turn",
-        },
-      ],
+      items: [{ id: "tool", kind: "tool", role: "tool", turnId: "turn", ...fields }],
     });
-
     const element = renderThreadStreamBlockElement(expectPresent(blocks[0]), context);
-
-    expect(element.querySelector(".codex-panel__stream-summary")?.textContent).toBe("search: codex app-server");
+    expect(element.querySelector(".codex-panel__stream-summary")?.textContent).toBe(expected);
   });
 
   it("updates path summary tools when the workspace root changes", () => {
@@ -162,27 +161,6 @@ describe("panel thread stream item rendering", () => {
     renderThreadStreamBlocksInAct(parent, projectedThreadStream({ ...baseContext, workspaceRoot: "/other" }));
     expect(parent.querySelector(".codex-panel__stream-summary")?.textContent).toBe("/vault/project/assets/image.png");
     unmountUiRootInAct(parent);
-  });
-
-  it("does not treat generic tool summaries as paths without an explicit marker", () => {
-    const { blocks, context } = projectedThreadStream({
-      activeTurnId: "turn",
-      workspaceRoot: "/vault/project",
-      items: [
-        {
-          id: "tool-path-like",
-          kind: "tool",
-          role: "tool",
-          text: "/vault/project",
-          toolName: "example.tool",
-          turnId: "turn",
-        },
-      ],
-    });
-
-    const element = renderThreadStreamBlockElement(expectPresent(blocks[0]), context);
-
-    expect(element.querySelector(".codex-panel__stream-summary")?.textContent).toBe("/vault/project");
   });
 
   it("renders hook metadata when the hook is inside a completed-turn activity group", () => {

@@ -172,11 +172,7 @@ describe("thread stream flow scrolling", () => {
   });
 
   it("scrolls by composer text-line and page commands", () => {
-    const { controller, scrollViewport } = renderFlowThreadStream(["first", "second"], { first: 300, second: 300 });
-    const scrollCalls = installScrollToCapture(scrollViewport);
-    scrollViewport.style.lineHeight = "20px";
-    scrollViewport.scrollTop = 240;
-    scrollViewport.dispatchEvent(new Event("scroll"));
+    const { controller, scrollViewport, scrollCalls } = composerScrollFixture();
 
     void act(() => {
       controller.scrollFromComposer({ kind: "scroll-by", amount: "text-lines", direction: -1 });
@@ -215,11 +211,7 @@ describe("thread stream flow scrolling", () => {
     },
   ] as const)("scrolls instantly for $name", ({ reducedMotion, command, expectedTop }) => {
     if (reducedMotion) vi.stubGlobal("matchMedia", createTestMatchMedia(true));
-    const { controller, scrollViewport } = renderFlowThreadStream(["first", "second"], { first: 300, second: 300 });
-    const scrollCalls = installScrollToCapture(scrollViewport);
-    scrollViewport.style.lineHeight = "20px";
-    scrollViewport.scrollTop = 240;
-    scrollViewport.dispatchEvent(new Event("scroll"));
+    const { controller, scrollViewport, scrollCalls } = composerScrollFixture();
 
     void act(() => {
       controller.scrollFromComposer(command);
@@ -230,10 +222,7 @@ describe("thread stream flow scrolling", () => {
   });
 
   it("scrolls to stream edges from composer commands", () => {
-    const { controller, scrollViewport } = renderFlowThreadStream(["first", "second"], { first: 300, second: 300 });
-    const scrollCalls = installScrollToCapture(scrollViewport);
-    scrollViewport.scrollTop = 240;
-    scrollViewport.dispatchEvent(new Event("scroll"));
+    const { controller, scrollViewport, scrollCalls } = composerScrollFixture();
 
     void act(() => {
       controller.scrollFromComposer({ kind: "scroll-to", edge: "start" });
@@ -251,6 +240,15 @@ describe("thread stream flow scrolling", () => {
     ]);
   });
 });
+
+function composerScrollFixture() {
+  const { controller, scrollViewport } = renderFlowThreadStream(["first", "second"], { first: 300, second: 300 });
+  const scrollCalls = installScrollToCapture(scrollViewport);
+  scrollViewport.style.lineHeight = "20px";
+  scrollViewport.scrollTop = 240;
+  scrollViewport.dispatchEvent(new Event("scroll"));
+  return { controller, scrollViewport, scrollCalls };
+}
 
 interface CapturedScrollToOptions {
   top: number | undefined;

@@ -28,15 +28,8 @@ describe("shared presentation subscriptions", () => {
     expect(activateA).toHaveBeenCalledOnce();
   });
 
-  it("protects early creation attachments while other children restore, then releases the successful scope", async () => {
-    const created = deferred<void>();
-    const request = vi.fn().mockResolvedValue({});
-    const fixture = subscriptionFixture(request);
-    const creating = fixture.subscriptions.activate(null, () => created.promise);
-    fixture.subscriptions.record("created", fixture.client);
-    fixture.required.set("child", true);
-    fixture.subscriptions.reconcile();
-    expect(request).toHaveBeenCalledExactlyOnceWith("thread/resume", { threadId: "child", excludeTurns: true });
+  it("protects a successful creation until the thread is no longer required", async () => {
+    const { fixture, request, created, creating } = startCreationDuringChildRestore();
     fixture.required.set("created", true);
     created.resolve();
     await creating;
@@ -46,15 +39,8 @@ describe("shared presentation subscriptions", () => {
     await waitForAsyncWork(() => expect(request).toHaveBeenCalledWith("thread/unsubscribe", { threadId: "created" }, expect.anything()));
   });
 
-  it("releases early creation attachments after creation fails while other children restore", async () => {
-    const created = deferred<void>();
-    const request = vi.fn().mockResolvedValue({});
-    const fixture = subscriptionFixture(request);
-    const creating = fixture.subscriptions.activate(null, () => created.promise);
-    fixture.subscriptions.record("created", fixture.client);
-    fixture.required.set("child", true);
-    fixture.subscriptions.reconcile();
-    expect(request).toHaveBeenCalledExactlyOnceWith("thread/resume", { threadId: "child", excludeTurns: true });
+  it("releases early attachments after failed creation", async () => {
+    const { request, created, creating } = startCreationDuringChildRestore();
     created.reject(new Error("creation failed"));
     await expect(creating).rejects.toThrow("creation failed");
     await waitForAsyncWork(() => expect(request).toHaveBeenCalledWith("thread/unsubscribe", { threadId: "created" }, expect.anything()));
@@ -176,4 +162,16 @@ function subscriptionFixture(request: ReturnType<typeof vi.fn>) {
       client = next;
     },
   };
+}
+
+function startCreationDuringChildRestore() {
+  const created = deferred<void>();
+  const request = vi.fn().mockResolvedValue({});
+  const fixture = subscriptionFixture(request);
+  const creating = fixture.subscriptions.activate(null, () => created.promise);
+  fixture.subscriptions.record("created", fixture.client);
+  fixture.required.set("child", true);
+  fixture.subscriptions.reconcile();
+  expect(request).toHaveBeenCalledExactlyOnceWith("thread/resume", { threadId: "child", excludeTurns: true });
+  return { fixture, request, created, creating };
 }

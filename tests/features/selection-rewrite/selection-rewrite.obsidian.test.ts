@@ -23,6 +23,7 @@ import { structuredTurnServer } from "../../app-server/services/structured-turn-
 import { appServerAgentMessageFixture, appServerCompletedTurnFixture } from "../../support/app-server-records";
 import { deferred } from "../../support/async";
 import { changeInputValue, installObsidianDomShims, popoutWindow } from "../../support/dom";
+import { expectPresent } from "../../support/expect-present";
 
 const selectionRewriteGenerate = vi.fn<GenerateSelectionRewrite>();
 
@@ -573,11 +574,6 @@ function editorFixture(currentText = "Revise this sentence.") {
     } as unknown as SelectionRewritePopoverOptions["editor"],
     replaceRange,
   };
-}
-
-function expectPresent<T>(value: T | null | undefined): T {
-  if (value === null || value === undefined) throw new Error("Expected value to be present");
-  return value;
 }
 
 async function pressKey(target: EventTarget, key: string, options: KeyboardEventInit = {}): Promise<void> {
