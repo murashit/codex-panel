@@ -1,4 +1,4 @@
-import type { Thread, ThreadActivationSnapshot } from "../../src/domain/threads/model";
+import type { Thread, ThreadActivationSnapshot } from "../../../../src/domain/threads/model";
 
 export function threadActivationFixture(thread: Thread, overrides: Partial<ThreadActivationSnapshot> = {}): ThreadActivationSnapshot {
   return {

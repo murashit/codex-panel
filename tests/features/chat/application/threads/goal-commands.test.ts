@@ -11,9 +11,9 @@ import {
 import { createThreadStartCommand } from "../../../../../src/features/chat/application/threads/thread-start-command";
 import { deferred } from "../../../../support/async";
 import { panelThreadFixture } from "../../../../support/panel-thread";
-import { threadActivationFixture } from "../../../../support/thread-activation";
 import { resumedThreadFixture } from "../../support/activation-event";
 import { sessionFixture } from "../../support/state";
+import { threadActivationFixture } from "../../support/thread-activation";
 
 type GoalCommandsHost = Parameters<typeof createGoalCommandsImpl>[0];
 

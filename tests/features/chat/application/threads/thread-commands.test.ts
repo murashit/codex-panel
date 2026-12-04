@@ -17,11 +17,11 @@ import type { ThreadStreamItem } from "../../../../../src/features/chat/domain/t
 import { deferred, waitForAsyncWork } from "../../../../support/async";
 import { panelThreadFixture } from "../../../../support/panel-thread";
 import { runtimeConfigFromAppServerFixture } from "../../../../support/runtime-config";
-import { threadActivationFixture } from "../../../../support/thread-activation";
 import { resumedThreadFixture } from "../../support/activation-event";
 import { createInput } from "../../support/composer-input-fixture";
 import { assistantDialogueFixture, userDialogueFixture } from "../../support/dialogue";
 import { sessionFixture } from "../../support/state";
+import { threadActivationFixture } from "../../support/thread-activation";
 import { taskProgressFixture as taskProgress, withStableItems } from "../../support/thread-stream";
 import { panelSlashHost } from "../slash-commands/panel-host.test-support";
 

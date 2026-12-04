@@ -13,8 +13,8 @@ import {
 import { deferred } from "../../../../support/async";
 import { panelThreadFixture } from "../../../../support/panel-thread";
 import { runtimeConfigFixture } from "../../../../support/runtime-config";
-import { threadActivationFixture } from "../../../../support/thread-activation";
 import { reservedRuntimeSettings } from "../../support/settings";
+import { threadActivationFixture } from "../../support/thread-activation";
 import { pendingWebSubmissionFixture } from "../../support/web-submission";
 
 describe("thread start commands", () => {

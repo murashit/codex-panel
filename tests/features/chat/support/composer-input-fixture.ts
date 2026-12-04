@@ -12,8 +12,8 @@ import { prepareComposerInput } from "../../../../src/features/chat/application/
 import type { ComposerSelection } from "../../../../src/features/chat/application/composer/selection";
 import { type ChatSessionActor, createChatSessionActor } from "../../../../src/features/chat/application/state/actor";
 import { panelThreadFixture } from "../../../support/panel-thread";
-import { threadActivationFixture } from "../../../support/thread-activation";
 import { substringMatcher } from "../application/composer/fuzzy-matcher.test-support";
+import { threadActivationFixture } from "./thread-activation";
 
 // These providers stand in for Obsidian and shared app-server queries. The input,
 // reducer, suggestion preparation and claim lifecycle remain production code.

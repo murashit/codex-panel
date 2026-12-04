@@ -3,7 +3,7 @@ import { createLocalIdSource } from "../../../../../src/features/chat/applicatio
 import { createChatSessionActor } from "../../../../../src/features/chat/application/state/actor";
 import type { SubmissionHost } from "../../../../../src/features/chat/application/submission/submission-workflow";
 import { panelThreadFixture } from "../../../../support/panel-thread";
-import { threadActivationFixture } from "../../../../support/thread-activation";
+import { threadActivationFixture } from "../../support/thread-activation";
 
 export function submissionFixture(overrides: Partial<SubmissionHost> = {}) {
   const sessionActor = overrides.sessionActor ?? createChatSessionActor();
