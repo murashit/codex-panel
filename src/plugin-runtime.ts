@@ -7,7 +7,7 @@ import type { ChatRuntimeView, ChatSharedThreadSurface, ChatViewRuntimeOwner } f
 import { CodexChatView } from "./features/chat/host/view.obsidian";
 import type { SelectionRewriteCommandController } from "./features/selection-rewrite/command.obsidian";
 import type { GenerateSelectionRewrite } from "./features/selection-rewrite/port";
-import { CodexThreadsView, type ThreadsRuntimeView, type ThreadsViewRuntimeOwner } from "./features/threads-view/view.obsidian";
+import { CodexThreadsView, type ThreadsRuntimeView, type ThreadsViewRuntimeOwner } from "./features/threads/view/view.obsidian";
 import type { TurnDiffViewState } from "./features/turn-diff/model";
 import { CodexTurnDiffView } from "./features/turn-diff/view.obsidian";
 import { getVaultPath } from "./plugin-vault.obsidian";

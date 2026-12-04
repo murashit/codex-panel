@@ -3,22 +3,22 @@
 import { signal } from "@preact/signals";
 import { act } from "preact/test-utils";
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
-import { BUILT_IN_PINNED_THREAD_SECTION_ID } from "../../../src/app-server/protocol/thread";
-import { type PanelThreadActivity, threadListActivity } from "../../../src/domain/threads/activity";
-import type { Thread } from "../../../src/domain/threads/model";
-import type { ThreadTitleContext } from "../../../src/domain/threads/title";
-import type { ThreadTitlePort } from "../../../src/features/threads/workflows/ports";
-import type { ArchiveThreadResult } from "../../../src/features/threads/workflows/thread-mutation-commands";
-import type { ThreadsViewHost } from "../../../src/features/threads-view/session";
-import type { CodexThreadsView } from "../../../src/features/threads-view/view.obsidian";
-import { DEFAULT_SETTINGS } from "../../../src/settings/preferences";
-import { notices } from "../../mocks/obsidian";
-import { deferred, waitForAsyncWork } from "../../support/async";
-import { mountAuthoredStyles } from "../../support/authored-styles";
-import { changeInputValue, installObsidianDomShims } from "../../support/dom";
-import { panelThreadFixture } from "../../support/panel-thread";
-import { type ThreadListReader, threadCatalogFixture, threadListRecord } from "../../support/thread-catalog";
-import { noThreadActivity, threadMutationCommandsMock } from "../../support/thread-mutations";
+import { BUILT_IN_PINNED_THREAD_SECTION_ID } from "../../../../src/app-server/protocol/thread";
+import { type PanelThreadActivity, threadListActivity } from "../../../../src/domain/threads/activity";
+import type { Thread } from "../../../../src/domain/threads/model";
+import type { ThreadTitleContext } from "../../../../src/domain/threads/title";
+import type { ThreadsViewHost } from "../../../../src/features/threads/view/session";
+import type { CodexThreadsView } from "../../../../src/features/threads/view/view.obsidian";
+import type { ThreadTitlePort } from "../../../../src/features/threads/workflows/ports";
+import type { ArchiveThreadResult } from "../../../../src/features/threads/workflows/thread-mutation-commands";
+import { DEFAULT_SETTINGS } from "../../../../src/settings/preferences";
+import { notices } from "../../../mocks/obsidian";
+import { deferred, waitForAsyncWork } from "../../../support/async";
+import { mountAuthoredStyles } from "../../../support/authored-styles";
+import { changeInputValue, installObsidianDomShims } from "../../../support/dom";
+import { panelThreadFixture } from "../../../support/panel-thread";
+import { type ThreadListReader, threadCatalogFixture, threadListRecord } from "../../../support/thread-catalog";
+import { noThreadActivity, threadMutationCommandsMock } from "../../../support/thread-mutations";
 
 const openViews: CodexThreadsView[] = [];
 
@@ -481,17 +481,28 @@ describe("CodexThreadsView", () => {
   });
 
   it.each([
-    { label: "Archive thread without saving", saveMarkdown: false, expectedNotices: ["Archive failed."] },
+    {
+      label: "Archive thread without saving",
+      saveMarkdown: false,
+      outcome: new Error("Archive failed."),
+      expectedNotices: ["Archive failed."],
+    },
+    {
+      label: "Archive thread without saving",
+      saveMarkdown: false,
+      outcome: { kind: "blocked", reason: "thread-busy", exportedPath: null } satisfies ArchiveThreadResult,
+      expectedNotices: ["Finish or interrupt the thread before archiving it."],
+    },
     {
       label: "Save and archive thread",
       saveMarkdown: true,
+      outcome: { kind: "failed", message: "Archive failed.", exportedPath: "Codex Archives/thread.md" } satisfies ArchiveThreadResult,
       expectedNotices: ["Saved thread to Codex Archives/thread.md.", "Archive failed."],
     },
-  ])("keeps retry controls and reports the outcome of $label", async ({ label, saveMarkdown, expectedNotices }) => {
+  ])("keeps retry controls and reports the outcome of $label", async ({ label, saveMarkdown, outcome, expectedNotices }) => {
     const archiveThread = vi.fn<ThreadsViewHost["threadMutations"]["archiveThread"]>();
-    if (saveMarkdown)
-      archiveThread.mockResolvedValue({ kind: "failed", message: "Archive failed.", exportedPath: "Codex Archives/thread.md" });
-    else archiveThread.mockRejectedValue(new Error("Archive failed."));
+    if (outcome instanceof Error) archiveThread.mockRejectedValue(outcome);
+    else archiveThread.mockResolvedValue(outcome);
     const view = await threadsView(threadsHost({ threadMutations: threadMutationCommandsMock({ archiveThread }) }));
     await waitForAsyncWork(() => expect(view.containerEl.textContent).toContain("Thread preview"));
     openArchiveConfirmation(view);
@@ -720,7 +731,7 @@ function titlePortFixture() {
 }
 
 async function threadsView(host = threadsHost()) {
-  const { CodexThreadsView } = await import("../../../src/features/threads-view/view.obsidian");
+  const { CodexThreadsView } = await import("../../../../src/features/threads/view/view.obsidian");
   const containerEl = document.createElement("div");
   const view = new CodexThreadsView(
     {

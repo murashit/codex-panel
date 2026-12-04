@@ -8,7 +8,7 @@ import type {
 } from "preact";
 import { useLayoutEffect, useRef } from "preact/hooks";
 import { IconButton } from "../../../shared/ui/icon.dom";
-import type { ThreadRowCoreProjection } from "../list/row-projection";
+import type { ThreadRowCoreProjection } from "./row-projection";
 
 import type { ThreadRenameActiveState, ThreadRenameEditor } from "./thread-rename-editor";
 

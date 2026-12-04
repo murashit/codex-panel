@@ -2,13 +2,13 @@
 
 import { Modal } from "obsidian";
 import { describe, expect, it, onTestFinished, vi } from "vitest";
-import { openThreadPicker } from "../../../src/features/thread-picker/modal.obsidian";
-import type { Thread as AppServerThread } from "../../../src/generated/app-server/v2/Thread";
-import { notices } from "../../mocks/obsidian";
-import { deferred, waitForAsyncWork } from "../../support/async";
-import { popoutWindow } from "../../support/dom";
-import { panelThreadFixture as thread } from "../../support/panel-thread";
-import { type ThreadListReader, threadCatalogFixture, threadListRecord } from "../../support/thread-catalog";
+import { openThreadPicker } from "../../../../src/features/threads/picker/modal.obsidian";
+import type { Thread as AppServerThread } from "../../../../src/generated/app-server/v2/Thread";
+import { notices } from "../../../mocks/obsidian";
+import { deferred, waitForAsyncWork } from "../../../support/async";
+import { popoutWindow } from "../../../support/dom";
+import { panelThreadFixture as thread } from "../../../support/panel-thread";
+import { type ThreadListReader, threadCatalogFixture, threadListRecord } from "../../../support/thread-catalog";
 
 const recent = threadListRecord({ id: "recent", name: "Target" });
 const older = threadListRecord({ id: "older", name: "Older target" });

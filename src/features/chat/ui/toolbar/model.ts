@@ -1,4 +1,4 @@
-import type { ThreadRowCoreProjection } from "../../../threads/list/row-projection";
+import type { ThreadRowCoreProjection } from "../../../threads/ui/row-projection";
 
 export interface RateLimitSummary {
   rows: {

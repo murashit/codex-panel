@@ -1,6 +1,7 @@
 import { Notice } from "obsidian";
 import { readLatestThreadTurnId } from "../../../../app-server/services/threads";
 import type { ToolInventorySnapshot } from "../../../../domain/runtime/tool-inventory";
+import { notifyArchiveExport } from "../../../threads/ui/archive-feedback.obsidian";
 import type { ChatAppServerGateway } from "../../app-server/session-gateway";
 import type { ComposerInput } from "../../application/composer/input";
 import type { NoteCandidateProvider } from "../../application/composer/note-context";
@@ -141,7 +142,7 @@ export function createSessionTurn(host: SessionTurnHost, input: SessionTurnInput
         host.environment.plugin.appServerConnection.withClient((client) => readLatestThreadTurnId(client, sourceThreadId)),
       archiveSource: async (sourceThreadId, saveMarkdown) => {
         const result = await host.environment.plugin.threadMutations.archiveThread(sourceThreadId, { saveMarkdown });
-        if (result.exportedPath) new Notice(`Saved thread to ${result.exportedPath}.`);
+        notifyArchiveExport(result);
         return result.kind === "archived";
       },
       notify: (message) => {

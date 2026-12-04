@@ -1,10 +1,10 @@
 import { type App, Notice, Platform, SuggestModal } from "obsidian";
-import { errorMessage } from "../../domain/text/error-message";
-import type { Thread } from "../../domain/threads/model";
-import { threadSearchMatches } from "../../domain/threads/search";
-import { threadDisplayTitle } from "../../domain/threads/title";
-import type { ObservedResult } from "../../shared/async/observed-result";
-import type { ThreadCatalogPaginatedActiveReader, ThreadCatalogSearchReader } from "../threads/catalog/thread-catalog";
+import { errorMessage } from "../../../domain/text/error-message";
+import type { Thread } from "../../../domain/threads/model";
+import { threadSearchMatches } from "../../../domain/threads/search";
+import { threadDisplayTitle } from "../../../domain/threads/title";
+import type { ObservedResult } from "../../../shared/async/observed-result";
+import type { ThreadCatalogPaginatedActiveReader, ThreadCatalogSearchReader } from "../catalog/thread-catalog";
 
 export interface ThreadPickerHost {
   readonly app: App;

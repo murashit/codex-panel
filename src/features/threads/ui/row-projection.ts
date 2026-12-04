@@ -1,7 +1,7 @@
 import type { Thread } from "../../../domain/threads/model";
 import { threadDisplayTitle } from "../../../domain/threads/title";
 
-import type { ThreadRenameActiveState } from "../ui/thread-rename-editor";
+import type { ThreadRenameActiveState } from "./thread-rename-editor";
 
 interface ThreadRowCoreArchiveConfirmProjection {
   readonly active: boolean;
