@@ -1,7 +1,7 @@
 import { computed, type ReadonlySignal } from "@preact/signals";
 import type { Readable } from "xstate";
 import { isObjectValue } from "../../../../domain/objects/object-value";
-import { observedSignal } from "../../../../shared/ui/observed-signal";
+import { observedSignal } from "./observed-signal";
 
 export function observeSelection<T>(source: Readable<T>): ReadonlySignal<T> {
   return observedSignal(source.get(), (publish) => {

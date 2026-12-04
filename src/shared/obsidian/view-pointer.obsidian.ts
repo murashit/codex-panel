@@ -1,5 +1,5 @@
 import type { Component } from "obsidian";
-import { listenDomEvent } from "./events.dom";
+import { listenDomEvent } from "../ui/events.dom";
 
 export function registerViewPointerDown(owner: Component, root: HTMLElement, handler: (event: PointerEvent) => void): void {
   let removeListener = listenDomEvent(root.ownerDocument, "pointerdown", handler);

@@ -6,7 +6,7 @@ import { FileView, MarkdownView, Plugin } from "obsidian";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { registerReadingSourceSections } from "../../../../../src/features/chat/host/obsidian/reading-source-section.obsidian";
 import { VaultComposerContextReferenceProvider } from "../../../../../src/features/chat/host/obsidian/vault-composer-context-reference-provider.obsidian";
-import { editorSelectionEmphasisExtension } from "../../../../../src/shared/ui/editor-selection-emphasis.obsidian";
+import { editorSelectionEmphasisExtension } from "../../../../../src/shared/obsidian/editor-selection-emphasis.obsidian";
 import { TExternalFile } from "../../../../mocks/obsidian";
 import { installObsidianDomShims, popoutWindow } from "../../../../support/dom";
 import { markdownFileFixture } from "../../../../support/vault-file";

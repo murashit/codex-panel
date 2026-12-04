@@ -1,5 +1,5 @@
 import type { App, Component } from "obsidian";
-import { copyTextWithNotice } from "../../../../shared/ui/clipboard.obsidian";
+import { copyTextWithNotice } from "../../../../shared/obsidian/clipboard.obsidian";
 import type { ChatSessionActor } from "../../application/state/actor";
 import { renderStreamMarkdown, ThreadStreamMarkdownRenderer } from "./markdown-renderer.obsidian";
 import type { PendingRequestActions } from "./pending-request-actions";

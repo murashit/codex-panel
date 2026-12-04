@@ -1,8 +1,8 @@
 import type { ViewStateResult, WorkspaceLeaf } from "obsidian";
 import { VIEW_TYPE_CODEX_PANEL } from "../../../constants";
 import { isObjectValue } from "../../../domain/objects/object-value";
-import { RuntimeItemView } from "../../../shared/ui/runtime-item-view.obsidian";
-import { registerViewPointerDown } from "../../../shared/ui/view-pointer.obsidian";
+import { RuntimeItemView } from "../../../shared/obsidian/runtime-item-view.obsidian";
+import { registerViewPointerDown } from "../../../shared/obsidian/view-pointer.obsidian";
 import { createLocalIdSource } from "../application/local-id-source";
 import type { ChatPanelHandle, ChatViewRuntimeOwner, CodexChatHost } from "./contracts";
 import { ChatPanelSession } from "./session/session";

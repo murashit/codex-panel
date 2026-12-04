@@ -10,7 +10,7 @@ import { CodexTurnDiffView } from "./features/turn-diff/view.obsidian";
 import { CodexPanelRuntime } from "./plugin-runtime";
 import { CodexPanelSettingTab } from "./settings/host/tab.obsidian";
 import { DEFAULT_SETTINGS, normalizeSettings, settingsMatchStoredSettings } from "./settings/preferences";
-import { editorSelectionEmphasisExtension } from "./shared/ui/editor-selection-emphasis.obsidian";
+import { editorSelectionEmphasisExtension } from "./shared/obsidian/editor-selection-emphasis.obsidian";
 import { disposeDocumentTextareaHeightMirrors, disposeTextareaHeightMirrors } from "./shared/ui/textarea-autogrow.measure";
 
 export default class CodexPanelPlugin extends Plugin {

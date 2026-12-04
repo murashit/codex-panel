@@ -1,7 +1,7 @@
 import type { WorkspaceLeaf } from "obsidian";
 import { VIEW_TYPE_CODEX_THREADS } from "../../../constants";
-import { RuntimeItemView } from "../../../shared/ui/runtime-item-view.obsidian";
-import { registerViewPointerDown } from "../../../shared/ui/view-pointer.obsidian";
+import { RuntimeItemView } from "../../../shared/obsidian/runtime-item-view.obsidian";
+import { registerViewPointerDown } from "../../../shared/obsidian/view-pointer.obsidian";
 import { type ThreadsViewHost, ThreadsViewSession } from "./session";
 
 export interface ThreadsRuntimeView {

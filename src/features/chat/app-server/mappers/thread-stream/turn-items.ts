@@ -1,7 +1,6 @@
 import { type TurnItem, type TurnRecord, turnUserItemText } from "../../../../../app-server/protocol/turn";
 import { isObjectValue } from "../../../../../domain/objects/object-value";
 import { definedProp } from "../../../../../domain/objects/optional-properties";
-import { jsonPreview } from "../../../../../shared/ui/json-preview";
 import { createStructuredSystemItem } from "../../../domain/thread-stream/factories/system-items";
 import { normalizeProposedPlanMarkdown } from "../../../domain/thread-stream/format/proposed-plan";
 import { userMessageDisplayText } from "../../../domain/thread-stream/format/user-message-text";
@@ -13,6 +12,7 @@ import type {
   ThreadStreamNoticeSection,
 } from "../../../domain/thread-stream/items";
 import type { ThreadStreamItemProvenance } from "../../../domain/thread-stream/provenance";
+import { jsonPreview } from "../../display-values";
 import { agentThreadStreamItem, subagentActivityThreadStreamItem } from "./agent-items";
 import {
   commandExecutionState,

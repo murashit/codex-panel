@@ -3,7 +3,10 @@
 import { EditorView } from "@codemirror/view";
 import { describe, expect, it, onTestFinished } from "vitest";
 
-import { editorSelectionEmphasisExtension, retainEditorSelectionEmphasis } from "../../../src/shared/ui/editor-selection-emphasis.obsidian";
+import {
+  editorSelectionEmphasisExtension,
+  retainEditorSelectionEmphasis,
+} from "../../../src/shared/obsidian/editor-selection-emphasis.obsidian";
 
 describe("editor selection emphasis", () => {
   it("uses the host editor runtime and keeps independent retained ranges", () => {

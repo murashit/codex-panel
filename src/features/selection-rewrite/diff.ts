@@ -1,5 +1,5 @@
 import { diffArrays } from "diff";
-import type { DiffDisplayLine } from "../../shared/ui/diff-view";
+import type { DiffDisplayLine } from "../../shared/ui/diff/display-lines";
 
 export function buildSelectionDiffLines(originalText: string, replacementText: string): DiffDisplayLine[] {
   const lines = lineChanges(selectionLines(originalText), selectionLines(replacementText));

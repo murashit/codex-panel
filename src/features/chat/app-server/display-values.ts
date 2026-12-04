@@ -1,5 +1,3 @@
-import { jsonPreview } from "../../../shared/ui/json-preview";
-
 export function addOptional(rows: { key: string; value: string }[], key: string, value: unknown): void {
   if (value === null || value === undefined) return;
   if (Array.isArray(value) && value.length === 0) return;
@@ -14,4 +12,12 @@ export function stringValue(value: unknown, fallback = ""): string {
   }
   if (value === null || value === undefined) return fallback;
   return jsonPreview(value);
+}
+
+export function jsonPreview(value: unknown): string {
+  try {
+    return JSON.stringify(value, null, 2);
+  } catch {
+    return String(value);
+  }
 }
