@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import { VIEW_TYPE_CODEX_PANEL } from "../src/constants";
 import { CodexChatView } from "../src/features/chat/host/view.obsidian";
@@ -11,11 +11,6 @@ import { chatView, leaf, pluginWithLeaves } from "./support/plugin-fixtures";
 installObsidianDomShims();
 
 describe("CodexPanelPlugin lifecycle", () => {
-  afterEach(() => {
-    vi.restoreAllMocks();
-    vi.useRealTimers();
-  });
-
   it("ignores a settings read that completes after plugin unload", async () => {
     const plugin = await pluginWithLeaves([]);
     const read = deferred<unknown>();

@@ -2,7 +2,7 @@
 
 import * as fc from "fast-check";
 import { act } from "preact/test-utils";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { EphemeralStructuredTurnRunner } from "../../../src/app-server/services/ephemeral-structured-turn";
 import { generateSelectionRewrite } from "../../../src/features/selection-rewrite/app-server-adapter";
 import { buildSelectionDiffLines } from "../../../src/features/selection-rewrite/diff";
@@ -31,10 +31,6 @@ installObsidianDomShims();
 beforeEach(() => {
   document.body.replaceChildren();
   selectionRewriteGenerate.mockReset();
-});
-
-afterEach(() => {
-  vi.restoreAllMocks();
 });
 
 describe("selection rewrite prompt", () => {

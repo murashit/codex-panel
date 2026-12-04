@@ -27,8 +27,9 @@ export async function buildStyles() {
 }
 
 export async function readStyleFiles() {
-  return (await readdir(sourceDir))
-    .filter((file) => file.endsWith(".css"))
-    .sort()
-    .map((file) => path.join(sourceDir, file));
+  const files = (await readdir(sourceDir)).filter((file) => file.endsWith(".css")).sort();
+  for (const file of files) {
+    if (!/^\d+-/.test(file)) throw new Error(`Expected a numeric cascade prefix on ${file}`);
+  }
+  return files.map((file) => path.join(sourceDir, file));
 }

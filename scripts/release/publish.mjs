@@ -4,6 +4,8 @@ import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { parseVersion } from "../version.mjs";
 
+import { validateNotes } from "./notes.mjs";
+
 function run(command, args, input) {
   const result = spawnSync(command, args, { encoding: "utf8", shell: false, input });
   if (result.error) throw result.error;
@@ -41,15 +43,7 @@ const pullRequests = run("gh", ["api", `repos/${repository}/commits/${sha}/pulls
   );
 if (pullRequests.length !== 1) throw new Error("Expected one tagpr PR merged at the checked SHA");
 const body = pullRequests[0].body;
-const notes = typeof body === "string" ? body.replace(/\r\n/g, "\n") : "";
-const headings = [...notes.matchAll(/^## (.+)$/gm)].map((match) => match[1]);
-const categories = new Set(["Breaking Changes", "Compatibility", "Features & Changes", "Bug Fixes"]);
-const categorized =
-  headings.length > 0 && notes.startsWith(`## ${headings[0]}\n\n`) && headings.every((heading) => categories.has(heading));
-const internalOnly = /^No user-facing changes\.\n\n\[Full Changelog\]\(https:\/\/[^\s)]+\)\n?$/.test(notes);
-if (!internalOnly && (!categorized || !/^-\s+\S/m.test(notes))) {
-  throw new Error("Replace the generated PR body with final release notes before publishing");
-}
+validateNotes(body, repository, run("git", ["describe", "--tags", "--abbrev=0", `${sha}^`]).trim(), tag);
 
 const recordedSha = (await readFile(path.join(assetDir, "checked-sha"), "utf8")).trim();
 if (recordedSha !== sha) throw new Error("Staged assets belong to a different commit");

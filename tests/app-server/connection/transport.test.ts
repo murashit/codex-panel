@@ -1,6 +1,6 @@
 import { EventEmitter } from "node:events";
 import { PassThrough } from "node:stream";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
   type AppServerLaunchOptions,
@@ -13,11 +13,6 @@ const spawnMock = vi.fn();
 describe("StdioAppServerTransport", () => {
   beforeEach(() => {
     spawnMock.mockReset();
-  });
-
-  afterEach(() => {
-    vi.restoreAllMocks();
-    vi.unstubAllEnvs();
   });
 
   it("starts once, forwards stdout lines, and reports its running state", () => {

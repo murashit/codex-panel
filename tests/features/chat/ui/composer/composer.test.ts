@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 
 import { h } from "preact";
-import { afterEach, describe, expect, it, onTestFinished, vi } from "vitest";
+import { describe, expect, it, onTestFinished, vi } from "vitest";
 import type { ComposerMetaViewModel, ComposerShellProps } from "../../../../../src/features/chat/ui/composer/composer";
 import { ComposerShell, scrollComposerSuggestionIntoView } from "../../../../../src/features/chat/ui/composer/composer";
 import { renderUiRoot, unmountUiRoot } from "../../../../../src/shared/ui/preact-root.dom";
@@ -11,7 +11,6 @@ import { changeInputValue, composerSuggestionScrollFixture, installObsidianDomSh
 import { composerCallbacks, composerMetaFixture, composerPropsFixture } from "../../support/composer-shell";
 
 installObsidianDomShims();
-afterEach(() => vi.restoreAllMocks());
 
 function mountComposerShell(
   parent: HTMLElement,

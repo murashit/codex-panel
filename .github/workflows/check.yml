@@ -112,6 +112,15 @@ jobs:
             fi
           fi
 
+      - name: Reject tracked local build products
+        if: github.event_name != 'workflow_dispatch'
+        run: |
+          tracked=$(git ls-files -- main.js styles.css)
+          if [[ -n "$tracked" ]]; then
+            echo "Remove local build products from version control: $tracked" >&2
+            exit 1
+          fi
+
       - name: Check
         run: npm run check
 
@@ -248,6 +257,17 @@ jobs:
           git checkout --detach "$GITHUB_SHA"
           test "$(git rev-parse "refs/tags/$TAG^{commit}")" = "$CHECKED_SHA"
           test "$(cat "$ASSET_DIR/checked-sha")" = "$CHECKED_SHA"
+
+      - name: Set up Node.js for the publisher
+        if: steps.tagpr.outputs.tag != '' || github.event_name == 'workflow_dispatch'
+        uses: actions/setup-node@v7.1.0
+        with:
+          node-version-file: .node-version
+          package-manager-cache: false
+
+      - name: Install locked publisher dependencies
+        if: steps.tagpr.outputs.tag != '' || github.event_name == 'workflow_dispatch'
+        run: npm ci --omit=dev --ignore-scripts
 
       - name: Record recovery build source
         if: github.event_name == 'workflow_dispatch'

@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 
 import type { WorkspaceLeaf } from "obsidian";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import { CodexTurnDiffView } from "../../../src/features/turn-diff/view.obsidian";
 import { installObsidianDomShims } from "../../support/dom";
@@ -9,10 +9,6 @@ import { installObsidianDomShims } from "../../support/dom";
 installObsidianDomShims();
 
 describe("turn diff view decisions", () => {
-  afterEach(() => {
-    vi.unstubAllGlobals();
-  });
-
   it("renders classified diff lines without persisting the session payload", async () => {
     const view = diffView();
     view.setDiffPayload({

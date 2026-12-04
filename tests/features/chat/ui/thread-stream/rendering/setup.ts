@@ -22,6 +22,5 @@ export function setupThreadStreamRendering(): void {
   });
   afterEach(() => {
     callbacks.clear();
-    vi.unstubAllGlobals();
   });
 }

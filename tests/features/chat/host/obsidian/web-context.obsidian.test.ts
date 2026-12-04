@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 
 import * as obsidian from "obsidian";
-import { afterEach, beforeEach, describe, expect, it, type MockInstance, vi } from "vitest";
+import { beforeEach, describe, expect, it, type MockInstance, vi } from "vitest";
 import { readWebUrl } from "../../../../../src/features/chat/host/obsidian/web-context.obsidian";
 import { deferred } from "../../../../support/async";
 import { emptyComposerInputSnapshot } from "../../support/composer-input";
@@ -13,7 +13,6 @@ beforeEach(() => {
   requestUrl = vi.spyOn(obsidian, "requestUrl");
   htmlToMarkdown = vi.spyOn(obsidian, "htmlToMarkdown");
 });
-afterEach(() => vi.restoreAllMocks());
 
 describe("web context reader", () => {
   beforeEach(() => {

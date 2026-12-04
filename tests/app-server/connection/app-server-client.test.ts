@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import type { AppServerClient, AppServerClientHandlers } from "../../../src/app-server/connection/client";
 import type { RpcOutboundMessage } from "../../../src/app-server/connection/rpc-messages";
 import type { InitializeResponse } from "../../../src/generated/app-server/InitializeResponse";
@@ -39,11 +39,6 @@ describe("AppServerClient", () => {
     expect(fixture.client.isConnected()).toBe(false);
     fixture.transport.emitLine({ id: 2, result: { codexHome: "new" } });
     await expect(second).resolves.toMatchObject({ codexHome: "new" });
-  });
-
-  afterEach(() => {
-    vi.useRealTimers();
-    vi.unstubAllGlobals();
   });
 
   it.each([false, true])("adopts a response before coalesced replay (adoption fails=%s)", async (fails) => {

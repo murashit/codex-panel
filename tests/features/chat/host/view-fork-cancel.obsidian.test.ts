@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 
 import { Modal } from "obsidian";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { sideChatDraft } from "../../../../src/features/chat/application/threads/fork-draft";
 import { deferred, waitForAsyncWork } from "../../../support/async";
 import { sessionFixture } from "../support/state";
@@ -18,7 +18,6 @@ import {
 
 describe("fork cancellation", () => {
   setupViewConnectionHarness();
-  afterEach(() => vi.restoreAllMocks());
 
   async function setup(text = "original prompt", client = connectedClient(), sideChat = false) {
     const host = chatHost({ settings: { showToolbar: false } });
