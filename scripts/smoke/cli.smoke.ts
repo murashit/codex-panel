@@ -70,6 +70,7 @@ it.each(windows ? ["exe", "cmd", "bat"] : ["native"])("starts and stops the %s l
   client.disconnect();
   await expect.poll(() => findServers(binary), { timeout: 8000 }).toEqual([]);
   if (command !== binary) {
+    // eslint-disable-next-line vitest/no-conditional-expect -- Only Windows script launches have a separate wrapper process.
     await expect
       .poll(() => launcherExited, { timeout: 8000, message: `Waiting for ${command} launcher PID ${launcher?.pid} to exit` })
       .toBe(true);

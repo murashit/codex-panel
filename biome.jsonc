@@ -137,7 +137,7 @@
       "scripts/**/*.{json,jsonc}",
       "scripts/**/*.grit",
       "scripts/**/*.mjs",
-      "scripts/smoke/*.{mts,ts}",
+      "scripts/smoke/**/*.{mts,ts}",
       "src/**/*.{css,ts,tsx}",
       "tests/**/*.{mjs,ts,tsx}",
       "!!upstream/codex",

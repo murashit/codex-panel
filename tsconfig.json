@@ -30,7 +30,7 @@
     "tests/**/*.ts",
     "tests/**/*.tsx",
     "vitest.config.mts",
-    "scripts/smoke/*.ts",
-    "scripts/smoke/*.mts"
+    "scripts/smoke/**/*.ts",
+    "scripts/smoke/**/*.mts"
   ]
 }
