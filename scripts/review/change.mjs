@@ -52,8 +52,11 @@ for (const [file, original] of paths) {
   if (ranges.length) changes.set(file, ranges);
 }
 
+const mutationReport = "reports/review-mutation/mutation.json";
+if (review === "mutation") rmSync(mutationReport, { force: true });
+
 if (!changes.size) {
-  console.log(`No changed lines in scope for ${review} review.`);
+  console.log(JSON.stringify(review === "duplication" ? { duplicates: [] } : { mutatedFiles: 0, report: null }));
 } else if (review === "mutation") {
   const mutate = [];
   for (const [file, ranges] of changes) {
@@ -64,11 +67,11 @@ if (!changes.size) {
     mutate,
     incrementalFile: "reports/review-mutation/stryker-incremental.json",
     concurrency: 2,
-    reporters: ["clear-text"],
+    reporters: ["json"],
+    jsonReporter: { fileName: mutationReport },
     // A change with no related tests is a review finding. Vitest reports it in the dry run.
     allowEmpty: true,
     allowConsoleColors: false,
-    clearTextReporter: { reportTests: false },
   }).runMutationTest();
 } else {
   const directory = mkdtempSync(join(tmpdir(), "panel-duplication-"));
@@ -86,15 +89,14 @@ if (!changes.size) {
       directory,
     ]);
     const { duplicates } = JSON.parse(readFileSync(join(directory, "jscpd-report.json"), "utf8"));
-    let count = 0;
+    const findings = [];
     for (const { firstFile, secondFile } of duplicates) {
       const sides = [firstFile, secondFile].map(({ name, start, end }) => ({ file: relative(".", name).split(sep).join("/"), start, end }));
       if (sides.some(({ file, start, end }) => changes.get(file)?.some(([low, high]) => low <= end && start <= high))) {
-        console.log(sides.map(({ file, start, end }) => `${file}:${start}-${end}`).join("  <->  "));
-        count++;
+        findings.push({ firstFile: sides[0], secondFile: sides[1] });
       }
     }
-    console.log(`${count} duplicate pairs touching changed lines.`);
+    console.log(JSON.stringify({ duplicates: findings }, null, 2));
   } finally {
     rmSync(directory, { recursive: true, force: true });
   }

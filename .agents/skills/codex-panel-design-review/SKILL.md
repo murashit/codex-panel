@@ -5,18 +5,6 @@ description: Review Codex Panel architecture repository-wide when explicitly req
 
 # Codex Panel Design Review
 
-Use [Design](../../../docs/design.md), the [review and test criteria](../../../docs/development.md#review-and-simplify-a-change), and [AGENTS.md](../../../AGENTS.md#review-and-completion). Implement findings only when the task includes changes.
+Inventory authored product flows, tests and fixtures separately from generated artifacts. Trace triggers to outcomes across lifecycle, protocol, UI, persistence, build and source policies. Derive required owners and decisions from [Design](../../../docs/design.md). Compare call paths, dependency direction, copied state and handoffs under refresh, failure and concurrency. Track coverage and gaps.
 
-## Establish coverage
-
-Inventory authored product and test surfaces separately from generated code and artifacts. Trace principal flows through lifecycle, app-server adaptation, UI, persistence, build/generation, and source-policy checks. Assess tests and fixtures as design subjects as well as evidence.
-
-For each principal flow, start with its normal trigger and promised result. Derive the state, decisions, and owners it needs, then compare them with the actual call path. Look for duplicated decisions, copied state, unnecessary handoffs, and responsibilities already covered by a dependency. Trace refresh, failure, and concurrent use to establish which guarantees each boundary preserves. Across the assessment, examine dependency direction, state and data ownership, normal-path complexity, lifecycle and recovery, and test contracts. Keep a concise ledger of reviewed flows and gaps.
-
-Run `npm run review:duplication:all` and interpret the [duplication report](../../../docs/development.md#investigate-duplication). Establish each candidate's concrete benefit and strongest keep-current case before developing a replacement.
-
-## Evaluate and report
-
-Apply AGENTS.md's independent-review requirements to material candidates and architecture judgments.
-
-Use the requested focus to weight findings within this repository-wide assessment. Rank accepted findings by their impact on users or maintenance and by dependency order, with exact sources, current cost, proposed change, impact, and uncertainty. Explain important rejected candidates and blocked questions; reopen rejected candidates only for material new evidence. Report coverage and gaps. A no-finding result is valid, but unresolved consequential questions preclude an unqualified pass.
+Run `npm run review:duplication:all`. Apply the [review criteria](../../../docs/development.md#review-and-simplify-a-change) and [independent review](../../../AGENTS.md#review-and-completion). Weigh each candidate against keeping the current design. Rank findings by requested focus, impact and dependency order. Cite locations, cost, proposed change, benefit and uncertainty. Explain material rejections and blocked questions. Reopen for new evidence. Report consequential gaps even if there are no findings. Implement only if requested.

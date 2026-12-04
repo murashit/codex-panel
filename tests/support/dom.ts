@@ -5,8 +5,14 @@ import { installObsidianElementHelpers, type ObsidianElementOptions } from "./ob
 export function installObsidianDomShims(): void {
   beforeEach(() => {
     installObsidianElementHelpers();
-    HTMLElement.prototype.scrollIntoView = vi.fn();
-    globalThis.createDiv = ((options: ObsidianElementOptions = {}) => document.body.createDiv(options)) as typeof globalThis.createDiv;
+    const prototype = HTMLElement.prototype;
+    const originalScroll = Object.getOwnPropertyDescriptor(prototype, "scrollIntoView");
+    prototype.scrollIntoView = vi.fn();
+    vi.stubGlobal("createDiv", (options: ObsidianElementOptions = {}) => document.body.createDiv(options));
+    return () => {
+      if (originalScroll) Object.defineProperty(prototype, "scrollIntoView", originalScroll);
+      else Reflect.deleteProperty(prototype, "scrollIntoView");
+    };
   });
 }
 

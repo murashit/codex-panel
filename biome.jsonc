@@ -176,6 +176,10 @@
         }
       },
       "nursery": {
+        "noJsRestrictedProperties": {
+          "level": "error",
+          "options": { "entries": [{ "object": "Reflect", "property": "get" }, { "object": "Reflect", "property": "apply" }] }
+        },
         // Detect stalled scalar loops such as the UTF-8 truncation search.
         "noUnmodifiedLoopCondition": "error"
       },

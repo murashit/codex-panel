@@ -29,7 +29,6 @@ export default defineConfig([
       },
     },
     rules: {
-      "no-restricted-properties": ["error", { object: "Reflect", property: "get" }, { object: "Reflect", property: "apply" }],
       "@typescript-eslint/no-unsafe-type-assertion": "error",
       // Obsidian's replacement ignores its chaining `then` without weakening Promise checks.
       "@typescript-eslint/no-misused-promises": "off",
@@ -42,25 +41,17 @@ export default defineConfig([
         },
       ],
       // Biome import restrictions do not cover `import("...").T`; keep that type syntax out before source-boundary lint runs.
-      "@typescript-eslint/consistent-type-imports": [
-        "error",
-        {
-          disallowTypeAnnotations: true,
-          fixStyle: "separate-type-imports",
-          prefer: "type-imports",
-        },
-      ],
+      "@typescript-eslint/consistent-type-imports": "error",
       "@typescript-eslint/require-await": "off",
     },
   },
   {
-    ...vitest.configs.recommended,
+    extends: [vitest.configs.recommended],
     files: ["tests/**/*.{ts,tsx}", "scripts/smoke/**/*.{ts,mts}"],
     languageOptions: {
       parser: tseslint.parser,
     },
     rules: {
-      ...vitest.configs.recommended.rules,
       "vitest/expect-expect": [
         "error",
         {
@@ -78,6 +69,19 @@ export default defineConfig([
       "vitest/valid-expect": ["error", { maxArgs: 2 }],
       "vitest/prefer-hooks-in-order": "error",
       "vitest/no-restricted-vi-methods": ["error", { mock: null, doMock: null }],
+    },
+  },
+  {
+    files: ["tests/**/*.{ts,tsx}"],
+    ignores: ["tests/**/*.test.{ts,tsx}", "tests/**/*.spec.{ts,tsx}", "tests/support/restore-vitest.ts"],
+    rules: {
+      "no-restricted-syntax": [
+        "error",
+        {
+          selector: "Program > ExpressionStatement > CallExpression[callee.name=/^(before|after|around)(Each|All)$/]",
+          message: "Register shared hooks in an installer called by each suite. Imported helpers are cached.",
+        },
+      ],
     },
   },
 ]);

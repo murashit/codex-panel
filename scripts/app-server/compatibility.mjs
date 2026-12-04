@@ -1,11 +1,10 @@
 import { readFile } from "node:fs/promises";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
 import { parseVersion } from "../version.mjs";
 
 const compatibilityRelativePath = "src/app-server/compatibility.json";
 
-if (isMain()) {
+if (import.meta.main) {
   const args = process.argv.slice(2);
   if (args.length !== 1 || args[0] !== "--tested-cli-version") {
     console.error("Usage: node scripts/app-server/compatibility.mjs --tested-cli-version");
@@ -42,8 +41,4 @@ export async function readAppServerGenerationPolicy(cwd) {
 
 function isStringArray(value) {
   return Array.isArray(value) && value.every((entry) => typeof entry === "string" && entry.length > 0);
-}
-
-function isMain() {
-  return process.argv[1] ? path.resolve(process.argv[1]) === fileURLToPath(import.meta.url) : false;
 }

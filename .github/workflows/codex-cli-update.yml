@@ -74,11 +74,7 @@ jobs:
         run: |
           npm ci
           npm install --global "@openai/codex@$VERSION"
-          node scripts/app-server/update-candidate.mjs update "$VERSION"
-          bash scripts/app-server/source-pin.sh stage
-          npm run generate:app-server-types
-          node scripts/app-server/generate-types.mjs --check
-          npm run api:baseline
+          bash scripts/app-server/update.sh "$VERSION"
 
       - name: Check App configuration
         if: steps.candidate.outputs.version != '' && steps.existing.outputs.found != 'true'
