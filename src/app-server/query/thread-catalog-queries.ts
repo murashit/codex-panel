@@ -29,6 +29,8 @@ type ActiveThreadsQueryKey = typeof ACTIVE_THREADS_QUERY_KEY;
 
 export class ThreadCatalog {
   private requestedPageCount: number | undefined;
+  // Only outstanding RPCs need a fence. Navigation and panel closure do not retire shared facts.
+  private readonly pendingResumes = new Set<{ threadId: string }>();
   private replacements: PendingReplacement[] = [];
 
   readonly facts: ThreadFactSink = {
@@ -45,6 +47,24 @@ export class ThreadCatalog {
     private readonly onPublishedFacts: (facts: readonly ThreadFact[]) => void = () => undefined,
   ) {}
 
+  async withResumePublication<T>(threadId: string, operation: (publish: (thread: Thread) => boolean) => Promise<T>): Promise<T> {
+    const read = { threadId };
+    this.pendingResumes.add(read);
+    try {
+      return await operation((thread) => {
+        if (this.scope.isDisposed() || !this.pendingResumes.has(read)) return false;
+        this.facts.apply({ type: "thread-upserted", thread });
+        return true;
+      });
+    } finally {
+      this.pendingResumes.delete(read);
+    }
+  }
+
+  private retireResumes(threadId: string) {
+    for (const read of this.pendingResumes) if (read.threadId === threadId) this.pendingResumes.delete(read);
+  }
+
   private replacementFor(id: string): PendingReplacement | undefined {
     return this.replacements.find((pending) => pending.sourceThreadId === id || pending.childId === id);
   }
@@ -52,6 +72,7 @@ export class ThreadCatalog {
   private acceptFacts(facts: readonly ThreadFact[]): void {
     const immediate: ThreadFact[] = [];
     for (const fact of facts) {
+      if (fact.type === "thread-archived" || fact.type === "thread-deleted") this.retireResumes(fact.threadId);
       const pending = this.replacementFor(threadIdForFact(fact));
       if (!pending?.defer(fact)) immediate.push(fact);
     }
@@ -93,8 +114,9 @@ export class ThreadCatalog {
         pending.attach(thread, !!this.replacementFor(thread.id));
       },
       finish: (sourceArchived: boolean) => {
-        const facts = pending.finish(sourceArchived);
-        if (!facts) return;
+        if (pending.finished) return;
+        if (sourceArchived && !pending.sourceRemovalRecorded) this.facts.apply({ type: "thread-archived", threadId: sourceThreadId });
+        const facts = pending.finish();
         try {
           this.publishFacts(facts);
         } finally {

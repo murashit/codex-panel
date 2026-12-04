@@ -513,6 +513,42 @@ describe("app-server query resources", () => {
     expect(new Set(catalog.activeThreadsSnapshot())).toEqual(new Set([source, child, older]));
   });
 
+  it.each(["thread-archived", "thread-deleted"] as const)("keeps %s authoritative over an earlier resume read", async (type) => {
+    const { catalog } = threadCatalogFixture(async () => [threadListRecord({ id: "target" })]);
+    await catalog.fetchActiveThreads();
+    const finish = deferred<void>();
+    const read = catalog.withResumePublication("target", async (publish) => {
+      await finish.promise;
+      return publish(thread("target"));
+    });
+    catalog.facts.apply({ type, threadId: "target" });
+    finish.resolve();
+    await expect(read).resolves.toBe(false);
+    expect(catalog.activeThreadsSnapshot()?.map((row) => row.id)).not.toContain("target");
+    await expect(catalog.withResumePublication("target", async (publish) => publish(thread("target")))).resolves.toBe(true);
+  });
+
+  it("orders resume publication against archive facts held for fork replacement", async () => {
+    const { catalog } = threadCatalogFixture(async () => [threadListRecord({ id: "source" })]);
+    await catalog.fetchActiveThreads();
+    const replacement = catalog.beginReplacement("source", "retry");
+    const release = deferred<void>();
+    const resume = () =>
+      catalog.withResumePublication("source", async (publish) => {
+        await release.promise;
+        return publish(thread("source"));
+      });
+    const beforeArchive = resume();
+    catalog.facts.applyBatch([
+      { type: "thread-archived", threadId: "source" },
+      { type: "thread-unarchived", threadId: "source" },
+    ]);
+    const afterRestore = resume();
+    replacement.finish(true);
+    release.resolve();
+    await expect(Promise.all([beforeArchive, afterRestore])).resolves.toEqual([false, true]);
+  });
+
   it("keeps active and archived thread list snapshots separate", async () => {
     const fetchThreads = vi.fn((archived: boolean) => Promise.resolve([threadListRecord({ id: archived ? "archived" : "active" })]));
     const { catalog } = threadCatalogFixture(fetchThreads);
