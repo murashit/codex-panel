@@ -1,5 +1,5 @@
-import { Notice } from "obsidian";
 import { errorMessage } from "../../../../domain/text/error-message";
+import { archiveFailureMessage, notifyArchiveExport } from "../../../threads/ui/archive-feedback.obsidian";
 import { recoverRolloutTokenUsage } from "../../app-server/mappers/rollout-token-usage";
 import type { ChatAppServerGateway } from "../../app-server/session-gateway";
 import type { ChatSessionActor } from "../../application/state/actor";
@@ -123,9 +123,9 @@ export function createSessionThreadCommands(host: SessionThreadHost, input: Sess
       setThreadPinned: (threadId, isPinned) => environment.plugin.threadMutations.setThreadPinned(threadId, isPinned),
       archiveThread: async (threadId, options) => {
         const result = await environment.plugin.threadMutations.archiveThread(threadId, options);
-        if (result.exportedPath) new Notice(`Saved thread to ${result.exportedPath}.`);
+        notifyArchiveExport(result);
         if (result.kind !== "archived") {
-          throw new Error(result.kind === "blocked" ? "Finish or interrupt the thread before archiving it." : result.message);
+          throw new Error(archiveFailureMessage(result));
         }
         return true;
       },

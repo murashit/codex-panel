@@ -9,7 +9,7 @@ import { VIEW_TYPE_CODEX_PANEL, VIEW_TYPE_CODEX_THREADS, VIEW_TYPE_CODEX_TURN_DI
 import { sideChatDraft } from "../src/features/chat/application/threads/fork-draft";
 import type { ChatRuntimeView, CodexChatHost } from "../src/features/chat/host/contracts";
 import { CodexChatView } from "../src/features/chat/host/view.obsidian";
-import { CodexThreadsView } from "../src/features/threads-view/view.obsidian";
+import { CodexThreadsView } from "../src/features/threads/view/view.obsidian";
 import { CodexTurnDiffView } from "../src/features/turn-diff/view.obsidian";
 import type CodexPanelPlugin from "../src/main";
 import { CodexPanelSettingTab } from "../src/settings/host/tab.obsidian";

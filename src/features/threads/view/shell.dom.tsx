@@ -1,9 +1,9 @@
 import { Fragment, type ComponentChild as UiNode } from "preact";
-import { ToolbarIconAction, type ToolbarIconActionProps } from "../../shared/ui/icon.dom";
-import { NavRow } from "../../shared/ui/nav-row.dom";
-import { unmountUiRoot } from "../../shared/ui/preact-root.dom";
-import { renderObsidianUiRoot } from "../../shared/ui/preact-root.obsidian";
-import { ThreadActionControls, type ThreadRenameControlActions, threadRenameControls } from "../threads/ui/thread-controls.dom";
+import { ToolbarIconAction, type ToolbarIconActionProps } from "../../../shared/ui/icon.dom";
+import { NavRow } from "../../../shared/ui/nav-row.dom";
+import { unmountUiRoot } from "../../../shared/ui/preact-root.dom";
+import { renderObsidianUiRoot } from "../../../shared/ui/preact-root.obsidian";
+import { ThreadActionControls, type ThreadRenameControlActions, threadRenameControls } from "../ui/thread-controls.dom";
 import type { ThreadsRowModel } from "./state";
 
 export interface ThreadsViewShellModel {

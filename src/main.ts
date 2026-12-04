@@ -5,7 +5,7 @@ import { errorMessage } from "./domain/text/error-message";
 import { registerReadingSourceSections } from "./features/chat/host/obsidian/reading-source-section.obsidian";
 import { CodexChatView } from "./features/chat/host/view.obsidian";
 import { registerSelectionRewriteCommand } from "./features/selection-rewrite/command.obsidian";
-import { CodexThreadsView } from "./features/threads-view/view.obsidian";
+import { CodexThreadsView } from "./features/threads/view/view.obsidian";
 import { CodexTurnDiffView } from "./features/turn-diff/view.obsidian";
 import { CodexPanelRuntime } from "./plugin-runtime";
 import { CodexPanelSettingTab } from "./settings/host/tab.obsidian";

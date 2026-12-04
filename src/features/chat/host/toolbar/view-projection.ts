@@ -5,7 +5,7 @@ import type { RuntimeConfigSnapshot } from "../../../../domain/runtime/settings"
 import type { ToolInventorySnapshot } from "../../../../domain/runtime/tool-inventory";
 import type { RateLimitSnapshot } from "../../../../domain/runtime/usage";
 import type { Thread } from "../../../../domain/threads/model";
-import { threadRowCoreProjection } from "../../../threads/list/row-projection";
+import { threadRowCoreProjection } from "../../../threads/ui/row-projection";
 import type { ThreadRenameActiveState } from "../../../threads/ui/thread-rename-editor";
 import { activePanelOperationDecision } from "../../application/panel-operation-policy";
 import { activeThreadState, type ChatSessionSnapshot, panelThreadProvenance } from "../../application/state/model";
