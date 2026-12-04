@@ -12,17 +12,19 @@ import { reduceUiSlice, type UiAction } from "./ui";
 
 export function onEvent<E extends ChatSessionEvent>(reduce: (state: SessionContext, event: E) => SessionContext) {
   return {
-    actions: enqueueActions<SessionContext, E, undefined, ChatSessionEvent, never, never, never>(({ context, event, enqueue }) => {
-      const next = reduce(context, event);
-      if (next === context) return;
-      if (context.requests.pendingUserInputs !== next.requests.pendingUserInputs) {
-        for (const input of context.requests.pendingUserInputs) {
-          if (input.autoResolutionAtMs !== null && !next.requests.pendingUserInputs.some((item) => item.requestId === input.requestId))
-            enqueue.cancel(inputDeadlineId(input.requestId));
+    actions: enqueueActions<SessionContext, E, undefined, ChatSessionEvent, never, never, never, never, never>(
+      ({ context, event, enqueue }) => {
+        const next = reduce(context, event);
+        if (next === context) return;
+        if (context.requests.pendingUserInputs !== next.requests.pendingUserInputs) {
+          for (const input of context.requests.pendingUserInputs) {
+            if (input.autoResolutionAtMs !== null && !next.requests.pendingUserInputs.some((item) => item.requestId === input.requestId))
+              enqueue.cancel(inputDeadlineId(input.requestId));
+          }
         }
-      }
-      enqueue.assign(next);
-    }),
+        enqueue.assign(next);
+      },
+    ),
   };
 }
 const connection = onEvent((state, event: ConnectionAction) =>
@@ -41,7 +43,7 @@ export function inputDeadlineId(id: string | number) {
 }
 type RequestEvent = RequestAction | EventOf<"request.resolved">;
 const requests = {
-  actions: enqueueActions<SessionContext, RequestEvent, undefined, ChatSessionEvent, never, never, never>(
+  actions: enqueueActions<SessionContext, RequestEvent, undefined, ChatSessionEvent, never, never, never, never, never>(
     ({ context, event, self, enqueue }) => {
       if (event.type === "request.resolved") {
         enqueue.cancel(inputDeadlineId(event.requestId));

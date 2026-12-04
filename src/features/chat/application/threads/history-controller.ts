@@ -21,12 +21,8 @@ export class HistoryController {
     return this.host.sessionActor.getSnapshot();
   }
 
-  invalidate(): void {
-    this.host.sessionActor.send({ type: "history.invalidated" });
-  }
-
   loadLatest(threadId = activeThreadId(this.state), displayItems: readonly ThreadStreamItem[] = []): Promise<void> {
-    if (!threadId || threadId !== activeThreadId(this.state)) return Promise.resolve();
+    if (!threadId) return Promise.resolve();
     return this.loadPage(threadId, null, displayItems);
   }
 
@@ -41,35 +37,29 @@ export class HistoryController {
     return this.loadPage(threadId, state.context.threadStream.historyCursor, state.context.threadStream.stableItems);
   }
 
-  private async loadPage(threadId: string, cursor: string | null, displayItems: readonly ThreadStreamItem[]): Promise<void> {
+  private loadPage(threadId: string, cursor: string | null, displayItems: readonly ThreadStreamItem[]): Promise<void> {
     const state = this.state;
     const stableItemsAtStart = state.context.threadStream.stableItems;
-    const request = Symbol(threadId);
-    const receipt = sessionReply(false);
-    this.host.sessionActor.send({ type: "history.started", request, older: cursor !== null, reply: receipt.resolve });
-    await receipt.afterDispatch(async (accepted) => {
-      if (!accepted) return;
-      const owner = { type: "history.finished", request, threadId, revision: state.context.panelTargetRevision } as const;
-      try {
-        const page = await this.host.source.readHistoryPage(threadId, cursor, 20);
-        if (this.state.status !== "active") return;
-        this.host.sessionActor.send({
-          ...owner,
-          result: page && { page, stableItemsAtStart, displayItems, older: cursor !== null },
-          onAccepted: () => {
-            if (page && cursor === null) this.showLatestPageAtBottom();
-          },
-        });
-      } catch (error) {
-        if (this.state.status !== "active") return;
-        this.host.sessionActor.send({
-          ...owner,
-          result: null,
-          onAccepted: () => {
-            this.host.addSystemMessage(errorMessage(error));
-          },
-        });
-      }
+    const receipt = sessionReply<Promise<void> | undefined>(undefined);
+    this.host.sessionActor.send({
+      type: "history.requested",
+      request: {
+        threadId,
+        revision: state.context.panelTargetRevision,
+        cursor,
+        read: async () => {
+          const page = await this.host.source.readHistoryPage(threadId, cursor, 20);
+          return page && { page, stableItemsAtStart, displayItems, older: cursor !== null };
+        },
+        published: () => {
+          if (cursor === null) this.showLatestPageAtBottom();
+        },
+        failed: (error) => {
+          this.host.addSystemMessage(errorMessage(error));
+        },
+        started: receipt.resolve,
+      },
     });
+    return receipt.afterDispatch((result) => result);
   }
 }

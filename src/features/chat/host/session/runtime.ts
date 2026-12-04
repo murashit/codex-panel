@@ -17,6 +17,7 @@ import {
 } from "../../application/state/model";
 import type { ForkDraftPreparation } from "../../application/threads/fork-draft";
 import { applyGoalChange } from "../../application/threads/goal-commands";
+import { HistoryController } from "../../application/threads/history-controller";
 import { createThreadStartCommand } from "../../application/threads/thread-start-command";
 import { collaborationModeIntentValue } from "../../domain/runtime/intent";
 import { collaborationModeLabel as formatCollaborationModeLabel } from "../../domain/runtime/labels";
@@ -35,7 +36,7 @@ import type { ChatThreadStreamScrollBinding } from "../thread-stream/scroll-bind
 import { createToolbarUiActions } from "../toolbar/actions";
 import { createSessionConnection } from "./connection";
 import { createSessionSharedResources } from "./shared-resources";
-import { createSessionThreadCommands, createSessionThreadFeatures, createSessionThreadFoundation } from "./thread";
+import { createSessionThreadCommands, createSessionThreadFeatures } from "./thread";
 import { createSessionThreadReadState } from "./thread-read-state";
 import { createSessionTurn } from "./turn";
 
@@ -88,19 +89,19 @@ export function createChatPanelSessionRuntime(host: ChatPanelSessionRuntimeHost)
     host.environment.obsidian.requestWorkspaceLayoutSave();
   };
 
-  const threadFoundation = createSessionThreadFoundation(host, {
-    appServer,
-    status,
+  const history = new HistoryController({
+    sessionActor,
+    source: appServer.threadHistory,
+    addSystemMessage: status.addSystemMessage,
+    showLatestPageAtBottom: () => {
+      host.threadStreamScrollBinding.showLatest();
+    },
   });
-  const invalidateThreadWork = (): void => {
-    threadFeatures.invalidateActiveThreadWork();
-  };
   const sessionConnection = createSessionConnection(
     {
       environment,
       sessionActor,
       canConnect: () => !host.getClosing(),
-      invalidateThreadWork,
       refreshTabHeader,
     },
     {
@@ -113,11 +114,11 @@ export function createChatPanelSessionRuntime(host: ChatPanelSessionRuntimeHost)
   );
   const { coordinator: connectionCoordinator, inboundHandler } = sessionConnection;
   const ensureConnected = () => connectionCoordinator.ensureConnected();
-  const ensureSubmissionConnected = async (): Promise<boolean> => {
+  const ensurePanelConnected = async (): Promise<boolean> => {
     if (host.getClosing()) return false;
     await connectionCoordinator.ensureConnected();
     if (host.getClosing()) return false;
-    return currentClient() !== null;
+    return appServer.connectionAvailable();
   };
   const runtimeSettings = createChatRuntimeSettingsCommands(
     {
@@ -145,8 +146,7 @@ export function createChatPanelSessionRuntime(host: ChatPanelSessionRuntimeHost)
     sessionActor,
     effects: appServer.threadStart,
     onThreadActivated: notifyActiveThreadIdentityChanged,
-    hydrateCreatedFork: (threadId) =>
-      threadFoundation.history.loadLatest(threadId, sessionActor.getSnapshot().context.threadStream.stableItems),
+    hydrateCreatedFork: (threadId) => history.loadLatest(threadId, sessionActor.getSnapshot().context.threadStream.stableItems),
     runtimeSnapshotForState: (state) => runtimeSettingsForSession(state, sharedResources),
     recordStartedThread: (thread) => {
       environment.plugin.threadFacts.apply({ type: "thread-upserted", thread });
@@ -154,10 +154,10 @@ export function createChatPanelSessionRuntime(host: ChatPanelSessionRuntimeHost)
   });
   const threadFeatures = createSessionThreadFeatures(host, {
     appServer,
-    ensureConnected,
+    ensureConnected: ensurePanelConnected,
     status,
     startThread,
-    foundation: threadFoundation,
+    history,
     notifyActiveThreadIdentityChanged,
     withThreadActivation: connection.withThreadActivation,
   });
@@ -193,10 +193,9 @@ export function createChatPanelSessionRuntime(host: ChatPanelSessionRuntimeHost)
   });
   const threadCommands = createSessionThreadCommands(host, {
     appServer,
-    ensureConnected,
+    ensureConnected: ensurePanelConnected,
     status,
     composerController,
-    foundation: threadFoundation,
     features: threadFeatures,
     applyForkDraft: host.applyForkDraft,
   });
@@ -204,7 +203,6 @@ export function createChatPanelSessionRuntime(host: ChatPanelSessionRuntimeHost)
     sessionActor,
     resetConnectionScope: () => {
       connectionCoordinator.invalidate();
-      invalidateThreadWork();
       sessionConnection.invalidateConnectionScope();
       connection.disconnect();
     },
@@ -225,7 +223,7 @@ export function createChatPanelSessionRuntime(host: ChatPanelSessionRuntimeHost)
   const turn = createSessionTurn(host, {
     localItemIds,
     appServer,
-    ensureConnected: ensureSubmissionConnected,
+    ensureConnected: ensurePanelConnected,
     status,
     pendingRequests: inboundHandler.pendingRequests,
     threadLifecycle: threadFeatures,
@@ -289,7 +287,7 @@ export function createChatPanelSessionRuntime(host: ChatPanelSessionRuntimeHost)
     owner: environment.obsidian.owner,
     sessionActor,
     vaultPath: resourceContext.vaultPath,
-    loadOlderTurns: () => void threadFoundation.history.loadOlder(),
+    loadOlderTurns: () => void history.loadOlder(),
     actions: {
       rollbackThread: (threadId) => {
         status.runPanelAction(() => threadCommands.commands.rollbackThread(threadId));
@@ -340,7 +338,6 @@ export function createChatPanelSessionRuntime(host: ChatPanelSessionRuntimeHost)
   };
   const refreshSharedThreads = (): Promise<void> => sessionConnection.refreshSharedThreads();
   const commands = {
-    invalidateThreadWork,
     reconnect,
     refreshSharedThreads,
     startNewThread: (options?: { focus?: boolean }) => threadCommands.navigation.startNewThread(options),
@@ -357,10 +354,7 @@ export function createChatPanelSessionRuntime(host: ChatPanelSessionRuntimeHost)
       identity: threadFeatures.identity,
       applyThreadUnavailable(threadId: string) {
         threadFeatures.rename.invalidate(threadId);
-        if (sessionActor.getSnapshot().context.ui.archiveConfirmThreadId === threadId) {
-          sessionActor.send({ type: "ui.archive-confirm-set", threadId: null });
-        }
-        threadFeatures.identity.applyThreadUnavailableToActiveIdentity(threadId);
+        threadFeatures.identity.applyThreadUnavailable(threadId);
       },
       ensureRestoredThreadLoaded: threadFeatures.ensureRestoredThreadLoaded,
     },
@@ -377,7 +371,6 @@ export function createChatPanelSessionRuntime(host: ChatPanelSessionRuntimeHost)
       sessionActor.send({ type: "panel.disposed" });
       try {
         sessionConnection.deactivate();
-        commands.invalidateThreadWork();
         host.appServerWarmup.clear();
         unsubscribeGoalChanges();
         threadFeatures.rename.dispose();

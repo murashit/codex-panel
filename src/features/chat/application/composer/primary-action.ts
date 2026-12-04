@@ -14,7 +14,7 @@ export function composerPrimaryAction(
 
   const permission = activePanelOperationDecision(state, "submit");
   const inputReadOnly = pending !== null || permission.kind === "blocked";
-  const running = state.matches({ active: "running" });
+  const running = state.matches({ display: { active: "running" } });
   const busy = pending !== null || (!ownsSubmittedDraft && state.context.inputClaim !== null);
   if (running && (permission.kind === "blocked" || !draft.trim())) {
     return { action: "interrupt", actionDisabled: busy, inputReadOnly, blockedMessage: null };

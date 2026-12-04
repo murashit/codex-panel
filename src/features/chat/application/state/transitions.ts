@@ -1,4 +1,5 @@
 import { runtimePermissionStateOrDefault } from "../../../../domain/runtime/permissions";
+import { threadMeaningfulTitle } from "../../../../domain/threads/title";
 import { type ActiveThreadRuntimeState, initialChatRuntimeState } from "../../domain/runtime/state";
 import { turnOutcomeLabel } from "../../domain/runtime/turn-outcome";
 import { reconcileTurnSnapshot } from "../../domain/thread-stream/turn-snapshot";
@@ -221,11 +222,19 @@ export function clearThreadScopedState(state: SessionContext): SessionContext {
   };
 }
 
-export function clearConnectionScopedState(
-  state: SessionContext,
-  details: SessionContext["panel"],
-  ephemeralExpired = false,
-): SessionContext {
+export function clearConnectionScopedState(state: SessionContext): SessionContext {
+  const panel = state.panel;
+  const ephemeralExpired = "thread" in panel && panel.thread.lifetime.kind === "ephemeral";
+  const details = !("thread" in panel)
+    ? panel
+    : ephemeralExpired
+      ? {}
+      : {
+          threadId: panel.thread.id,
+          fallbackTitle: threadMeaningfulTitle(panel.thread),
+          provenance: panel.thread.provenance,
+          ...(panel.forkReplacement && { forkReplacement: panel.forkReplacement }),
+        };
   const cleared = clearTurnScopedState(state);
 
   return {

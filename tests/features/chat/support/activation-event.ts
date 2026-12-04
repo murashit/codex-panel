@@ -21,3 +21,14 @@ export function openSideChatFixture(session: ChatSessionActor, threadId: string,
   session.send({ type: "panel.fork-draft-applied", preparation: { ...preparation, display: { ...preparation.display, items } } });
   session.send({ type: "active-thread.created", ...threadActivationFixture(panelThreadFixture({ id: threadId, ephemeral: true })) });
 }
+
+export function applyPersistentForkFixture(sessionActor: ChatSessionActor) {
+  sessionActor.send({
+    type: "panel.fork-draft-applied",
+    preparation: {
+      draft: { kind: "persistent", sourceThreadId: "source", boundary: { kind: "through-turn", turnId: "turn" } },
+      runtime: sessionActor.getSnapshot().context.runtime,
+      display: { items: [], turnDiffs: new Map() },
+    },
+  });
+}

@@ -232,7 +232,6 @@ function sessionConnectionFixture(lease?: AppServerContextConnectionLease, app =
     },
     sessionActor,
     canConnect: () => true,
-    invalidateThreadWork: vi.fn(),
     refreshTabHeader: vi.fn(),
   };
   const input: SessionConnectionInput = {

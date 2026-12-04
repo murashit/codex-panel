@@ -18,14 +18,15 @@ export interface ThreadNavigationCommands {
 }
 
 export function createThreadNavigationCommands(host: ThreadNavigationCommandsHost): ThreadNavigationCommands {
-  const selectThread = async (threadId: string): Promise<void> => {
-    if (!canSwitchToThread(host.sessionActor.getSnapshot(), threadId)) {
+  const openThread = async (threadId: string, allowAnotherPanel: boolean): Promise<void> => {
+    const originSwitchable = canSwitchToThread(host.sessionActor.getSnapshot(), threadId);
+    if (!originSwitchable && !allowAnotherPanel) {
       host.addSystemMessage("Finish or interrupt the current turn before switching threads.");
       return;
     }
     host.closeForThreadSelection();
     host.sessionActor.send({ type: "ui.panel-set", panel: null });
-    await host.openThreadFromPanel(threadId, true);
+    await host.openThreadFromPanel(threadId, originSwitchable);
   };
 
   return {
@@ -38,12 +39,7 @@ export function createThreadNavigationCommands(host: ThreadNavigationCommandsHos
       host.sessionActor.send({ type: "connection.status-set", statusText: "New chat." });
       if (options.focus !== false) host.focusComposer();
     },
-    selectThread,
-    async selectThreadFromToolbar(threadId) {
-      const originSwitchable = canSwitchToThread(host.sessionActor.getSnapshot(), threadId);
-      host.closeForThreadSelection();
-      host.sessionActor.send({ type: "ui.panel-set", panel: null });
-      await host.openThreadFromPanel(threadId, originSwitchable);
-    },
+    selectThread: (threadId) => openThread(threadId, false),
+    selectThreadFromToolbar: (threadId) => openThread(threadId, true),
   };
 }

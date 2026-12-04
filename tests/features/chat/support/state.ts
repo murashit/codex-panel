@@ -30,10 +30,10 @@ interface SessionFixturePatch {
 export function withSessionFixture(
   snapshot: ChatSessionSnapshot,
   fields: Partial<SessionContext>,
-  value = snapshot.value,
+  value = snapshot.value.display,
   panel = snapshot.context.panel,
 ): ChatSessionSnapshot {
-  return sessionMachine.resolveState({ value, context: { ...snapshot.context, ...fields, panel } });
+  return sessionMachine.resolveState({ value: { ...snapshot.value, display: value }, context: { ...snapshot.context, ...fields, panel } });
 }
 export function sessionFixture(patch?: SessionFixturePatch): ChatSessionSnapshot {
   const initial = initialTransition(sessionMachine)[0];
@@ -66,7 +66,7 @@ export function withSessionPatch(state: ChatSessionSnapshot, patch: SessionFixtu
           }
         : {}),
     },
-    "thread" in panel ? { active: turnState } : thread === undefined ? state.value : { empty: "ready" },
+    "thread" in panel ? { active: turnState } : thread === undefined ? state.value.display : { empty: "ready" },
     panel,
   );
 }

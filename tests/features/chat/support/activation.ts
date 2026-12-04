@@ -1,4 +1,5 @@
 import { vi } from "vitest";
+import type { Thread } from "../../../../src/domain/threads/model";
 import { createChatSessionActor } from "../../../../src/features/chat/application/state/actor";
 import {
   ThreadActivation,
@@ -20,10 +21,13 @@ export function resumeSnapshot(threadId: string, overrides: Partial<ThreadResume
   };
 }
 
-export function createThreadActivationFixture(overrides: Partial<Omit<ThreadActivationHost, "history">> = {}) {
+export function createThreadActivationFixture({
+  response,
+  ...overrides
+}: Partial<Omit<ThreadActivationHost, "history">> & { response?: ThreadResumeSnapshot | null } = {}) {
   const sessionActor = overrides.sessionActor ?? createChatSessionActor();
   const resumeThread = vi.fn<ThreadResumeEffects["resumeThread"]>(async (threadId, adopt) => {
-    adopt(resumeSnapshot(threadId));
+    if (response !== null) adopt(response ?? resumeSnapshot(threadId));
   });
   const readHistoryPage = vi.fn<ThreadHistorySource["readHistoryPage"]>().mockResolvedValue({ turns: [], nextCursor: null });
   const addSystemMessage = vi.fn((text: string) => {
@@ -39,13 +43,13 @@ export function createThreadActivationFixture(overrides: Partial<Omit<ThreadActi
     addSystemMessage: overrides.addSystemMessage ?? addSystemMessage,
     showLatestPageAtBottom,
   });
+  const recordResumedThread = vi.fn<(thread: Thread) => boolean>(() => true);
   const host: ThreadActivationHost = {
     sessionActor,
     history,
     closing: () => false,
-    withThreadActivation: async (_threadId, operation) => operation(),
+    withThreadActivation: async (_threadId, operation) => operation(recordResumedThread),
     notifyActiveThreadIdentityChanged: vi.fn(),
-    recordResumedThread: vi.fn(),
     addSystemMessage,
     effects: { resumeThread },
     ensureConnected: vi.fn().mockResolvedValue(true),
@@ -54,6 +58,7 @@ export function createThreadActivationFixture(overrides: Partial<Omit<ThreadActi
   return {
     commands: new ThreadActivation(host),
     host,
+    recordResumedThread,
     sessionActor,
     resumeThread,
     readHistoryPage,

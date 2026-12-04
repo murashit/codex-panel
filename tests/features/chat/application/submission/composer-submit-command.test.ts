@@ -113,7 +113,9 @@ describe("submitComposer", () => {
       expect(host.sessionActor.getSnapshot().context.inputClaim).toBeNull();
       expect(input.draft).toBe(command === "clear" || command === "resume" ? "Next message" : "");
       expect(
-        host.sessionActor.getSnapshot().matches(command === "clear" ? "empty" : command === "resume" ? "active" : "awaiting-resume"),
+        host.sessionActor
+          .getSnapshot()
+          .matches({ display: command === "clear" ? "empty" : command === "resume" ? "active" : "awaiting-resume" }),
       ).toBe(true);
       expect(loadSavedThread).not.toHaveBeenCalled();
       expect(ensureConnected).toHaveBeenCalledTimes(command === "resume" ? 1 : 0);

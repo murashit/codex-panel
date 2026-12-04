@@ -152,7 +152,7 @@ async function startThreadAndSaveObjective(
 
 function emptyPanelCanStartGoalThread(host: GoalCommandsHost): boolean {
   const state = host.sessionActor.getSnapshot();
-  return state.matches("empty") && activePanelOperationDecision(state, "goal-mutation").kind === "allowed";
+  return state.matches({ display: "empty" }) && activePanelOperationDecision(state, "goal-mutation").kind === "allowed";
 }
 
 function goalMutationAdmissionIsCurrent(host: GoalCommandsHost, threadId: string): boolean {

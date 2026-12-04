@@ -31,7 +31,6 @@ function createCoordinatorHarness({ connected = false, canConnect = true } = {})
     ensureAppServerMetadata,
     refreshAppServerMetadata,
     refreshToolInventory,
-    invalidateThreadWork: vi.fn(),
     ensureSharedThreads: vi.fn().mockResolvedValue(undefined),
     refreshSharedThreads: vi.fn().mockResolvedValue(undefined),
     refreshTabHeader: vi.fn(),
@@ -226,12 +225,11 @@ describe("ChatConnectionCoordinator", () => {
 
     coordinator.handleExit();
 
-    expect(host.invalidateThreadWork).toHaveBeenCalledOnce();
     expect(host.setStatus).toHaveBeenCalledWith("Codex app-server stopped.", {
       kind: "disconnected",
       message: "Codex app-server stopped.",
     });
-    expect(sessionActor.getSnapshot().matches("awaiting-resume")).toBe(true);
+    expect(sessionActor.getSnapshot().matches({ display: "awaiting-resume" })).toBe(true);
     expect(sessionActor.getSnapshot().context.panel).toMatchObject({ threadId: "thread-1", fallbackTitle: "Thread 1" });
     expect(sessionActor.getSnapshot().context).toMatchObject({
       connection: {
