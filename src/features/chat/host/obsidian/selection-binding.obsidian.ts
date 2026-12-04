@@ -1,7 +1,7 @@
 import { type App, Component, MarkdownView, type TFile } from "obsidian";
 import { editorSelectionRange } from "../../../../shared/obsidian/editor-selection.obsidian";
+import { retainEditorSelectionEmphasis, type SelectionEmphasis } from "../../../../shared/obsidian/editor-selection-emphasis.obsidian";
 import { fileReferencePath } from "../../../../shared/obsidian/file-path.obsidian";
-import { retainEditorSelectionEmphasis, type SelectionEmphasis } from "../../../../shared/ui/editor-selection-emphasis.obsidian";
 import type { ActiveNoteContextReference, SelectionContextReference } from "../../application/composer/context-references";
 import type { LocalIdSource } from "../../application/local-id-source";
 import { readingSelectionEmphases } from "./reading-selection-emphasis.dom";

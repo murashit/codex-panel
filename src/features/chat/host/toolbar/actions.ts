@@ -2,7 +2,7 @@ import { CLIENT_VERSION } from "../../../../constants";
 import type { MetadataResourceDiagnostics } from "../../../../domain/runtime/diagnostics";
 import type { AppServerExecutionContext } from "../../../../domain/runtime/execution-context";
 import type { ToolInventorySnapshot } from "../../../../domain/runtime/tool-inventory";
-import { copyTextWithNotice } from "../../../../shared/ui/clipboard.obsidian";
+import { copyTextWithNotice } from "../../../../shared/obsidian/clipboard.obsidian";
 import type { ChatConnectionCoordinator } from "../../application/connection/connection-coordinator";
 import type { ChatSessionActor } from "../../application/state/actor";
 import { activeThreadState, type ChatSessionSnapshot } from "../../application/state/model";

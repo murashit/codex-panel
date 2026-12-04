@@ -1,8 +1,8 @@
 import { pathToFileURL } from "node:url";
 import type { App, TAbstractFile, TFile } from "obsidian";
 import { Component, FileView, MarkdownView } from "obsidian";
+import { retainEditorSelectionEmphasis, type SelectionEmphasis } from "../../../../shared/obsidian/editor-selection-emphasis.obsidian";
 import { fileReferencePath } from "../../../../shared/obsidian/file-path.obsidian";
-import { retainEditorSelectionEmphasis, type SelectionEmphasis } from "../../../../shared/ui/editor-selection-emphasis.obsidian";
 import type {
   ActiveNoteContextReference,
   ComposerContextReferenceProvider,

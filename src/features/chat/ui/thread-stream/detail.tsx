@@ -1,5 +1,5 @@
 import type { ComponentChild as UiNode } from "preact";
-import { RawDiffView } from "../../../../shared/ui/diff-view";
+import { RawDiffView } from "../../../../shared/ui/diff/view";
 import { IconButton } from "../../../../shared/ui/icon.dom";
 import type { ThreadStreamDisclosureState } from "./context";
 import { type DetailSection, type DetailView, threadStreamExecutionClassName } from "./model";

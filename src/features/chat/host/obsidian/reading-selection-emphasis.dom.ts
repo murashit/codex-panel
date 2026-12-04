@@ -1,4 +1,4 @@
-import type { SelectionEmphasis } from "../../../../shared/ui/editor-selection-emphasis.obsidian";
+import type { SelectionEmphasis } from "../../../../shared/obsidian/editor-selection-emphasis.obsidian";
 
 const HIGHLIGHT_NAME = "codex-panel-reading-selection";
 

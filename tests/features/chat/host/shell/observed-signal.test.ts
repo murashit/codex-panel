@@ -1,5 +1,5 @@
 import { expect, it, vi } from "vitest";
-import { observedSignal } from "../../../src/shared/ui/observed-signal";
+import { observedSignal } from "../../../../../src/features/chat/host/shell/observed-signal";
 
 it("shares one observation until the last reader leaves and ignores late updates after resubscription", () => {
   const observations = new Set<(value: string) => void>();

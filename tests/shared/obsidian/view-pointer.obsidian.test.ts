@@ -2,7 +2,7 @@
 
 import { Component } from "obsidian";
 import { expect, it, onTestFinished, vi } from "vitest";
-import { registerViewPointerDown } from "../../../src/shared/ui/view-pointer.obsidian";
+import { registerViewPointerDown } from "../../../src/shared/obsidian/view-pointer.obsidian";
 import { popoutWindow } from "../../support/dom";
 
 it("follows the view document across migration and stops listening on unload", () => {

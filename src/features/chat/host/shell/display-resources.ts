@@ -7,9 +7,9 @@ import type { RateLimitSnapshot } from "../../../../domain/runtime/usage";
 import type { ThreadGoal } from "../../../../domain/threads/goal";
 import type { Thread } from "../../../../domain/threads/model";
 import type { ObservedPaginatedResult } from "../../../../shared/async/observed-result";
-import { observedSignal } from "../../../../shared/ui/observed-signal";
 import type { ThreadCatalogPaginatedActiveReader } from "../../../threads/catalog/thread-catalog";
 import type { ChatMetadataSource, ChatThreadGoalQueries, CodexChatHost } from "../contracts";
+import { observedSignal } from "./observed-signal";
 
 // Keep the external observation while the selected key is unchanged.
 export function resourceFor<K, V>(key: ReadonlySignal<K>, observe: (key: K) => ReadonlySignal<V>) {

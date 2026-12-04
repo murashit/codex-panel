@@ -2,8 +2,9 @@
 
 import { describe, expect, it, onTestFinished } from "vitest";
 
-import { UnifiedDiffView, unifiedDiffDisplayLines } from "../../../src/shared/ui/diff-view";
-import { renderUiRoot, unmountUiRoot } from "../../../src/shared/ui/preact-root.dom";
+import { unifiedDiffDisplayLines } from "../../../../src/shared/ui/diff/display-lines";
+import { UnifiedDiffView } from "../../../../src/shared/ui/diff/view";
+import { renderUiRoot, unmountUiRoot } from "../../../../src/shared/ui/preact-root.dom";
 
 describe("unified diff display lines", () => {
   it("keeps added-file diffs readable after simplifying headers", () => {
@@ -110,6 +111,19 @@ describe("shared diff rendering", () => {
 
     expect(removedHighlights).toEqual(["テスト", "今日", "元気", "元気"]);
     expect(addedHighlights).toEqual(["てすと", "きょう", "げんき", "げんき"]);
+  });
+
+  it("pairs additions before removals and keeps unmatched lines in place", () => {
+    const parent = renderDiff(["+keep new", "+unpaired", "-keep old", " context", "-only removed"].join("\n"));
+    const lines = Array.from(parent.querySelectorAll(".codex-panel-diff__line"));
+    expect(lines.map((line) => line.textContent)).toEqual(["keep new", "unpaired", "keep old", " context", "only removed"]);
+    expect(lines.map((line) => line.querySelector(".codex-panel-diff__word")?.textContent)).toEqual([
+      "new",
+      undefined,
+      "old",
+      undefined,
+      undefined,
+    ]);
   });
 
   it("falls back to line-level rendering for large intraline candidates", () => {

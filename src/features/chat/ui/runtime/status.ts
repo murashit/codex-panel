@@ -1,6 +1,5 @@
 import { runtimeConfigOrDefault } from "../../../../domain/runtime/settings";
 import type { RateLimitSnapshot, RateLimitWindow, SpendControlLimitSnapshot, ThreadTokenUsage } from "../../../../domain/runtime/usage";
-import { jsonPreview } from "../../../../shared/ui/json-preview";
 import { collaborationModeLabel, pendingRuntimeSettingLabel, serviceTierLabel } from "../../domain/runtime/labels";
 import { resolveRuntimeControls } from "../../domain/runtime/resolution";
 import type { RuntimeSettingsSnapshot, ThreadContextSnapshot } from "../../domain/runtime/state";
@@ -86,7 +85,7 @@ export function modelStatusDetails(snapshot: RuntimeSettingsSnapshot): Diagnosti
   return [
     { label: "Model", value: resolution.model.effective ?? CODEX_DEFAULT_LABEL },
     { label: "Override", value: pendingRuntimeSettingLabel(snapshot.pending.model) },
-    { label: "Provider", value: stringValue(snapshot.active.modelProvider ?? config.modelProvider, CODEX_DEFAULT_LABEL) },
+    { label: "Provider", value: snapshot.active.modelProvider ?? config.modelProvider ?? CODEX_DEFAULT_LABEL },
     { label: "Effort", value: resolution.reasoningEffort.effective ?? CODEX_DEFAULT_LABEL },
     { label: "Mode", value: collaborationModeLabel(resolution.collaborationMode.effective) },
     { label: "Service tier", value: serviceTierLabel(resolution.serviceTier.effective) },
@@ -178,13 +177,6 @@ function formatRateLimitRemaining(resetsAt: number, nowMs: number): string {
   const days = Math.floor(hours / 24);
   const remainderHours = hours % 24;
   return `reset in ${String(days)}d${remainderHours > 0 ? ` ${String(remainderHours)}h` : ""}`;
-}
-
-function stringValue(value: unknown, fallback = ""): string {
-  if (typeof value === "string") return value;
-  if (typeof value === "number" || typeof value === "boolean" || typeof value === "bigint") return String(value);
-  if (value === null || value === undefined) return fallback;
-  return jsonPreview(value);
 }
 
 function formatTokenCount(value: number): string {
