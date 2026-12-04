@@ -65,7 +65,7 @@ export class SettingsTabResources {
     batch(() => {
       this.mutations.hooks.value = null;
       this.mutations.archivedThreads.value = null;
-      if (this.lifetime.isActive()) this.activate();
+      if (!this.lifetime.signal.aborted) this.activate();
       else for (const result of Object.values(this.results)) result.value = null;
     });
   }
@@ -82,8 +82,8 @@ export class SettingsTabResources {
   }
 
   async refresh(options: { forceModels?: boolean } = {}): Promise<void> {
-    const lifetime = this.lifetime.signal();
-    if (!this.lifetime.isCurrent(lifetime)) return;
+    const lifetime = this.lifetime.signal;
+    if (lifetime.aborted) return;
     this.autoLoadStarted = true;
     let failureNotified = false;
     const resources = this.resources;
@@ -92,7 +92,7 @@ export class SettingsTabResources {
       try {
         await load();
       } catch {
-        if (failureNotified || !this.lifetime.isCurrent(lifetime) || this.resources !== resources) return;
+        if (failureNotified || lifetime.aborted || this.resources !== resources) return;
         failureNotified = true;
         this.notify("Could not refresh all Codex details.");
       }
@@ -142,7 +142,7 @@ export class SettingsTabResources {
   }
 
   private async runOperation(scope: MutationScope, label: string, write: (r: SettingsResources) => Promise<unknown>) {
-    if (scope === "archivedThreads" && !this.lifetime.isActive()) return;
+    if (scope === "archivedThreads" && this.lifetime.signal.aborted) return;
     const pending = this.mutations[scope];
     if (this.results[scope].value?.isFetching || pending.value) return;
     const resources = this.resources;
@@ -151,7 +151,7 @@ export class SettingsTabResources {
     try {
       await write(resources);
     } catch (error) {
-      if (pending.value === operation && this.lifetime.isActive()) this.notify(`Could not ${label}: ${errorMessage(error)}`);
+      if (pending.value === operation && !this.lifetime.signal.aborted) this.notify(`Could not ${label}: ${errorMessage(error)}`);
     } finally {
       if (pending.value === operation) pending.value = null;
     }

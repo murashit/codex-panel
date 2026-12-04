@@ -28,9 +28,9 @@ export class ComposerAttachmentTransfers {
 
   transfer(files: readonly File[]): void {
     if (files.length === 0) return;
-    const lifetime = this.lifetime.signal();
+    const lifetime = this.lifetime.signal;
     const pending = this.startPendingSave(files);
-    void this.saveFiles(files, pending, lifetime);
+    if (!lifetime.aborted) void this.saveFiles(files, pending, lifetime);
   }
 
   reconcileDraft(draft = this.state.context.composer.draft, options: { clearSuggestions?: boolean } = {}): void {
@@ -51,10 +51,9 @@ export class ComposerAttachmentTransfers {
   }
 
   private async saveFiles(files: readonly File[], pending: PendingAttachmentSave, lifetime: AbortSignal): Promise<void> {
-    if (!this.lifetime.isCurrent(lifetime)) return;
     try {
       const result = await this.options.attachmentHandler.saveFiles(files);
-      if (!this.lifetime.isCurrent(lifetime)) return;
+      if (lifetime.aborted) return;
       this.settlePendingSaves([pending], result.attachments);
       if (result.failures.length > 0) {
         this.options.onError(
@@ -62,7 +61,7 @@ export class ComposerAttachmentTransfers {
         );
       }
     } catch (error) {
-      if (!this.lifetime.isCurrent(lifetime)) return;
+      if (lifetime.aborted) return;
       this.settlePendingSaves([pending], null);
       this.options.onError(errorMessage(error));
     }

@@ -91,12 +91,12 @@ export class ThreadsViewSession {
   }
 
   async refresh(): Promise<void> {
-    const lifetime = this.lifetime.signal();
-    if (!this.lifetime.isCurrent(lifetime)) return;
+    if (this.lifetime.signal.aborted) return;
+    const lifetime = this.lifetime.signal;
     try {
       await this.host.threadCatalog.refreshActiveThreads();
     } catch (error) {
-      if (this.lifetime.isCurrent(lifetime) && this.observation?.read().value) this.noticeError(error);
+      if (!lifetime.aborted && this.observation?.read().value) this.noticeError(error);
     }
   }
 
@@ -162,13 +162,13 @@ export class ThreadsViewSession {
   }
 
   private async runAction<T>(operation: () => Promise<T>, onSuccess?: (result: T) => void): Promise<void> {
-    const lifetime = this.lifetime.signal();
-    if (!this.lifetime.isCurrent(lifetime)) return;
+    if (this.lifetime.signal.aborted) return;
+    const lifetime = this.lifetime.signal;
     try {
       const result = await operation();
-      if (this.lifetime.isCurrent(lifetime)) onSuccess?.(result);
+      if (!lifetime.aborted) onSuccess?.(result);
     } catch (error) {
-      if (this.lifetime.isCurrent(lifetime)) this.noticeError(error);
+      if (!lifetime.aborted) this.noticeError(error);
     }
   }
 
