@@ -1,6 +1,6 @@
-import { applyThreadCatalogChange, type ThreadCatalogChange, threadCatalogChangeList } from "../../domain/threads/catalog";
-import type { ThreadFact } from "../../domain/threads/facts";
-import { isThreadVisibleInCatalog, type Thread } from "../../domain/threads/model";
+import { applyThreadCatalogChange, type ThreadCatalogChange, threadCatalogChangeList } from "../../../domain/threads/catalog";
+import type { ThreadFact } from "../../../domain/threads/facts";
+import { isThreadVisibleInCatalog, type Thread } from "../../../domain/threads/model";
 
 interface ThreadLists {
   active: readonly Thread[] | null;

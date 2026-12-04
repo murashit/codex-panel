@@ -1,22 +1,10 @@
-import { assign, initialTransition, setup, transition } from "xstate";
-import type { ThreadFact } from "../../domain/threads/facts";
-import type { Thread } from "../../domain/threads/model";
-import type { AppServerQueryScope } from "./query-scope";
-
-const publication = setup<{ childId: string | null }, { type: "attach"; thread: Thread } | { type: "finish" }>({}).createMachine({
-  initial: "unattached",
-  context: { childId: null },
-  states: {
-    unattached: {
-      on: { attach: { target: "attached", actions: assign({ childId: ({ event }) => event.thread.id }) }, finish: "finished" },
-    },
-    attached: { on: { finish: "finished" } },
-    finished: { type: "final" },
-  },
-});
+import type { ThreadFact } from "../../../domain/threads/facts";
+import type { Thread } from "../../../domain/threads/model";
+import type { AppServerQueryScope } from "../query-scope";
 
 export class PendingReplacement {
-  private state = initialTransition(publication)[0];
+  private attachedId: string | null = null;
+  private closed = false;
   private readonly facts: ThreadFact[] = [];
   identifying?: Promise<void>;
   private identified?: () => void;
@@ -38,10 +26,10 @@ export class PendingReplacement {
   }
 
   get childId() {
-    return this.state.context.childId;
+    return this.attachedId;
   }
   get finished() {
-    return this.state.status === "done";
+    return this.closed;
   }
 
   defer(fact: ThreadFact) {
@@ -51,11 +39,10 @@ export class PendingReplacement {
   }
 
   attach(thread: Thread, alreadyReserved: boolean) {
-    const event = { type: "attach" as const, thread };
-    if (!this.state.can(event))
-      throw new Error(this.finished ? "The replacement publication has already finished." : "A replacement thread is already attached.");
+    if (this.finished) throw new Error("The replacement publication has already finished.");
+    if (this.attachedId !== null) throw new Error("A replacement thread is already attached.");
     if (alreadyReserved) throw new Error("A replacement publication is already in progress for this thread.");
-    this.state = transition(publication, this.state, event)[0];
+    this.attachedId = thread.id;
     this.facts.unshift({ type: "thread-upserted", thread });
     this.identified?.();
   }
@@ -68,7 +55,7 @@ export class PendingReplacement {
 
   finish() {
     // Observers can reenter while the catalog publishes this batch.
-    this.state = transition(publication, this.state, { type: "finish" })[0];
+    this.closed = true;
     this.identified?.();
     return this.facts;
   }

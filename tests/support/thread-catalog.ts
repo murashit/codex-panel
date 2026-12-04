@@ -2,7 +2,7 @@ import { onTestFinished } from "vitest";
 import type { ClientRequestParams } from "../../src/app-server/connection/rpc-messages";
 import { BUILT_IN_PINNED_THREAD_SECTION_ID } from "../../src/app-server/protocol/thread";
 import { AppServerQueryScope } from "../../src/app-server/query/query-scope";
-import { ThreadCatalog } from "../../src/app-server/query/thread-catalog-queries";
+import { ThreadCatalog } from "../../src/app-server/query/thread-catalog/thread-catalog";
 import type { ThreadFact } from "../../src/domain/threads/facts";
 import type { Thread as AppServerThread } from "../../src/generated/app-server/v2/Thread";
 import type { ThreadListResponse } from "../../src/generated/app-server/v2/ThreadListResponse";

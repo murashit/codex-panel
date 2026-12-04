@@ -7,10 +7,10 @@ import { AppServerContextConnection } from "../../../../src/app-server/connectio
 import type { ServerNotification, ServerRequest } from "../../../../src/app-server/connection/rpc-messages";
 import type { ThreadRecord } from "../../../../src/app-server/protocol/thread";
 import type { TurnRecord } from "../../../../src/app-server/protocol/turn";
-import type { ActiveThreadData } from "../../../../src/app-server/query/active-thread-inventory";
 import { AppServerMetadataQueries } from "../../../../src/app-server/query/metadata-queries";
 import { AppServerQueryScope } from "../../../../src/app-server/query/query-scope";
-import { ThreadCatalog } from "../../../../src/app-server/query/thread-catalog-queries";
+import type { ActiveThreadData } from "../../../../src/app-server/query/thread-catalog/active-thread-inventory";
+import { ThreadCatalog } from "../../../../src/app-server/query/thread-catalog/thread-catalog";
 import { AppServerThreadGoalQueries } from "../../../../src/app-server/query/thread-goal-queries";
 import { AppServerToolInventoryQueries } from "../../../../src/app-server/query/tool-inventory-queries";
 import type { Thread } from "../../../../src/domain/threads/model";

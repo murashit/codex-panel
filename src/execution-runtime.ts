@@ -5,7 +5,7 @@ import { AppServerContextConnection } from "./app-server/connection/context-conn
 import type { AppServerLaunchOptions } from "./app-server/connection/transport";
 import { AppServerMetadataQueries } from "./app-server/query/metadata-queries";
 import { AppServerQueryScope } from "./app-server/query/query-scope";
-import { ThreadCatalog } from "./app-server/query/thread-catalog-queries";
+import { ThreadCatalog } from "./app-server/query/thread-catalog/thread-catalog";
 import { AppServerThreadGoalQueries } from "./app-server/query/thread-goal-queries";
 import { AppServerToolInventoryQueries } from "./app-server/query/tool-inventory-queries";
 import { type EphemeralStructuredTurnRunner, runEphemeralStructuredTurn } from "./app-server/services/ephemeral-structured-turn";

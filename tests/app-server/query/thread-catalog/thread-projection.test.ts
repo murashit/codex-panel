@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
-import { panelThreadFixture } from "../../support/panel-thread";
-import { threadCatalogFixture, threadListRecord } from "../../support/thread-catalog";
+import { panelThreadFixture } from "../../../support/panel-thread";
+import { threadCatalogFixture, threadListRecord } from "../../../support/thread-catalog";
 
 describe("thread catalog lifecycle notifications", () => {
   it("carries the latest row between lists when creation, pinning and archive facts arrive together", async () => {
