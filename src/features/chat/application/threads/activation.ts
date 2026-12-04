@@ -119,7 +119,7 @@ export class ThreadActivation {
     if (response.initialHistoryPage) {
       this.host.history.showLatestPageAtBottom();
     } else {
-      await this.host.history.loadLatest(response.activation.thread.id, displaySnapshot?.items);
+      await this.host.history.loadLatest(response.activation.thread.id, displaySnapshot ? "restore" : "refresh");
     }
     if (!this.adoptionIsCurrent(resume.id, panelTarget)) return false;
     const state = this.host.sessionActor.getSnapshot();
@@ -142,7 +142,7 @@ export class ThreadActivation {
       ...response.activation,
       resumeId,
       expectedPanelTargetRevision: previous.revision,
-      ...(displaySnapshot ? { items: displaySnapshot.items, turnDiffs: displaySnapshot.turnDiffs } : {}),
+      ...(displaySnapshot ? { history: displaySnapshot.history, turnDiffs: displaySnapshot.turnDiffs } : {}),
       initialHistoryPage: response.initialHistoryPage,
       activeTurnId: response.initialHistoryPage?.activeTurnId ?? null,
     });

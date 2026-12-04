@@ -1,3 +1,5 @@
+import type { ThreadStreamItem } from "../../domain/thread-stream/items";
+import { ThreadTranscript } from "../../domain/thread-stream/transcript";
 import type { AuthRecoveryProgress } from "../turns/auth-recovery";
 import type { SessionContext } from "./model";
 import { patchObject } from "./patch";
@@ -38,14 +40,18 @@ export function initialChatActiveTurnState(turnId: string | null = null): ChatAc
 
 export function activeTurnStarted(state: ChatActiveTurnState, threadStream: ChatThreadStreamState, turnId: string): TurnScopeResult {
   // Rows for the newly identified turn may already exist in loaded history or in the provisional segment.
-  const stableItems = threadStream.stableItems.filter((item) => item.turnId !== turnId);
-  const activeItems = threadStream.stableItems.filter((item) => item.turnId === turnId);
-  for (const item of threadStream.activeSegment?.items ?? []) {
+  let history = new ThreadTranscript(threadStream.history.entries.filter((entry) => entry.id !== turnId));
+  const observed = threadStream.history.entries.find((entry) => entry.id === turnId)?.items ?? [];
+  const provisional = threadStream.activeSegment;
+  const activeItems: ThreadStreamItem[] = [];
+  for (const item of provisional?.items ?? []) {
     if (item.turnId === turnId || (!item.turnId && state.anchorItemId !== null)) activeItems.push(item);
-    else stableItems.push(item);
+    else history = history.append(item);
   }
+  // The submitted prompt precedes server output that arrived before its ack.
+  const items = state.anchorItemId === null ? [...observed, ...activeItems] : [...activeItems, ...observed];
   return {
-    threadStream: { ...threadStream, stableItems, ...threadStreamActiveState(turnId, activeItems, threadStream.pendingSteers) },
+    threadStream: { ...threadStream, history, ...threadStreamActiveState(turnId, items, threadStream.pendingSteers) },
     activeTurn: initialChatActiveTurnState(turnId),
   };
 }

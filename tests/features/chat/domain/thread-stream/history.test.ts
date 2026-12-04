@@ -1,11 +1,16 @@
 import { describe, expect, it } from "vitest";
 import { threadStreamItemFromTurnItem } from "../../../../../src/features/chat/app-server/mappers/thread-stream/turn-items";
-import { reconcileHistoryItems } from "../../../../../src/features/chat/domain/thread-stream/history";
+import { reconcileHistory } from "../../../../../src/features/chat/domain/thread-stream/history";
 import type { ThreadStreamItem } from "../../../../../src/features/chat/domain/thread-stream/items";
 import { completeReasoningItems } from "../../../../../src/features/chat/domain/thread-stream/updates";
 import { threadStreamLayoutBlocks } from "../../../../../src/features/chat/ui/thread-stream/layout";
 import { assistantDialogueFixture, userDialogueFixture } from "../../support/dialogue";
 import { taskProgressFixture as taskProgress } from "../../support/thread-stream";
+import { transcriptFromItems } from "../../support/transcript";
+
+function reconcileHistoryItems(items: readonly ThreadStreamItem[], turns: Parameters<typeof reconcileHistory>[1]) {
+  return reconcileHistory(transcriptFromItems(items), turns).items;
+}
 
 describe("thread history reconciliation", () => {
   it("keeps display-only items while preferring hydrated app-server items", () => {

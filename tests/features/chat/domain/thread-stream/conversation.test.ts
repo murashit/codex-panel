@@ -1,11 +1,12 @@
 import { describe, expect, it } from "vitest";
 import {
-  forkCandidatesFromItems,
+  forkCandidates,
   latestImplementablePlanTargetFromItems,
   threadStreamUserRoles,
 } from "../../../../../src/features/chat/domain/thread-stream/conversation";
 import type { ThreadStreamItem } from "../../../../../src/features/chat/domain/thread-stream/items";
 import { userDialogueFixture } from "../../support/dialogue";
+import { transcriptFromItems } from "../../support/transcript";
 
 describe("shared conversation rules", () => {
   it("preserves supplied order and local steer provenance without consuming the first prompt slot", () => {
@@ -53,7 +54,7 @@ describe("shared conversation rules", () => {
       assistantDialogue("draft", "assistantResponse", "streaming", "two"),
     ];
     expect(latestImplementablePlanTargetFromItems(items)).toEqual({ itemId: "plan" });
-    expect(forkCandidatesFromItems(items)).toEqual([
+    expect(forkCandidates(transcriptFromItems(items))).toEqual([
       { itemId: "plan", turnId: "one" },
       { itemId: "second", turnId: "two" },
     ]);

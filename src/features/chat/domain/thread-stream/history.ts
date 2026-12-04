@@ -1,15 +1,11 @@
 import type { ThreadStreamItem } from "./items";
 import { isOptimisticUserDialogue, matchesOptimisticUserDialogue } from "./local-dialogue-ids";
+import { ThreadTranscript, type TranscriptEntry, type TranscriptTurn } from "./transcript";
 import { reconcileTurnSnapshot } from "./turn-snapshot";
-
-interface ThreadTurnSnapshot {
-  readonly id: string;
-  readonly items: readonly ThreadStreamItem[];
-}
 
 export interface ThreadHistoryPage {
   readonly activeTurnId?: string;
-  readonly turns: readonly ThreadTurnSnapshot[];
+  readonly turns: readonly TranscriptTurn[];
   readonly nextCursor: string | null;
 }
 
@@ -17,57 +13,58 @@ export function historyHasPriorTurns(page: ThreadHistoryPage): boolean {
   return page.nextCursor !== null || page.turns.some((turn) => turn.id !== page.activeTurnId);
 }
 
-interface HistoryTurnRows {
-  turn: ThreadTurnSnapshot;
-  display: ThreadStreamItem[];
-  live: ThreadStreamItem[];
-}
+export type HistoryReadMode = "refresh" | "restore" | "older";
 
-export function reconcileHistoryItems(
-  displayItems: readonly ThreadStreamItem[],
-  turns: readonly ThreadTurnSnapshot[],
-  liveItems: readonly ThreadStreamItem[] = [],
-  older = false,
-  unscopedTurnId?: (item: ThreadStreamItem) => string | null,
-): readonly ThreadStreamItem[] {
-  if (!displayItems.length && !liveItems.length) return turns.flatMap((turn) => turn.items);
-  const page = new Map<string, HistoryTurnRows>();
-  for (const turn of turns) page.set(turn.id, { turn, display: [], live: [] });
-  const pageTurn = (item: ThreadStreamItem) => {
-    const turnId = item.turnId ?? unscopedTurnId?.(item);
-    if (turnId) return page.get(turnId);
-    if (!isOptimisticUserDialogue(item)) return undefined;
-    const turn = turns.find((candidate) => candidate.items.some((observed) => matchesOptimisticUserDialogue(item, observed)));
-    return turn && page.get(turn.id);
-  };
-  for (const item of displayItems) pageTurn(item)?.display.push(item);
-  const otherLiveItems = new Map<string, ThreadStreamItem>();
-  let preceding: HistoryTurnRows | undefined;
-  let unscoped: ThreadStreamItem[] = [];
-  for (const item of liveItems) {
-    const group = pageTurn(item);
-    if (!group && !item.turnId) {
-      unscoped.push(item);
-      continue;
-    }
-    // Completion clears the active segment. Its unscoped notices still sit between rows of the same turn.
-    if (group && group === preceding) group.live.push(...unscoped);
-    else for (const row of unscoped) otherLiveItems.set(row.id, row);
-    unscoped = [];
-    if (group) group.live.push(item);
-    else otherLiveItems.set(item.id, item);
-    preceding = group;
+export function reconcileHistory(
+  current: ThreadTranscript,
+  turns: readonly TranscriptTurn[],
+  atStart = current,
+  mode: HistoryReadMode = "restore",
+): ThreadTranscript {
+  const page = turns.map((turn, index) => ({ turn, index, display: [] as ThreadStreamItem[], live: [] as ThreadStreamItem[] }));
+  const byTurn = new Map(page.map((group) => [group.turn.id, group]));
+  function match(entry: TranscriptEntry) {
+    if (entry.id) return byTurn.get(entry.id);
+    const local = entry.items.find(isOptimisticUserDialogue);
+    return local && page.find(({ turn }) => turn.items.some((row) => matchesOptimisticUserDialogue(local, row)));
   }
-  for (const row of unscoped) otherLiveItems.set(row.id, row);
 
-  const reconcile = ({ turn, display, live }: HistoryTurnRows) => reconcileTurnSnapshot(turn.items, display, live);
-  const retained = displayItems.flatMap((item) => {
-    const group = pageTurn(item);
-    if (group) return group.display[0] === item ? reconcile(group) : [];
-    const updated = otherLiveItems.get(item.id) ?? item;
-    otherLiveItems.delete(item.id);
-    return [updated];
-  });
-  const newTurns = [...page.values()].filter((group) => !group.display.length).flatMap(reconcile);
-  return older ? [...newTurns, ...retained, ...otherLiveItems.values()] : [...retained, ...newTurns, ...otherLiveItems.values()];
+  const originalRows = new Map(atStart.items.map((item) => [item.id, item]));
+  const pending = atStart.items.filter(isOptimisticUserDialogue);
+  const originalTurns = new Set(atStart.entries.map((entry) => entry.id));
+  const retained: (TranscriptEntry | number)[] = [];
+  const appended: TranscriptEntry[] = [];
+  for (const entry of current.entries) {
+    const group = match(entry);
+    const prior = entry.items.filter(
+      (item) => originalRows.has(item.id) || pending.some((local) => matchesOptimisticUserDialogue(local, item)),
+    );
+    const changed = entry.items.filter((item) => originalRows.get(item.id) !== item);
+    const knownTurn = entry.id !== null && originalTurns.has(entry.id);
+    const keep = mode !== "refresh" && (knownTurn || prior.length > 0);
+    if (group) {
+      if (keep) {
+        retained.push(group.index);
+        group.display.push(...prior);
+      }
+      group.live.push(...changed);
+    } else if (keep) retained.push(entry);
+    else if (changed.length || (entry.id !== null && !knownTurn)) appended.push({ id: entry.id, items: changed });
+  }
+
+  // Shared turns anchor the server's chronology among retained local entries.
+  const ordered = page.map(({ turn, display, live }) => ({ id: turn.id, items: reconcileTurnSnapshot(turn.items, display, live) }));
+  const entries: TranscriptEntry[] = [];
+  let cursor = 0;
+  let afterShared = 0;
+  for (const slot of retained) {
+    if (typeof slot !== "number") entries.push(slot);
+    else {
+      entries.push(...ordered.slice(cursor, slot + 1));
+      cursor = Math.max(cursor, slot + 1);
+      afterShared = entries.length;
+    }
+  }
+  entries.splice(mode === "older" ? afterShared : entries.length, 0, ...ordered.slice(cursor));
+  return new ThreadTranscript([...entries, ...appended]);
 }

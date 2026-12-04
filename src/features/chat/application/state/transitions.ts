@@ -16,7 +16,7 @@ import {
   reduceThreadStreamSlice,
   settleThreadStream,
   threadStreamActiveState,
-  threadStreamItems,
+  threadTranscript,
 } from "./thread-stream";
 import { activeTurnStarted, initialChatActiveTurnState } from "./turn-scope";
 import { clearAllRequestDisclosures, clearResolvedRequestDisclosures, initialUiState } from "./ui";
@@ -49,7 +49,7 @@ export function activateThread(state: SessionContext, action: ActiveThreadResume
     ? state.panelTargetRevision
     : resumedTarget({ threadId, revision: state.panelTargetRevision }, action.thread.id).revision;
   const threadStream = initialChatThreadStreamState(
-    creatingFork ? state.threadStream.stableItems : action.items,
+    creatingFork ? state.threadStream.history : action.history,
     action.initialHistoryPage,
     creatingFork ? details.draft.kind === "persistent" : threadId === action.thread.id && state.threadStream.hasPriorTurns,
   );
@@ -147,7 +147,10 @@ export function reduceTurnStartedTransition(
 }
 
 export function reduceTurnCompletedTransition(state: SessionContext, action: EventOf<"turn.completed">): SessionContext {
-  const segment = state.threadStream.activeSegment?.items ?? [];
+  const segment =
+    threadTranscript(state.threadStream).entries.find((entry) => entry.id === action.turnId)?.items ??
+    state.threadStream.activeSegment?.items ??
+    [];
   const items = reconcileTurnSnapshot(action.turnItems, segment).map((item) => {
     const source = item.provenance;
     return !item.turnId && source?.source === "localUser" && source.channel === "optimistic" && source.interaction === "prompt"
@@ -157,7 +160,10 @@ export function reduceTurnCompletedTransition(state: SessionContext, action: Eve
   return patchObject(state, {
     activeTurn: initialChatActiveTurnState(),
     threadStream: {
-      ...settleThreadStream(state.threadStream, [...state.threadStream.stableItems, ...completeReasoningItems(items, action.turnId)]),
+      ...settleThreadStream(
+        state.threadStream,
+        state.threadStream.history.withEntry({ id: action.turnId, items: completeReasoningItems(items, action.turnId) }),
+      ),
       hasPriorTurns: true,
     },
     connection: { ...state.connection, statusText: turnOutcomeLabel(action.outcome) },
@@ -175,10 +181,12 @@ export function reduceTurnOptimisticStartedTransition(state: SessionContext, act
 export function reduceTurnStartFailedTransition(state: SessionContext, action: EventOf<"turn.start-failed">): SessionContext {
   return patchObject(state, {
     activeTurn: initialChatActiveTurnState(),
-    threadStream: settleThreadStream(state.threadStream, [
-      ...state.threadStream.stableItems,
-      ...(state.threadStream.activeSegment?.items ?? []).filter((item) => item.id !== action.anchorItemId),
-    ]),
+    threadStream: settleThreadStream(
+      state.threadStream,
+      (state.threadStream.activeSegment?.items ?? [])
+        .filter((item) => item.id !== action.anchorItemId)
+        .reduce((history, item) => history.append(item), state.threadStream.history),
+    ),
   });
 }
 
@@ -196,7 +204,7 @@ export function reduceRequestResolvedTransition(state: SessionContext, action: E
 }
 
 function clearTurnScopedState(state: SessionContext): SessionContext {
-  const items = threadStreamItems(state.threadStream);
+  const items = threadTranscript(state.threadStream);
   return patchObject(state, {
     activeTurn: initialChatActiveTurnState(),
     threadStream: settleThreadStream(state.threadStream, items),
@@ -258,7 +266,7 @@ export function prepareFork(state: SessionContext, action: EventOf<"panel.fork-d
     panel: { draft },
     runtime: action.preparation.runtime,
     threadStream: {
-      ...initialChatThreadStreamState(display.items),
+      ...initialChatThreadStreamState(display.history),
       turnDiffs: display.turnDiffs,
       historyCursor: display.historyCursor ?? null,
     },

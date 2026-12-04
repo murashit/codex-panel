@@ -14,15 +14,6 @@ export function userDialogueWithLocalContext(
   };
 }
 
-export function upsertThreadStreamItemById(items: readonly ThreadStreamItem[], next: ThreadStreamItem): ThreadStreamItem[] {
-  const index = items.findIndex((item) => item.id === next.id);
-  const previous = items[index];
-  if (!previous) return [...items, next];
-  const copy = [...items];
-  copy[index] = mergeThreadStreamItem(previous, next);
-  return copy;
-}
-
 export function mergeThreadStreamItem(previous: ThreadStreamItem, next: ThreadStreamItem): ThreadStreamItem {
   // eslint-disable-next-line @typescript-eslint/no-unsafe-type-assertion -- Same-identity items retain their variant. Omitted snapshot fields preserve known display data, including Panel-owned reasoning completion; the overlays retain streamed output and changes.
   return {

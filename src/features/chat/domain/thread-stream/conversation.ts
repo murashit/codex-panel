@@ -1,5 +1,6 @@
 import type { ThreadStreamDialogueItem, ThreadStreamItem } from "./items";
 import { isLocalSteerDialogueClientId } from "./local-dialogue-ids";
+import type { ThreadTranscript } from "./transcript";
 
 export function threadStreamUserRoles(items: readonly ThreadStreamItem[]): ("initiator" | "steer" | null)[] {
   const seenTurns = new Set<string>();
@@ -30,8 +31,11 @@ export interface PlanImplementationTarget {
   itemId: string;
 }
 
-export function forkCandidatesFromItems(items: readonly ThreadStreamItem[]): readonly ForkCandidate[] {
-  return [...lastCompletedAssistantDialoguesByTurn(items)].map(([turnId, item]) => ({ itemId: item.id, turnId }));
+export function forkCandidates(history: ThreadTranscript): readonly ForkCandidate[] {
+  return history.turns.flatMap((turn) => {
+    const outcome = [...turn.items].reverse().find(isCompletedAssistantDialogue);
+    return outcome ? [{ itemId: outcome.id, turnId: turn.id }] : [];
+  });
 }
 
 export function lastCompletedAssistantDialoguesByTurn(items: readonly ThreadStreamItem[]): Map<string, ThreadStreamDialogueItem> {

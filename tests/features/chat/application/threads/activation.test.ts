@@ -17,6 +17,7 @@ import { applyPersistentForkFixture, resumedThreadFixture } from "../../support/
 import { userDialogueFixture } from "../../support/dialogue";
 import { threadActivationFixture } from "../../support/thread-activation";
 import { historyPage, taskProgressFixture as taskProgress } from "../../support/thread-stream";
+import { transcriptFromItems } from "../../support/transcript";
 
 describe("ThreadActivation", () => {
   it("settles callers of a superseded open even when a later request targets the same thread", async () => {
@@ -119,7 +120,7 @@ describe("ThreadActivation", () => {
               expect(
                 sessionActor
                   .getSnapshot()
-                  .context.threadStream.stableItems.filter((item) => item.kind === "dialogue")
+                  .context.threadStream.history.items.filter((item) => item.kind === "dialogue")
                   .map((item) => item.id),
               ).toEqual(expectedItems);
             }
@@ -231,7 +232,7 @@ describe("ThreadActivation", () => {
       expect(readHistoryPage).toHaveBeenCalledOnce();
       expect(sessionActor.getSnapshot().context.threadStream).toMatchObject({
         historyCursor: "older",
-        stableItems: [expect.objectContaining({ text: "Restored answer" })],
+        history: { items: [expect.objectContaining({ text: "Restored answer" })] },
       });
     },
   );
@@ -296,7 +297,7 @@ describe("ThreadActivation", () => {
     await commands.activate("thread");
 
     expect(sessionActor.getSnapshot().context.threadStream).toMatchObject({
-      stableItems: [earlier, prompt, answer],
+      history: transcriptFromItems([earlier, prompt, answer]),
       historyCursor: "earliest",
     });
     expect(showLatestPageAtBottom).toHaveBeenCalledOnce();
@@ -367,13 +368,13 @@ describe("ThreadActivation", () => {
     if (!initial) readHistoryPage.mockResolvedValue(page);
 
     await commands.activate("thread", {
-      items: [displayUser, progress],
+      history: transcriptFromItems([displayUser, progress]),
       turnDiffs: new Map([["turn", "diff --git a/Note.md b/Note.md"]]),
     });
 
     expect(readHistoryPage.mock.calls).toEqual(initial ? [] : [["thread", null, 20]]);
     const state = sessionActor.getSnapshot();
-    expect(state.context.threadStream.stableItems).toEqual([
+    expect(state.context.threadStream.history.items).toEqual([
       expect.objectContaining({
         id: "server-user",
         contextAttachments: displayUser.contextAttachments,

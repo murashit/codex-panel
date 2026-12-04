@@ -1,6 +1,5 @@
 import { errorMessage } from "../../../../domain/text/error-message";
-import type { ThreadHistoryPage } from "../../domain/thread-stream/history";
-import type { ThreadStreamItem } from "../../domain/thread-stream/items";
+import type { HistoryReadMode, ThreadHistoryPage } from "../../domain/thread-stream/history";
 import { type ChatSessionActor, sessionReply } from "../state/actor";
 import { activeThreadId, historySourceThreadId } from "../state/model";
 export interface ThreadHistorySource {
@@ -21,9 +20,9 @@ export class HistoryController {
     return this.host.sessionActor.getSnapshot();
   }
 
-  loadLatest(threadId = activeThreadId(this.state), displayItems: readonly ThreadStreamItem[] = []): Promise<void> {
+  loadLatest(threadId = activeThreadId(this.state), mode: "refresh" | "restore" = "refresh"): Promise<void> {
     if (!threadId) return Promise.resolve();
-    return this.loadPage(threadId, null, displayItems);
+    return this.loadPage(threadId, null, mode);
   }
 
   showLatestPageAtBottom(): void {
@@ -34,12 +33,12 @@ export class HistoryController {
     const state = this.state;
     const threadId = historySourceThreadId(state.context);
     if (!threadId || !state.context.threadStream.historyCursor) return Promise.resolve();
-    return this.loadPage(threadId, state.context.threadStream.historyCursor, state.context.threadStream.stableItems);
+    return this.loadPage(threadId, state.context.threadStream.historyCursor, "older");
   }
 
-  private loadPage(threadId: string, cursor: string | null, displayItems: readonly ThreadStreamItem[]): Promise<void> {
+  private loadPage(threadId: string, cursor: string | null, mode: HistoryReadMode): Promise<void> {
     const state = this.state;
-    const stableItemsAtStart = state.context.threadStream.stableItems;
+    const historyAtStart = state.context.threadStream.history;
     const receipt = sessionReply<Promise<void> | undefined>(undefined);
     this.host.sessionActor.send({
       type: "history.requested",
@@ -49,7 +48,7 @@ export class HistoryController {
         cursor,
         read: async () => {
           const page = await this.host.source.readHistoryPage(threadId, cursor, 20);
-          return page && { page, stableItemsAtStart, displayItems, older: cursor !== null };
+          return page && { page, historyAtStart, mode };
         },
         published: () => {
           if (cursor === null) this.showLatestPageAtBottom();

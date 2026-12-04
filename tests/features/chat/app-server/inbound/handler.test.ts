@@ -38,10 +38,12 @@ function itemCompleted(item: ItemCompleted["params"]["item"], fields: Partial<Om
 }
 function turnNotification(
   method: "turn/started" | "turn/completed",
-  threadId: string,
-  turn: Parameters<typeof appServerTurnFixture>[0],
+  fields: Partial<TurnRecord> = {},
+  threadId = activeScope.threadId,
 ): Extract<ServerNotification, { method: "turn/started" | "turn/completed" }> {
-  return { method, params: { threadId, turn: appServerTurnFixture(turn) } };
+  const status = method === "turn/started" ? "inProgress" : "completed";
+  const turn = appServerTurnFixture({ id: activeScope.turnId, status, itemsView: "full", items: [], ...fields });
+  return { method, params: { threadId, turn } };
 }
 
 function activeRunningState(): ChatSessionSnapshot {
@@ -102,14 +104,7 @@ describe("ChatInboundHandler", () => {
       expect(projectedTextViews(handler)).toEqual([
         expect.objectContaining({ body: "Final answer", renderMode: "obsidianMarkdown", actionTargets: {} }),
       ]);
-      handler.handleNotification(
-        turnNotification("turn/completed", "thread-active", {
-          id: "turn-active",
-          status: "completed",
-          itemsView: "summary",
-          items: [completed],
-        }),
-      );
+      handler.handleNotification(turnNotification("turn/completed", { itemsView: "summary", items: [completed] }));
       expect(projectedTextViews(handler)).toEqual([
         expect.objectContaining({
           body: "Final answer",
@@ -270,14 +265,7 @@ describe("ChatInboundHandler", () => {
       expect(projectedTextViews(handler)).toEqual([
         expect.objectContaining({ body: "# Final plan", renderMode: "obsidianMarkdown", actionTargets: {} }),
       ]);
-      handler.handleNotification(
-        turnNotification("turn/completed", "thread-active", {
-          id: "turn-active",
-          status: "completed",
-          itemsView: "notLoaded",
-          items: [],
-        }),
-      );
+      handler.handleNotification(turnNotification("turn/completed", { itemsView: "notLoaded" }));
       expect(projectedTextViews(handler)).toEqual([
         expect.objectContaining({
           body: "# Final plan",
@@ -294,14 +282,7 @@ describe("ChatInboundHandler", () => {
           params: { threadId: "thread-active", turnId: "turn-active", itemId: "p1", delta },
         });
       }
-      handler.handleNotification(
-        turnNotification("turn/completed", "thread-active", {
-          id: "turn-active",
-          status: "interrupted",
-          itemsView: "notLoaded",
-          items: [],
-        }),
-      );
+      handler.handleNotification(turnNotification("turn/completed", { status: "interrupted", itemsView: "notLoaded" }));
       expect(projectedTextViews(handler)).toEqual([expect.objectContaining({ body: delta ?? "", renderMode: "text", actionTargets: {} })]);
     });
 
@@ -373,57 +354,26 @@ describe("ChatInboundHandler", () => {
         params: {
           threadId: "thread-active",
           turnId: null,
-          run: {
-            id: "hook-1",
-            eventName: "postToolUse",
-            handlerType: "command",
-            executionMode: "sync",
-            scope: "turn",
-            sourcePath: "/vault/.codex/hooks.json",
-            source: "project",
-            displayOrder: 1n,
-            status: "completed",
-            statusMessage: "Rollback hook",
-            startedAt: 1n,
-            completedAt: 2n,
-            durationMs: 1n,
-            entries: [],
-          },
+          run: { ...promptSubmitHookRun("hook-1", 1n), eventName: "postToolUse", statusMessage: "Rollback hook" },
         },
       } satisfies Extract<ServerNotification, { method: "hook/completed" }>);
 
       expect(sessionStreamItems(handler.currentState())[0]).toMatchObject({ id: "hook-hook-1-1", kind: "hook" });
       expect(sessionStreamItems(handler.currentState())[0]?.turnId).toBeUndefined();
+      handler.handleNotification(turnNotification("turn/completed", { itemsView: "summary" }));
+      const snapshot = captureForkDisplaySnapshot(handler.currentState().context.threadStream, { kind: "latest" });
+      expect(snapshot.history.latestTurn).toEqual({ id: "turn-active", items: [] });
     });
 
     it("keeps repeated hook runs with the same run id as separate thread stream items", () => {
       const state = activeRunningState();
       const handler = handlerForState(state);
-      const baseRun: Extract<ServerNotification, { method: "hook/completed" }>["params"]["run"] = {
-        id: "hook-1",
-        eventName: "userPromptSubmit",
-        handlerType: "command",
-        executionMode: "sync",
-        scope: "turn",
-        sourcePath: "/vault/.codex/hooks.json",
-        source: "project",
-        displayOrder: 1n,
-        status: "completed",
-        statusMessage: "Saving jj baseline",
-        completedAt: 2n,
-        durationMs: 1n,
-        entries: [],
-        startedAt: 1n,
-      };
-
-      handler.handleNotification({
-        method: "hook/completed",
-        params: { threadId: "thread-active", turnId: "turn-active", run: { ...baseRun, startedAt: 1n } },
-      } satisfies Extract<ServerNotification, { method: "hook/completed" }>);
-      handler.handleNotification({
-        method: "hook/completed",
-        params: { threadId: "thread-active", turnId: "turn-active", run: { ...baseRun, startedAt: 3n } },
-      } satisfies Extract<ServerNotification, { method: "hook/completed" }>);
+      for (const startedAt of [1n, 3n]) {
+        handler.handleNotification({
+          method: "hook/completed",
+          params: { ...activeScope, run: promptSubmitHookRun("hook-1", startedAt) },
+        });
+      }
 
       expect(sessionStreamItems(handler.currentState()).map((item) => item.id)).toEqual(["hook-hook-1-1", "hook-hook-1-3"]);
     });
@@ -437,15 +387,7 @@ describe("ChatInboundHandler", () => {
       });
       const handler = handlerForState(state);
 
-      handler.handleNotification(
-        turnNotification("turn/started", "thread-active", {
-          id: "turn-active",
-          status: "inProgress",
-          startedAt: 1,
-          itemsView: "full",
-          items: [],
-        }),
-      );
+      handler.handleNotification(turnNotification("turn/started", { startedAt: 1 }));
 
       handler.handleNotification({
         method: "hook/completed",
@@ -461,13 +403,11 @@ describe("ChatInboundHandler", () => {
       expect(handler.currentState().context.activeTurn.turnId).toBe("turn-active");
 
       handler.handleNotification(
-        turnNotification("turn/completed", "thread-active", {
-          id: "turn-active",
-          status: "completed",
+        turnNotification("turn/completed", {
           startedAt: 1,
           completedAt: 2,
           durationMs: 1,
-          itemsView: "full",
+
           items: [appServerUserMessageFixture("u1", "hello", { clientId: "local-user-1" }), appServerAgentMessageFixture("a1", "done")],
         }),
       );
@@ -495,13 +435,12 @@ describe("ChatInboundHandler", () => {
       const handler = handlerForState(state, { maybeNameThread });
 
       handler.handleNotification(
-        turnNotification("turn/completed", "thread-active", {
+        turnNotification("turn/completed", {
           id: "stale-turn",
-          status: "completed",
           startedAt: 1,
           completedAt: 2,
           durationMs: 1,
-          itemsView: "full",
+
           items: [appServerAgentMessageFixture("a1", "stale")],
         }),
       );
@@ -801,6 +740,12 @@ describe("ChatInboundHandler", () => {
       }
       handler.pendingRequests.resolveApproval(81, action);
       handler.pendingRequests.resolveApproval(81, action);
+      const waiting = sessionStreamItems(sessionActor.getSnapshot());
+      expect(waiting.slice(0, 3).map((row) => (row.kind === "approvalResult" ? row.kind : row.id))).toEqual([
+        "turn-active-prompt",
+        "turn-active-answer",
+        "approvalResult",
+      ]);
       if (phase === "starting") {
         sessionActor.send({
           type: "turn.start-failed",
@@ -817,8 +762,8 @@ describe("ChatInboundHandler", () => {
       const result = sessionStreamItems(state).find((item) => item.kind === "approvalResult");
       expect(result).toMatchObject({ turnId: "turn-active", approval: { status: "allowed", scope: "command" } });
       expect(threadStreamRollbackCandidate(stream)).toMatchObject({ turnId: "next-turn", itemId: "next-turn-prompt" });
-      expect(captureForkDisplaySnapshot(stream, { kind: "through-turn", turnId: "turn-active" }).items).toContain(result);
-      expect(captureForkDisplaySnapshot(stream, { kind: "before-turn", turnId: "turn-active" }).items).not.toContain(result);
+      expect(captureForkDisplaySnapshot(stream, { kind: "through-turn", turnId: "turn-active" }).history.items).toContain(result);
+      expect(captureForkDisplaySnapshot(stream, { kind: "before-turn", turnId: "turn-active" }).history.items).not.toContain(result);
     });
 
     it("clears a tracked-child approval when its request resolves outside the active thread", () => {
@@ -855,25 +800,12 @@ describe("ChatInboundHandler", () => {
       handler.handleServerRequest(commandApprovalRequest(51, "child", "child-turn", "shared-command"));
       const action = commandApprovalAction(handler, 51, "accept");
 
-      handler.handleNotification(
-        turnNotification("turn/completed", "thread-active", {
-          id: "turn-active",
-          status: "completed",
-          startedAt: 1,
-          completedAt: 2,
-          durationMs: 1,
-          itemsView: "full",
-          items: [],
-        }),
-      );
+      handler.handleNotification(turnNotification("turn/completed", { startedAt: 1, completedAt: 2, durationMs: 1 }));
       expect(handler.currentState().context.requests.approvals).toEqual([]);
       handler.handleNotification(
-        turnNotification("turn/started", "thread-active", {
+        turnNotification("turn/started", {
           id: "next-turn",
-          status: "inProgress",
           startedAt: 3,
-          itemsView: "full",
-          items: [],
         }),
       );
       handler.handleNotification({
@@ -1059,13 +991,14 @@ describe("ChatInboundHandler", () => {
         params: { thread: directSubagentThread("child", "thread-active") },
       } satisfies Extract<ServerNotification, { method: "thread/started" }>);
       handler.handleNotification(
-        turnNotification("turn/started", "child", {
-          id: "child-turn",
-          status: "inProgress",
-          startedAt: 1,
-          itemsView: "full",
-          items: [],
-        }),
+        turnNotification(
+          "turn/started",
+          {
+            id: "child-turn",
+            startedAt: 1,
+          },
+          "child",
+        ),
       );
       handler.handleNotification({
         method: "item/reasoning/summaryTextDelta",
@@ -1105,15 +1038,11 @@ describe("ChatInboundHandler", () => {
       expect(handler.currentState().context.activeTurn.subagents.byThreadId.has("unrelated")).toBe(false);
 
       handler.handleNotification(
-        turnNotification("turn/completed", "child", {
-          id: "child-turn",
-          status: "interrupted",
-          startedAt: 1,
-          completedAt: 2,
-          durationMs: 1,
-          itemsView: "full",
-          items: [],
-        }),
+        turnNotification(
+          "turn/completed",
+          { id: "child-turn", status: "interrupted", startedAt: 1, completedAt: 2, durationMs: 1 },
+          "child",
+        ),
       );
 
       expect(handler.currentState().context.activeTurn.subagents.byThreadId.get("child")).toMatchObject({
@@ -1273,12 +1202,7 @@ describe("ChatInboundHandler", () => {
       expect(sessionStreamItems(handler.currentState()).map((item) => item.id)).toEqual(["local-user-1", "a1", "server-steer"]);
 
       handler.handleNotification(
-        turnNotification("turn/completed", "thread-active", {
-          id: "turn-active",
-          status: "completed",
-          itemsView: "summary",
-          items: [appServerAgentMessageFixture("a2", "second done")],
-        }),
+        turnNotification("turn/completed", { itemsView: "summary", items: [appServerAgentMessageFixture("a2", "second done")] }),
       );
 
       expect(maybeNameThread).toHaveBeenCalledWith("thread-active", "turn-active", null);
@@ -1313,8 +1237,8 @@ describe("ChatInboundHandler", () => {
             itemsView: "full",
             items: [appServerUserMessageFixture("u1", "hello"), appServerAgentMessageFixture("a1", "answer")],
           });
-          handler.handleNotification(turnNotification("turn/started", "thread-active", { ...turn, status: "inProgress", items: [] }));
-          handler.handleNotification(turnNotification("turn/completed", "thread-active", turn));
+          handler.handleNotification(turnNotification("turn/started", { ...turn, status: "inProgress", items: [] }));
+          handler.handleNotification(turnNotification("turn/completed", turn));
         }
 
         expect(maybeNameThread.mock.calls).toEqual(
@@ -1418,12 +1342,9 @@ describe("ChatInboundHandler", () => {
       error: NonNullable<TurnRecord["error"]>,
     ): void {
       handler.handleNotification(
-        turnNotification("turn/completed", "thread-active", {
-          id: "turn-active",
+        turnNotification("turn/completed", {
           status,
           error,
-          itemsView: "full",
-          items: [],
           startedAt: 1,
           completedAt: 2,
           durationMs: 1,

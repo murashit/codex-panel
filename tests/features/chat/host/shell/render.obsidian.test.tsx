@@ -30,6 +30,7 @@ import { pendingRequestFixture } from "../../support/pending-requests";
 import { chatSharedSourcesFixture } from "../../support/shared-sources";
 import { threadStreamDependenciesFixture } from "../../support/thread-stream-dependencies";
 import { toolbarActionsFixture } from "../../support/toolbar-actions";
+import { transcriptFromItems } from "../../support/transcript";
 
 installObsidianDomShims();
 
@@ -51,7 +52,7 @@ describe("ChatPanelShell", () => {
     const receive = (threadId: string) => {
       store.send(
         resumedThreadFixture(threadId, {
-          items: [userDialogueFixture("prompt", "Check registrations")],
+          history: transcriptFromItems([userDialogueFixture("prompt", "Check registrations")]),
         }),
       );
       store.send({ type: "connection.status-set", statusText: "Connected", phase: { kind: "connected" } });

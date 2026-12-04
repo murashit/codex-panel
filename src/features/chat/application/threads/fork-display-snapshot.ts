@@ -1,31 +1,25 @@
 import type { ThreadForkPosition } from "../../../../domain/threads/fork";
-import type { ThreadStreamItem } from "../../domain/thread-stream/items";
+import { ThreadTranscript } from "../../domain/thread-stream/transcript";
 import type { ChatThreadStreamState } from "../state/thread-stream";
-import { threadStreamItems } from "../state/thread-stream";
+import { threadTranscript } from "../state/thread-stream";
 
 export type ForkDisplayBoundary = { readonly kind: "latest" } | ThreadForkPosition;
 
 export interface ForkDisplaySnapshot {
   readonly historyCursor?: string | null;
-  readonly items: readonly ThreadStreamItem[];
+  readonly history: ThreadTranscript;
   readonly turnDiffs: ReadonlyMap<string, string>;
 }
 
 export function captureForkDisplaySnapshot(state: ChatThreadStreamState, boundary: ForkDisplayBoundary): ForkDisplaySnapshot {
-  const items = threadStreamItems(state);
-  const retainedTurnIds = forkDisplayRetainedTurnIds(items, boundary);
+  const turns = threadTranscript(state).turns;
+  const index = boundary.kind === "latest" ? turns.length : turns.findIndex((turn) => turn.id === boundary.turnId);
+  const end = boundary.kind === "through-turn" ? index + 1 : Math.max(0, index);
+  const history = new ThreadTranscript(turns.slice(0, end));
+  const retained = new Set(history.entries.map((turn) => turn.id));
   return {
-    items: items.filter((item) => item.turnId && retainedTurnIds.has(item.turnId)),
-    historyCursor: boundary.kind === "latest" || items.some((item) => item.turnId === boundary.turnId) ? state.historyCursor : null,
-    turnDiffs: new Map([...state.turnDiffs].filter(([turnId]) => retainedTurnIds.has(turnId))),
+    history,
+    historyCursor: index < 0 ? null : state.historyCursor,
+    turnDiffs: new Map([...state.turnDiffs].filter(([id]) => retained.has(id))),
   };
-}
-
-function forkDisplayRetainedTurnIds(items: readonly ThreadStreamItem[], boundary: ForkDisplayBoundary): ReadonlySet<string> {
-  const turnIds = [...new Set(items.flatMap((item) => (item.turnId ? [item.turnId] : [])))];
-  if (boundary.kind === "latest") return new Set(turnIds);
-  const boundaryIndex = turnIds.indexOf(boundary.turnId);
-  if (boundaryIndex === -1) return new Set();
-  const end = boundary.kind === "through-turn" ? boundaryIndex + 1 : boundaryIndex;
-  return new Set(turnIds.slice(0, end));
 }

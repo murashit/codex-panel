@@ -14,6 +14,7 @@ import {
   submitText,
 } from "../../../../../src/features/chat/application/submission/submission-workflow";
 import { createThreadStartCommand } from "../../../../../src/features/chat/application/threads/thread-start-command";
+import { ThreadTranscript } from "../../../../../src/features/chat/domain/thread-stream/transcript";
 import { deferred } from "../../../../support/async";
 import { panelThreadFixture } from "../../../../support/panel-thread";
 import { createThreadActivationFixture } from "../../support/activation";
@@ -740,7 +741,7 @@ describe("deferred fork submission", () => {
             : {}),
         },
         runtime: sessionActor.getSnapshot().context.runtime,
-        display: { items: [], turnDiffs: new Map() },
+        display: { history: new ThreadTranscript(), turnDiffs: new Map() },
       },
     });
     return {

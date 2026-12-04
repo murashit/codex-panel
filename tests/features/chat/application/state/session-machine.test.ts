@@ -18,6 +18,7 @@ import { resumedThreadFixture } from "../../support/activation-event";
 import { assistantDialogueFixture, userDialogueFixture } from "../../support/dialogue";
 import { sessionFixture, transitionSession, withSessionFixture, withSessionPatch } from "../../support/state";
 import { assistantDelta, sessionStreamItems, withStableItems } from "../../support/thread-stream";
+import { transcriptFromItems } from "../../support/transcript";
 
 describe("transitionSession", () => {
   it("preserves fork details across operation changes and unrelated edits", () => {
@@ -336,7 +337,7 @@ describe("transitionSession", () => {
         reasoningEffort: "high",
         serviceTier: "fast",
         approvalsReviewer: "user",
-        items: resumedItems,
+        history: transcriptFromItems(resumedItems),
       }),
     );
 
@@ -426,15 +427,14 @@ describe("transitionSession", () => {
       turnId: "turn",
     };
     state = transitionSession(state, first === "notification" ? notification : response);
-    const stableItemsAtStart = state.context.threadStream.stableItems;
+    const historyAtStart = state.context.threadStream.history;
     state = transitionSession(state, { type: "thread-stream.system-item-added", item: notice });
     state = transitionSession(state, assistantDelta({ itemId: "assistant", turnId: "turn", delta: "working" }));
     state = withSessionFixture(state, {
       threadStream: mergeHistoryPage(state.context.threadStream, {
         page: { turns: [{ id: "turn", items: [{ ...dialogueItem("assistant"), turnId: "turn" }] }], nextCursor: null },
-        displayItems: [],
-        stableItemsAtStart,
-        older: false,
+        historyAtStart,
+        mode: "refresh",
       }),
     });
     const next = transitionSession(state, first === "notification" ? response : notification);

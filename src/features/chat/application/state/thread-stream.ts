@@ -1,5 +1,5 @@
 import { threadStreamUserRoles } from "../../domain/thread-stream/conversation";
-import { historyHasPriorTurns, reconcileHistoryItems, type ThreadHistoryPage } from "../../domain/thread-stream/history";
+import { type HistoryReadMode, historyHasPriorTurns, reconcileHistory, type ThreadHistoryPage } from "../../domain/thread-stream/history";
 import type { ThreadStreamItem, UserThreadStreamDialogueItem } from "../../domain/thread-stream/items";
 import { matchesOptimisticUserDialogue } from "../../domain/thread-stream/local-dialogue-ids";
 import {
@@ -8,12 +8,8 @@ import {
   appendToolOutputStreamingDelta,
   streamedItemOutputThreadStreamItem,
 } from "../../domain/thread-stream/streaming-items";
-import {
-  completeReasoningItems,
-  mergeThreadStreamItem,
-  upsertThreadStreamItemById,
-  userDialogueWithLocalContext,
-} from "../../domain/thread-stream/updates";
+import { ThreadTranscript } from "../../domain/thread-stream/transcript";
+import { completeReasoningItems, mergeThreadStreamItem, userDialogueWithLocalContext } from "../../domain/thread-stream/updates";
 import type { StreamUpdate } from "../turns/runtime-facts";
 import { patchObject } from "./patch";
 
@@ -27,7 +23,7 @@ interface ChatThreadStreamActiveSegment {
 export interface ChatThreadStreamState {
   readonly activeSegment: ChatThreadStreamActiveSegment | null;
   readonly pendingSteers: readonly UserThreadStreamDialogueItem[];
-  readonly stableItems: readonly ThreadStreamItem[];
+  readonly history: ThreadTranscript;
   readonly turnDiffs: ReadonlyMap<string, string>;
   readonly historyCursor: string | null;
   readonly hasPriorTurns: boolean;
@@ -42,9 +38,8 @@ export interface ThreadStreamRollbackCandidate {
 
 export interface LoadedHistoryPage {
   page: ThreadHistoryPage;
-  stableItemsAtStart: readonly ThreadStreamItem[];
-  displayItems: readonly ThreadStreamItem[];
-  older: boolean;
+  historyAtStart: ThreadTranscript;
+  mode: HistoryReadMode;
 }
 
 export type ThreadStreamAction =
@@ -59,14 +54,14 @@ export type ThreadStreamAction =
   | StreamUpdate;
 
 export function initialChatThreadStreamState(
-  items: readonly ThreadStreamItem[] = [],
+  history = new ThreadTranscript(),
   page?: ThreadHistoryPage | null,
   hadPriorTurns = false,
 ): ChatThreadStreamState {
   return {
     activeSegment: null,
     pendingSteers: [],
-    stableItems: page ? reconcileHistoryItems(items, page.turns) : items,
+    history: page ? reconcileHistory(history, page.turns) : history,
     turnDiffs: new Map(),
     historyCursor: page?.nextCursor ?? null,
     hasPriorTurns: page ? historyHasPriorTurns(page) : hadPriorTurns,
@@ -75,34 +70,31 @@ export function initialChatThreadStreamState(
 }
 
 export function threadStreamItems(state: ChatThreadStreamState): readonly ThreadStreamItem[] {
-  if (!state.activeSegment || state.activeSegment.items.length === 0) return state.stableItems;
-  return [...state.stableItems, ...state.activeSegment.items];
+  return threadTranscript(state).items;
 }
 
 export function threadStreamIsEmpty(state: ChatThreadStreamState): boolean {
-  return state.stableItems.length === 0 && (!state.activeSegment || state.activeSegment.items.length === 0);
+  return state.history.items.length === 0 && (!state.activeSegment || state.activeSegment.items.length === 0);
 }
 
 export function threadStreamRollbackCandidate(state: ChatThreadStreamState): ThreadStreamRollbackCandidate | null {
-  return threadStreamRollbackCandidateFromItems(threadStreamItems(state));
+  const turn = threadTranscript(state).latestTurn;
+  if (!turn?.id) return null;
+  const roles = threadStreamUserRoles(turn.items);
+  const prompt = turn.items.find((_item, index) => roles[index] === "initiator");
+  if (prompt?.kind !== "dialogue" || prompt.role !== "user") return null;
+  return { turnId: turn.id, itemId: prompt.id, text: prompt.copyText ?? prompt.text };
 }
 
-export function threadStreamRollbackCandidateFromItems(items: readonly ThreadStreamItem[]): ThreadStreamRollbackCandidate | null {
-  const lastTurnId = latestTurnId(items);
-  if (!lastTurnId) return null;
-
-  const turnInitiator = turnInitiatorDialogueForTurn(items, lastTurnId);
-  if (!turnInitiator) return null;
-
-  return {
-    turnId: lastTurnId,
-    itemId: turnInitiator.id,
-    text: turnInitiator.copyText ?? turnInitiator.text,
-  };
+export function threadTranscript(state: ChatThreadStreamState): ThreadTranscript {
+  const segment = state.activeSegment;
+  if (!segment) return state.history;
+  const saved = segment.turnId && state.history.entries.find((entry) => entry.id === segment.turnId);
+  return state.history.withEntry({ id: segment.turnId, items: saved ? [...saved.items, ...segment.items] : segment.items });
 }
 
-export function settleThreadStream(state: ChatThreadStreamState, items: readonly ThreadStreamItem[]): ChatThreadStreamState {
-  return patchObject(state, { stableItems: items, activeSegment: null, pendingSteers: [] });
+export function settleThreadStream(state: ChatThreadStreamState, history: ThreadTranscript): ChatThreadStreamState {
+  return patchObject(state, { history, activeSegment: null, pendingSteers: [] });
 }
 
 export function threadStreamActiveState(
@@ -123,18 +115,11 @@ export function acknowledgeThreadStreamPrompt(segment: ChatThreadStreamActiveSeg
 }
 
 export function mergeHistoryPage(state: ChatThreadStreamState, action: LoadedHistoryPage) {
-  const { stableItemsAtStart, displayItems } = action;
-  // Active rows remain live even if the turn moved into stable history while the read was pending.
-  const baseline = new Set(stableItemsAtStart);
-  const live = threadStreamItems(state).filter((item) => !baseline.has(item));
-  const segment = state.activeSegment;
-  const items = reconcileHistoryItems(displayItems, action.page.turns, live, action.older, (item) =>
-    segment?.indexById.has(item.id) ? segment.turnId : null,
-  );
+  const history = reconcileHistory(threadTranscript(state), action.page.turns, action.historyAtStart, action.mode);
   return patchObject(state, {
-    ...replaceThreadStreamContent(state, items),
+    ...replaceThreadStreamContent(state, history),
     historyCursor: action.page.nextCursor,
-    hasPriorTurns: state.hasPriorTurns || (!action.older && historyHasPriorTurns(action.page)),
+    hasPriorTurns: state.hasPriorTurns || (action.mode !== "older" && historyHasPriorTurns(action.page)),
   });
 }
 
@@ -194,19 +179,24 @@ export function reduceThreadStreamSlice(state: ChatThreadStreamState, action: Th
   }
 }
 
-function replaceThreadStreamContent(state: ChatThreadStreamState, items: readonly ThreadStreamItem[]): Partial<ChatThreadStreamState> {
+function replaceThreadStreamContent(state: ChatThreadStreamState, history: ThreadTranscript): Partial<ChatThreadStreamState> {
   const segment = state.activeSegment;
-  if (!segment) return { stableItems: items };
-  // A history page can identify the optimistic prompt's turn before turn/start is acknowledged.
-  const turnId =
-    segment.turnId ?? items.find((item) => segment.items.some((local) => matchesOptimisticUserDialogue(local, item)))?.turnId ?? null;
-  const stableItems: ThreadStreamItem[] = [];
+  if (!segment) return { history };
+  const turn = history.entries.find(
+    (entry) =>
+      entry.id !== null &&
+      (entry.id === segment.turnId ||
+        (!segment.turnId && entry.items.some((item) => segment.items.some((local) => matchesOptimisticUserDialogue(local, item))))),
+  );
   const activeItems: ThreadStreamItem[] = [];
-  for (const item of items) {
-    const active = segment.indexById.has(item.id) || (turnId !== null && item.turnId === turnId);
-    (active ? activeItems : stableItems).push(item);
-  }
-  return { stableItems, activeSegment: activeSegmentFromItems(turnId, activeItems) };
+  const stable = history.entries.flatMap((entry) => {
+    if (entry === turn || (entry.id === null && entry.items.some((item) => segment.indexById.has(item.id)))) {
+      for (const item of entry.items) activeItems.push(item);
+      return [];
+    }
+    return [entry];
+  });
+  return { history: new ThreadTranscript(stable), activeSegment: activeSegmentFromItems(turn?.id ?? segment.turnId, activeItems) };
 }
 
 function removePendingSteer(state: ChatThreadStreamState, clientId: string): ChatThreadStreamState {
@@ -227,36 +217,31 @@ function observeUserMessage(state: ChatThreadStreamState, item: UserThreadStream
     ) ?? displayedItems.find((candidate): candidate is UserThreadStreamDialogueItem => matchesOptimisticUserDialogue(candidate, item));
   const canonical = userDialogueWithLocalContext(item, local, pending);
   const next = pending ? patchObject(state, { pendingSteers: state.pendingSteers.filter((candidate) => candidate !== pending) }) : state;
-  if (local && next.stableItems.includes(local)) {
-    return patchObject(next, { stableItems: next.stableItems.map((candidate) => (candidate === local ? canonical : candidate)) });
+  if (local && next.history.items.includes(local)) {
+    return patchObject(next, { history: next.history.replaceItem(local, canonical) });
   }
   if (local && next.activeSegment) {
     const index = next.activeSegment.items.indexOf(local);
-    return patchObject(next, { activeSegment: replaceActiveSegmentItem(next.activeSegment, index, () => canonical) });
+    const segment = replaceActiveSegmentItem(next.activeSegment, index, () => canonical);
+    return patchObject(next, {
+      activeSegment: segment.turnId === null && canonical.turnId ? { ...segment, turnId: canonical.turnId } : segment,
+    });
   }
   return patchObject(next, appendThreadStreamItemPatch(next, canonical));
 }
 
 function appendThreadStreamItemPatch(state: ChatThreadStreamState, item: ThreadStreamItem): Partial<ChatThreadStreamState> {
-  // Late records stay with their existing turn rather than becoming the newest displayed work.
-  if (item.turnId && item.turnId !== state.activeSegment?.turnId) {
-    for (let index = state.stableItems.length - 1; index >= 0; index--) {
-      if (state.stableItems[index]?.turnId === item.turnId) {
-        return { stableItems: [...state.stableItems.slice(0, index + 1), item, ...state.stableItems.slice(index + 1)] };
-      }
-    }
-  }
-  if (shouldUseActiveSegment(state.activeSegment, item)) {
+  if (belongsInActiveDisplay(state.activeSegment, item)) {
     return { activeSegment: appendActiveSegmentItem(state.activeSegment, item) };
   }
-  return { stableItems: [...state.stableItems, item] };
+  return { history: state.history.append(item) };
 }
 
 function upsertThreadStreamItem(state: ChatThreadStreamState, item: ThreadStreamItem): ChatThreadStreamState {
-  if (shouldUseActiveSegment(state.activeSegment, item)) {
+  if (belongsInActiveDisplay(state.activeSegment, item)) {
     return patchObject(state, { activeSegment: upsertActiveSegmentItem(state.activeSegment, item) });
   }
-  return patchObject(state, { stableItems: upsertThreadStreamItemById(state.stableItems, item) });
+  return patchObject(state, { history: state.history.upsert(item) });
 }
 
 function updateStreamItemBySourceId(
@@ -288,35 +273,21 @@ function updateActiveSegment(
 ): ChatThreadStreamState {
   const activeSegment = state.activeSegment;
   if (activeSegment?.turnId && activeSegment.turnId !== turnId) return state;
-  const segment =
-    activeSegment?.turnId === turnId
-      ? activeSegment
-      : activeSegment
-        ? activeSegmentFromItems(turnId, activeSegment.items)
-        : activeSegmentFromItems(turnId, []);
+  const segment = activeSegment?.turnId === turnId ? activeSegment : activeSegmentFromItems(turnId, activeSegment?.items ?? []);
   return patchObject(state, { activeSegment: update(segment) });
 }
 
-function shouldUseActiveSegment(
+// Session rows retain their arrival position. A server row always names its
+// own turn; an unacknowledged prompt cannot claim it by arrival time.
+function belongsInActiveDisplay(
   segment: ChatThreadStreamActiveSegment | null,
   item: ThreadStreamItem,
 ): segment is ChatThreadStreamActiveSegment {
-  if (!segment) return false;
-  return !item.turnId || !segment.turnId || item.turnId === segment.turnId;
+  return segment !== null && (!item.turnId || item.turnId === segment.turnId);
 }
 
 function appendActiveSegmentItem(segment: ChatThreadStreamActiveSegment, item: ThreadStreamItem): ChatThreadStreamActiveSegment {
-  const index = segment.items.length;
-  const indexById = new Map(segment.indexById);
-  indexById.set(item.id, index);
-  const indexBySourceItemId = new Map(segment.indexBySourceItemId);
-  if (item.sourceItemId) indexBySourceItemId.set(item.sourceItemId, index);
-  return {
-    turnId: segment.turnId,
-    items: [...segment.items, item],
-    indexById,
-    indexBySourceItemId,
-  };
+  return activeSegmentFromItems(segment.turnId, [...segment.items, item]);
 }
 
 function upsertActiveSegmentItem(segment: ChatThreadStreamActiveSegment, item: ThreadStreamItem): ChatThreadStreamActiveSegment {
@@ -360,17 +331,4 @@ function updatedTurnDiffs(turnDiffs: ReadonlyMap<string, string>, turnId: string
     next.delete(turnId);
   }
   return next;
-}
-
-function latestTurnId(items: readonly ThreadStreamItem[]): string | null {
-  for (const item of [...items].reverse()) {
-    if (item.turnId) return item.turnId;
-  }
-  return null;
-}
-
-function turnInitiatorDialogueForTurn(items: readonly ThreadStreamItem[], turnId: string): UserThreadStreamDialogueItem | null {
-  const roles = threadStreamUserRoles(items);
-  const item = items.find((item, index) => item.turnId === turnId && roles[index] === "initiator");
-  return item?.kind === "dialogue" && item.role === "user" ? item : null;
 }

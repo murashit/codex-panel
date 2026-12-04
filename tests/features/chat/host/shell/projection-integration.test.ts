@@ -41,6 +41,7 @@ import { sessionFixture, transitionSession, withSessionPatch } from "../../suppo
 import { withStableItems } from "../../support/thread-stream";
 import { projectThreadStream, threadStreamDependenciesFixture } from "../../support/thread-stream-dependencies";
 import { toolbarActionsFixture } from "../../support/toolbar-actions";
+import { transcriptFromItems } from "../../support/transcript";
 
 installObsidianDomShims();
 
@@ -190,7 +191,7 @@ describe("chat panel projection integration", () => {
         },
         runtime: initial.context.runtime,
         display: {
-          items: [
+          history: transcriptFromItems([
             userDialogueFixture("user", "Question", { turnId: "turn" }),
             {
               id: "assistant",
@@ -201,7 +202,7 @@ describe("chat panel projection integration", () => {
               dialogueState: "completed",
               turnId: "turn",
             },
-          ],
+          ]),
           turnDiffs: new Map(),
         },
       },

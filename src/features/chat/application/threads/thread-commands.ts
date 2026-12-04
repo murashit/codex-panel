@@ -3,7 +3,7 @@ import type { EffectOutcome } from "../effect-outcome";
 import { type ActivePanelOperation, activePanelOperationDecision } from "../panel-operation-policy";
 import type { ChatSessionActor } from "../state/actor";
 import { activeThreadId, type ChatSessionSnapshot, capturePanelTargetLease, forkDraft, panelTargetLeaseIsCurrent } from "../state/model";
-import { threadStreamItems, threadStreamRollbackCandidate } from "../state/thread-stream";
+import { threadStreamRollbackCandidate, threadTranscript } from "../state/thread-stream";
 import type { ComposerSubmissionAdoption } from "../submission/input-claim";
 import { captureForkDisplaySnapshot } from "./fork-display-snapshot";
 import { type ForkDraftPreparation, forkDraftRuntime } from "./fork-draft";
@@ -122,10 +122,10 @@ async function prepareFork(
     return;
   }
   const stream = state.context.threadStream;
-  const turnIds = threadStreamItems(stream).flatMap((item) => (item.turnId ? [item.turnId] : []));
-  const latest = turnIds.at(-1);
+  const history = threadTranscript(stream);
+  const latest = history.latestTurn?.id;
   const selected = boundary ?? previous?.boundary ?? (latest ? { kind: "through-turn" as const, turnId: latest } : null);
-  if (!selected || (boundary && !turnIds.includes(boundary.turnId))) {
+  if (!selected || (boundary && !history.turns.some((turn) => turn.id === boundary.turnId))) {
     host.addSystemMessage("Could not find a completed turn to fork.");
     return;
   }

@@ -5,12 +5,13 @@ import { activeThreadState, type ChatSessionSnapshot, forkDraft } from "../../ap
 import {
   type ThreadStreamRollbackCandidate,
   threadStreamItems,
-  threadStreamRollbackCandidateFromItems,
+  threadStreamRollbackCandidate,
+  threadTranscript,
 } from "../../application/state/thread-stream";
 import { canImplementPlan } from "../../application/submission/plan-implementation";
 import {
   type ForkCandidate,
-  forkCandidatesFromItems,
+  forkCandidates,
   latestImplementablePlanTargetFromItems,
   type PlanImplementationTarget,
 } from "../../domain/thread-stream/conversation";
@@ -119,10 +120,10 @@ export function projectThreadStreamBlocks(
     });
   }
   const { turnBusy } = model;
-  const rollbackCandidate = !turnBusy && model.rollbackAllowed ? threadStreamRollbackCandidateFromItems(canonicalItems) : null;
-  const forkCandidates = !turnBusy && model.forkAllowed ? forkCandidatesFromItems(canonicalItems) : [];
+  const rollbackCandidate = !turnBusy && model.rollbackAllowed ? threadStreamRollbackCandidate(stream) : null;
+  const availableForks = !turnBusy && model.forkAllowed ? forkCandidates(threadTranscript(stream)) : [];
   const planTarget = model.planImplementationAllowed ? latestImplementablePlanTargetFromItems(canonicalItems) : null;
-  const textActionTargetsByItemId = textActionTargetsForThreadStreamItems(rollbackCandidate, forkCandidates, planTarget);
+  const textActionTargetsByItemId = textActionTargetsForThreadStreamItems(rollbackCandidate, availableForks, planTarget);
   const pendingRequests = projectPendingRequestBlock({
     ...model.requests,
     registrations,

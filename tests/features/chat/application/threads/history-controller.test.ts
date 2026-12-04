@@ -1,23 +1,30 @@
 import { setImmediate as nextTask } from "node:timers/promises";
 import { describe, expect, it, vi } from "vitest";
 import { createChatSessionActor } from "../../../../../src/features/chat/application/state/actor";
+import { threadStreamRollbackCandidate } from "../../../../../src/features/chat/application/state/thread-stream";
 import { localUserDialogueItemFromInput } from "../../../../../src/features/chat/application/submission/local-user-dialogue";
+import { captureForkDisplaySnapshot } from "../../../../../src/features/chat/application/threads/fork-display-snapshot";
 import { HistoryController, type ThreadHistorySource } from "../../../../../src/features/chat/application/threads/history-controller";
 import { projectTurnRuntimeFact } from "../../../../../src/features/chat/application/turns/runtime-fact-projection";
 import type { ThreadHistoryPage } from "../../../../../src/features/chat/domain/thread-stream/history";
 import type { ThreadStreamItem } from "../../../../../src/features/chat/domain/thread-stream/items";
+import type { ThreadTranscript } from "../../../../../src/features/chat/domain/thread-stream/transcript";
 import { deferred, eventOrders } from "../../../../support/async";
 import { panelThreadFixture } from "../../../../support/panel-thread";
 import { resumedThreadFixture } from "../../support/activation-event";
 import { assistantDialogueFixture, userDialogueFixture } from "../../support/dialogue";
 import { sessionFixture } from "../../support/state";
 import { assistantDelta, historyPage, sessionStreamItems, taskProgressFixture as taskProgress } from "../../support/thread-stream";
+import { transcriptFromItems } from "../../support/transcript";
 
 describe("HistoryController", () => {
   it.each(["loadLatest", "loadOlder"] as const)("keeps a completed live turn when %s returns an older snapshot", async (method) => {
     const pending = deferred<ThreadHistoryPage>();
     const { loader, sessionActor } = historyFixture(() => pending.promise, { historyCursor: "cursor" });
     sessionActor.send({ type: "turn.started", threadId: "thread", turnId: "running" });
+    const prompt = userDialogueFixture("q", "Question", { turnId: "running" });
+    const notice = { id: "notice", kind: "system", role: "system", text: "Session notice" } as const;
+    for (const item of [prompt, notice]) sessionActor.send({ type: "thread-stream.item-added", item });
     sessionActor.send(assistantDelta({ itemId: "answer", turnId: "running", delta: "Hello" }));
     const loading = loader[method]();
     sessionActor.send({
@@ -27,13 +34,18 @@ describe("HistoryController", () => {
       turnItems: [],
     });
 
-    pending.resolve(historyPage({ "older-turn": [message("older", "Earlier")], running: [message("answer", "Stale")] }));
+    pending.resolve(historyPage({ "older-turn": [message("older", "Earlier")], running: [prompt, message("answer", "Stale")] }));
     await loading;
 
-    expect(sessionStreamItems(sessionActor.getSnapshot())).toEqual([
+    const state = sessionActor.getSnapshot();
+    expect(sessionStreamItems(state)).toEqual([
       expect.objectContaining({ id: "older" }),
+      prompt,
+      notice,
       expect.objectContaining({ id: "answer", text: "Hello" }),
     ]);
+    const fork = captureForkDisplaySnapshot(state.context.threadStream, { kind: "through-turn", turnId: "running" });
+    expect(fork.history.items.map((item) => item.id)).toEqual(["older", "q", "answer"]);
   });
 
   it("settles an in-flight read when the panel actor stops", async () => {
@@ -51,7 +63,7 @@ describe("HistoryController", () => {
   it("replaces old history but keeps a turn completed after the latest read started", async () => {
     const pending = deferred<ThreadHistoryPage>();
     const { loader, sessionActor } = historyFixture(() => pending.promise, {
-      stableItems: [message("old", "Old history", "old-turn")],
+      history: transcriptFromItems([message("old", "Old history", "old-turn")]),
     });
     const loading = loader.loadLatest();
     completeLiveTurn(sessionActor);
@@ -184,35 +196,87 @@ describe("HistoryController", () => {
     },
   );
 
-  it("pages older history in place and hydrates overlapping turns with their local context", async () => {
-    const inheritedUser = userMessage("local-older", "Inherited older", "older-turn", "older-submission", true);
-    const canonicalUser = userMessage("server-older", "Canonical older", "older-turn", "older-submission");
-    const earlier = message("earlier", "Earlier answer", "earliest-turn");
-    const readHistoryPage = vi
-      .fn<HistoryPageReader>()
-      .mockResolvedValue(historyPage({ "earliest-turn": [earlier], "older-turn": [canonicalUser] }, "next"));
-    const progress = taskProgress("older-turn");
-    const { loader, sessionActor, showLatestPageAtBottom } = historyFixture(readHistoryPage, {
-      stableItems: [inheritedUser, progress, message("current", "Current", "current-turn")],
-      historyCursor: "cursor",
-    });
+  it("restores the unseen prefix before the inherited fork turn and targets the newest prompt for rollback", async () => {
+    const first = userDialogueFixture("q1", "First", { turnId: "first" });
+    const second = userDialogueFixture("q2", "Second", { turnId: "second" });
+    const inherited = [second, message("a2", "Reply", "second")];
+    const page = historyPage({ first: [first, message("a1", "Earlier", "first")], second: inherited });
+    const { loader, sessionActor } = historyFixture(async () => page, { history: transcriptFromItems(inherited) });
 
-    await loader.loadOlder();
+    await loader.loadLatest("thread", "restore");
 
-    expect(readHistoryPage).toHaveBeenCalledWith("thread", "cursor", 20);
-    expect(sessionActor.getSnapshot().context.threadStream.historyCursor).toBe("next");
-    expect(showLatestPageAtBottom).not.toHaveBeenCalled();
-    expect(sessionStreamItems(sessionActor.getSnapshot())).toEqual([
-      earlier,
-      expect.objectContaining({
-        id: "server-older",
-        text: "Canonical older",
-        contextAttachments: [{ label: "Obsidian context", detail: "Note" }],
-      }),
-      progress,
-      expect.objectContaining({ id: "current", text: "Current" }),
+    const state = sessionActor.getSnapshot();
+    expect(sessionStreamItems(state).map((item) => item.id)).toEqual(["q1", "a1", "q2", "a2"]);
+    expect(threadStreamRollbackCandidate(state.context.threadStream)?.turnId).toBe("second");
+  });
+
+  it("keeps a completed empty turn as the newest fork boundary across an in-flight history read", async () => {
+    const pending = deferred<ThreadHistoryPage>();
+    const { loader, sessionActor } = historyFixture(() => pending.promise);
+    const loading = loader.loadLatest();
+    sessionActor.send({ type: "turn.started", threadId: "thread", turnId: "empty" });
+    sessionActor.send({ type: "turn.completed", turnId: "empty", outcome: "completed", turnItems: [] });
+    pending.resolve(historyPage({ earlier: [userDialogueFixture("q", "Earlier", { turnId: "earlier" })] }));
+    await loading;
+
+    const stream = sessionActor.getSnapshot().context.threadStream;
+    expect(threadStreamRollbackCandidate(stream)).toBeNull();
+    expect(captureForkDisplaySnapshot(stream, { kind: "through-turn", turnId: "empty" }).history.entries.map((turn) => turn.id)).toEqual([
+      "earlier",
+      "empty",
+    ]);
+    expect(captureForkDisplaySnapshot(stream, { kind: "before-turn", turnId: "empty" }).history.entries.map((turn) => turn.id)).toEqual([
+      "earlier",
     ]);
   });
+
+  it.each(["page", "notification"] as const)(
+    "retains turn order and prompt context when the %s acknowledges an inherited prompt",
+    async (source) => {
+      const inheritedUser = {
+        ...localUserDialogueItemFromInput({
+          id: "local-older",
+          text: "Inherited older",
+          turnId: "older-turn",
+          clientId: "older-submission",
+          codexInput: [],
+        }),
+        contextAttachments: [{ label: "Obsidian context", detail: "Note" }],
+      };
+      const canonicalUser = userDialogueFixture("server-older", "Canonical older", {
+        copyText: "Canonical older",
+        turnId: "older-turn",
+        clientId: "older-submission",
+      });
+      const earlier = message("earlier", "Earlier answer", "earliest-turn");
+      const pending = deferred<ThreadHistoryPage>();
+      const readHistoryPage = vi.fn<HistoryPageReader>(() => pending.promise);
+      const progress = taskProgress("older-turn");
+      const { loader, sessionActor, showLatestPageAtBottom } = historyFixture(readHistoryPage, {
+        history: transcriptFromItems([inheritedUser, progress, message("current", "Current", "current-turn")]),
+        historyCursor: "cursor",
+      });
+
+      const loading = loader.loadOlder();
+      if (source === "notification") sessionActor.send({ type: "thread-stream.user-message-observed", item: canonicalUser });
+      pending.resolve(historyPage({ "earliest-turn": [earlier], "older-turn": source === "page" ? [canonicalUser] : [] }, "next"));
+      await loading;
+
+      expect(readHistoryPage).toHaveBeenCalledWith("thread", "cursor", 20);
+      expect(sessionActor.getSnapshot().context.threadStream.historyCursor).toBe("next");
+      expect(showLatestPageAtBottom).not.toHaveBeenCalled();
+      expect(sessionStreamItems(sessionActor.getSnapshot())).toEqual([
+        earlier,
+        expect.objectContaining({
+          id: "server-older",
+          text: "Canonical older",
+          contextAttachments: [{ label: "Obsidian context", detail: "Note" }],
+        }),
+        progress,
+        expect.objectContaining({ id: "current", text: "Current" }),
+      ]);
+    },
+  );
 
   it.each(["loadLatest", "loadOlder"] as const)("keeps streaming and pending guidance when %s settles during a turn", async (method) => {
     const pending = deferred<ThreadHistoryPage>();
@@ -278,8 +342,8 @@ describe("HistoryController", () => {
     const pending = deferred<ThreadHistoryPage>();
     const { loader, sessionActor } = historyFixture(() => pending.promise);
     const loading = loader.loadLatest();
-    const prompt = userMessage("prompt", "Explain the change", "running", "prompt-client");
-    const followUp = userMessage("follow-up", "Include an example", "running", "follow-up-client");
+    const prompt = userDialogueFixture("prompt", "Explain the change", { turnId: "running", clientId: "prompt-client" });
+    const followUp = userDialogueFixture("follow-up", "Include an example", { turnId: "running", clientId: "follow-up-client" });
     const progress = taskProgress("running");
     sessionActor.send({ type: "turn.started", threadId: "thread", turnId: "running" });
     sessionActor.send({ type: "thread-stream.item-upserted", item: followUp });
@@ -303,7 +367,7 @@ describe("HistoryController", () => {
     const { loader, sessionActor } = historyFixture(() => pending.promise);
     const loading = loader.loadLatest();
     const local = localUserDialogueItemFromInput({ id: "local-user-prompt", clientId: "submission", text: "Continue", codexInput: [] });
-    const server = userMessage("server-prompt", "Continue", "running", "submission");
+    const server = userDialogueFixture("server-prompt", "Continue", { turnId: "running", clientId: "submission" });
     sessionActor.send({ type: "turn.optimistic-started", target: { threadId: "thread", revision: 0 }, item: local });
     const answer = message("answer", "Response", "running");
     pending.resolve(historyPage({ running: [server, answer] }));
@@ -344,7 +408,7 @@ type HistoryPageReader = ThreadHistorySource["readHistoryPage"];
 
 function historyFixture(
   readHistoryPage: HistoryPageReader = async () => null,
-  threadStream: { historyCursor?: string; stableItems?: readonly ThreadStreamItem[] } = {},
+  threadStream: { historyCursor?: string; history?: ThreadTranscript } = {},
 ) {
   const sessionActor = createChatSessionActor(sessionFixture({ activeThread: { id: "thread" }, threadStream }));
   const addSystemMessage = vi.fn();
@@ -362,20 +426,6 @@ function message(id: string, text: string, turnId = "turn"): ThreadStreamItem {
   return assistantDialogueFixture(id, text, { turnId });
 }
 
-function userMessage(id: string, text: string, turnId: string, clientId: string, inherited = false): ThreadStreamItem {
-  return userDialogueFixture(id, text, {
-    copyText: text,
-    turnId,
-    clientId,
-    ...(inherited
-      ? {
-          contextAttachments: [{ label: "Obsidian context", detail: "Note" }],
-          provenance: { source: "localUser" as const, channel: "optimistic" as const, interaction: "prompt" as const, sourceId: clientId },
-        }
-      : {}),
-  });
-}
-
 function applyForkDraft(sessionActor: ReturnType<typeof createChatSessionActor>, turnId: string): void {
   sessionActor.send({
     type: "panel.fork-draft-applied",
@@ -386,7 +436,11 @@ function applyForkDraft(sessionActor: ReturnType<typeof createChatSessionActor>,
         boundary: { kind: "through-turn", turnId },
       },
       runtime: sessionActor.getSnapshot().context.runtime,
-      display: { items: [message(turnId, turnId, turnId)], turnDiffs: new Map(), historyCursor: "source-older" },
+      display: {
+        history: transcriptFromItems([message(turnId, turnId, turnId)]),
+        turnDiffs: new Map(),
+        historyCursor: "source-older",
+      },
     },
   });
 }
