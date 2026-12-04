@@ -12,10 +12,13 @@ Read the guidance for your task before starting. Ordinary changes need no separa
 | Product, state, and UI responsibility boundaries | [Design](docs/design.md) |
 | Implementation, tests, validation, commits and PRs | [Development](docs/development.md) |
 | Live Obsidian validation | [Obsidian Dev skill](.agents/skills/codex-panel-obsidian-dev/SKILL.md) |
-| CLI baseline and generated bindings | [App-Server Update skill](.agents/skills/codex-panel-app-server-update/SKILL.md) |
+| CLI baseline and generated bindings | [CLI update procedure](docs/development.md#codex-app-server) |
 | Repository-wide architecture review | [Design Review skill](.agents/skills/codex-panel-design-review/SKILL.md) |
-| Release preparation, publication, recovery | [Release skill](.agents/skills/codex-panel-release/SKILL.md) for entry, [Release](docs/release.md) for policy |
-| CI diagnosis, scheduled workflows, GitHub App setup | [Automation](docs/automation.md) |
+| Release preparation, publication, recovery | [Release](docs/release.md#authorization) |
+
+For each CLI update, identify improvements the new version enables in existing Panel workflows. Compare them with current behavior and weigh user benefit against maintenance cost. Report worthwhile proposals separately, or say none qualified. Implement them only on request.
+
+When handing off a release, identify the prepared candidate or published version, verification evidence and outstanding approval or recovery work. Distinguish GitHub publication from pending Community review.
 
 ## Review and Completion
 

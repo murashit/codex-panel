@@ -26,7 +26,7 @@ Run `npm test -- <file>` offline. Use .obsidian.test.ts(x) for simulated Obsidia
 
 ## Review and simplify a change
 
-Trace related callers, tests and fixtures beyond the diff. Demonstrate a reachable broken contract, concrete maintenance cost or measured cost at the expected workload. Compare repair, removal and consolidation under failure and concurrency. Check dependency guarantees before adding coordination. Record why a simpler design loses a guarantee and document coupled assumptions at their owner. Distinguish findings, optional improvements and missing evidence.
+Trace related callers, tests and fixtures beyond the diff. Demonstrate a reachable broken contract, concrete maintenance cost or measured cost at the expected workload. Compare repair, removal and consolidation under failure and concurrency. Check dependency guarantees before adding coordination. Record why a simpler design loses a guarantee and document coupled assumptions at their owner. In review comments, identify the affected caller and distinguish confirmed issues from suggested improvements or open questions.
 
 ### Investigate duplication
 
@@ -36,7 +36,9 @@ After structural changes read the JSON from `npm run --silent review:duplication
 
 For behavior changes, `npm run review:mutation` writes findings to `reports/review-mutation/mutation.json` when changed lines are in scope. Both changed-line review commands default to the merge base with origin/main. Append `-- --base HEAD` for local edits. Clear `reports/review-mutation/stryker-incremental.json` if changes to shared test setup, dependencies or configuration could affect cached results.
 
-Assert the caller's result. Remove assertions blocking valid refactors and cases duplicating protection. Simplify equivalent branches and cover distinct regressions. No score target. Locate uncovered lines with `npm run test:coverage`. For broader analysis see [Automation](automation.md#mutation-runs).
+Assert the caller's result. Remove assertions blocking valid refactors and cases duplicating protection. Simplify equivalent branches and cover distinct regressions. No score target. Locate uncovered lines with `npm run test:coverage`.
+
+For broader runs use the [mutation workflow](../.github/workflows/mutation.yml). Dispatch with `gh workflow run mutation.yml`. Add `-f force=true` when shared setup, dependencies or environment changes invalidate cached results. Download the run’s mutation artifact and verify its execution outcome, commit and `completed` in `run.json` before interpreting the report. Interrupted runs can contain partial results. On Linux with GNU timeout run `node scripts/mutation/run.mjs` locally (`--force` for a fresh run). For focused diagnostics use `npm run test:mutation -- <options>`.
 
 ## Validate a change
 
@@ -48,7 +50,7 @@ Assert the caller's result. Remove assertions blocking valid refactors and cases
 | Versions, runtime floor, compatibility history or release checks | Also `npm run release:check` with release tags available |
 | Release | All code and metadata checks above, then [Release](release.md) |
 
-Choose evidence for read-only findings. See [Check](../.github/workflows/check.yml) for binding verification triggers and [Automation](automation.md#diagnose-a-ci-failure) for reproduction.
+See [Check](../.github/workflows/check.yml) for binding verification triggers. Replay an order-dependent failure with `npm run test:order -- --sequence.seed <reported-seed>`. On POSIX use `CI=1 npm run check` to reproduce the full CI check mode.
 
 ### Validate in Obsidian
 
@@ -84,6 +86,10 @@ Keep the obsidian types current independently of manifest.minAppVersion. Guard n
 Support a CLI minor series and verify bindings at an exact patch. Install the target patch, review affected generation arguments and capabilities in `src/app-server/compatibility.json`, then run `bash scripts/app-server/update.sh X.Y.Z` from the checkout root. It updates metadata, stages the official gitlink, regenerates bindings and verifies the result. To inspect the pinned source, run `git submodule update --init --depth 1 upstream/codex`.
 
 Check affected adapters, callers and runtime behavior against the supported producer. Adjust behavior and tests, then [validate the change](#validate-a-change). After editing scripts/app-server/normalize-types.mjs, regenerate with `npm run generate:app-server-types`.
+
+Record the tested CLI version, compatibility changes and verification gaps in the update PR.
+
+The [scheduled update](../.github/workflows/codex-cli-update.yml) proposes newer CLI series. Retry acquisition or generation on main. If the branch was pushed but PR creation failed, inspect it and open its PR manually or remove it before retrying. For credentials see [automated PR authentication](release.md#automated-pr-authentication).
 
 ## Prepare the pull request
 
