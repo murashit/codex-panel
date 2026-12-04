@@ -51,8 +51,8 @@ function connectionWorkflow(host: ChatConnectionCoordinatorHost) {
   return setup({
     types,
     actors: {
-      initialize: fromPromise(({ signal }) => initializeConnection(host, () => signal.aborted)),
-      hydrate: fromPromise(({ signal }) => hydrateConnectedResources(host, () => signal.aborted)),
+      initialize: fromPromise(({ signal }) => initializeConnection(host, signal)),
+      hydrate: fromPromise(({ signal }) => hydrateConnectedResources(host, signal)),
     },
   }).createMachine({
     context: { error: null },
@@ -136,17 +136,17 @@ async function refreshStatusPanel(
   if (failed) host.addSystemMessage(errorMessage(failed.reason));
 }
 
-async function initializeConnection(host: ChatConnectionCoordinatorHost, isStale: () => boolean): Promise<void> {
+async function initializeConnection(host: ChatConnectionCoordinatorHost, signal: AbortSignal): Promise<void> {
   host.setStatus(STATUS_CONNECTION_STARTING, { kind: "connecting" });
   try {
     const initialization = await host.connection.connect();
-    if (isStale()) return;
+    if (signal.aborted) return;
     host.sessionActor.send({ type: "connection.initialized", initializeResponse: initialization });
     if (!host.connection.isConnected()) throw new Error("Codex app-server connection did not initialize.");
     host.refreshTabHeader();
     host.setStatus(STATUS_CONNECTED, { kind: "connected" });
   } catch (error) {
-    if (isStale()) return;
+    if (signal.aborted) return;
     if (host.isStaleConnectionError(error)) return;
     const message = errorMessage(error);
     host.setStatus(STATUS_CONNECTION_FAILED, { kind: "failed", message });
@@ -156,13 +156,13 @@ async function initializeConnection(host: ChatConnectionCoordinatorHost, isStale
   }
 }
 
-async function hydrateConnectedResources(host: ChatConnectionCoordinatorHost, isStale: () => boolean): Promise<void> {
+async function hydrateConnectedResources(host: ChatConnectionCoordinatorHost, signal: AbortSignal): Promise<void> {
   await Promise.all([
     host.ensureAppServerMetadata().catch((error: unknown) => {
-      if (!isStale()) host.addSystemMessage(`Could not refresh Codex metadata: ${errorMessage(error)}`);
+      if (!signal.aborted) host.addSystemMessage(`Could not refresh Codex metadata: ${errorMessage(error)}`);
     }),
     host.ensureSharedThreads().catch((error: unknown) => {
-      if (!isStale()) host.addSystemMessage(`Could not refresh Codex threads: ${errorMessage(error)}`);
+      if (!signal.aborted) host.addSystemMessage(`Could not refresh Codex threads: ${errorMessage(error)}`);
     }),
   ]);
 }

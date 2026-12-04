@@ -26,7 +26,7 @@ interface CodexPanelRuntimeHost {
 
 interface ExecutionBinding {
   runtime: CodexExecutionRuntime;
-  lifetime: OwnerLifetime;
+  lifetime: AbortController;
 }
 
 export class CodexPanelRuntime implements ChatViewRuntimeOwner, ThreadsViewRuntimeOwner {
@@ -38,7 +38,7 @@ export class CodexPanelRuntime implements ChatViewRuntimeOwner, ThreadsViewRunti
   constructor(private readonly host: CodexPanelRuntimeHost) {
     this.panels = new WorkspacePanelCoordinator({
       app: host.app,
-      workspaceSignal: () => this.workspaceLifetime.signal(),
+      workspaceSignal: () => this.workspaceLifetime.signal,
       notifyPanelActivityChanged: () => {
         this.execution?.runtime.notifyPanelActivityChanged();
       },
@@ -60,7 +60,7 @@ export class CodexPanelRuntime implements ChatViewRuntimeOwner, ThreadsViewRunti
     this.selectionRewriteController = null;
     const executionRuntime = this.execution;
     this.workspaceLifetime.dispose();
-    executionRuntime?.lifetime.dispose();
+    executionRuntime?.lifetime.abort();
     const viewCleanup = executionRuntime ? this.detachWorkspaceViews() : Promise.resolve();
     this.execution = null;
     executionRuntime?.runtime.dispose();
@@ -120,26 +120,25 @@ export class CodexPanelRuntime implements ChatViewRuntimeOwner, ThreadsViewRunti
     this.currentExecutionRuntime().generateSelectionRewrite(request);
 
   settingTabHost(): SettingsTabHost {
-    const workspace = this.workspaceLifetime.signal();
+    const workspace = this.workspaceLifetime.signal;
     return {
       settings: this.host.preferences,
       resources: this.currentExecutionRuntime().settingsResources,
       publishSettings: async (settings) => {
-        if (!this.workspaceLifetime.isCurrent(workspace)) throw new Error("Workspace runtime reset before saving settings.");
+        if (workspace.aborted) throw new Error("Workspace runtime reset before saving settings.");
         await this.host.saveData(settings);
         return this.applySettings(settings, workspace);
       },
       reloadSettings: async () => {
         const settings = normalizeSettings(await this.host.loadData());
-        if (!this.workspaceLifetime.isCurrent(workspace) || settingsMatchStoredSettings(settings, this.host.preferences.peek()))
-          return null;
+        if (workspace.aborted || settingsMatchStoredSettings(settings, this.host.preferences.peek())) return null;
         return this.applySettings(settings, workspace);
       },
     };
   }
 
   private applySettings(settings: CodexPanelSettings, workspace: AbortSignal): SettingsResources | null {
-    if (!this.workspaceLifetime.isCurrent(workspace)) throw new Error("Workspace runtime reset before applying settings.");
+    if (workspace.aborted) throw new Error("Workspace runtime reset before applying settings.");
     const previousSettings = this.host.preferences.peek();
     const previousRuntime = this.execution;
     if (previousSettings.codexPath === settings.codexPath) {
@@ -149,7 +148,7 @@ export class CodexPanelRuntime implements ChatViewRuntimeOwner, ThreadsViewRunti
     if (!previousRuntime) {
       throw new Error("Codex execution runtime reset while replacing the execution runtime.");
     }
-    previousRuntime.lifetime.dispose();
+    previousRuntime.lifetime.abort();
     this.selectionRewriteController?.closeAll();
     const cleanup = this.detachWorkspaceViews();
     void cleanup.catch(() => undefined);
@@ -165,8 +164,7 @@ export class CodexPanelRuntime implements ChatViewRuntimeOwner, ThreadsViewRunti
     return nextRuntime.runtime.settingsResources;
   }
 
-  private async openTurnDiff(state: TurnDiffViewState): Promise<void> {
-    const signal = this.workspaceLifetime.signal();
+  private async openTurnDiff(state: TurnDiffViewState, signal: AbortSignal): Promise<void> {
     const isCurrent = () => !signal.aborted;
     if (!isCurrent()) return;
     const existing = this.host.app.workspace.getLeavesOfType(VIEW_TYPE_CODEX_TURN_DIFF).at(0);
@@ -233,17 +231,17 @@ export class CodexPanelRuntime implements ChatViewRuntimeOwner, ThreadsViewRunti
   }
 
   private createExecutionRuntime(codexPath: string): ExecutionBinding {
-    const lifetime = new OwnerLifetime();
-    const workspaceSignal = this.workspaceLifetime.signal();
+    const lifetime = new AbortController();
+    const workspaceSignal = this.workspaceLifetime.signal;
     const runtime = new CodexExecutionRuntime({
       app: this.host.app,
       context: { codexPath, vaultPath: getVaultPath(this.host.app) },
       settings: () => this.host.preferences.value,
       workspace: {
-        ...this.panels.forRuntime(lifetime.signal()),
-        openTurnDiff: (state) => (workspaceSignal.aborted ? Promise.resolve() : this.openTurnDiff(state)),
+        ...this.panels.forRuntime(lifetime.signal),
+        openTurnDiff: (state) => this.openTurnDiff(state, workspaceSignal),
         notifyPanelActivityChanged: (change) => {
-          if (!lifetime.isActive()) return;
+          if (lifetime.signal.aborted) return;
           if (change === "ownership") this.scheduleWorkspacePanelReconcile({ restore: false });
           this.execution?.runtime.notifyPanelActivityChanged();
         },
