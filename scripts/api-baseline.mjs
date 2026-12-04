@@ -2,26 +2,16 @@ import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { parseVersion } from "./version.mjs";
 
-const validArgs = new Set(["--json"]);
 const obsidianCodeMirrorPeers = ["@codemirror/state", "@codemirror/view"];
 
-const args = new Set(process.argv.slice(2));
-const asJson = args.has("--json");
-for (const arg of args) {
-  if (!validArgs.has(arg)) {
-    console.error("Usage: node scripts/api-baseline.mjs [--json]");
-    process.exit(1);
-  }
+if (process.argv.slice(2).some((arg) => arg !== "--json")) {
+  console.error("Usage: node scripts/api-baseline.mjs [--json]");
+  process.exit(1);
 }
 
 const report = await createApiBaselineReport();
-if (asJson) {
-  console.log(JSON.stringify(report, null, 2));
-} else {
-  printReport(report);
-}
-
-if (report.failures.length > 0) process.exit(1);
+console.log(JSON.stringify(report, null, 2));
+if (report.failures.length) process.exitCode = 1;
 
 function minorKey(version) {
   return version ? version.slice(0, 2).join(".") : null;
@@ -230,13 +220,4 @@ async function readBaselineInputs(cwd) {
 
 async function readJson(cwd, file) {
   return JSON.parse(await readFile(path.join(cwd, file), "utf8"));
-}
-
-function printReport(report) {
-  if (report.failures.length > 0) {
-    console.error("API baseline check failed:");
-    for (const message of report.failures) console.error(`  - ${message}`);
-  } else {
-    console.log(`API baselines match: Codex ${report.codex.recordedTestedCliVersion}; Obsidian >=${report.obsidian.minAppVersion}.`);
-  }
 }

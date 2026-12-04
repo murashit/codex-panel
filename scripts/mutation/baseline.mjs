@@ -2,7 +2,6 @@ import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
-import { pathToFileURL } from "node:url";
 import config from "../../stryker.config.mjs";
 
 const checkpoint = config.incrementalFile;
@@ -326,7 +325,7 @@ async function selectCheckpoints(prune) {
   }
 }
 
-if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
+if (import.meta.main) {
   const args = process.argv.slice(2);
   if (!args.length || (args.length === 1 && args[0] === "--prune")) {
     await selectCheckpoints(args[0] === "--prune");

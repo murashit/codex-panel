@@ -1,17 +1,8 @@
 import { readdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
 
 const sourceDir = path.join("src", "styles");
 const outputPath = "styles.css";
-
-if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
-  if (process.argv.length > 2) {
-    console.error("Usage: node scripts/styles/build.mjs");
-    process.exit(1);
-  }
-  await buildStyles();
-}
 
 export async function buildStyles() {
   const sourceFiles = await readStyleFiles();

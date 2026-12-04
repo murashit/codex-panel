@@ -19,7 +19,6 @@
   "scripts": {
     "api:baseline": "node scripts/api-baseline.mjs",
     "build": "node esbuild.config.mjs",
-    "build:styles": "node scripts/styles/build.mjs",
     "commitlint": "commitlint",
     "check": "concurrently --group --pad-prefix 'node:check:*' 'node:typecheck' 'node:test' && node --run build",
     "check:biome": "biome check --diagnostic-level=info --error-on-warnings",
@@ -37,7 +36,7 @@
     "test:mutation": "stryker run",
     "typecheck": "tsc -p tsconfig.json --noEmit --incremental --tsBuildInfoFile node_modules/.cache/typescript/tsconfig.tsbuildinfo",
     "review:duplication": "node scripts/review/change.mjs duplication",
-    "review:duplication:all": "jscpd src tests --ignore \"**/src/generated/**,src/generated/**\" --reporters console,json --output reports/duplication",
+    "review:duplication:all": "jscpd src tests --ignore \"**/src/generated/**,src/generated/**\" --reporters json --output reports/duplication",
     "review:mutation": "node scripts/review/change.mjs mutation",
     "test:cli": "vitest run --config scripts/smoke/cli.config.mts"
   },

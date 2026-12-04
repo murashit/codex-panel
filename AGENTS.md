@@ -19,15 +19,12 @@ Read the guidance for your task before starting. Ordinary changes need no separa
 
 ## Review and Completion
 
-- **Design and implementation.** When a choice materially affects complexity, responsibilities, dependency boundaries, shared state, or asynchronous lifetimes, involve an independent read-only contributor before settling the design. Ask them to derive the simplest complete ownership model from requirements and existing guarantees before evaluating a proposal. For final review, a fresh read-only subagent outside the design and implementation checks behavior, contracts, regressions, and [opportunities to remove or consolidate related code, tests, and fixtures](docs/development.md#review-and-simplify-a-change).
-- **Guidance and policy.** Substantive changes need a fresh read-only reviewer to assess necessity, scope, accuracy, and usability.
-- **Repository-wide review-only assessments.** Have a fresh read-only contributor challenge material findings. If that is unavailable or disproportionate, record why and make a separate second pass.
-- **Other changes.** A direct second pass suffices. Trivial changes need no formal alternatives or extra reviewers.
+For material complexity, ownership, dependency, state or async lifetime choices, involve an independent read-only contributor before deciding. Have them derive the simplest complete model from requirements and existing guarantees before seeing proposals. A fresh read-only subagent outside design and implementation reviews final behavior, contracts, regressions and [simplifications](docs/development.md#review-and-simplify-a-change).
 
-Give reviewers the requested outcome, constraints, relevant sources and contracts, comparison base, and validation evidence before sharing a preferred conclusion or prior verdict. They may follow related paths beyond the diff. Resolve findings against evidence. Reopen affected reviews when edits or implementation evidence could change the judgment. Seek a fresh perspective when assumptions or design change materially or a reviewer is too invested in an earlier choice.
+Substantive guidance changes need fresh read-only review for necessity, scope, accuracy and usability. For repository-wide assessments, have a fresh read-only contributor challenge material findings. If unavailable or disproportionate, record why and make a separate second pass. Other changes need a second pass proportional to impact.
 
-[Validate the final change](docs/development.md#validate-a-change). Repeat affected checks after edits or history reorganization.
+Give reviewers goals, constraints, sources, base and validation before conclusions. Follow evidence beyond the diff. Renew affected reviews after material edits and seek fresh judgment when assumptions shift or a reviewer is invested. Repeat affected [validation](docs/development.md#validate-a-change) on final content and history.
 
 ## Maintaining Guidance
 
-Change guidance for a concrete reader need or inaccurate information. Read related guidance first, keep each rule with one owner, and make required actions and conditions easy to find. Keep editing rationale and work logs in the discussion.
+Read related guidance. Keep shared procedures in README or docs/ and link to them from agent skills. Give each rule one owner and a concrete reader need. Keep rationale and work logs in discussion.
