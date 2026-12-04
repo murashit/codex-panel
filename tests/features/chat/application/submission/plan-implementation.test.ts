@@ -6,6 +6,7 @@ import { deferred, waitForAsyncWork } from "../../../../support/async";
 import { openSideChatFixture, resumedThreadFixture } from "../../support/activation-event";
 import { createInput } from "../../support/composer-input-fixture";
 import { planDialogueFixture } from "../../support/dialogue";
+import { transcriptFromItems } from "../../support/transcript";
 import { submissionFixture } from "./submission.test-support";
 
 const planItem = (id: string): ThreadStreamItem => planDialogueFixture(id, "Plan");
@@ -14,7 +15,7 @@ const streamingPlanItem = (id: string): ThreadStreamItem => planDialogueFixture(
 
 function resumeThread(sessionActor: ChatSessionActor, items: readonly ThreadStreamItem[], sideChat = false): void {
   if (sideChat) openSideChatFixture(sessionActor, "thread", items);
-  else sessionActor.send(resumedThreadFixture("thread", { items }));
+  else sessionActor.send(resumedThreadFixture("thread", { history: transcriptFromItems(items) }));
   sessionActor.send({
     type: "active-thread.settings-applied",
     ...sessionActor.getSnapshot().context.runtime.active,
@@ -99,7 +100,7 @@ describe("implementPlan", () => {
     const preparation = {
       draft: { kind: "persistent" as const, sourceThreadId: "thread", boundary: { kind: "through-turn" as const, turnId: "turn" } },
       runtime: sessionActor.getSnapshot().context.runtime,
-      display: { items: [plan], turnDiffs: new Map() },
+      display: { history: transcriptFromItems([plan]), turnDiffs: new Map() },
     };
     sessionActor.send({ type: "panel.fork-draft-applied", preparation });
     const connecting = deferred<boolean>();

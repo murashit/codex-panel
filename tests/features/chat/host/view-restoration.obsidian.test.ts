@@ -3,10 +3,12 @@
 import { describe, expect, it, vi } from "vitest";
 import type { ServerNotification } from "../../../../src/app-server/connection/rpc-messages";
 import type { ForkDraftPreparation } from "../../../../src/features/chat/application/threads/fork-draft";
+import { ThreadTranscript } from "../../../../src/features/chat/domain/thread-stream/transcript";
 import { appServerTurnFixture } from "../../../support/app-server-records";
 import { waitForAsyncWork } from "../../../support/async";
 import { assistantDialogueFixture } from "../support/dialogue";
 import { sessionFixture } from "../support/state";
+import { transcriptFromItems } from "../support/transcript";
 import {
   chatHost,
   chatView,
@@ -105,7 +107,7 @@ describe("CodexChatView workspace restoration", () => {
       },
       runtime: sessionFixture().context.runtime,
       display: {
-        items: [assistantDialogueFixture("retained-message", "Retained history", { turnId: "turn-1" })],
+        history: transcriptFromItems([assistantDialogueFixture("retained-message", "Retained history", { turnId: "turn-1" })]),
         turnDiffs: new Map([["turn-1", "retained diff"]]),
         historyCursor: "older-page",
       },
@@ -140,7 +142,7 @@ describe("CodexChatView workspace restoration", () => {
     await view.surface.applyForkDraft({
       draft,
       runtime: sessionFixture().context.runtime,
-      display: { items: [], turnDiffs: new Map() },
+      display: { history: new ThreadTranscript(), turnDiffs: new Map() },
     });
     view.surface.setComposerText("Retry this prompt");
     await submitComposerByEnter(view);

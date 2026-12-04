@@ -3,6 +3,7 @@
 import { Modal } from "obsidian";
 import { describe, expect, it, vi } from "vitest";
 import { sideChatDraft } from "../../../../src/features/chat/application/threads/fork-draft";
+import { ThreadTranscript } from "../../../../src/features/chat/domain/thread-stream/transcript";
 import { deferred, waitForAsyncWork } from "../../../support/async";
 import { sessionFixture } from "../support/state";
 import {
@@ -35,7 +36,7 @@ describe("fork cancellation", () => {
               initialPrompt: "original prompt",
             },
             runtime: sessionFixture().context.runtime,
-            display: { items: [], turnDiffs: new Map() },
+            display: { history: new ThreadTranscript(), turnDiffs: new Map() },
           },
     );
     view.surface.setComposerText(text);

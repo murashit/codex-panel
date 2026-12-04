@@ -6,6 +6,7 @@ import { noThreadActivity } from "../../../../support/thread-mutations";
 import { resumedThreadFixture } from "../../support/activation-event";
 import { assistantDialogueFixture, userDialogueFixture } from "../../support/dialogue";
 import { chatSharedSourcesFixture } from "../../support/shared-sources";
+import { transcriptFromItems } from "../../support/transcript";
 
 function panelDisplay() {
   const actor = createChatSessionActor();
@@ -31,7 +32,7 @@ describe("panel display subscriptions", () => {
     actor.send(
       resumedThreadFixture("thread", {
         model: "first",
-        items: [userDialogueFixture("prompt", "Start", { turnId: "turn" }), answer],
+        history: transcriptFromItems([userDialogueFixture("prompt", "Start", { turnId: "turn" }), answer]),
       }),
     );
     const stream = vi.fn();

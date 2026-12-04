@@ -14,6 +14,7 @@ import { createThreadStartCommand } from "../../../../../src/features/chat/appli
 import { resolveRuntimeControls } from "../../../../../src/features/chat/domain/runtime/resolution";
 import { pendingRuntimeSettingsPatch } from "../../../../../src/features/chat/domain/runtime/thread-settings-patch";
 import type { ThreadStreamItem } from "../../../../../src/features/chat/domain/thread-stream/items";
+import { ThreadTranscript } from "../../../../../src/features/chat/domain/thread-stream/transcript";
 import { deferred, waitForAsyncWork } from "../../../../support/async";
 import { panelThreadFixture } from "../../../../support/panel-thread";
 import { runtimeConfigFromAppServerFixture } from "../../../../support/runtime-config";
@@ -23,6 +24,7 @@ import { assistantDialogueFixture, userDialogueFixture } from "../../support/dia
 import { sessionFixture } from "../../support/state";
 import { threadActivationFixture } from "../../support/thread-activation";
 import { taskProgressFixture as taskProgress, withStableItems } from "../../support/thread-stream";
+import { transcriptFromItems } from "../../support/transcript";
 import { panelSlashHost } from "../slash-commands/panel-host.test-support";
 
 describe("thread management commands", () => {
@@ -117,7 +119,7 @@ describe("thread management commands", () => {
           boundary: { kind: "through-turn", turnId: "turn-3" },
         },
         runtime: expect.objectContaining({ active: host.sessionActor.getSnapshot().context.runtime.active }),
-        display: { items: turnItems(), turnDiffs: new Map(), historyCursor: null },
+        display: { history: transcriptFromItems(turnItems()), turnDiffs: new Map(), historyCursor: null },
       },
       true,
     );
@@ -135,7 +137,11 @@ describe("thread management commands", () => {
     expect(host.openForkDraft).toHaveBeenCalledWith(
       expect.objectContaining({
         draft: expect.objectContaining({ boundary: { kind: "through-turn", turnId: "turn-1" } }),
-        display: { items: items.slice(0, 3), turnDiffs: new Map([["turn-1", "diff one"]]), historyCursor: null },
+        display: {
+          history: transcriptFromItems(items.slice(0, 3)),
+          turnDiffs: new Map([["turn-1", "diff one"]]),
+          historyCursor: null,
+        },
       }),
       true,
     );
@@ -226,7 +232,7 @@ describe("thread management commands", () => {
           replacement: { sourceThreadId: "source", sourceLatestTurnId: "turn-3", saveMarkdown: false },
           initialPrompt: "three",
         }),
-        display: { items: turnItems().slice(0, 4), turnDiffs: new Map(), historyCursor: null },
+        display: { history: transcriptFromItems(turnItems().slice(0, 4)), turnDiffs: new Map(), historyCursor: null },
       }),
       false,
     );
@@ -247,7 +253,7 @@ describe("thread management commands", () => {
           boundary: { kind: "before-turn", turnId: "turn-2" },
           initialPrompt: "two",
         }),
-        display: { items: turnItems().slice(0, 2), turnDiffs: new Map(), historyCursor: null },
+        display: { history: transcriptFromItems(turnItems().slice(0, 2)), turnDiffs: new Map(), historyCursor: null },
       }),
       false,
     );
@@ -286,7 +292,7 @@ describe("thread management commands", () => {
           sourceThreadId: "source",
           boundary: { kind: "before-turn", turnId: "turn-3" },
         }),
-        display: { items: turnItems().slice(0, 4), turnDiffs: new Map(), historyCursor: null },
+        display: { history: transcriptFromItems(turnItems().slice(0, 4)), turnDiffs: new Map(), historyCursor: null },
       }),
       true,
     );
@@ -298,7 +304,7 @@ describe("thread management commands", () => {
     expect(host.openForkDraft).toHaveBeenCalledExactlyOnceWith(
       expect.objectContaining({
         draft: expect.objectContaining({ boundary: { kind: "before-turn", turnId: "turn-1" }, initialPrompt: "one" }),
-        display: { items: [], turnDiffs: new Map(), historyCursor: null },
+        display: { history: new ThreadTranscript(), turnDiffs: new Map(), historyCursor: null },
       }),
       false,
     );
@@ -323,7 +329,7 @@ describe("thread management commands", () => {
       serviceTier,
       approvalsReviewer: "auto_review",
     });
-    host.sessionActor.send({ type: "active-thread.resumed", ...activation, items: turnItems() });
+    host.sessionActor.send({ type: "active-thread.resumed", ...activation, history: transcriptFromItems(turnItems()) });
     host.sessionActor.send({ type: "active-thread.settings-applied", ...activation, collaborationMode: "plan" });
     if (intent !== "unchanged")
       host.sessionActor.send({

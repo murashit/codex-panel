@@ -10,6 +10,7 @@ import type { ActiveThreadRuntimeState, PendingRuntimeIntentState } from "../../
 import type { TurnOutcome } from "../../domain/runtime/turn-outcome";
 import type { ThreadHistoryPage } from "../../domain/thread-stream/history";
 import type { ThreadStreamItem, UserThreadStreamDialogueItem } from "../../domain/thread-stream/items";
+import type { ThreadTranscript } from "../../domain/thread-stream/transcript";
 import type { RequestAction } from "../pending-requests/state";
 import type { SubmissionInput } from "../submission/input-claim";
 import type { ForkDraftPreparation } from "../threads/fork-draft";
@@ -23,7 +24,7 @@ import type { GoalDraft, UiAction } from "./ui";
 interface ThreadActivationOptions {
   resumeId?: symbol;
   turnDiffs?: ReadonlyMap<string, string>;
-  items?: readonly ThreadStreamItem[];
+  history?: ThreadTranscript;
   initialHistoryPage?: ThreadHistoryPage | null;
   activeTurnId?: string | null;
   expectedPanelTargetRevision?: number;

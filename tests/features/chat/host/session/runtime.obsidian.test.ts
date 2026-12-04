@@ -1,6 +1,5 @@
-import { setImmediate as nextTurn } from "node:timers/promises";
 // @vitest-environment jsdom
-
+import { setImmediate as nextTurn } from "node:timers/promises";
 import { Component } from "obsidian";
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import type { AppServerClient } from "../../../../../src/app-server/connection/client";
@@ -50,6 +49,7 @@ import {
 } from "../../support/host-contracts";
 import { chatComposerSharedValuesFixture } from "../../support/shared-display-values";
 import { threadActivationFixture } from "../../support/thread-activation";
+import { transcriptFromItems } from "../../support/transcript";
 
 installObsidianDomShims();
 
@@ -96,7 +96,11 @@ describe("chat panel session runtime", () => {
           },
         });
         await runtime.connection.coordinator.ensureConnected();
-        sessionActor.send(resumedThreadFixture(origin, { items: [userDialogueFixture("prompt", "Old prompt", { turnId: "turn" })] }));
+        sessionActor.send(
+          resumedThreadFixture(origin, {
+            history: transcriptFromItems([userDialogueFixture("prompt", "Old prompt", { turnId: "turn" })]),
+          }),
+        );
         let submission: Promise<void> | undefined;
         if (operation === "pin") runtime.shell.parts.toolbar.actions.threads.setPinned(origin.id, true);
         else if (operation === "archive-result") runtime.shell.parts.toolbar.actions.threads.archive.confirm(origin.id, false);
@@ -124,7 +128,7 @@ describe("chat panel session runtime", () => {
         await new Promise((resolve) => setTimeout(resolve, 0));
         const text = sessionActor
           .getSnapshot()
-          .context.threadStream.stableItems.flatMap((item) => ("text" in item ? [item.text] : []))
+          .context.threadStream.history.items.flatMap((item) => ("text" in item ? [item.text] : []))
           .join("\n");
         expect(text.includes("Storage unavailable"), `${operation}: ${destination}`).toBe(destination === "current");
         expect(runtime.composer.input.draft).toBe("Keep this draft");
@@ -269,7 +273,7 @@ describe("chat panel session runtime", () => {
       expect(
         sessionActor
           .getSnapshot()
-          .context.threadStream.stableItems.some((item) => "text" in item && item.text.includes("Cancelled generation")),
+          .context.threadStream.history.items.some((item) => "text" in item && item.text.includes("Cancelled generation")),
       ).toBe(false);
       await runtime.dispose(() => undefined);
     },
@@ -341,7 +345,7 @@ describe("chat panel session runtime", () => {
 
     publishGoalChange?.("thread-other", null, { ...initial, threadId: "thread-other", objective: "Other" });
     expect(sessionActor.getSnapshot().context.ui.disclosures.goalObjectiveExpanded.has("thread-1")).toBe(true);
-    expect(sessionActor.getSnapshot().context.threadStream.stableItems).toEqual([]);
+    expect(sessionActor.getSnapshot().context.threadStream.history.items).toEqual([]);
 
     publishGoalChange?.("thread-1", initial, { ...initial, tokensUsed: 1 });
     expect(sessionActor.getSnapshot().context.ui.disclosures.goalObjectiveExpanded.has("thread-1")).toBe(true);

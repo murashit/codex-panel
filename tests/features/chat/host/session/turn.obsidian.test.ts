@@ -10,6 +10,7 @@ import { changeInputValue } from "../../../../support/dom";
 import { markdownFileFixture } from "../../../../support/vault-file";
 import { planDialogueFixture } from "../../support/dialogue";
 import { sessionFixture } from "../../support/state";
+import { transcriptFromItems } from "../../support/transcript";
 import {
   chatHost,
   composerElement,
@@ -117,7 +118,10 @@ describe("chat submissions", () => {
     await view.surface.applyForkDraft({
       draft: { kind: "persistent", sourceThreadId: "source", boundary: { kind: "through-turn", turnId: "turn" } },
       runtime: sessionFixture({ runtime: { active: { collaborationMode: "plan" } } }).context.runtime,
-      display: { items: [planDialogueFixture("p1", "Forked plan", { turnId: "turn" })], turnDiffs: new Map() },
+      display: {
+        history: transcriptFromItems([planDialogueFixture("p1", "Forked plan", { turnId: "turn" })]),
+        turnDiffs: new Map(),
+      },
     });
     view.surface.setComposerText("My draft");
     connectionMockState().onExit?.();

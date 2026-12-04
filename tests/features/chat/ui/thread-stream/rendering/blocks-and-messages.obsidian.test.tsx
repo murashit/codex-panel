@@ -15,6 +15,7 @@ import { textContents, topLevelDetailsSummaries } from "../../../../../support/d
 import { assistantDialogueFixture, planDialogueFixture, userDialogueFixture } from "../../../support/dialogue";
 import { sessionFixture } from "../../../support/state";
 import { projectThreadStream, serverRequestActionsFixture, threadStreamActionsFixture } from "../../../support/thread-stream-dependencies";
+import { transcriptFromItems } from "../../../support/transcript";
 import { commandItemFixture } from "./fixtures";
 import { setupThreadStreamRendering } from "./setup";
 
@@ -544,7 +545,9 @@ describe("panel thread stream rendering and action menu", () => {
 });
 
 function renderConversation(items: ThreadStreamItem[]) {
-  const sessionActor = createChatSessionActor(sessionFixture({ activeThread: { id: "thread" }, threadStream: { stableItems: items } }));
+  const sessionActor = createChatSessionActor(
+    sessionFixture({ activeThread: { id: "thread" }, threadStream: { history: transcriptFromItems(items) } }),
+  );
   const owner = new Component();
   owner.load();
   onTestFinished(() => {

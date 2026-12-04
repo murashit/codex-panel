@@ -11,6 +11,7 @@ import { createThreadActivationFixture } from "../../support/activation";
 import { openSideChatFixture, resumedThreadFixture } from "../../support/activation-event";
 import { userDialogueFixture } from "../../support/dialogue";
 import { sessionStreamItems } from "../../support/thread-stream";
+import { transcriptFromItems } from "../../support/transcript";
 
 function createHost() {
   const activation = createThreadActivationFixture();
@@ -80,7 +81,7 @@ describe("createReconnectPanelCommand", () => {
   ] as const)("resumes the same $label thread after an unexpected exit", async ({ thread }) => {
     const { sessionActor, reconnect } = createHost();
     const transcript = [userDialogueFixture("prompt", "Keep this conversation visible")];
-    sessionActor.send(resumedThreadFixture(thread, { items: transcript }));
+    sessionActor.send(resumedThreadFixture(thread, { history: transcriptFromItems(transcript) }));
     sessionActor.send({ type: "connection.scoped-cleared" });
     expect(sessionStreamItems(sessionActor.getSnapshot())).toEqual(transcript);
     expect(sessionActor.getSnapshot().matches({ display: "awaiting-resume" })).toBe(true);

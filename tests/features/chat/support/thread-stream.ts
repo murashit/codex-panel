@@ -3,6 +3,7 @@ import { threadStreamItems } from "../../../../src/features/chat/application/sta
 import type { ThreadHistoryPage } from "../../../../src/features/chat/domain/thread-stream/history";
 import type { ThreadStreamItem } from "../../../../src/features/chat/domain/thread-stream/items";
 import { withSessionPatch } from "./state";
+import { transcriptFromItems } from "./transcript";
 
 export function assistantDelta(fields: { turnId: string; itemId: string; delta: string }) {
   return { type: "thread-stream.dialogue-delta-appended", dialogueKind: "assistantResponse", ...fields } as const;
@@ -14,7 +15,7 @@ export function sessionStreamItems(state: ChatSessionSnapshot): readonly ThreadS
 
 export function withStableItems(state: ChatSessionSnapshot, items: readonly ThreadStreamItem[]): ChatSessionSnapshot {
   return withSessionPatch(state, {
-    threadStream: { ...state.context.threadStream, stableItems: items },
+    threadStream: { ...state.context.threadStream, history: transcriptFromItems(items) },
   });
 }
 

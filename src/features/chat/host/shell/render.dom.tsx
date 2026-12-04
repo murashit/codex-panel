@@ -248,7 +248,10 @@ function ChatPanelThreadStreamRegion({
 }): UiNode {
   const model = display.stream.value;
   const registrations = display.registrations.value;
-  const { stableItems, turnDiffs } = model.threadStream;
+  const {
+    history: { items: stableItems },
+    turnDiffs,
+  } = model.threadStream;
   const history = useMemo(
     () => projectHistoryDuringTurn(stableItems, model.activeTurn.turnId, model.turnBusy, dependencies.context.vaultPath, turnDiffs),
     [stableItems, model.activeTurn.turnId, model.turnBusy, dependencies.context.vaultPath, turnDiffs],

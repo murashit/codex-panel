@@ -342,7 +342,7 @@ describe("thread start commands", () => {
     expect(forkThread).not.toHaveBeenCalled();
     expect(hydrateCreatedFork).not.toHaveBeenCalled();
     expect(recordStartedThread).not.toHaveBeenCalled();
-    expect(sessionActor.getSnapshot().context.threadStream.stableItems).toEqual([]);
+    expect(sessionActor.getSnapshot().context.threadStream.history.items).toEqual([]);
     expect(sessionActor.getSnapshot().context.runtime.active.model).toBe("server-model");
     expect(sessionActor.getSnapshot().context.runtime.active.approvalPolicy).toBe("never");
     expect(sessionActor.getSnapshot().context.runtime.pending.collaborationMode).toEqual({ kind: "set", value: "plan" });

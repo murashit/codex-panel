@@ -9,6 +9,7 @@ import {
 import type { ThreadStreamItem, UserThreadStreamDialogueItem } from "../../../../../src/features/chat/domain/thread-stream/items";
 import { assistantDialogueFixture, userDialogueFixture } from "../../support/dialogue";
 import { assistantDelta } from "../../support/thread-stream";
+import { transcriptFromItems } from "../../support/transcript";
 
 describe("thread stream state", () => {
   it("appends assistant deltas after stable history", () => {
@@ -218,20 +219,24 @@ describe("thread stream state", () => {
 
 describe("thread stream selectors", () => {
   it("restores the latest turn's original prompt and raw text after a steer and response", () => {
-    const state = initialChatThreadStreamState([
-      userDialogueFixture("previous", "Earlier prompt", { turnId: "prior" }),
-      userDialogueFixture("prompt", "Use `$tool`.", { turnId: "latest", copyText: "Use $tool." }),
-      userDialogueFixture("steer", "Wait", { turnId: "latest", clientId: "local-steer-1" }),
-      assistantDialogueFixture("answer", "Done", { turnId: "latest" }),
-    ]);
+    const state = initialChatThreadStreamState(
+      transcriptFromItems([
+        userDialogueFixture("previous", "Earlier prompt", { turnId: "prior" }),
+        userDialogueFixture("prompt", "Use `$tool`.", { turnId: "latest", copyText: "Use $tool." }),
+        userDialogueFixture("steer", "Wait", { turnId: "latest", clientId: "local-steer-1" }),
+        assistantDialogueFixture("answer", "Done", { turnId: "latest" }),
+      ]),
+    );
 
     expect(threadStreamRollbackCandidate(state)).toEqual({ turnId: "latest", itemId: "prompt", text: "Use $tool." });
   });
 
   it("returns null when rollback has no user dialogue candidate", () => {
-    const onlyAssistant = initialChatThreadStreamState([assistantDialogueFixture("response", "Done", { turnId: "latest" })]);
+    const onlyAssistant = initialChatThreadStreamState(
+      transcriptFromItems([assistantDialogueFixture("response", "Done", { turnId: "latest" })]),
+    );
     expect(threadStreamRollbackCandidate(onlyAssistant)).toBeNull();
-    expect(threadStreamRollbackCandidate(initialChatThreadStreamState([]))).toBeNull();
+    expect(threadStreamRollbackCandidate(initialChatThreadStreamState(transcriptFromItems([])))).toBeNull();
   });
 });
 
@@ -248,5 +253,5 @@ function activeView(
   items: readonly ThreadStreamItem[],
   stableItems: readonly ThreadStreamItem[] = [],
 ): ReturnType<typeof initialChatThreadStreamState> {
-  return { ...initialChatThreadStreamState(stableItems), ...threadStreamActiveState(turnId, items) };
+  return { ...initialChatThreadStreamState(transcriptFromItems(stableItems)), ...threadStreamActiveState(turnId, items) };
 }

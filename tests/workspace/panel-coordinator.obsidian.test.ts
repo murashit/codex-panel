@@ -5,6 +5,7 @@ import { describe, expect, it, vi } from "vitest";
 import { VIEW_TYPE_CODEX_PANEL } from "../../src/constants";
 import type { ForkDraftPreparation } from "../../src/features/chat/application/threads/fork-draft";
 import { sideChatDraft } from "../../src/features/chat/application/threads/fork-draft";
+import { ThreadTranscript } from "../../src/features/chat/domain/thread-stream/transcript";
 import { CodexChatView } from "../../src/features/chat/host/view.obsidian";
 import type CodexPanelPlugin from "../../src/main";
 import { WorkspacePanelCoordinator } from "../../src/workspace/panel-coordinator";
@@ -577,7 +578,7 @@ describe("WorkspacePanelCoordinator", () => {
                 boundary: { kind: "through-turn", turnId: "turn" },
               },
               runtime: sessionFixture().context.runtime,
-              display: { items: [], turnDiffs: new Map() },
+              display: { history: new ThreadTranscript(), turnDiffs: new Map() },
             };
       const coordinator = panels(plugin);
       await coordinator.openForkDraft(preparation);
@@ -635,7 +636,7 @@ describe("WorkspacePanelCoordinator", () => {
     const activation = deferred<boolean>();
     const open = vi.spyOn(view.surface, "activateThread").mockReturnValue(activation.promise);
     const focus = vi.spyOn(view.surface, "focusComposer");
-    const displaySnapshot = { items: [], turnDiffs: new Map([["turn", "diff"]]) };
+    const displaySnapshot = { history: new ThreadTranscript(), turnDiffs: new Map([["turn", "diff"]]) };
     const reveal = vi.mocked(plugin.app.workspace.revealLeaf);
 
     const opening = panels(plugin).openThreadInNewView("thread-1", displaySnapshot);

@@ -1,5 +1,6 @@
 import type { ThreadForkPosition, ThreadForkRuntimeOverrides } from "../../../../domain/threads/fork";
 import { type ActiveThreadRuntimeState, type ChatRuntimeState, initialChatRuntimeState } from "../../domain/runtime/state";
+import { ThreadTranscript } from "../../domain/thread-stream/transcript";
 import type { ForkDisplaySnapshot } from "./fork-display-snapshot";
 
 export type ForkDraft = {
@@ -18,7 +19,7 @@ export function sideChatDraft(
   return {
     draft: { kind: "side-chat", sourceThreadId, sourceThreadTitle },
     runtime: forkDraftRuntime({ ...runtime, pending: initialChatRuntimeState().pending }),
-    display: { items: [], turnDiffs: new Map() },
+    display: { history: new ThreadTranscript(), turnDiffs: new Map() },
   };
 }
 

@@ -1,7 +1,8 @@
 import * as fc from "fast-check";
 import { describe, expect, it } from "vitest";
 import type { ThreadStreamItem } from "../../../../../src/features/chat/domain/thread-stream/items";
-import { completeReasoningItems, upsertThreadStreamItemById } from "../../../../../src/features/chat/domain/thread-stream/updates";
+import { completeReasoningItems } from "../../../../../src/features/chat/domain/thread-stream/updates";
+import { transcriptFromItems } from "../../support/transcript";
 
 describe("thread stream item updates", () => {
   it("keeps item order and unrelated identities across arbitrary upserts", () => {
@@ -14,7 +15,7 @@ describe("thread stream item updates", () => {
         (ids, targetId, previousOutput, nextOutput) => {
           const items = ids.map((id) => ({ ...commandItem(String(id), "Running"), output: id === targetId ? previousOutput : "" }));
           const next = { ...commandItem(String(targetId), "Completed"), output: nextOutput, executionState: "completed" as const };
-          const result = upsertThreadStreamItemById(items, next);
+          const result = transcriptFromItems(items).upsert(next).items;
           const target = result.find((item) => item.id === String(targetId));
           expect(result.map((item) => item.id)).toEqual(ids.includes(targetId) ? ids.map(String) : [...ids.map(String), String(targetId)]);
           expect(target).toMatchObject({
@@ -40,13 +41,13 @@ describe("thread stream item updates", () => {
     const streamedChange = fileChangeItem("f1", "Running", [{ kind: "update", path: "src/a.ts", diff: "@@ streamed" }]);
     const completedChange = fileChangeItem("f1", "Completed", []);
 
-    expect(upsertThreadStreamItemById([streamedChange], completedChange)[0]).toMatchObject({
+    expect(transcriptFromItems([streamedChange]).upsert(completedChange).items[0]).toMatchObject({
       statusLabel: "Completed",
       changes: streamedChange.changes,
     });
 
     const finalChanges = [{ kind: "update", path: "src/a.ts", diff: "@@ complete" }];
-    expect(upsertThreadStreamItemById([streamedChange], fileChangeItem("f1", "Completed", finalChanges))[0]).toMatchObject({
+    expect(transcriptFromItems([streamedChange]).upsert(fileChangeItem("f1", "Completed", finalChanges)).items[0]).toMatchObject({
       changes: finalChanges,
     });
   });
