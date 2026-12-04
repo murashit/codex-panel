@@ -20,7 +20,9 @@ Review tagpr's version. Labels tagpr:minor and tagpr:major apply on the next mai
 
 ### Write the public notes
 
-Match the previous three [releases](https://github.com/murashit/codex-panel/releases). Group by user-visible outcome in familiar UI terms. Verify contributing Issue authors and thank them by handle.
+Match the previous three [releases](https://github.com/murashit/codex-panel/releases). Group changes by what they mean for someone who uses Panel but hasn't seen the PR. Give that reader enough context to try a feature or recognize when a fix matters and what changes for them. A familiar UI label or a follow-up step can help.
+
+Verify contributing Issue authors and thank them by handle.
 
 | Heading | Content |
 | --- | --- |
