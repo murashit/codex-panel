@@ -60,19 +60,16 @@ export class PendingReplacement {
     this.identified?.();
   }
 
-  finish(sourceArchived: boolean) {
-    if (this.finished) return null;
+  get sourceRemovalRecorded() {
+    return this.facts.some(
+      (fact) => (fact.type === "thread-archived" || fact.type === "thread-deleted") && fact.threadId === this.sourceThreadId,
+    );
+  }
+
+  finish() {
     // Observers can reenter while the catalog publishes this batch.
     this.state = transition(publication, this.state, { type: "finish" })[0];
     this.identified?.();
-    if (
-      sourceArchived &&
-      !this.facts.some(
-        (fact) => (fact.type === "thread-archived" || fact.type === "thread-deleted") && fact.threadId === this.sourceThreadId,
-      )
-    ) {
-      this.facts.push({ type: "thread-archived", threadId: this.sourceThreadId });
-    }
     return this.facts;
   }
 }
