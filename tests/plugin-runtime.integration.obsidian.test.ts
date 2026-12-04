@@ -158,6 +158,29 @@ describe("CodexPanelPlugin runtime integration", () => {
     expect(resume.mock.calls.filter(([params]) => resumeThreadId(params) === "target")).toHaveLength(1);
   });
 
+  it("keeps a deleted selection out of the panel and shared catalog when its RPC arrives late", async () => {
+    const reply = deferred<ReturnType<typeof resumedThread>>();
+    const resume = resumeRequestedThread((id) => (id === "target" ? reply.promise : Promise.resolve(resumedThread(id))));
+    const client = connectedClient({ "thread/resume": resume });
+    connectServer.mockReturnValue(client);
+    const target = leaf();
+    const plugin = await pluginWithLeaves([target]);
+    const panel = attachTestPanel(plugin, target);
+    await panel.surface.activateThread("original");
+    const catalog = threadCatalog(plugin);
+    await catalog.fetchActiveThreads();
+    const opening = panel.surface.activateThread("target");
+    await waitForAsyncWork(() => expect(resume.mock.calls.map(([params]) => resumeThreadId(params))).toContain("target"));
+    threadFacts(plugin).apply({ type: "thread-deleted", threadId: "target" });
+    await expect(opening).resolves.toBe(false);
+    reply.resolve(resumedThread("target"));
+    await waitForAsyncWork(() =>
+      expect(client.request).toHaveBeenCalledWith("thread/unsubscribe", expect.objectContaining({ threadId: "target" })),
+    );
+    expect(panel.getState()).toMatchObject({ threadId: "original" });
+    expect(catalog.activeThreadsSnapshot()?.map((row) => row.id)).not.toContain("target");
+  });
+
   it("sends the initial /btw question literally in a separate ephemeral fork", async () => {
     const client = connectedClient();
     connectServer.mockReturnValue(client);

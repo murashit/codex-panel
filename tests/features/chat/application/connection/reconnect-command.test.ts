@@ -83,7 +83,7 @@ describe("createReconnectPanelCommand", () => {
     sessionActor.send(resumedThreadFixture(thread, { items: transcript }));
     sessionActor.send({ type: "connection.scoped-cleared" });
     expect(sessionStreamItems(sessionActor.getSnapshot())).toEqual(transcript);
-    expect(sessionActor.getSnapshot().matches("awaiting-resume")).toBe(true);
+    expect(sessionActor.getSnapshot().matches({ display: "awaiting-resume" })).toBe(true);
     expect(sessionActor.getSnapshot().context.panel).toEqual({
       threadId: thread.id,
       fallbackTitle: thread.name,
@@ -114,14 +114,14 @@ describe("createReconnectPanelCommand", () => {
     openSideChatFixture(sessionActor, "side-thread", transcript);
     expect(sessionStreamItems(sessionActor.getSnapshot())).toEqual(transcript);
     if (mode === "after exit") sessionActor.send({ type: "connection.scoped-cleared" });
-    expect(sessionActor.getSnapshot().matches("empty")).toBe(mode === "after exit");
+    expect(sessionActor.getSnapshot().matches({ display: "empty" })).toBe(mode === "after exit");
     expect(sessionStreamItems(sessionActor.getSnapshot())).toEqual(mode === "after exit" ? [] : transcript);
 
     await reconnect({ beforeTargetReset });
 
     expect(resumeThread).not.toHaveBeenCalled();
     expect(beforeTargetReset).toHaveBeenCalledTimes(mode === "manual" ? 1 : 0);
-    expect(sessionActor.getSnapshot().matches("empty")).toBe(true);
+    expect(sessionActor.getSnapshot().matches({ display: "empty" })).toBe(true);
     expect(sessionStreamItems(sessionActor.getSnapshot())).toEqual([]);
   });
 

@@ -305,7 +305,7 @@ async function resetPermissionProfileToConfig(host: RuntimeSettingsCommandsConte
 }
 
 function configuredResetUnavailable(host: RuntimeSettingsCommandsHost, value: string | null, label: string): boolean {
-  if (state(host).matches("empty") || value !== null) return false;
+  if (state(host).matches({ display: "empty" }) || value !== null) return false;
   host.addSystemMessage(`Cannot reset ${label}: no configured value is available. Choose an explicit value or start a new thread.`);
   return true;
 }

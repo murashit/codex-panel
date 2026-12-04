@@ -1,18 +1,33 @@
-import { assign, enqueueActions, setup } from "xstate";
-import { threadMeaningfulTitle } from "../../../../domain/threads/title";
+import {
+  type AnyActorRef,
+  and,
+  assertEvent,
+  assign,
+  emit,
+  enqueueActions,
+  fromPromise,
+  not,
+  or,
+  raise,
+  setup,
+  stateIn,
+  toPromise,
+} from "xstate";
 import { threadInputDecision } from "../panel-operation-policy";
-import { canSwitchThread } from "../threads/thread-switching";
+import { threadSwitchPolicy } from "../threads/thread-switching";
 import { dataTransitions, inputDeadlineId, onEvent } from "./data-transitions";
 import type { ChatSessionEvent, EventOf } from "./events";
 import {
   contextHasActiveTarget,
   dataThreadId,
   emptyPanelEphemeral,
+  type HistoryRead,
   historySourceThreadId,
   initialSessionContext,
   type SessionContext,
 } from "./model";
 import { ownsWebReservation } from "./pending-submission";
+import type { LoadedHistoryPage } from "./thread-stream";
 import { mergeHistoryPage } from "./thread-stream";
 import {
   acceptPendingSteer,
@@ -29,6 +44,10 @@ import {
   restoreThread,
   settleForkAfterStart,
 } from "./transitions";
+
+function selectionResult(actor: AnyActorRef): Promise<boolean> {
+  return toPromise(actor).then((opened: unknown) => opened === true);
+}
 
 type Args<E> = { context: SessionContext; event: E };
 function reservationIn(phase: "cancellable" | "committed") {
@@ -55,31 +74,9 @@ function settlesFork({ context, event }: Args<EventOf<"turn.start-acknowledged">
     dataThreadId(context) === event.target.threadId
   );
 }
-function resumeRequest(creatingFork: boolean) {
-  return {
-    guard: ({ context, event }: Args<EventOf<"resume.requested">>) =>
-      currentOperation({ context, event }) && canSwitchThread(context, event.attempt.threadId, creatingFork),
-    actions: enqueueActions<SessionContext, EventOf<"resume.requested">, undefined, ChatSessionEvent, never, never, never>(
-      ({ context, event, enqueue }) => {
-        const current = context.resumeAttempt;
-        const requested = event.attempt;
-        let owner: typeof requested | "current" = requested;
-        if (current?.phase === "loading" && current.threadId === requested.threadId) {
-          owner = current;
-        } else if (current?.phase === "loading" && event.intent === "focus") {
-          owner = "current";
-        } else if ("thread" in context.panel && context.panel.thread.id === requested.threadId) {
-          enqueue.assign({ resumeAttempt: null });
-          owner = "current";
-        } else {
-          enqueue.assign({ resumeAttempt: requested });
-        }
-        enqueue(() => {
-          event.reply(owner);
-        });
-      },
-    ),
-  };
+function switchPolicy({ context, event }: Args<ChatSessionEvent>) {
+  if (event.type === "resume.requested") return threadSwitchPolicy(context, event.attempt.threadId);
+  return event.type === "active-thread.resumed" ? threadSwitchPolicy(context, event.thread.id) : "blocked";
 }
 const beginCreation = {
   target: "creating",
@@ -87,9 +84,42 @@ const beginCreation = {
   actions: ({ event }: Args<EventOf<"creation.requested">>) => event.onAccepted?.(true),
 };
 const finishCreation = { target: "ready", guard: currentOperation };
-export const sessionMachine = setup<SessionContext, ChatSessionEvent>({}).createMachine({
+const resetConnection = [onEvent(clearConnectionScopedState).actions, "connectionCleared"] as const;
+const types: {
+  context?: SessionContext;
+  events?: ChatSessionEvent;
+  emitted?: { type: "connection.cleared" };
+} = {};
+export const sessionMachine = setup({
+  types,
+  actors: {
+    openThread: fromPromise<boolean, EventOf<"resume.requested">["attempt"]>(({ input, signal, self }) => {
+      input.reply(selectionResult(self));
+      return input.open(signal);
+    }),
+    readHistory: fromPromise<LoadedHistoryPage | null, HistoryRead>(({ input, self }) => {
+      input.started(
+        toPromise(self).then(
+          () => undefined,
+          () => undefined,
+        ),
+      );
+      return input.read();
+    }),
+  },
+  actions: { connectionCleared: emit({ type: "connection.cleared" }) },
+  guards: {
+    currentResume: ({ context, event }) => event.type === "active-thread.resumed" && context.resumeAttempt?.id === event.resumeId,
+    requiresReadyFork: (args) => switchPolicy(args) === "fork-ready",
+    maySwitch: or([
+      (args) => switchPolicy(args) === "allowed",
+      and(["requiresReadyFork", not(stateIn({ display: { "fork-draft": "creating" } }))]),
+    ]),
+    selectionAllowed: and(["maySwitch", ({ context, event }) => event.type === "resume.requested" && currentOperation({ context, event })]),
+  },
+}).createMachine({
   id: "session",
-  initial: "empty",
+  type: "parallel",
   context: () => initialSessionContext(),
   on: {
     ...dataTransitions,
@@ -122,36 +152,6 @@ export const sessionMachine = setup<SessionContext, ChatSessionEvent>({}).create
         for (const input of context.requests.pendingUserInputs) enqueue.cancel(inputDeadlineId(input.requestId));
       }),
     },
-    "history.started": {
-      guard: ({ context, event }) => !event.older || context.threadStream.historyRequest === null,
-      actions: [
-        assign({ threadStream: ({ context, event }) => ({ ...context.threadStream, historyRequest: event.request }) }),
-        ({ event }) => {
-          event.reply?.(true);
-        },
-      ],
-    },
-    "history.invalidated": {
-      guard: ({ context }) => context.threadStream.historyRequest !== null,
-      actions: assign({ threadStream: ({ context }) => ({ ...context.threadStream, historyRequest: null }) }),
-    },
-    "history.finished": {
-      guard: ({ context, event }) =>
-        context.threadStream.historyRequest === event.request &&
-        context.panelTargetRevision === event.revision &&
-        historySourceThreadId(context) === event.threadId,
-      actions: [
-        assign({
-          threadStream: ({ context, event }) => ({
-            ...(event.result ? mergeHistoryPage(context.threadStream, event.result) : context.threadStream),
-            historyRequest: null,
-          }),
-        }),
-        ({ event }) => {
-          event.onAccepted?.();
-        },
-      ],
-    },
     "input.claimed": {
       guard: ({ context, event }) =>
         !context.inputClaim &&
@@ -168,186 +168,301 @@ export const sessionMachine = setup<SessionContext, ChatSessionEvent>({}).create
       ],
     },
     "input.released": { guard: ({ context, event }) => context.inputClaim === event.claim, actions: assign({ inputClaim: null }) },
-    "resume.requested": resumeRequest(false),
-    "resume.invalidated": { guard: ({ context }) => context.resumeAttempt !== null, actions: assign({ resumeAttempt: null }) },
-    "resume.finished": {
-      guard: ({ context, event }) => context.resumeAttempt?.id === event.id,
-      actions: assign({
-        resumeAttempt: ({ context, event }) =>
-          context.resumeAttempt && { id: event.id, threadId: context.resumeAttempt.threadId, phase: "settled" as const },
-      }),
-    },
-
-    "panel.disposed": {
-      actions: assign({ resumeAttempt: null, panelTargetRevision: ({ context }) => context.panelTargetRevision + 1 }),
-    },
     "panel.ephemeral-default-set": {
       guard: ({ context, event }) => context.newConversationEphemeralDefault !== event.ephemeral,
       actions: assign({ newConversationEphemeralDefault: ({ event }) => event.ephemeral }),
     },
-    "active-thread.created": {
-      target: ".active",
-      guard: currentRevision,
-      ...onEvent(activateThread),
-    },
-    "active-thread.resumed": {
-      target: ".active",
-      guard: ({ context, event }) =>
-        currentRevision({ context, event }) && (event.resumeId === undefined || context.resumeAttempt?.id === event.resumeId),
-      ...onEvent(activateThread),
-    },
-    "panel.fork-draft-applied": {
-      target: ".fork-draft",
-      ...onEvent(prepareFork),
-    },
-    "panel.restored-thread-applied": {
-      target: ".awaiting-resume",
-      ...onEvent((context, event: EventOf<"panel.restored-thread-applied">) => restoreThread(context, event.threadId, event.fallbackTitle)),
-    },
-    "active-thread.cleared": {
-      target: ".empty",
-      guard: currentRevision,
-      ...onEvent((context) => clearThreadScopedState(context)),
-    },
-    "panel.view-state-cleared": { target: ".empty", ...onEvent((context) => clearView(context)) },
-    "connection.scoped-cleared": {
-      ...onEvent((context) => clearConnectionScopedState(context, context.panel)),
-    },
   },
   states: {
-    empty: {
-      initial: "ready",
-      states: {
-        ready: {
-          on: {
-            "panel.ephemeral-choice-set": { actions: assign({ panel: ({ event }) => ({ ephemeral: event.ephemeral }) }) },
-            "creation.requested": beginCreation,
-          },
-        },
-        creating: {
-          tags: "creating-conversation",
-          entry: assign({ panel: ({ context }) => ({ ephemeral: emptyPanelEphemeral(context) }) }),
-          on: { "creation.finished": finishCreation },
-        },
-      },
-    },
-    "fork-draft": {
-      initial: "ready",
-      states: {
-        ready: {
-          on: {
-            "creation.requested": beginCreation,
-            "panel.cancellation-started": {
-              target: "cancelling",
-              actions: ({ event }) => event.onAccepted?.(true),
-              guard: ({ context, event }) =>
-                currentOperation({ context, event }) &&
-                !context.inputClaim &&
-                !context.pendingSubmission &&
-                !context.composer.attachmentSavePending,
-            },
-          },
-        },
-        creating: {
-          tags: "fork-busy",
-          on: { "creation.finished": finishCreation, "resume.requested": resumeRequest(true) },
-        },
-        cancelling: {
-          tags: "fork-busy",
-          on: { "panel.cancellation-finished": { target: "ready", guard: currentOperation }, "input.claimed": {} },
-        },
-      },
-    },
-    "awaiting-resume": {
-      on: {
-        "panel.thread-renamed": {
-          guard: sameThread,
-          actions: assign({
-            panel: ({ context, event }) => ({ ...context.panel, fallbackTitle: event.name }),
-          }),
-        },
-        "turn.start-acknowledged": { guard: settlesFork, ...onEvent(settleForkAfterStart) },
-      },
-    },
-    active: {
+    selection: {
       initial: "idle",
-      states: {
-        idle: {
-          // Activation can restore an already running server turn.
-          always: { target: "running", guard: ({ context }) => context.activeTurn.turnId !== null },
-          on: {
-            "turn.optimistic-started": {
-              target: "starting",
-              guard: ({ context, event }) =>
-                contextHasActiveTarget(context, event.target) &&
-                "thread" in context.panel &&
-                threadInputDecision(context.panel.thread).kind === "allowed" &&
-                (context.pendingSubmission
-                  ? !!event.pendingSubmissionId && ownsWebReservation(context.pendingSubmission, event.pendingSubmissionId, "committed")
-                  : event.pendingSubmissionId === undefined),
-              ...onEvent(reduceTurnOptimisticStartedTransition),
-            },
-          },
-        },
-        starting: {
-          tags: "turn-busy",
-          on: {
-            "turn.start-acknowledged": { target: "running", guard: matchesStartAnchor, ...onEvent(reduceTurnStartedTransition) },
-            "turn.start-failed": { target: "idle", guard: matchesStartAnchor, ...onEvent(reduceTurnStartFailedTransition) },
-          },
-        },
-        running: {
-          tags: "turn-busy",
-          on: {
-            "turn.start-acknowledged": {
-              guard: ({ context, event }) => contextHasActiveTarget(context, event.target) && context.activeTurn.turnId === event.turnId,
-              ...onEvent(reduceTurnStartedTransition),
-            },
-            "turn.completed": {
-              target: "idle",
-              guard: ({ context, event }) => context.activeTurn.turnId === event.turnId,
-              ...onEvent(reduceTurnCompletedTransition),
-            },
-          },
-        },
-      },
       on: {
-        "turn.started": {
-          target: ".running",
-          guard: sameThread,
-          ...onEvent(reduceTurnStartedTransition),
+        "thread.unavailable": {
+          guard: ({ context, event }) => context.resumeAttempt?.threadId === event.threadId,
+          target: ".idle",
+          actions: assign({ resumeAttempt: null }),
         },
-        "active-thread.settings-applied": {
-          actions: assign(({ context, event }) => applyThreadSettings(context, event)),
-        },
-        "panel.thread-renamed": {
-          guard: sameThread,
-          actions: assign({
-            panel: ({ context: { panel: details }, event }) =>
-              "thread" in details ? { ...details, thread: { ...details.thread, name: event.name } } : details,
-          }),
-        },
-        "turn.start-acknowledged": { guard: settlesFork, ...onEvent(settleForkAfterStart) },
-        "connection.scoped-cleared": [
+        "resume.requested": [
           {
-            target: "#session.empty",
-            guard: ({ context: { panel: details } }) => "thread" in details && details.thread.lifetime.kind === "ephemeral",
-            ...onEvent((context) => clearConnectionScopedState(context, {}, true)),
+            guard: and([
+              "selectionAllowed",
+              ({ context, event }) => "thread" in context.panel && context.panel.thread.id === event.attempt.threadId,
+            ]),
+            target: ".idle",
+            actions: [
+              assign({ resumeAttempt: null }),
+              ({ event }) => {
+                event.attempt.reply(true);
+              },
+            ],
           },
           {
-            target: "#session.awaiting-resume",
-            ...onEvent((context) => {
-              const { panel: details } = context;
-              if (!("thread" in details)) throw new Error("Missing active thread");
-              return clearConnectionScopedState(context, {
-                threadId: details.thread.id,
-                fallbackTitle: threadMeaningfulTitle(details.thread),
-                provenance: details.thread.provenance,
-                ...(details.forkReplacement && { forkReplacement: details.forkReplacement }),
-              });
-            }),
+            guard: "selectionAllowed",
+            target: ".opening",
+            actions: [
+              assign({ resumeAttempt: ({ event }) => ({ id: event.attempt.id, threadId: event.attempt.threadId }) }),
+              raise({ type: "history.invalidated" }),
+            ],
+          },
+          {
+            guard: currentOperation,
+            actions: ({ event }) => {
+              event.attempt.reply("blocked");
+            },
           },
         ],
+      },
+      states: {
+        idle: {},
+        opening: {
+          tags: "resuming",
+          invoke: {
+            src: "openThread",
+            id: "selection",
+            input: ({ event }) => {
+              assertEvent(event, "resume.requested");
+              return event.attempt;
+            },
+            onDone: "idle",
+          },
+          always: { guard: ({ context }) => context.resumeAttempt === null, target: "idle" },
+          on: {
+            "resume.requested": [
+              {
+                guard: and(["selectionAllowed", ({ context, event }) => context.resumeAttempt?.threadId === event.attempt.threadId]),
+                actions: ({ self, event }) => {
+                  const selection = self.getSnapshot().children["selection"];
+                  event.attempt.reply(selection ? selectionResult(selection) : false);
+                },
+              },
+              {
+                guard: and(["selectionAllowed", ({ event }) => event.intent === "focus"]),
+                actions: ({ event }) => {
+                  event.attempt.reply(true);
+                },
+              },
+            ],
+          },
+        },
+      },
+    },
+    history: {
+      initial: "idle",
+      on: {
+        "history.requested": {
+          guard: ({ context, event: { request } }) => {
+            if (request.revision !== context.panelTargetRevision) return false;
+            if (request.cursor === null) return "thread" in context.panel && context.panel.thread.id === request.threadId;
+            return (
+              !context.historyRead &&
+              request.threadId === historySourceThreadId(context) &&
+              request.cursor === context.threadStream.historyCursor
+            );
+          },
+          target: ".loading",
+          actions: assign({ historyRead: ({ event }) => event.request }),
+        },
+      },
+      states: {
+        idle: { entry: assign({ historyRead: null }) },
+        loading: {
+          tags: "loading-history",
+          on: { "history.invalidated": "idle", "connection.scoped-cleared": "idle" },
+          always: {
+            guard: ({ context }) =>
+              context.historyRead?.revision !== context.panelTargetRevision ||
+              context.historyRead.threadId !== historySourceThreadId(context),
+            target: "idle",
+          },
+          invoke: {
+            src: "readHistory",
+            input: ({ context }) => {
+              if (!context.historyRead) throw new Error("Missing history read");
+              return context.historyRead;
+            },
+            onDone: {
+              target: "idle",
+              actions: [
+                assign({
+                  threadStream: ({ context, event }) =>
+                    event.output ? mergeHistoryPage(context.threadStream, event.output) : context.threadStream,
+                }),
+                ({ context, event }) => {
+                  if (event.output) context.historyRead?.published();
+                },
+              ],
+            },
+            onError: { target: "idle", actions: ({ context, event }) => context.historyRead?.failed(event.error) },
+          },
+        },
+      },
+    },
+    display: {
+      initial: "empty",
+      on: {
+        "panel.disposed": {
+          actions: assign({ resumeAttempt: null, panelTargetRevision: ({ context }) => context.panelTargetRevision + 1 }),
+        },
+        "active-thread.created": {
+          target: ".active",
+          guard: currentRevision,
+          ...onEvent(activateThread),
+        },
+        "active-thread.resumed": {
+          target: ".active",
+          guard: and([currentRevision, or([({ event }) => event.resumeId === undefined, and(["currentResume", "maySwitch"])])]),
+          ...onEvent(activateThread),
+        },
+        "panel.fork-draft-applied": {
+          target: ".fork-draft",
+          ...onEvent(prepareFork),
+        },
+        "panel.restored-thread-applied": {
+          target: ".awaiting-resume",
+          ...onEvent((context, event: EventOf<"panel.restored-thread-applied">) =>
+            restoreThread(context, event.threadId, event.fallbackTitle),
+          ),
+        },
+        "thread.unavailable": [
+          { guard: sameThread, target: ".empty", ...onEvent((context) => clearThreadScopedState(context)) },
+          {
+            guard: ({ context, event }) => context.ui.archiveConfirmThreadId === event.threadId,
+            actions: assign({ ui: ({ context }) => ({ ...context.ui, archiveConfirmThreadId: null }) }),
+          },
+        ],
+        "active-thread.cleared": {
+          target: ".empty",
+          guard: currentRevision,
+          ...onEvent((context) => clearThreadScopedState(context)),
+        },
+        "panel.view-state-cleared": { target: ".empty", ...onEvent((context) => clearView(context)) },
+        "connection.scoped-cleared": [
+          {
+            guard: ({ context }) => "thread" in context.panel && context.panel.thread.lifetime.kind === "ephemeral",
+            target: ".empty",
+            actions: resetConnection,
+          },
+          { guard: ({ context }) => "thread" in context.panel, target: ".awaiting-resume", actions: resetConnection },
+          { actions: resetConnection },
+        ],
+      },
+      states: {
+        empty: {
+          initial: "ready",
+          states: {
+            ready: {
+              on: {
+                "panel.ephemeral-choice-set": { actions: assign({ panel: ({ event }) => ({ ephemeral: event.ephemeral }) }) },
+                "creation.requested": beginCreation,
+              },
+            },
+            creating: {
+              tags: "creating-conversation",
+              entry: assign({ panel: ({ context }) => ({ ephemeral: emptyPanelEphemeral(context) }) }),
+              on: { "creation.finished": finishCreation },
+            },
+          },
+        },
+        "fork-draft": {
+          initial: "ready",
+          states: {
+            ready: {
+              on: {
+                "creation.requested": beginCreation,
+                "panel.cancellation-started": {
+                  target: "cancelling",
+                  actions: ({ event }) => event.onAccepted?.(true),
+                  guard: ({ context, event }) =>
+                    currentOperation({ context, event }) &&
+                    !context.inputClaim &&
+                    !context.pendingSubmission &&
+                    !context.composer.attachmentSavePending,
+                },
+              },
+            },
+            creating: {
+              tags: "fork-busy",
+              on: { "creation.finished": finishCreation },
+            },
+            cancelling: {
+              tags: "fork-busy",
+              on: { "panel.cancellation-finished": { target: "ready", guard: currentOperation }, "input.claimed": {} },
+            },
+          },
+        },
+        "awaiting-resume": {
+          on: {
+            "panel.thread-renamed": {
+              guard: sameThread,
+              actions: assign({
+                panel: ({ context, event }) => ({ ...context.panel, fallbackTitle: event.name }),
+              }),
+            },
+            "turn.start-acknowledged": { guard: settlesFork, ...onEvent(settleForkAfterStart) },
+          },
+        },
+        active: {
+          initial: "idle",
+          states: {
+            idle: {
+              // Activation can restore an already running server turn.
+              always: { target: "running", guard: ({ context }) => context.activeTurn.turnId !== null },
+              on: {
+                "turn.optimistic-started": {
+                  target: "starting",
+                  guard: ({ context, event }) =>
+                    contextHasActiveTarget(context, event.target) &&
+                    "thread" in context.panel &&
+                    threadInputDecision(context.panel.thread).kind === "allowed" &&
+                    (context.pendingSubmission
+                      ? !!event.pendingSubmissionId && ownsWebReservation(context.pendingSubmission, event.pendingSubmissionId, "committed")
+                      : event.pendingSubmissionId === undefined),
+                  ...onEvent(reduceTurnOptimisticStartedTransition),
+                },
+              },
+            },
+            starting: {
+              tags: "turn-busy",
+              on: {
+                "turn.start-acknowledged": { target: "running", guard: matchesStartAnchor, ...onEvent(reduceTurnStartedTransition) },
+                "turn.start-failed": { target: "idle", guard: matchesStartAnchor, ...onEvent(reduceTurnStartFailedTransition) },
+              },
+            },
+            running: {
+              tags: "turn-busy",
+              on: {
+                "turn.start-acknowledged": {
+                  guard: ({ context, event }) =>
+                    contextHasActiveTarget(context, event.target) && context.activeTurn.turnId === event.turnId,
+                  ...onEvent(reduceTurnStartedTransition),
+                },
+                "turn.completed": {
+                  target: "idle",
+                  guard: ({ context, event }) => context.activeTurn.turnId === event.turnId,
+                  ...onEvent(reduceTurnCompletedTransition),
+                },
+              },
+            },
+          },
+          on: {
+            "turn.started": {
+              target: ".running",
+              guard: sameThread,
+              ...onEvent(reduceTurnStartedTransition),
+            },
+            "active-thread.settings-applied": {
+              actions: assign(({ context, event }) => applyThreadSettings(context, event)),
+            },
+            "panel.thread-renamed": {
+              guard: sameThread,
+              actions: assign({
+                panel: ({ context: { panel: details }, event }) =>
+                  "thread" in details ? { ...details, thread: { ...details.thread, name: event.name } } : details,
+              }),
+            },
+            "turn.start-acknowledged": { guard: settlesFork, ...onEvent(settleForkAfterStart) },
+          },
+        },
       },
     },
   },

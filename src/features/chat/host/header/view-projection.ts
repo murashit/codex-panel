@@ -4,7 +4,7 @@ import { type ChatSessionSnapshot, isSideChatLifetime, newConversationEphemeral 
 
 export function conversationIdentity(state: ChatSessionSnapshot, threads: readonly Thread[]): { title: string; ephemeral: boolean | null } {
   const panel = state.context.panel;
-  if (state.matches("empty")) return { title: "New chat", ephemeral: newConversationEphemeral(state) };
+  if (state.matches({ display: "empty" })) return { title: "New chat", ephemeral: newConversationEphemeral(state) };
   if ("draft" in panel) {
     return {
       title: panel.draft.kind === "side-chat" ? sideChatTitle(panel.draft.sourceThreadTitle) : "Fork draft",

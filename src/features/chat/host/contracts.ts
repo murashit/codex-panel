@@ -13,7 +13,11 @@ import type { ThreadFactSink } from "../../../domain/threads/facts";
 import type { ThreadGoal } from "../../../domain/threads/goal";
 import type { CodexPanelSettings } from "../../../settings/preferences";
 import type { KeyedOperationCoordinator } from "../../../shared/async/keyed-operation-coordinator";
-import type { ThreadCatalogPaginatedActiveReader, ThreadCatalogPublication } from "../../threads/catalog/thread-catalog";
+import type {
+  ThreadCatalogPaginatedActiveReader,
+  ThreadCatalogPublication,
+  ThreadResumePublication,
+} from "../../threads/catalog/thread-catalog";
 import type { ThreadTitlePort } from "../../threads/workflows/ports";
 import type { ThreadAutoTitleWork } from "../../threads/workflows/thread-auto-title-work";
 import type { ThreadMutationCommands } from "../../threads/workflows/thread-mutation-commands";
@@ -65,7 +69,7 @@ export interface WorkspacePresentation {
 
 export type WorkspacePanels = Omit<RuntimePanelOperations, "openThreadInCurrentView"> & WorkspacePresentation;
 
-type ChatThreadCatalog = ThreadCatalogPaginatedActiveReader & ThreadCatalogPublication;
+type ChatThreadCatalog = ThreadCatalogPaginatedActiveReader & ThreadCatalogPublication & ThreadResumePublication;
 
 interface MetadataObservation<Allowed extends SharedServerMetadataResourceId> {
   observeMetadataResource<Id extends Allowed>(id: Id, listener: (resource: SharedServerMetadataResourceFor<Id>) => void): () => void;

@@ -170,7 +170,7 @@ async function startTurn(
     const published = sessionActor.getSnapshot();
     if (
       !activeThreadTargetIsCurrent(published, target) ||
-      !published.matches({ active: "starting" }) ||
+      !published.matches({ display: { active: "starting" } }) ||
       published.context.activeTurn.anchorItemId !== anchorItemId
     )
       return failed;

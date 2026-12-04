@@ -1,6 +1,5 @@
 import { Notice } from "obsidian";
 import { errorMessage } from "../../../../domain/text/error-message";
-import type { ThreadMutationCommands } from "../../../threads/workflows/thread-mutation-commands";
 import { recoverRolloutTokenUsage } from "../../app-server/mappers/rollout-token-usage";
 import type { ChatAppServerGateway } from "../../app-server/session-gateway";
 import type { ChatSessionActor } from "../../application/state/actor";
@@ -9,7 +8,7 @@ import { type ActiveThreadIdentitySync, createActiveThreadIdentitySync } from ".
 import type { ForkDisplaySnapshot } from "../../application/threads/fork-display-snapshot";
 import { type ForkDraftPreparation, sideChatDraft } from "../../application/threads/fork-draft";
 import { createGoalCommands, type GoalCommands } from "../../application/threads/goal-commands";
-import { HistoryController } from "../../application/threads/history-controller";
+import type { HistoryController } from "../../application/threads/history-controller";
 import { createThreadCommands, type ThreadCommands, type ThreadCommandsHost } from "../../application/threads/thread-commands";
 import { createThreadNavigationCommands, type ThreadNavigationCommands } from "../../application/threads/thread-navigation-commands";
 import type { StartThread } from "../../application/threads/thread-start-command";
@@ -32,34 +31,20 @@ interface SessionThreadStatus {
 interface SessionThreadHost {
   environment: ChatPanelEnvironment;
   sessionActor: ChatSessionActor;
-  threadStreamScrollBinding: {
-    showLatest(): void;
-  };
   getClosing: () => boolean;
-}
-
-interface SessionThreadFoundationInput {
-  appServer: Pick<ChatAppServerGateway, "threadHistory">;
-  status: SessionThreadStatus;
-}
-
-interface SessionThreadFoundation {
-  history: HistoryController;
-  threadMutations: ThreadMutationCommands;
 }
 
 interface SessionThreadFeaturesInput {
   appServer: ChatAppServerGateway;
-  ensureConnected: () => Promise<void>;
+  ensureConnected: () => Promise<boolean>;
   status: SessionThreadStatus;
   startThread: StartThread;
   withThreadActivation: <T>(threadId: string, operation: () => Promise<T>) => Promise<T>;
-  foundation: SessionThreadFoundation;
+  history: HistoryController;
   notifyActiveThreadIdentityChanged: () => void;
 }
 
 interface SessionThreadFeatures extends SessionThreadLifecycle {
-  invalidateActiveThreadWork(): void;
   goals: GoalCommands;
   rename: ThreadRenameEditorActions;
 }
@@ -67,10 +52,9 @@ interface SessionThreadFeatures extends SessionThreadLifecycle {
 interface SessionThreadCommandInput {
   applyForkDraft: (preparation: ForkDraftPreparation) => Promise<void>;
   appServer: ChatAppServerGateway;
-  ensureConnected: () => Promise<void>;
+  ensureConnected: () => Promise<boolean>;
   status: SessionThreadStatus;
   composerController: Pick<ChatComposerController, "focusComposer">;
-  foundation: SessionThreadFoundation;
   features: SessionThreadFeatures;
 }
 
@@ -81,68 +65,48 @@ interface SessionThreadCommandsResult {
   navigation: ThreadNavigationCommands;
 }
 
-export function createSessionThreadFoundation(host: SessionThreadHost, input: SessionThreadFoundationInput): SessionThreadFoundation {
-  const { appServer, status } = input;
-  const { environment, sessionActor } = host;
-  const threadMutations = environment.plugin.threadMutations;
-  const history = new HistoryController({
-    sessionActor,
-    source: appServer.threadHistory,
-    addSystemMessage: status.addSystemMessage,
-    showLatestPageAtBottom: () => {
-      host.threadStreamScrollBinding.showLatest();
-    },
-  });
-  return {
-    history,
-    threadMutations,
-  };
-}
-
 export function createSessionThreadFeatures(host: SessionThreadHost, input: SessionThreadFeaturesInput): SessionThreadFeatures {
-  const { appServer, ensureConnected, status, startThread, foundation, notifyActiveThreadIdentityChanged } = input;
+  const { appServer, ensureConnected, status, startThread, history, notifyActiveThreadIdentityChanged } = input;
   const rename = createThreadRenameEditorActions(host.sessionActor, {
     ...host.environment.plugin.threadTitlePort,
     threadById: (id) => host.environment.plugin.threadCatalog.activeThreadsSnapshot()?.find((thread) => thread.id === id),
-    renameThread: foundation.threadMutations.renameThread,
+    renameThread: host.environment.plugin.threadMutations.renameThread,
     reportError: (error) => {
       status.addSystemMessage(errorMessage(error));
     },
   });
-  const invalidateActiveThreadWork = (): void => {
-    foundation.history.invalidate();
-    lifecycle.activation.invalidate();
-    rename.cancelGenerations();
-  };
-  const lifecycle = createSessionThreadLifecycle(host, {
-    appServer,
+  const activation = new ThreadActivation({
+    withThreadActivation: (id, operation) =>
+      input.withThreadActivation(id, () => host.environment.plugin.threadCatalog.withResumePublication(id, operation)),
+    sessionActor: host.sessionActor,
+    effects: appServer.threadResume,
     ensureConnected,
-    status,
-    history: foundation.history,
-    invalidateThreadWork: invalidateActiveThreadWork,
+    history,
+    closing: host.getClosing,
     notifyActiveThreadIdentityChanged,
-    withThreadActivation: input.withThreadActivation,
+    addSystemMessage: status.addSystemMessage,
+    recoverTokenUsageFromRollout: (path) =>
+      recoverRolloutTokenUsage(path, (filePath, options) => appServer.readFileBase64(filePath, options)),
   });
+  const identity = createActiveThreadIdentitySync({
+    sessionActor: host.sessionActor,
+    notifyActiveThreadIdentityChanged,
+  });
+
+  const ensureRestoredThreadLoaded = (display?: ForkDisplaySnapshot) => activation.ensureRestoredThreadLoaded(display);
   const goals = createGoalCommands({
     sessionActor: host.sessionActor,
     effects: appServer.threadGoal,
     goalQueries: host.environment.plugin.threadGoalQueries,
-    ensureConnected: async () => {
-      await ensureConnected();
-      return appServer.connectionAvailable();
-    },
+    ensureConnected,
     startThread,
-    ensureRestoredThreadLoaded: lifecycle.ensureRestoredThreadLoaded,
-    addSystemMessage: (text) => {
-      status.addSystemMessage(text);
-    },
+    ensureRestoredThreadLoaded,
+    addSystemMessage: status.addSystemMessage,
   });
-  const { identity, activation, ensureRestoredThreadLoaded } = lifecycle;
 
   return {
     goals,
     rename,
-    invalidateActiveThreadWork,
     identity,
     activation,
     ensureRestoredThreadLoaded,
@@ -150,15 +114,15 @@ export function createSessionThreadFeatures(host: SessionThreadHost, input: Sess
 }
 
 export function createSessionThreadCommands(host: SessionThreadHost, input: SessionThreadCommandInput): SessionThreadCommandsResult {
-  const { appServer, ensureConnected, status, composerController, foundation, features } = input;
+  const { appServer, ensureConnected, status, composerController, features } = input;
   const { environment, sessionActor } = host;
   const threadCommandsHost: ThreadCommandsHost = {
     sessionActor,
     mutations: {
-      renameThread: (threadId, value) => foundation.threadMutations.renameThread(threadId, value),
-      setThreadPinned: (threadId, isPinned) => foundation.threadMutations.setThreadPinned(threadId, isPinned),
+      renameThread: (threadId, value) => environment.plugin.threadMutations.renameThread(threadId, value),
+      setThreadPinned: (threadId, isPinned) => environment.plugin.threadMutations.setThreadPinned(threadId, isPinned),
       archiveThread: async (threadId, options) => {
-        const result = await foundation.threadMutations.archiveThread(threadId, options);
+        const result = await environment.plugin.threadMutations.archiveThread(threadId, options);
         if (result.exportedPath) new Notice(`Saved thread to ${result.exportedPath}.`);
         if (result.kind !== "archived") {
           throw new Error(result.kind === "blocked" ? "Finish or interrupt the thread before archiving it." : result.message);
@@ -167,10 +131,7 @@ export function createSessionThreadCommands(host: SessionThreadHost, input: Sess
       },
     },
     effects: appServer.threadCommands,
-    ensureConnected: async () => {
-      await ensureConnected();
-      return appServer.connectionAvailable();
-    },
+    ensureConnected,
     addSystemMessage: status.addSystemMessage,
     setStatus: status.set,
     openForkDraft: async (preparation, inNewPanel) => {
@@ -210,49 +171,5 @@ export function createSessionThreadCommands(host: SessionThreadHost, input: Sess
         message,
       );
     },
-  };
-}
-
-function createSessionThreadLifecycle(
-  host: SessionThreadHost,
-  input: {
-    appServer: ChatAppServerGateway;
-    ensureConnected: () => Promise<void>;
-    status: SessionThreadStatus;
-    history: HistoryController;
-    invalidateThreadWork: () => void;
-    notifyActiveThreadIdentityChanged: () => void;
-    withThreadActivation: <T>(threadId: string, operation: () => Promise<T>) => Promise<T>;
-  },
-): SessionThreadLifecycle {
-  const { appServer, ensureConnected, status, history, invalidateThreadWork, notifyActiveThreadIdentityChanged } = input;
-  const activation = new ThreadActivation({
-    withThreadActivation: input.withThreadActivation,
-    sessionActor: host.sessionActor,
-    effects: appServer.threadResume,
-    ensureConnected: async () => {
-      await ensureConnected();
-      return appServer.connectionAvailable();
-    },
-    history,
-    closing: host.getClosing,
-    notifyActiveThreadIdentityChanged,
-    recordResumedThread: (thread) => {
-      host.environment.plugin.threadFacts.apply({ type: "thread-upserted", thread });
-    },
-    addSystemMessage: status.addSystemMessage,
-    recoverTokenUsageFromRollout: (path) =>
-      recoverRolloutTokenUsage(path, (filePath, options) => appServer.readFileBase64(filePath, options)),
-  });
-  const identity = createActiveThreadIdentitySync({
-    sessionActor: host.sessionActor,
-    invalidateThreadWork,
-    notifyActiveThreadIdentityChanged,
-  });
-
-  return {
-    activation,
-    identity,
-    ensureRestoredThreadLoaded: (displaySnapshot) => activation.ensureRestoredThreadLoaded(displaySnapshot),
   };
 }

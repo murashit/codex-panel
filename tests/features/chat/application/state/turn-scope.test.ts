@@ -100,7 +100,7 @@ describe("active turn aggregate", () => {
       target: { threadId: "thread", revision: 0 },
       item: optimisticItem,
     });
-    expect(optimistic.matches({ active: "starting" })).toBe(true);
+    expect(optimistic.matches({ display: { active: "starting" } })).toBe(true);
     expect(optimistic.context.activeTurn.anchorItemId).toBe("local-user");
     expect(optimistic.hasTag("turn-busy")).toBe(true);
     expect(optimistic.context.activeTurn.turnId).toBeNull();
@@ -126,7 +126,7 @@ describe("active turn aggregate", () => {
       target: { threadId: "thread", revision: preAckDelta.context.panelTargetRevision },
       anchorItemId: "local-user",
     });
-    expect(running.matches({ active: "running" })).toBe(true);
+    expect(running.matches({ display: { active: "running" } })).toBe(true);
     expect(running.hasTag("turn-busy")).toBe(true);
     expect(running.context.activeTurn.turnId).toBe("turn-1");
 

@@ -228,7 +228,7 @@ describe("ChatInboundHandler", () => {
       expect(sessionStreamItems(handler.currentState())).toEqual(
         expect.arrayContaining([expect.objectContaining({ id: "a1", dialogueKind: "assistantResponse", text: "Progress update" })]),
       );
-      expect(handler.currentState().matches({ active: "running" })).toBe(true);
+      expect(handler.currentState().matches({ display: { active: "running" } })).toBe(true);
       expect(handler.currentState().context.activeTurn.turnId).toBe("turn-active");
     });
 
@@ -457,7 +457,7 @@ describe("ChatInboundHandler", () => {
       expect(sessionStreamItems(handler.currentState()).find((item) => item.id === "hook-hook-1-1")).toMatchObject({
         turnId: "turn-active",
       });
-      expect(handler.currentState().matches({ active: "running" })).toBe(true);
+      expect(handler.currentState().matches({ display: { active: "running" } })).toBe(true);
       expect(handler.currentState().context.activeTurn.turnId).toBe("turn-active");
 
       handler.handleNotification(
@@ -506,7 +506,7 @@ describe("ChatInboundHandler", () => {
         }),
       );
 
-      expect(handler.currentState().matches({ active: "starting" })).toBe(true);
+      expect(handler.currentState().matches({ display: { active: "starting" } })).toBe(true);
       expect(handler.currentState().context.activeTurn.anchorItemId).toBe("local-user-1");
       expect(sessionStreamItems(handler.currentState()).map((item) => item.id)).toEqual(["local-user-1"]);
       expect(maybeNameThread).not.toHaveBeenCalled();
@@ -889,7 +889,7 @@ describe("ChatInboundHandler", () => {
 
       handler.pendingRequests.resolveApproval(51, action);
       expect(respondToServerRequest).not.toHaveBeenCalled();
-      expect(handler.currentState().matches({ active: "running" })).toBe(true);
+      expect(handler.currentState().matches({ display: { active: "running" } })).toBe(true);
       expect(handler.currentState().context.activeTurn.turnId).toBe("next-turn");
       expect(handler.currentState().context.activeTurn.subagents.byThreadId).toEqual(new Map());
     });
@@ -1048,7 +1048,7 @@ describe("ChatInboundHandler", () => {
         params: { thread: { ...appServerThread("side", "/workspace/active"), ephemeral: true } },
       } satisfies Extract<ServerNotification, { method: "thread/started" }>);
 
-      expect(handler.currentState().matches("empty")).toBe(true);
+      expect(handler.currentState().matches({ display: "empty" })).toBe(true);
     });
 
     it("tracks direct subagent activity without admitting unrelated inactive notifications", () => {

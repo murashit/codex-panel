@@ -35,7 +35,7 @@ describe("thread start commands", () => {
     old.resolve(completedActivation(activationFixture(threadFixture("superseded"))));
     await expect(first).resolves.toBeNull();
     expect(recordStartedThread).toHaveBeenCalledWith(threadFixture("superseded"));
-    expect(sessionActor.getSnapshot().matches({ empty: "creating" })).toBe(true);
+    expect(sessionActor.getSnapshot().matches({ display: { empty: "creating" } })).toBe(true);
     replacement.resolve(completedActivation(activationFixture(threadFixture("replacement"))));
     const expected = await second;
     expect(expected).toMatchObject({ threadId: "replacement" });
@@ -121,7 +121,7 @@ describe("thread start commands", () => {
       recordStartedThread,
     });
     const pending = start("first prompt");
-    expect(sessionActor.getSnapshot().matches({ empty: "creating" })).toBe(true);
+    expect(sessionActor.getSnapshot().matches({ display: { empty: "creating" } })).toBe(true);
     sessionActor.send({ type: "panel.ephemeral-choice-set", ephemeral: !ephemeral });
     sessionActor.send({ type: "panel.ephemeral-default-set", ephemeral: !ephemeral });
     expect(newConversationEphemeral(sessionActor.getSnapshot())).toBe(ephemeral);
@@ -152,7 +152,7 @@ describe("thread start commands", () => {
       .mockResolvedValue(completedActivation(activationFixture(threadFixture("retried"))));
     const start = threadStartCommands({ sessionActor, effects: { forkSideChat: vi.fn(), forkThread: vi.fn(), startThread } });
     await expect(start()).rejects.toThrow("timed out");
-    expect(sessionActor.getSnapshot().matches("empty")).toBe(true);
+    expect(sessionActor.getSnapshot().matches({ display: "empty" })).toBe(true);
     sessionActor.send({ type: "panel.ephemeral-choice-set", ephemeral: false });
     expect(newConversationEphemeral(sessionActor.getSnapshot())).toBe(false);
     await expect(start()).resolves.toMatchObject({ threadId: "retried" });

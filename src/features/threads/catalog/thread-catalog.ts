@@ -30,3 +30,7 @@ export interface ThreadCatalogPublication {
   beginReplacement: BeginThreadReplacement;
   visibleThreadId(visibleThreads: readonly Thread[], threadId: string | null): string | null;
 }
+
+export interface ThreadResumePublication {
+  withResumePublication<T>(threadId: string, operation: (publish: (thread: Thread) => boolean) => Promise<T>): Promise<T>;
+}

@@ -76,7 +76,6 @@ export class ChatPanelSession implements ChatPanelHandle {
 
   applyViewState(state: unknown): void {
     const restoredState = parseChatPanelViewState(state);
-    this.runtime.commands.invalidateThreadWork();
     if (restoredState.kind === "thread") {
       this.sessionActor.send({
         type: "panel.restored-thread-applied",
@@ -105,8 +104,8 @@ export class ChatPanelSession implements ChatPanelHandle {
       threadId: this.closing ? null : activity.threadId,
       availableForReuse:
         !this.closing &&
-        state.matches({ empty: "ready" }) &&
-        state.context.resumeAttempt?.phase !== "loading" &&
+        state.matches({ display: { empty: "ready" } }) &&
+        !state.hasTag("resuming") &&
         !state.context.pendingSubmission &&
         !state.context.inputClaim &&
         state.context.composer.draft.trim().length === 0 &&
@@ -116,7 +115,6 @@ export class ChatPanelSession implements ChatPanelHandle {
 
   async applyForkDraft(preparation: ForkDraftPreparation, initialMessage?: string): Promise<boolean> {
     if (this.closing || !canSwitchToThread(this.state, null)) return false;
-    this.runtime.commands.invalidateThreadWork();
     this.sessionActor.send({ type: "panel.fork-draft-applied", preparation });
     this.environment.view.refreshTabHeader();
     this.environment.obsidian.requestWorkspaceLayoutSave();

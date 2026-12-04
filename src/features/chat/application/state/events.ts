@@ -14,9 +14,9 @@ import type { RequestAction } from "../pending-requests/state";
 import type { SubmissionInput } from "../submission/input-claim";
 import type { ForkDraftPreparation } from "../threads/fork-draft";
 import type { ComposerAction } from "./composer";
-import type { ActiveThreadTarget, ChatConnectionPhase, LoadingResume } from "./model";
+import type { ActiveThreadTarget, ChatConnectionPhase, HistoryRead, ResumeAttempt } from "./model";
 import type { PendingWebSubmission } from "./pending-submission";
-import type { LoadedHistoryPage } from "./thread-stream";
+
 import type { TurnScopeAction } from "./turn-scope";
 import type { GoalDraft, UiAction } from "./ui";
 
@@ -58,25 +58,18 @@ type PendingSubmissionAction =
 type ChatTransitionAction =
   | { type: "input.deadlines-cleared" }
   | { type: "input.deadline-elapsed"; input: PendingUserInput; expire: (input: PendingUserInput) => void }
-  | { type: "history.started"; request: symbol; older: boolean; reply?: (accepted: true) => void }
+  | { type: "history.requested"; request: HistoryRead }
+  | { type: "thread.unavailable"; threadId: string }
   | { type: "history.invalidated" }
   | {
-      type: "history.finished";
-      request: symbol;
-      revision: number;
-      threadId: string;
-      result: LoadedHistoryPage | null;
-      onAccepted?: () => void;
-    }
-  | {
       type: "resume.requested";
-      attempt: LoadingResume;
+      attempt: ResumeAttempt & {
+        open(signal: AbortSignal): Promise<boolean>;
+        reply(result: boolean | "blocked" | Promise<boolean>): void;
+      };
       revision: number;
       intent: "select" | "focus";
-      reply: (owner: LoadingResume | "current") => void;
     }
-  | { type: "resume.finished"; id: symbol }
-  | { type: "resume.invalidated" }
   | { type: "input.claimed"; claim: SubmissionInput; revision: number; draft?: string; onAccepted?: () => void }
   | { type: "input.released"; claim: SubmissionInput }
   | { type: "creation.requested"; revision: number; onAccepted?: (accepted: true) => void }

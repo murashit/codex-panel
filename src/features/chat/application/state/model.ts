@@ -9,7 +9,7 @@ import type { ForkDraft, ForkReplacement } from "../threads/fork-draft";
 import { type ChatComposerState, initialComposerState } from "./composer";
 import type { WebReservation } from "./pending-submission";
 import type { sessionMachine } from "./session-machine";
-import { type ChatThreadStreamState, initialChatThreadStreamState } from "./thread-stream";
+import { type ChatThreadStreamState, initialChatThreadStreamState, type LoadedHistoryPage } from "./thread-stream";
 import { type ChatActiveTurnState, initialChatActiveTurnState } from "./turn-scope";
 import { type ChatUiState, initialUiState } from "./ui";
 
@@ -41,16 +41,24 @@ export type ActiveThreadLifetime =
   | { readonly kind: "ephemeral"; readonly mode: "ordinary" }
   | { readonly kind: "ephemeral"; readonly mode: "side-chat"; readonly sourceThreadId: string; readonly sourceThreadTitle: string | null };
 
-export interface LoadingResume {
-  readonly phase: "loading";
+export interface ResumeAttempt {
   readonly id: symbol;
   readonly threadId: string;
-  readonly result: Promise<boolean>;
 }
-type ResumeAttempt = LoadingResume | { readonly phase: "settled"; readonly id: symbol; readonly threadId: string };
+
+export interface HistoryRead {
+  threadId: string;
+  revision: number;
+  cursor: string | null;
+  read(): Promise<LoadedHistoryPage | null>;
+  published(): void;
+  failed(error: unknown): void;
+  started(result: Promise<void>): void;
+}
 
 interface SessionContextShape {
   resumeAttempt: ResumeAttempt | null;
+  historyRead: HistoryRead | null;
   inputClaim: SubmissionInput | null;
   panel:
     | { readonly ephemeral?: boolean }
@@ -80,6 +88,7 @@ export type ChatSessionSnapshot = SnapshotFrom<typeof sessionMachine>;
 
 export function initialSessionContext(): SessionContext {
   return {
+    historyRead: null,
     inputClaim: null,
     resumeAttempt: null,
     panel: {},
@@ -117,7 +126,7 @@ export function forkDraft({ context: { panel: details } }: ChatSessionSnapshot) 
   return "draft" in details ? details.draft : null;
 }
 export function newConversationEphemeral(state: ChatSessionSnapshot) {
-  return state.matches("empty") && emptyPanelEphemeral(state.context);
+  return state.matches({ display: "empty" }) && emptyPanelEphemeral(state.context);
 }
 export function emptyPanelEphemeral({ panel, newConversationEphemeralDefault }: SessionContext) {
   return ("ephemeral" in panel ? panel.ephemeral : undefined) ?? newConversationEphemeralDefault;
@@ -141,7 +150,7 @@ export function pendingForkReplacement({ context: { panel: details } }: ChatSess
 export function panelThreadProvenance(state: ChatSessionSnapshot) {
   return activeThreadState(state)?.provenance ?? awaitingResumeThreadState(state)?.provenance ?? null;
 }
-type DeepReadonly<T> = T extends SubmissionInput | ResumeAttempt
+type DeepReadonly<T> = T extends SubmissionInput
   ? T
   : T extends (...args: never[]) => unknown
     ? T

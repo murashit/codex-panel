@@ -50,7 +50,6 @@ interface SessionConnectionHost {
   };
   sessionActor: ChatSessionActor;
   canConnect: () => boolean;
-  invalidateThreadWork: () => void;
   refreshTabHeader: () => void;
 }
 
@@ -101,9 +100,6 @@ export function createSessionConnection(host: SessionConnectionHost, input: Sess
   };
   const connectionCoordinator = createChatConnectionCoordinator({
     sessionActor,
-    invalidateThreadWork: () => {
-      host.invalidateThreadWork();
-    },
     canConnect: host.canConnect,
     connection: {
       connect: () =>

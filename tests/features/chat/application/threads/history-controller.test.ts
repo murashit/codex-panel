@@ -1,3 +1,4 @@
+import { setImmediate as nextTask } from "node:timers/promises";
 import { describe, expect, it, vi } from "vitest";
 import { createChatSessionActor } from "../../../../../src/features/chat/application/state/actor";
 import { localUserDialogueItemFromInput } from "../../../../../src/features/chat/application/submission/local-user-dialogue";
@@ -35,6 +36,18 @@ describe("HistoryController", () => {
     ]);
   });
 
+  it("settles an in-flight read when the panel actor stops", async () => {
+    const pending = deferred<ThreadHistoryPage>();
+    const { loader, sessionActor, showLatestPageAtBottom } = historyFixture(() => pending.promise);
+    const loading = loader.loadLatest();
+    expect(sessionActor.getSnapshot().hasTag("loading-history")).toBe(true);
+    sessionActor.stop();
+    await loading;
+    pending.resolve(historyPage({}));
+    await nextTask();
+    expect(showLatestPageAtBottom).not.toHaveBeenCalled();
+  });
+
   it("replaces old history but keeps a turn completed after the latest read started", async () => {
     const pending = deferred<ThreadHistoryPage>();
     const { loader, sessionActor } = historyFixture(() => pending.promise, {
@@ -69,7 +82,7 @@ describe("HistoryController", () => {
         published ||= event === "latest";
       }
       expect(sessionActor.getSnapshot().context.threadStream.historyCursor).toBe(published ? "latest" : null);
-      expect(sessionActor.getSnapshot().context.threadStream.historyRequest !== null).toBe(!published);
+      expect(sessionActor.getSnapshot().hasTag("loading-history")).toBe(!published);
     }
     expect(sessionStreamItems(sessionActor.getSnapshot())).toEqual([
       expect.objectContaining({ id: "page", text: "latest" }),
@@ -77,14 +90,14 @@ describe("HistoryController", () => {
     ]);
   });
 
-  it.each(["explicit invalidation", "navigation away and back"])("ignores a pending history page after %s", async (change) => {
+  it.each(["disposal", "navigation away and back"])("ignores a pending history page after %s", async (change) => {
     const pending = deferred<ThreadHistoryPage | null>();
     const { loader, sessionActor, addSystemMessage } = historyFixture(() => pending.promise);
 
     const loading = loader.loadLatest();
-    expect(sessionActor.getSnapshot().context.threadStream.historyRequest !== null).toBe(true);
+    expect(sessionActor.getSnapshot().hasTag("loading-history")).toBe(true);
 
-    if (change === "explicit invalidation") loader.invalidate();
+    if (change === "disposal") sessionActor.send({ type: "panel.disposed" });
     else {
       for (const id of ["other", "thread"]) {
         sessionActor.send(resumedThreadFixture(panelThreadFixture({ id })));
@@ -95,11 +108,11 @@ describe("HistoryController", () => {
 
     expect(sessionStreamItems(sessionActor.getSnapshot())).toEqual([]);
     expect(sessionActor.getSnapshot().context.threadStream.historyCursor).toBeNull();
-    expect(sessionActor.getSnapshot().context.threadStream.historyRequest !== null).toBe(false);
+    expect(sessionActor.getSnapshot().hasTag("loading-history")).toBe(false);
     expect(addSystemMessage).not.toHaveBeenCalled();
   });
 
-  it.each(["loadLatest", "loadOlder"] as const)("reports only the current %s failure and permits retry", async (method) => {
+  it("reports only the newer refresh failure and lets the user retry pagination", async () => {
     const stale = deferred<ThreadHistoryPage | null>();
     const current = deferred<ThreadHistoryPage | null>();
     const readHistoryPage = vi
@@ -109,23 +122,26 @@ describe("HistoryController", () => {
       .mockResolvedValueOnce(historyPage({ turn: [message("recovered", "Recovered")] }));
     const { loader, sessionActor, addSystemMessage } = historyFixture(readHistoryPage, { historyCursor: "older" });
 
-    const staleLoad = loader[method]();
-    loader.invalidate();
-    const currentLoad = loader[method]();
+    const staleLoad = loader.loadOlder();
+    const duplicate = loader.loadOlder();
+    expect(readHistoryPage).toHaveBeenCalledOnce();
+    await duplicate;
+    const currentLoad = loader.loadLatest();
     stale.reject(new Error("Stale failure"));
     await staleLoad;
 
     expect(addSystemMessage).not.toHaveBeenCalled();
-    expect(sessionActor.getSnapshot().context.threadStream.historyRequest !== null).toBe(true);
+    expect(sessionActor.getSnapshot().hasTag("loading-history")).toBe(true);
 
     current.reject(new Error("History unavailable"));
     await currentLoad;
 
     expect(addSystemMessage).toHaveBeenCalledExactlyOnceWith("History unavailable");
-    expect(sessionActor.getSnapshot().context.threadStream.historyRequest !== null).toBe(false);
+    expect(sessionActor.getSnapshot().hasTag("loading-history")).toBe(false);
     expect(sessionActor.getSnapshot().context.threadStream.historyCursor).toBe("older");
 
-    await loader[method]();
+    await loader.loadOlder();
+    expect(readHistoryPage).toHaveBeenLastCalledWith("thread", "older", 20);
     expect(sessionStreamItems(sessionActor.getSnapshot())).toEqual([expect.objectContaining({ id: "recovered", text: "Recovered" })]);
   });
 
@@ -163,7 +179,7 @@ describe("HistoryController", () => {
 
       expect(sessionStreamItems(sessionActor.getSnapshot()).map((item) => item.id)).toEqual(["other-boundary"]);
       expect(sessionActor.getSnapshot().context.threadStream.historyCursor).toBe("source-older");
-      expect(sessionActor.getSnapshot().context.threadStream.historyRequest !== null).toBe(false);
+      expect(sessionActor.getSnapshot().hasTag("loading-history")).toBe(false);
       expect(addSystemMessage).not.toHaveBeenCalled();
     },
   );
@@ -319,7 +335,7 @@ describe("HistoryController", () => {
 
     expect(readHistoryPage).toHaveBeenCalledWith("thread", null, 20);
     expect(sessionStreamItems(sessionActor.getSnapshot())).toEqual([]);
-    expect(sessionActor.getSnapshot().context.threadStream.historyRequest !== null).toBe(false);
+    expect(sessionActor.getSnapshot().hasTag("loading-history")).toBe(false);
     expect(addSystemMessage).not.toHaveBeenCalled();
   });
 });

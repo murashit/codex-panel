@@ -1,3 +1,4 @@
+import { applyPersistentForkFixture } from "../../support/activation-event";
 // @vitest-environment jsdom
 
 import { h } from "preact";
@@ -139,14 +140,7 @@ describe("ChatComposerController", () => {
   it("rejects stale input callbacks during fork return and accepts input again afterwards", () => {
     const saveFiles = vi.fn(async () => attachmentSaveResult([]));
     const { controller, sessionActor, renderShell } = composerControllerFixture({ controller: { attachmentHandler: { saveFiles } } });
-    sessionActor.send({
-      type: "panel.fork-draft-applied",
-      preparation: {
-        draft: { kind: "persistent", sourceThreadId: "source", boundary: { kind: "through-turn", turnId: "turn" } },
-        runtime: sessionActor.getSnapshot().context.runtime,
-        display: { items: [], turnDiffs: new Map() },
-      },
-    });
+    applyPersistentForkFixture(sessionActor);
     controller.input.setDraft("/mo");
     renderShell();
     const submit = vi.fn();

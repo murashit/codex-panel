@@ -7,6 +7,7 @@ import {
   capturePanelTargetLease,
   panelTargetLeaseIsCurrent,
 } from "../../../../../src/features/chat/application/state/model";
+import { mergeHistoryPage } from "../../../../../src/features/chat/application/state/thread-stream";
 import { localUserDialogueItemFromInput } from "../../../../../src/features/chat/application/submission/local-user-dialogue";
 import { pendingWebSubmissionItem } from "../../../../../src/features/chat/application/submission/web-submission";
 import { sideChatDraft } from "../../../../../src/features/chat/application/threads/fork-draft";
@@ -15,7 +16,7 @@ import { setCollaborationModeIntent } from "../../../../../src/features/chat/dom
 import type { ThreadStreamItem } from "../../../../../src/features/chat/domain/thread-stream/items";
 import { resumedThreadFixture } from "../../support/activation-event";
 import { assistantDialogueFixture, userDialogueFixture } from "../../support/dialogue";
-import { sessionFixture, transitionSession, withSessionPatch } from "../../support/state";
+import { sessionFixture, transitionSession, withSessionFixture, withSessionPatch } from "../../support/state";
 import { assistantDelta, sessionStreamItems, withStableItems } from "../../support/thread-stream";
 
 describe("transitionSession", () => {
@@ -27,7 +28,7 @@ describe("transitionSession", () => {
       type: "panel.cancellation-started",
       revision: draft.context.panelTargetRevision,
     });
-    expect(cancelling.matches({ "fork-draft": "cancelling" })).toBe(true);
+    expect(cancelling.matches({ display: { "fork-draft": "cancelling" } })).toBe(true);
     expect(cancelling.context.panel).toMatchObject({ draft: preparation.draft });
     expect(sendAndRead(store, { type: "composer.draft-set", draft: "edit" }).context.panel).toBe(cancelling.context.panel);
     const ready = sendAndRead(store, { type: "panel.cancellation-finished", revision: draft.context.panelTargetRevision });
@@ -38,17 +39,17 @@ describe("transitionSession", () => {
   it("processes queued navigation before a stale creation sent by the same subscriber", () => {
     const store = createChatSessionActor();
     const revision = store.getSnapshot().context.panelTargetRevision;
-    const observed: ChatSessionSnapshot["value"][] = [];
-    store.select((snapshot) => snapshot.value).subscribe((value) => observed.push(value));
+    const observed: ChatSessionSnapshot["value"]["display"][] = [];
+    store.select((snapshot) => snapshot.value.display).subscribe((value) => observed.push(value));
     store.subscribe((snapshot) => {
-      if (snapshot.matches({ empty: "creating" })) {
+      if (snapshot.matches({ display: { empty: "creating" } })) {
         store.send({ type: "panel.restored-thread-applied", threadId: "replacement", fallbackTitle: null });
         store.send({ ...resumedThreadFixture("late"), type: "active-thread.created", expectedPanelTargetRevision: revision });
       }
     });
     const result = sendAndRead(store, { type: "creation.requested", revision });
     expect(observed).toEqual([{ empty: "creating" }, "awaiting-resume"]);
-    expect(result.matches("awaiting-resume")).toBe(true);
+    expect(result.matches({ display: "awaiting-resume" })).toBe(true);
     expect(result.context.panel).toMatchObject({ threadId: "replacement" });
   });
 
@@ -177,7 +178,7 @@ describe("transitionSession", () => {
       fallbackTitle: "Restored title",
     });
 
-    expect(restored.matches("awaiting-resume")).toBe(true);
+    expect(restored.matches({ display: "awaiting-resume" })).toBe(true);
 
     expect(restored.context.panel).toEqual({ threadId: "restored-thread", fallbackTitle: "Restored title", provenance: null });
     expect(restored.context.connection.statusText).toBe("Thread ready to resume.");
@@ -243,7 +244,7 @@ describe("transitionSession", () => {
       expectedPanelTargetRevision: currentRevision,
     });
 
-    expect(cleared.matches("empty")).toBe(true);
+    expect(cleared.matches({ display: "empty" })).toBe(true);
     expect(cleared.context.panelTargetRevision).toBeGreaterThan(currentRevision);
     expect(activeThreadState(resumed)?.id).toBe("next");
     expect(resumed.context.panelTargetRevision).toBeGreaterThan(currentRevision);
@@ -257,7 +258,7 @@ describe("transitionSession", () => {
       expectedPanelTargetRevision: state.context.panelTargetRevision,
     });
 
-    expect(cleared.matches("empty")).toBe(true);
+    expect(cleared.matches({ display: "empty" })).toBe(true);
     expect(panelTargetLeaseIsCurrent(cleared, capturePanelTargetLease(state))).toBe(false);
   });
 
@@ -277,7 +278,7 @@ describe("transitionSession", () => {
     state = transitionSession(state, { type: "active-thread.token-usage-set", tokenUsage: usage });
     state = transitionSession(state, { type: "turn.started", threadId: "other-thread", turnId: "stale-turn" });
 
-    expect(state.matches("awaiting-resume")).toBe(true);
+    expect(state.matches({ display: "awaiting-resume" })).toBe(true);
     expect(state.context.panel).toEqual(awaitingResume);
     expect(state.hasTag("turn-busy")).toBe(false);
   });
@@ -308,7 +309,7 @@ describe("transitionSession", () => {
 
     const next = transitionSession(pendingState, { type: "active-thread.cleared" });
 
-    expect(next.matches("empty")).toBe(true);
+    expect(next.matches({ display: "empty" })).toBe(true);
     expect(next.context.runtime.active.model).toBeNull();
     expect(next.context.runtime.active.reasoningEffort).toBeNull();
     expect(next.context.runtime.active.serviceTier).toBeNull();
@@ -395,7 +396,7 @@ describe("transitionSession", () => {
       turnId: "turn",
     });
 
-    expect(next.matches({ active: "running" })).toBe(true);
+    expect(next.matches({ display: { active: "running" } })).toBe(true);
     expect(next.context.activeTurn.turnId).toBe("turn");
     expect(sessionStreamItems(next)).toEqual([dialogueItem("previous"), { ...userItem("local-user"), turnId: "turn" }]);
     expect(sessionStreamItems(state)).toEqual([dialogueItem("previous"), userItem("local-user")]);
@@ -428,21 +429,14 @@ describe("transitionSession", () => {
     const stableItemsAtStart = state.context.threadStream.stableItems;
     state = transitionSession(state, { type: "thread-stream.system-item-added", item: notice });
     state = transitionSession(state, assistantDelta({ itemId: "assistant", turnId: "turn", delta: "working" }));
-    const request = Symbol();
-    state = transitionSession(state, { type: "history.started", request, older: false });
-    const page: ChatSessionEvent = {
-      type: "history.finished",
-      request,
-      revision: state.context.panelTargetRevision,
-      threadId: "thread",
-      result: {
+    state = withSessionFixture(state, {
+      threadStream: mergeHistoryPage(state.context.threadStream, {
         page: { turns: [{ id: "turn", items: [{ ...dialogueItem("assistant"), turnId: "turn" }] }], nextCursor: null },
         displayItems: [],
         stableItemsAtStart,
         older: false,
-      },
-    };
-    state = transitionSession(state, page);
+      }),
+    });
     const next = transitionSession(state, first === "notification" ? response : notification);
 
     const expected = [{ ...prompt, turnId: "turn" }, notice, expect.objectContaining({ id: "assistant", text: "working", turnId: "turn" })];
@@ -460,7 +454,6 @@ describe("transitionSession", () => {
     const completed = transitionSession(next, { type: "turn.completed", turnId: "turn", outcome: "completed", turnItems: [answer] });
     const finalItems = [{ ...prompt, turnId: "turn" }, notice, expect.objectContaining(answer)];
     expect(sessionStreamItems(completed)).toEqual(finalItems);
-    expect(sessionStreamItems(transitionSession(completed, page))).toEqual(finalItems);
   });
 
   it("ignores stale turn start failures after the turn is already running", () => {
@@ -598,13 +591,13 @@ describe("transitionSession", () => {
     panelA.send({ type: "request.resolved", requestId: 1 });
     panelA.send({ type: "active-thread.cleared" });
 
-    expect(panelA.getSnapshot().matches("empty")).toBe(true);
+    expect(panelA.getSnapshot().matches({ display: "empty" })).toBe(true);
     expect(panelA.getSnapshot().context).toMatchObject({
       composer: { draft: "" },
       requests: { pendingUserInputs: [] },
     });
 
-    expect(panelB.getSnapshot().matches("active")).toBe(true);
+    expect(panelB.getSnapshot().matches({ display: "active" })).toBe(true);
     expect(panelB.getSnapshot().context.panel).toMatchObject({ thread: { id: "thread-b" } });
     expect(panelB.getSnapshot().context).toMatchObject({
       composer: { draft: "panel B draft" },
@@ -644,7 +637,6 @@ function threadScopedResidue(options: { threadId?: string; turnId?: string; draf
     },
     threadStream: {
       historyCursor: "cursor",
-      historyRequest: Symbol(),
       turnDiffs: new Map([[turnId, "@@"]]),
     },
     requests: {
@@ -675,7 +667,7 @@ function expectThreadScopeReset(state: ChatSessionSnapshot, options: { items: re
   expect(sessionStreamItems(state)).toEqual(options.items);
   expect(state.context.threadStream.turnDiffs.size).toBe(0);
   expect(state.context.threadStream.historyCursor).toBeNull();
-  expect(state.context.threadStream.historyRequest).toBeNull();
+  expect(state.hasTag("loading-history")).toBe(false);
   expect(state.context.requests.approvals).toEqual([]);
   expect(state.context.requests.pendingUserInputs).toEqual([]);
   expect(state.context.composer.draft).toBe("");

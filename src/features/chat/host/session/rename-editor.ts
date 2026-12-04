@@ -9,10 +9,14 @@ export function createThreadRenameEditorActions(sessionActor: ChatSessionActor, 
     .subscribe(() => {
       editor.invalidate();
     });
+  const connectionReset = sessionActor.on("connection.cleared", () => {
+    editor.cancelGenerations();
+  });
   return {
     ...editor,
     dispose() {
       reset.unsubscribe();
+      connectionReset.unsubscribe();
       editor.invalidate();
     },
   };

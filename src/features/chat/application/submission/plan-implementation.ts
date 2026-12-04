@@ -14,7 +14,7 @@ export interface PlanImplementationHost extends TextSubmissionHost {
 export function canImplementPlan(state: ChatSessionSnapshot): boolean {
   const { runtime } = state.context;
   return (
-    (activeThreadId(state) !== null || state.matches("fork-draft")) &&
+    (activeThreadId(state) !== null || state.matches({ display: "fork-draft" })) &&
     !state.hasTag("turn-busy") &&
     activePanelOperationDecision(state, "implement-plan").kind === "allowed" &&
     collaborationModeIntentValue(runtime.pending.collaborationMode, runtime.active.collaborationMode) === "plan"

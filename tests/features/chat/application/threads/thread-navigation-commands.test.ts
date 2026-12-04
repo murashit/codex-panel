@@ -30,7 +30,7 @@ function createActionsHarness() {
   const sessionActor = createChatSessionActor();
   const host: ThreadNavigationCommandsHost = {
     sessionActor,
-    identity: createActiveThreadIdentitySync({ sessionActor, invalidateThreadWork: vi.fn(), notifyActiveThreadIdentityChanged: vi.fn() }),
+    identity: createActiveThreadIdentitySync({ sessionActor, notifyActiveThreadIdentityChanged: vi.fn() }),
     closeForThreadSelection: vi.fn(),
     openThreadFromPanel: vi.fn().mockResolvedValue(undefined),
     addSystemMessage: vi.fn(),
@@ -47,7 +47,7 @@ describe("ThreadNavigationCommands", () => {
 
     await commands.startNewThread();
 
-    expect(sessionActor.getSnapshot().matches("empty")).toBe(true);
+    expect(sessionActor.getSnapshot().matches({ display: "empty" })).toBe(true);
     expect(sessionActor.getSnapshot().context.ui.toolbarPanel).toBeNull();
     expect(sessionActor.getSnapshot().context.connection.statusText).toBe("New chat.");
     expect(host.focusComposer).toHaveBeenCalledOnce();

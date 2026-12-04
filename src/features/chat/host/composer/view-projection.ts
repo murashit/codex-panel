@@ -80,7 +80,7 @@ export function selectChatPanelComposer(state: ChatSessionSnapshot, shared: Chat
     availableModels: shared.models,
     connectionPhase: state.context.connection.phase,
     sideChatActive: sideChat !== null,
-    forkDraft: state.matches("fork-draft"),
+    forkDraft: state.matches({ display: "fork-draft" }),
     canCancelFork: state.can({ type: "panel.cancellation-started", revision: state.context.panelTargetRevision }),
     draft: state.context.composer.draft,
     suggestions: state.context.composer.suggestions,

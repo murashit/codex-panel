@@ -153,7 +153,7 @@ describe("thread management commands", () => {
       }),
       false,
     );
-    expect(host.sessionActor.getSnapshot().matches("fork-draft")).toBe(true);
+    expect(host.sessionActor.getSnapshot().matches({ display: "fork-draft" })).toBe(true);
     expect(host.mutations.archiveThread).not.toHaveBeenCalled();
   });
 
@@ -421,7 +421,7 @@ describe("thread management commands", () => {
     claim.settle("accepted");
 
     expect(input.draft).toBe(outcome === "applied" ? "three\n\nNext message" : "Next message");
-    expect(host.sessionActor.getSnapshot().matches(outcome === "failed" ? "active" : "fork-draft")).toBe(true);
+    expect(host.sessionActor.getSnapshot().matches({ display: outcome === "failed" ? "active" : "fork-draft" })).toBe(true);
     expect(vi.mocked(slash.addSystemMessage).mock.calls).toEqual(outcome === "failed" ? [["Panel unavailable"]] : []);
     expect(host.mutations.archiveThread).not.toHaveBeenCalled();
   });

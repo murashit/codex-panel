@@ -136,7 +136,7 @@ describe("chat panel session runtime", () => {
     },
   );
 
-  it("archiving a restoring thread prevents a late connection from reopening it", async () => {
+  it.each(["restored", "selected"] as const)("archiving a %s thread prevents a late connection from reopening it", async (origin) => {
     const connecting = deferred<ServerInitialization>();
     const request = vi.fn();
     const client = { request } as unknown as AppServerClient;
@@ -144,18 +144,21 @@ describe("chat panel session runtime", () => {
     const { runtime, sessionActor } = sessionRuntimeFixture({
       environment: { plugin: { appServerConnection: contextConnection.connection } },
     });
-    sessionActor.send({ type: "panel.restored-thread-applied", threadId: "thread-1", fallbackTitle: null });
-    const restoring = runtime.thread.ensureRestoredThreadLoaded();
+    if (origin === "restored") sessionActor.send({ type: "panel.restored-thread-applied", threadId: "thread-1", fallbackTitle: null });
+    else {
+      sessionActor.send(resumedThreadFixture("active"));
+      runtime.composer.input.setDraft("Keep this draft");
+    }
+    const restoring = origin === "restored" ? runtime.thread.ensureRestoredThreadLoaded() : runtime.thread.activation.activate("thread-1");
     await waitForAsyncWork(() => expect(contextConnection.connect).toHaveBeenCalledOnce());
-    sessionActor.send({ type: "history.started", request: Symbol(), older: false });
 
     runtime.thread.applyThreadUnavailable("thread-1");
     connecting.resolve(serverInitializationFixture());
 
     await expect(restoring).resolves.toBe(false);
-    expect(sessionActor.getSnapshot().matches("empty")).toBe(true);
-    expect(sessionActor.getSnapshot().context.threadStream.historyRequest !== null).toBe(false);
-    expect(request).not.toHaveBeenCalled();
+    expect(activeThreadId(sessionActor.getSnapshot())).toBe(origin === "restored" ? null : "active");
+    expect(runtime.composer.input.draft).toBe(origin === "selected" ? "Keep this draft" : "");
+    expect(request.mock.calls.filter(([method, params]) => method === "thread/resume" && params.threadId === "thread-1")).toHaveLength(0);
     await runtime.dispose(() => undefined);
   });
 
@@ -218,7 +221,7 @@ describe("chat panel session runtime", () => {
     },
   );
 
-  it.each(["active-thread", "connection", "runtime"] as const)(
+  it.each(["active-thread", "connection"] as const)(
     "cancels manual naming through %s invalidation and allows fresh work",
     async (scope) => {
       const context = { userRequest: "Request", assistantResponse: "Answer" };
@@ -245,8 +248,7 @@ describe("chat panel session runtime", () => {
       await waitForAsyncWork(() => expect(generateTitle).toHaveBeenCalledOnce());
 
       if (scope === "active-thread") runtime.thread.identity.clearActiveThreadIdentity();
-      else if (scope === "connection") runtime.connection.coordinator.handleExit();
-      else runtime.commands.invalidateThreadWork();
+      else runtime.connection.coordinator.handleExit();
 
       expect(generateTitle.mock.calls[0]?.[1].aborted).toBe(true);
       // Clearing the active identity also resets its UI; cancellation itself does not.
@@ -404,7 +406,7 @@ describe("chat panel session runtime", () => {
     await runtime.turn.submitComposer();
 
     expect(contextConnection.connect).toHaveBeenCalledOnce();
-    expect(sessionActor.getSnapshot().matches("empty")).toBe(true);
+    expect(sessionActor.getSnapshot().matches({ display: "empty" })).toBe(true);
     expect(runtime.composer.input.draft).toBe("hello");
     expect(sessionActor.getSnapshot().context.inputClaim).toBeNull();
   });
@@ -423,7 +425,7 @@ describe("chat panel session runtime", () => {
       expect(transport.connect).toHaveBeenCalledOnce();
     });
 
-    expect(sessionActor.getSnapshot().matches("empty")).toBe(true);
+    expect(sessionActor.getSnapshot().matches({ display: "empty" })).toBe(true);
     expect(sessionActor.getSnapshot().context.inputClaim).not.toBeNull();
 
     runtime.composer.input.setDraft("next message");
@@ -449,9 +451,16 @@ describe("chat panel session runtime", () => {
         active.delete(registration);
       };
     };
+    const read = deferred<{ data: []; nextCursor: string | null }>();
+    const request = vi.fn(() => read.promise);
+    const client = { request } as unknown as AppServerClient;
     const { runtime, sessionActor, appServerWarmup, threadStreamScrollBinding } = sessionRuntimeFixture({
       environment: {
         plugin: {
+          appServerConnection: {
+            ...contextConnectionFixture(),
+            createLease: () => ({ ...disconnectedChatLeaseFixture(), currentClient: () => client }),
+          },
           threadCatalog: { observeActiveThreadsResult: () => observe("threads") },
           appServerQueries: {
             observeMetadataResource: () => observe("metadata"),
@@ -459,7 +468,10 @@ describe("chat panel session runtime", () => {
         },
       },
     });
-    sessionActor.send({ type: "history.started", request: Symbol(), older: false });
+    sessionActor.send(resumedThreadFixture("thread", { initialHistoryPage: { turns: [], nextCursor: "older" } }));
+    runtime.shell.parts.threadStream.context.loadOlderTurns();
+    expect(request).toHaveBeenCalledWith("thread/turns/list", expect.objectContaining({ threadId: "thread", cursor: "older" }));
+    expect(sessionActor.getSnapshot().hasTag("loading-history")).toBe(true);
     const warmup = vi.fn();
     appServerWarmup.schedule(warmup);
     const dispatchScrollCommand = vi.fn();
@@ -475,10 +487,13 @@ describe("chat panel session runtime", () => {
     expect(new Set(active.values())).toEqual(new Set(["threads", "metadata"]));
     const disposal = runtime.dispose(unmount);
 
-    expect(sessionActor.getSnapshot().context.threadStream.historyRequest !== null).toBe(false);
+    expect(sessionActor.getSnapshot().hasTag("loading-history")).toBe(false);
     expect(unmount).toHaveBeenCalledOnce();
 
     await disposal;
+    read.resolve({ data: [], nextCursor: "stale" });
+    await nextTurn();
+    expect(sessionActor.getSnapshot().context.threadStream.historyCursor).not.toBe("stale");
 
     expect(active.size).toBe(0);
     expect(runtime.composer.controller.hasFocus()).toBe(false);

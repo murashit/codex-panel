@@ -31,7 +31,6 @@ export interface ChatThreadStreamState {
   readonly turnDiffs: ReadonlyMap<string, string>;
   readonly historyCursor: string | null;
   readonly hasPriorTurns: boolean;
-  readonly historyRequest: symbol | null;
   readonly reportedLogs: ReadonlySet<string>;
 }
 
@@ -71,7 +70,6 @@ export function initialChatThreadStreamState(
     turnDiffs: new Map(),
     historyCursor: page?.nextCursor ?? null,
     hasPriorTurns: page ? historyHasPriorTurns(page) : hadPriorTurns,
-    historyRequest: null,
     reportedLogs: new Set(),
   };
 }

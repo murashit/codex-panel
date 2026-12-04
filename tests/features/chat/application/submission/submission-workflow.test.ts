@@ -102,7 +102,7 @@ describe("turn submission", () => {
     const { host, sessionActor, startTurn } = createHost();
     resumeThread(sessionActor);
     const subscription = sessionActor.subscribe(() => {
-      if (!sessionActor.getSnapshot().matches({ active: "starting" })) return;
+      if (!sessionActor.getSnapshot().matches({ display: { active: "starting" } })) return;
       subscription.unsubscribe();
       sessionActor.send({ type: "active-thread.cleared" });
       resumeThread(sessionActor);
@@ -223,7 +223,7 @@ describe("turn submission", () => {
       text,
       referencedFiles: [{ name: "Alpha", path: "notes/Alpha.md" }],
     });
-    expect(sessionActor.getSnapshot().matches({ active: "running" })).toBe(true);
+    expect(sessionActor.getSnapshot().matches({ display: { active: "running" } })).toBe(true);
     expect(sessionActor.getSnapshot().context.activeTurn.turnId).toBe("turn");
     expect(sessionActor.getSnapshot().context.connection.statusText).toBe("Turn running...");
   });
@@ -886,7 +886,7 @@ describe("deferred fork submission", () => {
     const test = setup();
     test.forkThread.mockRejectedValueOnce(new Error("source boundary unavailable"));
     await submitComposer(test.host);
-    expect(test.sessionActor.getSnapshot().matches("fork-draft")).toBe(true);
+    expect(test.sessionActor.getSnapshot().matches({ display: "fork-draft" })).toBe(true);
     expect(test.sessionActor.getSnapshot().context.composer.draft).toBe("edited prompt");
     expect(test.sessionActor.getSnapshot().context.inputClaim).toBeNull();
     expect(test.startTurn).not.toHaveBeenCalled();
@@ -901,7 +901,7 @@ describe("deferred fork submission", () => {
     const sending = submitText(test.host, "edited prompt");
     await vi.waitFor(() => expect(test.startTurn).toHaveBeenCalledOnce());
     test.sessionActor.send({ type: "connection.scoped-cleared" });
-    expect(test.sessionActor.getSnapshot().matches("awaiting-resume")).toBe(true);
+    expect(test.sessionActor.getSnapshot().matches({ display: "awaiting-resume" })).toBe(true);
     pending.resolve(completed({ turnId: "first" }));
     await expect(sending).resolves.toBe(true);
     expect(test.archiveSource).toHaveBeenCalledOnce();
