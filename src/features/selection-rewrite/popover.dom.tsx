@@ -9,7 +9,7 @@ import { IconButton } from "../../shared/ui/icon.dom";
 import { unmountUiRoot } from "../../shared/ui/preact-root.dom";
 import { syncTextareaHeight } from "../../shared/ui/textarea-autogrow.measure";
 import { textareaCursorAtVisualBoundary } from "../../shared/ui/textarea-caret.measure";
-import { buildSelectionDiffLines } from "./diff";
+import { selectionDiffDisplayLines } from "./diff";
 import { selectionRewriteMachine } from "./machine";
 import type { GenerateSelectionRewrite, SelectionRewriteRuntimeSettings } from "./port";
 import { positionSelectionRewritePopover } from "./position.dom";
@@ -145,18 +145,17 @@ class SelectionRewritePopover {
   }
 
   private apply(): void {
-    const replacement = this.workflow.getSnapshot().context.replacementText;
-    if (replacement === null) return;
+    const proposal = this.workflow.getSnapshot().context.proposal;
+    if (proposal === null) return;
 
     const { editor } = this.options;
-    const input = this.options.input;
     const range = this.options.target.resolve();
-    if (!range || editor.getRange(range.from, range.to) !== input.originalText) {
+    if (!range || editor.getRange(range.from, range.to) !== proposal.originalText) {
       this.reportChangedSelection();
       return;
     }
 
-    editor.replaceRange(replacement, range.from, range.to, "codex-panel-rewrite");
+    editor.replaceRange(proposal.replacementText, range.from, range.to, "codex-panel-rewrite");
     this.close();
   }
 
@@ -189,11 +188,11 @@ class SelectionRewritePopover {
     if (!elements) return;
     const snapshot = this.workflow.getSnapshot();
     const state = snapshot.context;
-    const replacement = state.replacementText;
+    const proposal = state.proposal;
     const generating = snapshot.matches("generating");
-    const hasReplacement = replacement !== null;
+    const hasReplacement = proposal !== null;
     const streamPreview = state.streamText.trim();
-    const diffLines = replacement === null ? null : buildSelectionDiffLines(this.options.input.originalText, replacement);
+    const diffLines = proposal && selectionDiffDisplayLines(proposal);
     renderObsidianUiRoot(
       elements.root,
       <>
@@ -274,7 +273,7 @@ class SelectionRewritePopover {
 
   private handleInstructionKey(event: TargetedKeyboardEvent<HTMLTextAreaElement>) {
     if (this.handleInstructionHistoryKeyDown(event.currentTarget, event)) return;
-    const hasReplacement = this.workflow.getSnapshot().context.replacementText !== null;
+    const hasReplacement = this.workflow.getSnapshot().context.proposal !== null;
     if (!(hasReplacement ? isSelectionRewriteActionKey(event) : isComposerSendKey(event, this.options.sendShortcut()))) return;
     event.preventDefault();
     event.stopPropagation();
