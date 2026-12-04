@@ -6,31 +6,28 @@ Codex Panel brings Codex into Obsidian, so you can work with it alongside your n
 
 ## Connect your notes and Codex
 
-Write prompts as you would an Obsidian note, with wikilink completion for notes and headings. Links and tags in replies work as they do in your Obsidian notes.
-
-Use `@active` to mention the open note and `@selection` to include selected text. `@today`, `@tomorrow`, and `@yesterday` reference daily notes. You can also attach files and images or bring web content into a prompt with `/web`.
-
-**Rewrite selection** proposes changes to selected text using the surrounding note as context, with a diff preview before applying them.
+- Mention the open note with `@active` or include selected text with `@selection`. Reference daily notes with `@today`, `@tomorrow`, or `@yesterday`.
+- Write prompts with wikilink completion for notes and headings. Links and tags in replies work as they do in your notes.
+- Attach files and images, or use `/web` to bring web content into a prompt.
+- Use **Rewrite selection** to suggest edits based on the surrounding note. Preview the diff before applying the changes.
 
 ## Work with Codex in Obsidian
 
-You can keep separate conversations open side by side in different panels.
-
-Plan mode and Goals are available as you work with Codex in a conversation. While Codex works, you can follow tool activity and subagent progress, steer or interrupt a turn, and respond to questions and approval requests. When files change, the panel provides a diff view for review.
-
-You can adjust the model and permissions from the panel, check context and usage, and compact the conversation when needed.
-
-For a side question, `/btw` opens a temporary chat. You can also fork from a completed turn or roll back the latest turn. To bring context from another conversation into your prompt, use `/refer` for its recent turns.
-
-You can use Obsidian secrets as environment variables for Codex.
+- Follow tool activity and subagent progress, steer or interrupt a turn, and respond to questions and approval requests.
+- Review file changes in the panel’s diff view.
+- Keep separate conversations open side by side in different panels.
+- Ask a side question in a temporary chat with `/btw`, or use `/refer` to include recent turns from another conversation in your prompt.
+- Fork from a completed turn or roll back the latest turn.
+- Use Plan mode and Goals within a conversation.
+- Adjust the model and permissions, check context and usage, and compact the conversation when needed.
+- Use Obsidian secrets as environment variables for Codex.
 
 ## Manage conversations
 
-The **Open thread...** picker lets you search for past conversations and resume earlier work. You can also start a temporary conversation without adding it to your history.
-
-For an overview of your conversations, **Open threads view** opens a dedicated view with running and unread indicators. You can rename and archive conversations directly from this view.
-
-Archiving can also save a conversation as a Markdown note in your vault. Archived conversations remain available to restore later.
+- Search for a past conversation with **Open thread...** and resume where you left off.
+- Use **Open threads view** to see which conversations are running or unread and to rename or archive them.
+- Save a conversation as a Markdown note in your vault when archiving it, if you wish. You can restore archived conversations later.
+- Start a temporary conversation without adding it to your history.
 
 ## Get started
 
