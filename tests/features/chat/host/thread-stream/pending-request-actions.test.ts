@@ -1,5 +1,5 @@
 import * as fc from "fast-check";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { ServerRequest } from "../../../../../src/app-server/connection/rpc-messages";
 import { commandApprovalRequestFixture, mcpFormRequestFixture, userInputRequestFixture } from "../../../../support/server-requests";
 import { resumedThreadFixture } from "../../support/activation-event";
@@ -390,10 +390,6 @@ describe("pending request actions", () => {
       vi.useFakeTimers();
       vi.stubGlobal("window", globalThis);
       vi.setSystemTime(1_000);
-    });
-    afterEach(() => {
-      vi.unstubAllGlobals();
-      vi.useRealTimers();
     });
 
     it("uses the displayed deadline when the input waits in the session mailbox", () => {

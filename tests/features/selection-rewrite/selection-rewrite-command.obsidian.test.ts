@@ -22,7 +22,6 @@ afterEach(() => {
     for (const cleanup of cleanups.splice(0)) cleanup();
   });
   document.body.replaceChildren();
-  vi.restoreAllMocks();
 });
 
 describe("selection rewrite command", () => {

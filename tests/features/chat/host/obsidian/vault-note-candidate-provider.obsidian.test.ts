@@ -2,7 +2,7 @@
 
 import { type App, type EventRef, TFile } from "obsidian";
 import * as dailyNotesInterface from "obsidian-daily-notes-interface";
-import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
+import { beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { configuredDailyNoteReferences } from "../../../../../src/features/chat/host/obsidian/vault-daily-note-references.obsidian";
 import { VaultNoteCandidateProvider } from "../../../../../src/features/chat/host/obsidian/vault-note-candidate-provider.obsidian";
 import { TExternalFile } from "../../../../mocks/obsidian";
@@ -12,11 +12,6 @@ describe("VaultNoteCandidateProvider", () => {
   beforeEach(() => {
     vi.spyOn(dailyNotesInterface, "appHasDailyNotesPluginLoaded").mockReturnValue(false);
     vi.spyOn(dailyNotesInterface, "getDailyNoteSettings").mockReturnValue({ format: "", folder: "", template: "" });
-  });
-
-  afterEach(() => {
-    vi.restoreAllMocks();
-    vi.useRealTimers();
   });
 
   it("keeps optional daily-note integration failures out of composer suggestions", () => {

@@ -16,7 +16,15 @@ description: Validate Codex Panel in live Obsidian using the local CLI for runti
 
 ## Workflow
 
-In a supported Obsidian desktop app, enable Codex Panel in the test vault and make sure its plugin directory loads the checkout's current `main.js`, `manifest.json`, and `styles.css`. Make sure the current source is built, then reload the plugin before testing the affected interaction. Model interactions require an authenticated Codex CLI on that host.
+In a supported Obsidian desktop app, enable Codex Panel in the intended test vault. Build the current checkout. From its root, set `PLUGIN_DIR` to the plugin directory actually loaded by that vault (including any custom config directory) and check its files before reloading:
+
+```sh
+for file in main.js manifest.json styles.css; do
+  cmp "$file" "${PLUGIN_DIR:?Set the target vault plugin directory}/$file" || exit 1
+done
+```
+
+Reload the plugin before testing the affected interaction. Model interactions require an authenticated Codex CLI on that host.
 
 When the Obsidian CLI is available and targets that vault, use the relevant commands below. Reload after building the current source; open only the surface needed for the interaction:
 

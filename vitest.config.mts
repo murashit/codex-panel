@@ -25,6 +25,7 @@ export default defineConfig({
     ...(process.env["CI"] ? { maxWorkers: 1, sequence: { shuffle: true } } : {}),
     fsModuleCache: true,
     isolate: false,
+    setupFiles: ["./tests/support/restore-vitest.ts"],
     coverage: {
       exclude: ["src/generated/**"],
       include: ["src/**/*.{ts,tsx}"],

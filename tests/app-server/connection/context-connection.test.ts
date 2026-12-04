@@ -1,5 +1,5 @@
 import { setImmediate as nextTask } from "node:timers/promises";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import {
   AppServerContextConnection,
   type AppServerContextConnectionHandlers,
@@ -12,10 +12,6 @@ import { userInputRequestFixture } from "../../support/server-requests";
 import { type FakeTransport, TEST_INITIALIZE_PARAMS } from "./fake-transport";
 
 const threadName = { method: "thread/name/updated", params: { threadId: "thread", threadName: "Renamed" } } satisfies ServerNotification;
-
-afterEach(() => {
-  vi.restoreAllMocks();
-});
 
 describe("AppServerContextConnection", () => {
   it("delivers only notifications left unconsumed by the context to all connected panels", async () => {

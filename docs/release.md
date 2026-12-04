@@ -20,14 +20,14 @@ Read the previous three published [GitHub Releases](https://github.com/murashit/
 
 ### Write the public notes
 
-Use the applicable `##` headings below in this order, with a blank line after each heading. Put each change under one heading and omit headings with no entries.
+Group each change by its effect on users:
 
 - **Breaking Changes**: Disruptive product changes, such as removal of a commonly used operation without an equivalent or a required migration of existing settings or data. Say what no longer works and how affected users can adapt.
 - **Compatibility**: Changes to supported Codex CLI versions or the minimum Obsidian version. State what is newly supported or no longer supported, the old and new minimums when a floor rises, and any update users need to make first. Keep runtime support changes here even if their impact warrants a major release. If a fix leaves the supported versions unchanged, describe the symptom under Bug Fixes instead.
 - **Features & Changes**: New capabilities and changes or removals that do not substantially disrupt existing workflows. Describe what users can now do or what they will notice in the affected workflow.
 - **Bug Fixes**: Corrections to intended behavior. Name the situation that triggered the problem and what now happens instead.
 
-Start each entry with `- `. End with a **Full Changelog** link comparing the previous and final release tags, not the temporary release branch. Leave refactors, tests, and generated binding updates with no effect on behavior or support to that comparison. Use `[Full Changelog](…)` for the link. If the release has no user-facing entries, write `No user-facing changes.` followed by a blank line and the comparison link, with no heading.
+Leave internal changes to the Full Changelog link. If nothing changed for users, write `No user-facing changes.` instead of inventing an entry.
 
 ### Finalize the release PR
 
@@ -35,7 +35,7 @@ Finalize the notes and release-branch history together immediately before mergin
 
 1. Fetch the current main and PR head and inspect the full PR diff and commits. For patch, minor, and major releases alike, consolidate all release-PR commits into one commit on current main, preserving the intended final tree. The version diff must go directly from the previous released version to the final target, with no intermediate bump. Use `chore(release): X.Y.Z` as the final subject, matching the version files; reword even a single generated commit.
 2. Replace the entire generated PR body with the [final public notes](#write-the-public-notes). The generated changelog is a starting list for the range audit. The merged PR body becomes the release notes; no new per-version note file is needed.
-3. Run the [handoff validation](development.md#validate-a-change), both metadata checks (`npm run api:baseline` and `npm run release:check`), and commitlint on the final commit. Push only the unmerged release branch using a lease tied to the inspected remote head; stop and re-fetch if it changed. Never rewrite main, tags, or published history. Verify successful required CI for that exact remote head. Obtain [publication approval](#authorization) for the finalized candidate.
+3. Run the [release preparation checks](development.md#validate-a-change) and commitlint on the final commit. With the finalized commit checked out and `origin/main` freshly fetched, pass the exact proposed PR body on stdin to `node scripts/release/notes.mjs`. Push only the unmerged release branch using a lease tied to the inspected remote head; stop and re-fetch if it changed. Never rewrite main, tags, or published history. Verify successful required CI for that exact remote head. Obtain [publication approval](#authorization) for the finalized candidate.
 
 If main moves or tagpr regenerates, re-fetch and repeat finalization as needed: regeneration can overwrite the notes and preserve a manual version override or reworded commit alongside a new generated bump. Reverify the final tree, single-commit history, subject, notes, and CI for the resulting head. Apply the [approval reuse conditions](#authorization) to the resulting candidate.
 

@@ -52,7 +52,6 @@ afterEach(() => {
   for (const parent of renderedComposerParents) unmountUiRoot(parent);
   renderedComposerParents.clear();
   for (const controller of controllers) disposeComposerController(controller);
-  vi.restoreAllMocks();
 });
 
 function createComposerController(options: ComposerControllerOptions): ChatComposerController {

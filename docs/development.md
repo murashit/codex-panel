@@ -6,7 +6,7 @@ Start with the behavior the change must support. The [README](../README.md) desc
 
 Use the Node.js version in `.node-version` and install dependencies with `npm ci` before running project tools. Read-only investigation and prose edits can proceed without installing dependencies or the CLI. The project’s `.npmrc` disables install scripts and automatic audits. Explicit npm scripts run without pre/post hooks. Use `npm audit` when investigating dependency vulnerabilities.
 
-While editing, use the focused commands in [package.json](../package.json) or run `npm run check` for lint, CSS usage, unused code, types, tests, and a build. Edit styles in `src/styles/`. The numbered filenames set the cascade order. Run `npm run build:styles` to regenerate the stylesheet. Obsidian loads the built `main.js` and `styles.css`. Keep these local build products out of version control.
+While editing, use the focused commands in [package.json](../package.json) or run the full `npm run check`. Edit styles in `src/styles/`. The numbered filenames set the cascade order. Run `npm run build:styles` to regenerate the stylesheet.
 
 ## Implement the behavior
 
@@ -26,7 +26,7 @@ Inspect the existing flow and apply the [interaction principles](design.md#inter
 
 Maintain regression tests for product behavior. Exercise reachable user actions, external contracts, and meaningful state transitions through production code. For timing or captured state, cross the actual wait or capture boundary and assert its consequence. Prefer real collaborators and assert observable outcomes. When an external effect, failure, or timing boundary is impractical to exercise in a fast, deterministic test, double only that boundary and explain what the test covers. Retire the double once a test using the real implementation catches the same regression. Check app-server semantics against the supported producer and version.
 
-Vitest reuses workers with `isolate: false`. Restore spies, timers, globals, and DOM overrides after each test. If shared setup registers hooks, export an installer and call it from each test file so module caching cannot skip registration.
+Vitest reuses workers with `isolate: false`. Restore direct DOM overrides and dispose fixture-owned resources locally. If shared setup registers hooks, export an installer and call it from each test file so module caching cannot skip registration.
 
 As a rule, omit dedicated permanent tests for development scripts and source policies. Run the actual script with representative inputs. For source policies, run the existing lint or policy check that enforces the rule.
 
@@ -62,7 +62,7 @@ Use `npm run test:coverage` when you need to locate unexercised authored source,
 
 ## Validate a change
 
-For source, test, dependency, or executable configuration changes, run `npm run fix`, inspect the resulting diff, then run `npm run check` on the final result. For prose-only edits, verify local links, anchors, and instructions against the implementation and complete the applicable review. For a read-only investigation, choose checks that establish the finding.
+For source, test, dependency, or executable configuration changes, run `npm run fix`, inspect the resulting diff, then run `npm run check` on the final result. For prose-only edits, run `npm run check:docs`, verify the instructions against the implementation and complete the applicable review. For a read-only investigation, choose checks that establish the finding.
 
 Select additional checks by the affected contract, including changes to declarations in documentation.
 

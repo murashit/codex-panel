@@ -1,3 +1,4 @@
+import comments from "@eslint-community/eslint-plugin-eslint-comments/configs";
 import vitest from "@vitest/eslint-plugin";
 import { defineConfig } from "eslint/config";
 import obsidianmd from "eslint-plugin-obsidianmd";
@@ -6,6 +7,11 @@ import tseslint from "typescript-eslint";
 export default defineConfig([
   {
     ignores: ["main.js", "node_modules/**", "src/generated/**"],
+  },
+  {
+    files: ["{src,tests}/**/*.{ts,tsx}", "scripts/smoke/**/*.{ts,mts}"],
+    extends: [comments.recommended],
+    rules: { "@eslint-community/eslint-comments/require-description": "error" },
   },
   {
     files: ["src/**/*.{ts,tsx}", "manifest.json", "LICENSE"],

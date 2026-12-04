@@ -1,13 +1,11 @@
 import * as obsidian from "obsidian";
-import { afterEach, expect, it, vi } from "vitest";
+import { expect, it, vi } from "vitest";
 
 import type { NoteCandidate } from "../../../../../src/features/chat/application/composer/note-context";
 import { activeComposerSuggestions } from "../../../../../src/features/chat/application/composer/suggestions";
 import { obsidianFuzzyMatcher } from "../../../../../src/features/chat/host/obsidian/fuzzy-search.obsidian";
 
 import { noteProvider } from "../../support/composer-input-fixture";
-
-afterEach(() => vi.restoreAllMocks());
 
 it("ranks note suggestions by best matching name or path score, then recency, name and path", () => {
   const scores = new Map([

@@ -18,7 +18,6 @@ const cleanups: (() => void)[] = [];
 afterEach(() => {
   for (const cleanup of cleanups.splice(0).reverse()) cleanup();
   document.getSelection()?.removeAllRanges();
-  vi.restoreAllMocks();
 });
 
 describe("Composer active note context", () => {

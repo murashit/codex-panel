@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 
 import { ItemView } from "obsidian";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { VIEW_TYPE_CODEX_PANEL } from "../../src/constants";
 import type { ForkDraftPreparation } from "../../src/features/chat/application/threads/fork-draft";
 import { sideChatDraft } from "../../src/features/chat/application/threads/fork-draft";
@@ -16,10 +16,6 @@ import { chatView, leaf, pluginWithLeaves } from "../support/plugin-fixtures";
 installObsidianDomShims();
 
 describe("WorkspacePanelCoordinator", () => {
-  afterEach(() => {
-    vi.useRealTimers();
-  });
-
   it.each(["tab group", "mobile drawer"])("appends a new panel to its existing right sidebar %s", async (parent) => {
     const existing = leaf();
     const leaves = [existing];

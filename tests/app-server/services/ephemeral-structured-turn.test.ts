@@ -3,7 +3,7 @@
 import { getEventListeners } from "node:events";
 import { transferableAbortController } from "node:util";
 import * as fc from "fast-check";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import type { ClientResponseByMethod } from "../../../src/app-server/connection/client";
 import type { TurnItem, TurnRecord } from "../../../src/app-server/protocol/turn";
 import type { RequestId } from "../../../src/generated/app-server/RequestId";
@@ -18,10 +18,6 @@ import { structuredTurnServer } from "./structured-turn-server";
 type TurnStartResponse = ClientResponseByMethod["turn/start"];
 
 describe("runEphemeralStructuredTurn", () => {
-  afterEach(() => {
-    vi.useRealTimers();
-  });
-
   it("disconnects without starting a turn when client creation aborts the request", async () => {
     const controller = new AbortController();
     const fake = structuredTurnServer(() => controller.abort());

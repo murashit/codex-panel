@@ -2,7 +2,7 @@
 
 import { setImmediate as nextTask } from "node:timers/promises";
 import * as obsidian from "obsidian";
-import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
+import { beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import type { ClientRequestParams } from "../src/app-server/connection/rpc-messages";
 import * as structuredTurn from "../src/app-server/services/ephemeral-structured-turn";
 import { VIEW_TYPE_CODEX_PANEL, VIEW_TYPE_CODEX_THREADS, VIEW_TYPE_CODEX_TURN_DIFF } from "../src/constants";
@@ -62,11 +62,6 @@ describe("CodexPanelPlugin runtime integration", () => {
         return server.request(request.method, request.params);
       };
     });
-  });
-
-  afterEach(() => {
-    vi.restoreAllMocks();
-    vi.useRealTimers();
   });
 
   it("restores the foreground conversation on startup and the background conversation when its leaf becomes active", async () => {

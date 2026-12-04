@@ -2,7 +2,7 @@
 
 import { setImmediate as nextTask } from "node:timers/promises";
 import { Modal } from "obsidian";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import manifest from "../manifest.json";
 import compatibility from "../src/app-server/compatibility.json";
 import { BUILT_IN_PINNED_THREAD_SECTION_ID } from "../src/app-server/protocol/thread";
@@ -49,8 +49,6 @@ describe("CodexExecutionRuntime", () => {
       throw new Error(`Unexpected app-server request: ${method}`);
     });
   });
-
-  afterEach(() => vi.restoreAllMocks());
 
   it("replaces the open native thread picker and closes the replacement on disposal", async () => {
     const list = threadListClient(async () => [threadListRecord({ id: "thread" })]);
