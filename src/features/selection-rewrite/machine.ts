@@ -1,5 +1,6 @@
 import { assign, fromPromise, setup } from "xstate";
 import { errorMessage } from "../../domain/text/error-message";
+import { type SelectionRewriteProposal, selectionRewriteProposal } from "./diff";
 import {
   type GenerateSelectionRewrite,
   SelectionRewriteOutputError,
@@ -17,7 +18,7 @@ interface RewriteContext extends RewriteInput {
   instruction: string;
   message: string;
   streamText: string;
-  replacementText: string | null;
+  proposal: SelectionRewriteProposal | null;
   debugText: string | null;
 }
 const types: {
@@ -25,7 +26,7 @@ const types: {
   input?: RewriteInput;
   events?: SelectionRewriteProgress | { type: "generate"; instruction: string } | { type: "warning"; message: string };
 } = {};
-const empty = { message: "", streamText: "", debugText: null, replacementText: null };
+const empty = { message: "", streamText: "", debugText: null, proposal: null };
 export const selectionRewriteMachine = setup({
   types,
   actors: {
@@ -69,7 +70,13 @@ export const selectionRewriteMachine = setup({
             self.send(event);
           },
         }),
-        onDone: { target: "preview", actions: assign(({ event }) => ({ ...empty, replacementText: event.output })) },
+        onDone: {
+          target: "preview",
+          actions: assign(({ context, event }) => ({
+            ...empty,
+            proposal: selectionRewriteProposal(context.input.originalText, event.output),
+          })),
+        },
         onError: {
           target: "failed",
           actions: assign(({ event }) => ({

@@ -5,7 +5,7 @@ import { act } from "preact/test-utils";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { EphemeralStructuredTurnRunner } from "../../../src/app-server/services/ephemeral-structured-turn";
 import { generateSelectionRewrite } from "../../../src/features/selection-rewrite/app-server-adapter";
-import { buildSelectionDiffLines } from "../../../src/features/selection-rewrite/diff";
+import { selectionDiffDisplayLines, selectionRewriteProposal } from "../../../src/features/selection-rewrite/diff";
 import {
   openSelectionRewritePopover,
   type SelectionRewritePopoverHandle,
@@ -94,11 +94,10 @@ describe("selection rewrite diff", () => {
 
     fc.assert(
       fc.property(text, text, (original, replacement) => {
-        const lines = buildSelectionDiffLines(original, replacement);
+        const { lines, finalNewline } = selectionRewriteProposal(original, replacement);
         const hadBreak = original.endsWith("\n");
         const hasBreak = replacement.endsWith("\n");
-        const marker = hadBreak === hasBreak ? null : lines.pop();
-        expect(marker).toEqual(hadBreak === hasBreak ? null : hadBreak ? { text: "-↵", kind: "removed" } : { text: "+↵", kind: "added" });
+        expect(finalNewline).toBe(hadBreak === hasBreak ? null : hasBreak ? "added" : "removed");
         const reconstruct = (side: "original" | "replacement") =>
           lines
             .filter((line) => line.kind !== (side === "original" ? "added" : "removed"))
@@ -119,18 +118,18 @@ describe("selection rewrite diff", () => {
   });
 
   it("shows a removed empty line separately from the unchanged line above it", () => {
-    expect(buildSelectionDiffLines("a\n\n", "a\n")).toEqual([
+    expect(selectionRewriteProposal("a\n\n", "a\n").lines).toEqual([
       { text: " a", kind: "context" },
       { text: "-", kind: "removed" },
     ]);
   });
 
   it.each([
-    { original: "", replacement: "\n", row: { text: "+↵", kind: "added" } },
-    { original: "\r\n", replacement: "", row: { text: "-↵", kind: "removed" } },
+    { original: "", replacement: "\n", row: { text: "Final newline added", kind: "hunk" } },
+    { original: "\r\n", replacement: "", row: { text: "Final newline removed", kind: "hunk" } },
     { original: "", replacement: "text", row: { text: "+text", kind: "added" } },
   ])("shows only the changed row when replacing $original with $replacement", ({ original, replacement, row }) => {
-    expect(buildSelectionDiffLines(original, replacement)).toEqual([row]);
+    expect(selectionDiffDisplayLines(selectionRewriteProposal(original, replacement))).toEqual([row]);
   });
 
   it("shows a contiguous replacement between unchanged lines, with removals before additions", () => {
@@ -142,7 +141,7 @@ describe("selection rewrite diff", () => {
         const newLines = added.map((text) => `new ${text}`);
         const original = [...before, ...oldLines, ...after].join("\r\n");
         const replacement = [...before, ...newLines, ...after].join("\n");
-        expect(buildSelectionDiffLines(original, replacement)).toEqual([
+        expect(selectionDiffDisplayLines(selectionRewriteProposal(original, replacement))).toEqual([
           ...before.map((text) => ({ kind: "context", text: ` ${text}` })),
           ...oldLines.map((text) => ({ kind: "removed", text: `-${text}` })),
           ...newLines.map((text) => ({ kind: "added", text: `+${text}` })),
@@ -160,8 +159,8 @@ describe("selection rewrite diff", () => {
       "\n",
     );
 
-    const diff = buildSelectionDiffLines(originalText, replacementText)
-      .map((line) => line.text)
+    const diff = selectionRewriteProposal(originalText, replacementText)
+      .lines.map((line) => line.text)
       .join("\n");
 
     expect(diff).toContain("\n-old line\n+new line\n shared middle\n-old ending\n+new ending\n");
@@ -273,34 +272,6 @@ describe("selection rewrite app-server port", () => {
 });
 
 describe("selection rewrite popover", () => {
-  it("renders header-like selection content as edits and applies the original replacement", async () => {
-    const editor = editorFixture("---");
-    selectionRewriteGenerate.mockResolvedValue("++ frontmatter\n");
-    openPopover(
-      popoverOptions({
-        editor: editor.editor,
-        input: rewriteInput({
-          originalText: "---",
-          noteText: "---",
-          targetRange: { from: { line: 0, ch: 0 }, to: { line: 0, ch: 3 } },
-          selectionOffsets: { from: 0, to: 3 },
-        }),
-      }),
-    );
-    await act(async () => {
-      expectPresent(document.querySelector<HTMLButtonElement>('button[aria-label="Generate"]')).click();
-      await flushPromises();
-    });
-
-    expect(document.querySelector(".codex-panel-diff__line--removed")?.textContent).toBe("---");
-    expect(Array.from(document.querySelectorAll(".codex-panel-diff__line--added"), (line) => line.textContent)).toEqual([
-      "++ frontmatter",
-      "↵",
-    ]);
-    void act(() => document.querySelector<HTMLButtonElement>('button[aria-label="Apply"]')?.click());
-    expect(editor.replaceRange).toHaveBeenCalledWith("++ frontmatter\n", { line: 0, ch: 0 }, { line: 0, ch: 3 }, "codex-panel-rewrite");
-  });
-
   it("generates from the Enter shortcut, renders a preview diff, and applies from the action shortcut", async () => {
     const editor = editorFixture();
     const rewrite = deferred<string>();
@@ -312,9 +283,7 @@ describe("selection rewrite popover", () => {
     const instruction = expectPresent(document.querySelector<HTMLTextAreaElement>(".codex-panel-selection-rewrite__instruction"));
     const generate = expectPresent(document.querySelector<HTMLButtonElement>('button[aria-label="Generate"]'));
     expect(generate.disabled).toBe(true);
-    await act(async () => {
-      instruction.dispatchEvent(new KeyboardEvent("keydown", { bubbles: true, key: "Enter" }));
-    });
+    await pressKey(instruction, "Enter");
     expect(selectionRewriteGenerate).not.toHaveBeenCalled();
     void act(() => {
       changeInputValue(instruction, "Make it concise.");
@@ -322,10 +291,7 @@ describe("selection rewrite popover", () => {
 
     expect(generate.disabled).toBe(false);
 
-    await act(async () => {
-      instruction.dispatchEvent(new KeyboardEvent("keydown", { bubbles: true, key: "Enter" }));
-      await Promise.resolve();
-    });
+    await pressKey(instruction, "Enter");
 
     expect(instruction.disabled).toBe(true);
     expect(generate.disabled).toBe(true);
@@ -338,10 +304,7 @@ describe("selection rewrite popover", () => {
     expect(apply.disabled).toBe(false);
     expect(document.activeElement).toBe(apply);
 
-    await act(async () => {
-      apply.dispatchEvent(new KeyboardEvent("keydown", { bubbles: true, key: "Enter" }));
-      await Promise.resolve();
-    });
+    await pressKey(apply, "Enter");
 
     expect(editor.replaceRange).toHaveBeenCalledWith("Rewritten sentence.", { line: 2, ch: 0 }, { line: 2, ch: 21 }, "codex-panel-rewrite");
     expect(document.querySelector(".codex-panel-selection-rewrite")).toBeNull();
@@ -374,14 +337,9 @@ describe("selection rewrite popover", () => {
       });
     });
     openPopover(popoverOptions());
-    await act(async () => {
-      expectPresent(document.querySelector<HTMLButtonElement>('button[aria-label="Generate"]')).click();
-      await Promise.resolve();
-    });
+    await clickButton("Generate");
 
-    void act(() => {
-      document.dispatchEvent(new KeyboardEvent("keydown", { bubbles: true, key: "Escape" }));
-    });
+    await pressKey(document, "Escape");
     expect(signal?.aborted).toBe(true);
     expect(document.querySelector(".codex-panel-selection-rewrite")).toBeNull();
 
@@ -404,17 +362,11 @@ describe("selection rewrite popover", () => {
     selectionRewriteGenerate.mockResolvedValue("Replacement.");
     const popover = openPopover(popoverOptions({ editor: editor.editor }));
     try {
-      await act(async () => {
-        expectPresent(document.querySelector<HTMLButtonElement>('button[aria-label="Generate"]')).click();
-        await flushPromises();
-      });
+      await clickButton("Generate");
       expect(selectionRewriteGenerate).toHaveBeenCalledOnce();
       const control = expectPresent(document.querySelector<HTMLTextAreaElement>(".codex-panel-selection-rewrite__instruction"));
 
-      await act(async () => {
-        control.dispatchEvent(new KeyboardEvent("keydown", { bubbles: true, ...event }));
-        await flushPromises();
-      });
+      await pressKey(control, event.key, event);
 
       expect(selectionRewriteGenerate).toHaveBeenCalledOnce();
       expect(editor.replaceRange).not.toHaveBeenCalled();
@@ -429,22 +381,14 @@ describe("selection rewrite popover", () => {
     selectionRewriteGenerate.mockResolvedValueOnce("First rewrite.").mockReturnValueOnce(second.promise);
     const popover = openPopover(popoverOptions({ sendShortcut: () => "mod-enter" }));
     const instruction = expectPresent(document.querySelector<HTMLTextAreaElement>(".codex-panel-selection-rewrite__instruction"));
-    await act(async () => {
-      instruction.dispatchEvent(new KeyboardEvent("keydown", { bubbles: true, key: "Enter" }));
-    });
+    await pressKey(instruction, "Enter");
     expect(selectionRewriteGenerate).not.toHaveBeenCalled();
-    await act(async () => {
-      instruction.dispatchEvent(new KeyboardEvent("keydown", { bubbles: true, key: "Enter", ctrlKey: true }));
-      await flushPromises();
-    });
+    await pressKey(instruction, "Enter", { ctrlKey: true });
     expect(selectionRewriteGenerate).toHaveBeenCalledOnce();
     void act(() => {
       changeInputValue(instruction, "Try another version.");
     });
-    await act(async () => {
-      instruction.dispatchEvent(new KeyboardEvent("keydown", { bubbles: true, key: "Enter" }));
-      await flushPromises();
-    });
+    await pressKey(instruction, "Enter");
 
     void act(() => {
       selectionRewriteGenerate.mock.calls[0]?.[0].onProgress({ type: "preview", text: "Stale progress" });
@@ -469,10 +413,7 @@ describe("selection rewrite popover", () => {
       })
       .mockResolvedValueOnce("Recovered rewrite.");
     openPopover(popoverOptions({ editor: editor.editor }));
-    await act(async () => {
-      expectPresent(document.querySelector<HTMLButtonElement>('button[aria-label="Generate"]')).click();
-      await flushPromises();
-    });
+    await clickButton("Generate");
 
     expect(document.body.textContent).toContain("Invalid rewrite response.");
     expect(document.body.textContent).toContain("raw invalid output");
@@ -482,18 +423,12 @@ describe("selection rewrite popover", () => {
     apply.click();
     expect(editor.replaceRange).not.toHaveBeenCalled();
 
-    await act(async () => {
-      expectPresent(document.querySelector<HTMLButtonElement>('button[aria-label="Generate"]')).click();
-      await flushPromises();
-    });
+    await clickButton("Generate");
 
     expect(selectionRewriteGenerate).toHaveBeenCalledTimes(2);
     expect(document.querySelector(".codex-panel-selection-rewrite__diff")?.textContent).toContain("Recovered rewrite.");
 
-    await act(async () => {
-      expectPresent(document.querySelector<HTMLButtonElement>('button[aria-label="Apply"]')).click();
-      await Promise.resolve();
-    });
+    await clickButton("Apply");
 
     expect(editor.replaceRange).toHaveBeenCalledWith("Recovered rewrite.", { line: 2, ch: 0 }, { line: 2, ch: 21 }, "codex-panel-rewrite");
   });
@@ -508,15 +443,11 @@ describe("selection rewrite popover", () => {
     });
     expect(instruction.value).toBe("First line\nSecond line");
     instruction.setSelectionRange(0, 0);
-    void act(() => {
-      instruction.dispatchEvent(new KeyboardEvent("keydown", { bubbles: true, key: "ArrowUp" }));
-    });
+    await pressKey(instruction, "ArrowUp");
 
     expect(instruction.value).toBe("History item two.");
 
-    void act(() => {
-      instruction.dispatchEvent(new KeyboardEvent("keydown", { bubbles: true, key: "ArrowDown" }));
-    });
+    await pressKey(instruction, "ArrowDown");
 
     expect(instruction.value).toBe("First line\nSecond line");
 
@@ -534,21 +465,15 @@ describe("selection rewrite popover", () => {
 
     expect(instruction.value).toBe("Edited history draft.");
 
-    void act(() => {
-      instruction.dispatchEvent(new KeyboardEvent("keydown", { bubbles: true, ctrlKey: true, key: "p" }));
-    });
+    await pressKey(instruction, "p", { ctrlKey: true });
 
     expect(instruction.value).toBe("History item one.");
 
-    void act(() => {
-      instruction.dispatchEvent(new KeyboardEvent("keydown", { bubbles: true, key: "ArrowDown" }));
-    });
+    await pressKey(instruction, "ArrowDown");
 
     expect(instruction.value).toBe("History item two.");
 
-    void act(() => {
-      instruction.dispatchEvent(new KeyboardEvent("keydown", { bubbles: true, ctrlKey: true, key: "n" }));
-    });
+    await pressKey(instruction, "n", { ctrlKey: true });
 
     expect(instruction.value).toBe("Edited history draft.");
 
@@ -568,25 +493,18 @@ describe("selection rewrite popover", () => {
       changeInputValue(editingInstruction, "Rewrite as numbered bullets.");
     });
 
-    await act(async () => {
-      expectPresent(document.querySelector<HTMLButtonElement>('button[aria-label="Generate"]')).click();
-      await flushPromises();
-    });
+    await clickButton("Generate");
 
     closePopover(editingPopover);
 
     const historyPopover = openPopover(popoverOptions(), "");
     const historyInstruction = expectPresent(document.querySelector<HTMLTextAreaElement>(".codex-panel-selection-rewrite__instruction"));
 
-    void act(() => {
-      historyInstruction.dispatchEvent(new KeyboardEvent("keydown", { bubbles: true, key: "ArrowUp" }));
-    });
+    await pressKey(historyInstruction, "ArrowUp");
 
     expect(historyInstruction.value).toBe("Rewrite as numbered bullets.");
 
-    void act(() => {
-      historyInstruction.dispatchEvent(new KeyboardEvent("keydown", { bubbles: true, key: "ArrowUp" }));
-    });
+    await pressKey(historyInstruction, "ArrowUp");
 
     expect(historyInstruction.value).toBe("Rewrite as bullets.");
 
@@ -622,10 +540,7 @@ function closePopover(popover: SelectionRewritePopoverHandle): void {
 async function generateInstructionHistoryItem(instructionText: string): Promise<void> {
   const popover = openPopover(popoverOptions(), instructionText);
 
-  await act(async () => {
-    expectPresent(document.querySelector<HTMLButtonElement>('button[aria-label="Generate"]')).click();
-    await flushPromises();
-  });
+  await clickButton("Generate");
 
   closePopover(popover);
 }
@@ -663,6 +578,18 @@ function editorFixture(currentText = "Revise this sentence.") {
 function expectPresent<T>(value: T | null | undefined): T {
   if (value === null || value === undefined) throw new Error("Expected value to be present");
   return value;
+}
+
+async function pressKey(target: EventTarget, key: string, options: KeyboardEventInit = {}): Promise<void> {
+  await act(async () => {
+    target.dispatchEvent(new KeyboardEvent("keydown", { bubbles: true, key, ...options }));
+  });
+}
+
+async function clickButton(label: string): Promise<void> {
+  await act(async () => {
+    expectPresent(document.querySelector<HTMLButtonElement>(`button[aria-label="${label}"]`)).click();
+  });
 }
 
 async function flushPromises(): Promise<void> {

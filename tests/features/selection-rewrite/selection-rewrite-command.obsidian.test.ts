@@ -54,7 +54,8 @@ describe("selection rewrite command", () => {
   it.each(["forward", "backward"])(
     "captures the later multiline Unicode selection from a %s selection and applies only there",
     async (direction) => {
-      const selected = "選択😀\n次の行";
+      const selected = "選択😀\n---";
+      const replacement = "++ 短くした文。\n↵\n";
       const prefix = `${selected}\nEARLY CONTEXT\n${"filler\n".repeat(4_000)}LATER CONTEXT\n😀 `;
       const suffix = "\nUnsaved paragraph.";
       const result = deferred<string>();
@@ -88,12 +89,20 @@ describe("selection rewrite command", () => {
       expect(context?.length).toBeLessThanOrEqual(20_000);
 
       await act(async () => {
-        result.resolve("短くした文。");
+        result.resolve(replacement);
       });
-      expect(document.querySelector(".codex-panel-selection-rewrite__diff")?.textContent).toContain("短くした文。");
+      expect(Array.from(document.querySelectorAll(".codex-panel-diff__line--removed"), (row) => row.textContent)).toEqual([
+        "選択😀",
+        "---",
+      ]);
+      expect(Array.from(document.querySelectorAll(".codex-panel-diff__line--added"), (row) => row.textContent)).toEqual([
+        "++ 短くした文。",
+        "↵",
+      ]);
+      expect(document.querySelector(".codex-panel-diff__line--hunk")?.textContent).toBe("Final newline added");
       void act(() => button("Apply").click());
 
-      expect(cm.state.doc.toString()).toBe(`${prefix}短くした文。${suffix}\nLIVE-ONLY TEXT`);
+      expect(cm.state.doc.toString()).toBe(`${prefix}${replacement}${suffix}\nLIVE-ONLY TEXT`);
       expect(document.querySelector('[role="dialog"]')).toBeNull();
     },
   );
