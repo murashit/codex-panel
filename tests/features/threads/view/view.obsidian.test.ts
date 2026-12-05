@@ -15,6 +15,7 @@ import { DEFAULT_SETTINGS } from "../../../../src/settings/preferences";
 import { notices } from "../../../mocks/obsidian";
 import { deferred, waitForAsyncWork } from "../../../support/async";
 import { mountAuthoredStyles } from "../../../support/authored-styles";
+import { chatWorkspaceFixture } from "../../../support/chat-obsidian";
 import { changeInputValue, installObsidianDomShims } from "../../../support/dom";
 import { panelThreadFixture } from "../../../support/panel-thread";
 import { type ThreadListReader, threadCatalogFixture, threadListRecord } from "../../../support/thread-catalog";
@@ -736,6 +737,7 @@ async function threadsView(host = threadsHost()) {
   const view = new CodexThreadsView(
     {
       app: {
+        workspace: chatWorkspaceFixture(),
         vault: {
           adapter: {},
         },

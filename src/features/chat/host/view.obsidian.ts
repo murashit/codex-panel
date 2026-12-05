@@ -42,7 +42,7 @@ export class CodexChatView extends RuntimeItemView<ChatPanelSession> {
                 owner.registerEvent(eventRef);
               },
               registerPointerDown: (handler) => {
-                registerViewPointerDown(owner, this.containerEl, handler);
+                registerViewPointerDown(owner, this.app.workspace, this.containerEl, handler);
               },
               requestWorkspaceLayoutSave: () => {
                 void this.app.workspace.requestSaveLayout();
