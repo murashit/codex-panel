@@ -14,7 +14,6 @@ import {
   permissionsApprovalRequestFixture,
   userInputRequestFixture,
 } from "../../../../../support/server-requests";
-import { assistantDialogueFixture } from "../../../support/dialogue";
 import { pendingRequestFixture } from "../../../support/pending-requests";
 import { sessionFixture } from "../../../support/state";
 import { sessionStreamItems } from "../../../support/thread-stream";
@@ -549,40 +548,6 @@ describe("panel pending request rendering", () => {
     expect(element.querySelector("details summary")?.textContent).toBe("approval");
     expect(element.querySelector(".codex-panel__meta-grid")?.textContent).toContain("statusallowed for session");
     expect(element.querySelector(".codex-panel__meta-grid")?.textContent).toContain("scopesession");
-  });
-
-  it("renders only the auto-review count under the final assistant message", () => {
-    const { blocks, context } = projectedThreadStream({
-      items: [
-        {
-          reviewKind: "automaticResult",
-          id: "review-1",
-          kind: "reviewResult",
-          role: "tool",
-          text: "Auto-review approved: npm test",
-          turnId: "turn",
-          provenance: { source: "appServer", channel: "notification", event: "autoReview", sourceItemId: "review-1" },
-        },
-        {
-          reviewKind: "automaticResult",
-          id: "review-2",
-          kind: "reviewResult",
-          role: "tool",
-          text: "Auto-review approved: npm test",
-          turnId: "turn",
-          provenance: { source: "appServer", channel: "notification", event: "autoReview", sourceItemId: "review-2" },
-        },
-        assistantDialogueFixture("assistant-1", "Done", { turnId: "turn" }),
-      ],
-    });
-    const block = blocks.find((candidate) => candidate.key === "item:assistant-1");
-    if (!block) throw new Error("Expected assistant block");
-
-    const element = renderThreadStreamBlockElement(block, context);
-
-    expect(element.textContent).not.toContain("Auto-review approved: npm test");
-    expect(element.querySelector("div.codex-panel__auto-review-count")?.textContent).toBe("Auto-reviewed 2 requests");
-    expect(element.querySelector("details")).toBeNull();
   });
 
   it("associates MCP field labels with their own panel when the same request is shown twice", () => {

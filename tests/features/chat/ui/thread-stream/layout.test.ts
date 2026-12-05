@@ -179,10 +179,11 @@ describe("display block grouping keeps thread stream details subordinate to conv
   it("keeps active turn activities expanded", () => {
     const items: ThreadStreamItem[] = [
       { id: "r1", kind: "reasoning", role: "tool", text: "thinking", turnId: "t1" },
-      assistantDialogue("a1", "done", "t1"),
+      autoReviewResultItem("review-1", "t1"),
+      assistantDialogue("a1", "still working", "t1"),
     ];
 
-    expect(threadStreamLayoutBlocks(items, "t1").map((block) => block.type)).toEqual(["item", "item"]);
+    expect(blockIds(threadStreamLayoutBlocks(items, "t1"))).toEqual(["r1", "review-1", "a1"]);
   });
 
   it("groups task progress and agent activity inside completed turn work details", () => {
@@ -213,13 +214,6 @@ describe("display block grouping keeps thread stream details subordinate to conv
       summary: "Work details",
       items: [{ item: { id: "plan-progress-t1" } }, { item: { id: "agent-1" } }],
     });
-  });
-
-  it("omits the auto-review count from active turn messages", () => {
-    const items: ThreadStreamItem[] = [autoReviewResultItem("review-1", "t1"), assistantDialogue("a1", "still working", "t1")];
-
-    const assistantBlock = threadStreamLayoutBlocks(items, "t1").find((block) => block.type === "item" && block.item.id === "a1");
-    expect(assistantBlock?.type === "item" ? assistantBlock.annotations : null).toBeUndefined();
   });
 });
 

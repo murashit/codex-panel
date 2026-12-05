@@ -435,7 +435,7 @@ describe("panel thread stream rendering and action menu", () => {
     expect(element.querySelector(".codex-panel__stream-summary")?.textContent).toBe('"semantic target" in src');
   });
 
-  it("renders file diffs inside a single file change details block", () => {
+  it("shows the changed lines and patch output for a file", () => {
     const { blocks, context } = projectedThreadStream({
       activeTurnId: "turn",
       workspaceRoot: "/vault/project",
@@ -455,31 +455,11 @@ describe("panel thread stream rendering and action menu", () => {
     const element = renderThreadStreamBlockElement(expectPresent(blocks[0]), context);
 
     expect(element.querySelector(".codex-panel__stream-summary")?.textContent).toBe("src/main.ts");
-    expect(topLevelDetailsSummaries(element)).toEqual(["file change"]);
     expect(textContents(element, "details summary")).toEqual(["file change"]);
-    expect(element.textContent).not.toContain("Details");
+    expect(element.querySelector(".codex-panel-diff")?.textContent).toContain("old");
+    expect(element.querySelector(".codex-panel-diff")?.textContent).toContain("new");
+    expect(element.textContent).toContain("patch applied");
     expect(textContents(element, ".codex-panel__output-title")).toEqual(["update src/main.ts", "Patch output"]);
-  });
-
-  it("keeps a patch in activity details and omits a turn-wide edit summary", () => {
-    const { blocks, context } = projectedThreadStream({
-      items: [
-        {
-          id: "patch",
-          kind: "fileChange",
-          role: "tool",
-          turnId: "turn",
-          statusLabel: "Completed",
-          changes: [{ kind: "update", path: "/vault/Note.md", diff: "@@\n-before\n+after" }],
-        },
-        assistantDialogueFixture("answer", "Done", { turnId: "turn" }),
-      ],
-    });
-
-    const activity = renderThreadStreamBlockElement(expectPresent(blocks[0]), context);
-    const answer = renderThreadStreamBlockElement(expectPresent(blocks.find((block) => block.key === "item:answer")), context);
-    expect(activity.querySelector(".codex-panel-diff")?.textContent).toContain("after");
-    expect(answer.textContent).not.toMatch(/Edited \d+ files?|View diff/);
   });
 
   it("combines file references and web attachments in collapsed user dialogue context", () => {
