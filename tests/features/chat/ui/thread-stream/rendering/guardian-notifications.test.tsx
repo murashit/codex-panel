@@ -62,6 +62,19 @@ function reviewDisplay() {
         method: "turn/started",
         params: { threadId: "thread", turn: appServerTurnFixture({ id: turnId, status: "inProgress", itemsView: "full", items: [] }) },
       }),
+    finish: () =>
+      handler.handleNotification({
+        method: "turn/completed",
+        params: {
+          threadId: "thread",
+          turn: appServerTurnFixture({
+            id: "turn",
+            status: "completed",
+            itemsView: "full",
+            items: [appServerUserMessageFixture("user", "Run tests"), appServerAgentMessageFixture("answer", "Tests passed.")],
+          }),
+        },
+      }),
     render: (expanded = false) => {
       renderThreadStreamBlocksInAct(
         parent,
@@ -145,21 +158,10 @@ describe("Guardian notification presentation", () => {
       expect.arrayContaining(["npm test", "low", "high", "Running the requested test suite is allowed."]),
     );
 
-    display.send({
-      method: "turn/completed",
-      params: {
-        threadId: "thread",
-        turn: appServerTurnFixture({
-          id: "turn",
-          status: "completed",
-          itemsView: "full",
-          items: [appServerUserMessageFixture("user", "Run tests"), appServerAgentMessageFixture("answer", "Tests passed.")],
-        }),
-      },
-    });
+    display.finish();
     display.render();
     expect(display.parent.querySelector<HTMLDetailsElement>(".codex-panel__activity-group")?.open).toBe(false);
-    expect(display.parent.querySelector(".codex-panel__auto-review-count")?.textContent).toBe("Auto-reviewed 1 request");
+    expect(display.parent.querySelector('[data-codex-panel-block-key="item:answer"]')?.textContent).toContain("Auto-reviewed 1 request");
     display.render(true);
     expect(display.parent.querySelector<HTMLDetailsElement>(".codex-panel__activity-group")?.open).toBe(true);
     expect(
@@ -224,6 +226,10 @@ describe("Guardian notification presentation", () => {
     expect(display.render()).toEqual(["Auto-review approved: npm test", "Auto-review denied: npm run check"]);
     expect(notificationBodies(display.parent)).toEqual([commandWarning, denied]);
     expect(display.items()).toHaveLength(4);
+
+    display.finish();
+    display.render();
+    expect(display.parent.querySelector('[data-codex-panel-block-key="item:answer"]')?.textContent).toContain("Auto-reviewed 2 requests");
   });
 
   it.each([
