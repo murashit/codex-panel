@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { writeFile } from "node:fs/promises";
 import { setTimeout as sleep } from "node:timers/promises";
 
 export const targets = async () => (await fetch(`${process.env.PANEL_CDP}/json/list`)).json();
@@ -60,13 +61,18 @@ export async function openPanelVault() {
   const source = await connect(page);
   await until(() => source.evaluate("window.app?.workspace?.layoutReady"));
   assert.equal(await source.evaluate("app.vault.adapter.getBasePath()"), process.env.PANEL_VAULT);
-  await until(() =>
-    source.evaluate(`(() => {
-    if (app.commands.commands["codex-panel:open-panel"]) return true;
-    [...document.querySelectorAll("button")].find(el => el.textContent.trim() === "Trust author and enable plugins")?.click();
+  let accepted = false;
+  await until(async () => {
+    if (await source.evaluate('Boolean(app.commands.commands["codex-panel:open-panel"])')) return true;
+    if (!accepted || !process.env.PANEL_COVERAGE_FILE) {
+      accepted = await source.evaluate(`(() => {
+        const trust = [...document.querySelectorAll("button")].find(el => el.textContent.trim() === "Trust author and enable plugins");
+        trust?.click();
+        return Boolean(trust);
+      })()`);
+    }
     return false;
-  })()`),
-  );
+  });
   return { page, source };
 }
 
@@ -407,7 +413,18 @@ async function runProbe() {
     );
     console.log("Only action icons show tooltips, and incomplete mappings cannot be applied.");
   } finally {
-    source.close();
+    try {
+      if (process.env.PANEL_COVERAGE_FILE) {
+        const coverage = await evaluate("globalThis.__panelCoverage");
+        assert.ok(coverage && Object.keys(coverage).length, "Missing instrumented Panel coverage");
+        await writeFile(
+          process.env.PANEL_COVERAGE_FILE + (process.argv.includes("--after-restart") ? "-restart.json" : ".json"),
+          JSON.stringify(coverage),
+        );
+      }
+    } finally {
+      source.close();
+    }
   }
 }
 

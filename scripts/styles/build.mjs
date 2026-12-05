@@ -2,9 +2,8 @@ import { readdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 
 const sourceDir = path.join("src", "styles");
-const outputPath = "styles.css";
 
-export async function buildStyles() {
+export async function buildStyles(outputPath = "styles.css") {
   const sourceFiles = await readStyleFiles();
   const { version } = JSON.parse(await readFile("package.json", "utf8"));
   const parts = [];
