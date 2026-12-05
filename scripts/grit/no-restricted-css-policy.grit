@@ -21,6 +21,10 @@ or {
     $value <: r"^(?:[1-9]00|bold|bolder|lighter|normal)$",
     register_diagnostic(span=$property, message="Use Obsidian or Codex Panel typography tokens instead of hardcoded font weights.")
   },
+  CssPseudoClassSelector() as $selector where {
+    $selector <: r"(?i)^:has\([\s\S]*",
+    register_diagnostic(span=$selector, message="Obsidian Community review flags :has() because nearby DOM changes can broaden the scope of style recalculation.")
+  },
   CssIdSelector() as $selector where { register_diagnostic(span=$selector, message="Avoid ID selectors in Codex Panel CSS.") },
   CssUniversalSelector() as $selector where {
     register_diagnostic(span=$selector, message="Avoid universal selectors in Codex Panel CSS.")

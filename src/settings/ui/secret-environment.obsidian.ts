@@ -58,6 +58,7 @@ export function renderSecretEnvironment(
   if (rows.length === 0) {
     new Setting(content).setDesc("No variables linked.");
   } else {
+    addEditor.addClass("codex-panel-settings__secret-editor--with-list");
     list = content.createDiv({ cls: "setting-items codex-panel-settings__dynamic-list codex-panel-settings__secret-list" });
     list.setAttribute("role", "region");
     list.setAttribute("aria-label", "Linked environment variables");

@@ -51,16 +51,16 @@ export function installObsidianElementHelpers(): void {
   HTMLElement.prototype.addClass = function addClass(className: string): void {
     this.classList.add(...className.split(/\s+/).filter(Boolean));
   };
-  HTMLElement.prototype.createEl = function createEl<K extends keyof HTMLElementTagNameMap>(
+  NodeCtor.prototype.createEl = function createEl<K extends keyof HTMLElementTagNameMap>(
     tag: K,
     options: ObsidianElementOptions = {},
   ): HTMLElementTagNameMap[K] {
-    const child = document.createElement(tag);
+    const child = this.doc.createElement(tag);
     applyOptions(child, options);
-    this.append(child);
+    this.appendChild(child);
     return child;
   };
-  HTMLElement.prototype.createDiv = function createDiv(options: ObsidianElementOptions = {}): HTMLDivElement {
+  NodeCtor.prototype.createDiv = function createDiv(options: ObsidianElementOptions = {}): HTMLDivElement {
     return this.createEl("div", options);
   };
   HTMLElement.prototype.createSpan = function createSpan(options: ObsidianElementOptions = {}): HTMLSpanElement {

@@ -91,7 +91,7 @@
   display: none;
 }
 
-.codex-panel-settings__secret-editor:has(+ .codex-panel-settings__secret-list) > .codex-panel-settings__secret-row::after {
+.codex-panel-settings__secret-editor--with-list > .codex-panel-settings__secret-row::after {
   content: "";
   position: absolute;
   bottom: 0;
