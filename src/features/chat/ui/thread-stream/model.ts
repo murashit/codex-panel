@@ -132,7 +132,7 @@ export interface ThreadStreamTextView {
       itemId: string;
       items: readonly ContextItemTextView[];
     };
-    autoReviewSummaries: readonly string[];
+    autoReviewCount: number;
     systemDetails: readonly TextItemDetailSectionView[];
     userInputDetails: readonly TextItemDetailSectionView[];
   };

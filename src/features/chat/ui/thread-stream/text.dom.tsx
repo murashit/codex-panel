@@ -26,7 +26,11 @@ function Text({ view, context }: { view: ThreadStreamTextView; context: TextItem
       {view.metadata.contextItems ? (
         <ContextItems itemId={view.metadata.contextItems.itemId} items={view.metadata.contextItems.items} context={context} />
       ) : null}
-      {view.metadata.autoReviewSummaries.length > 0 ? <AutoReviewSummaries summaries={[...view.metadata.autoReviewSummaries]} /> : null}
+      {view.metadata.autoReviewCount > 0 ? (
+        <div className="codex-panel__auto-review-count">
+          Auto-reviewed {view.metadata.autoReviewCount} {view.metadata.autoReviewCount === 1 ? "request" : "requests"}
+        </div>
+      ) : null}
       {view.metadata.systemDetails.length > 0 ? <SystemDetails details={view.metadata.systemDetails} /> : null}
       {view.metadata.userInputDetails.length > 0 ? (
         <TextDetails itemId={view.id} details={view.metadata.userInputDetails} context={context} />
@@ -163,20 +167,6 @@ function ContextItems({
         ))}
       </ul>
     </RememberedDetails>
-  );
-}
-
-function AutoReviewSummaries({ summaries }: { summaries: string[] }): UiNode {
-  const label = summaries.length === 1 ? "Auto-reviewed 1 request" : `Auto-reviewed ${String(summaries.length)} requests`;
-  return (
-    <details className="codex-panel__auto-reviews">
-      <summary tabIndex={-1}>{label}</summary>
-      <ul>
-        {summaries.map((summary, index) => (
-          <li key={`${String(index)}:${summary}`}>{summary}</li>
-        ))}
-      </ul>
-    </details>
   );
 }
 

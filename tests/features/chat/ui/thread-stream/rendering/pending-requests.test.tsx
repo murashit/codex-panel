@@ -551,7 +551,7 @@ describe("panel pending request rendering", () => {
     expect(element.querySelector(".codex-panel__meta-grid")?.textContent).toContain("scopesession");
   });
 
-  it("renders auto-review summaries under the final assistant message", () => {
+  it("renders only the auto-review count under the final assistant message", () => {
     const { blocks, context } = projectedThreadStream({
       items: [
         {
@@ -580,8 +580,9 @@ describe("panel pending request rendering", () => {
 
     const element = renderThreadStreamBlockElement(block, context);
 
-    expect(element.querySelector(".codex-panel__auto-reviews summary")?.textContent).toBe("Auto-reviewed 2 requests");
-    expect(element.querySelector(".codex-panel__auto-reviews")?.textContent).toContain("Auto-review approved: npm test");
+    expect(element.textContent).not.toContain("Auto-review approved: npm test");
+    expect(element.querySelector("div.codex-panel__auto-review-count")?.textContent).toBe("Auto-reviewed 2 requests");
+    expect(element.querySelector("details")).toBeNull();
   });
 
   it("associates MCP field labels with their own panel when the same request is shown twice", () => {
