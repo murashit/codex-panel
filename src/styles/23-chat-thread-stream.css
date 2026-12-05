@@ -281,7 +281,7 @@
 }
 
 .codex-panel__context-items,
-.codex-panel__auto-reviews {
+.codex-panel__auto-review-count {
   margin-top: var(--codex-panel-item-gap);
   color: var(--text-muted);
   font-size: var(--font-ui-smaller);
@@ -291,8 +291,7 @@
   display: block;
 }
 
-.codex-panel__context-items-details > summary,
-.codex-panel__auto-reviews > summary {
+.codex-panel__context-items-details > summary {
   cursor: default;
 }
 
@@ -300,8 +299,7 @@
 .codex-panel__output summary:hover,
 .codex-panel__activity-group > summary:hover,
 .codex-panel__stream-item-collapse-details > summary:hover,
-.codex-panel__context-items-details > summary:hover,
-.codex-panel__auto-reviews > summary:hover {
+.codex-panel__context-items-details > summary:hover {
   color: var(--nav-item-color-hover, var(--text-normal));
 }
 

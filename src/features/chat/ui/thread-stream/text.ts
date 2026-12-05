@@ -57,7 +57,7 @@ function copyTextForTextItem(item: TextItem, body: string, activeTurnId: string 
 function textMetadataView(item: TextItem, annotations?: ThreadStreamItemAnnotations): ThreadStreamTextMetadataView {
   return {
     ...definedPatch("contextItems", contextItemsView(item)),
-    autoReviewSummaries: item.kind === "dialogue" ? (annotations?.autoReviewSummaries ?? []) : [],
+    autoReviewCount: annotations?.autoReviewCount ?? 0,
     systemDetails: item.kind === "system" ? systemDetailViews(item.noticeSections ?? []) : [],
     userInputDetails: item.kind === "userInputResult" ? userInputQuestionDetailViews(item.questions) : [],
   };

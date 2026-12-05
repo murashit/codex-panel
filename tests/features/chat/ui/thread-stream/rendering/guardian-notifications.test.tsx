@@ -159,7 +159,7 @@ describe("Guardian notification presentation", () => {
     });
     display.render();
     expect(display.parent.querySelector<HTMLDetailsElement>(".codex-panel__activity-group")?.open).toBe(false);
-    expect(display.parent.querySelector(".codex-panel__auto-reviews summary")?.textContent).toBe("Auto-reviewed 1 request");
+    expect(display.parent.querySelector(".codex-panel__auto-review-count")?.textContent).toBe("Auto-reviewed 1 request");
     display.render(true);
     expect(display.parent.querySelector<HTMLDetailsElement>(".codex-panel__activity-group")?.open).toBe(true);
     expect(

@@ -1,6 +1,5 @@
 import { lastCompletedAssistantDialoguesByTurn, threadStreamUserRoles } from "../../domain/thread-stream/conversation";
 import type { ThreadStreamDialogueItem, ThreadStreamItem } from "../../domain/thread-stream/items";
-import { threadStreamIsAutoReviewDecision } from "../../domain/thread-stream/review-items";
 import { isTerminalTurnErrorItem } from "../../domain/thread-stream/turn-error-notices";
 
 import { reviewNotificationPresentation } from "./review-notifications";
@@ -8,7 +7,7 @@ import { reviewNotificationPresentation } from "./review-notifications";
 const STEERING_ACTIVITY_LABEL = "steering";
 
 export interface ThreadStreamItemAnnotations {
-  autoReviewSummaries?: string[];
+  autoReviewCount?: number;
   reviewNotification?: string;
 }
 
@@ -44,7 +43,6 @@ export function threadStreamLayoutBlocks(items: readonly ThreadStreamItem[], act
   const { notificationByResultId, foldedNotificationIds } = reviewNotificationPresentation(items);
   const visibleItems = items.filter((item) => !foldedNotificationIds.has(item.id) && !isEmptyCompletedReasoningItem(item));
   const roles = threadStreamUserRoles(visibleItems);
-  const autoReviewSummariesByTurn = autoReviewSummariesForTurns(visibleItems);
   const completedOutcomes = lastCompletedAssistantDialoguesByTurn(visibleItems);
   if (activeTurnId !== null) completedOutcomes.delete(activeTurnId);
 
@@ -81,8 +79,11 @@ export function threadStreamLayoutBlocks(items: readonly ThreadStreamItem[], act
       if (groupItems) {
         blocks.push({ type: "activityGroup", id: `turn-${turnId}-activity`, turnId, summary: "Work details", items: groupItems });
       }
-      const autoReviewSummaries = autoReviewSummariesByTurn.get(turnId);
-      blocks.push({ type: "item", item, ...(autoReviewSummaries && { annotations: { autoReviewSummaries } }) });
+      const autoReviewCount =
+        groupItems?.filter(
+          (activity) => activity.type === "item" && activity.item.kind === "reviewResult" && activity.item.reviewKind === "automaticResult",
+        ).length ?? 0;
+      blocks.push({ type: "item", item, ...(autoReviewCount > 0 && { annotations: { autoReviewCount } }) });
       continue;
     }
     const notification = notificationByResultId.get(item.id);
@@ -114,21 +115,6 @@ function isCompletedTurnDetailItem(
   if (!turnId || role) return false;
   if (isTerminalTurnErrorItem(item)) return false;
   return completedOutcomes.get(turnId) !== item;
-}
-
-function autoReviewSummariesForTurns(items: readonly ThreadStreamItem[]): Map<string, string[]> {
-  const byTurn = new Map<string, string[]>();
-  for (const item of items) {
-    if (!item.turnId || !threadStreamIsAutoReviewDecision(item)) {
-      continue;
-    }
-    const summary = textForThreadStreamItem(item).trim();
-    if (!summary) continue;
-    const summaries = byTurn.get(item.turnId) ?? [];
-    summaries.push(summary);
-    byTurn.set(item.turnId, summaries);
-  }
-  return byTurn;
 }
 
 function textForThreadStreamItem(item: ThreadStreamItem): string {

@@ -119,7 +119,7 @@ describe("display block grouping keeps thread stream details subordinate to conv
     });
     expect(blocks[2]).toMatchObject({
       item: { id: "a1" },
-      annotations: { autoReviewSummaries: ["Auto-review approved: npm test", "Auto-review approved: npm test"] },
+      annotations: { autoReviewCount: 2 },
     });
   });
 
@@ -215,12 +215,8 @@ describe("display block grouping keeps thread stream details subordinate to conv
     });
   });
 
-  it("does not add edited file or auto-review summaries to active turn messages", () => {
-    const items: ThreadStreamItem[] = [
-      fileChangeItem("f1", "t1"),
-      autoReviewResultItem("review-1", "t1"),
-      assistantDialogue("a1", "still working", "t1"),
-    ];
+  it("omits the auto-review count from active turn messages", () => {
+    const items: ThreadStreamItem[] = [autoReviewResultItem("review-1", "t1"), assistantDialogue("a1", "still working", "t1")];
 
     const assistantBlock = threadStreamLayoutBlocks(items, "t1").find((block) => block.type === "item" && block.item.id === "a1");
     expect(assistantBlock?.type === "item" ? assistantBlock.annotations : null).toBeUndefined();
