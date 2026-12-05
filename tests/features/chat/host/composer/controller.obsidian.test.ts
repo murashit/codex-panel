@@ -301,7 +301,7 @@ describe("ChatComposerController", () => {
     expect(sessionActor.getSnapshot().context.composer.suggestions).toEqual([]);
   });
 
-  it("updates Obsidian tag suggestions when the input changes", () => {
+  it("skips the vault tag lookup while typing plain text", () => {
     const tags = vi.fn(() => ["project/codex"]);
     const { controller, parent, sessionActor } = composerControllerFixture({
       controller: {
@@ -314,17 +314,6 @@ describe("ChatComposerController", () => {
     composer(parent).dispatchEvent(new Event("input", { bubbles: true }));
     expect(tags).not.toHaveBeenCalled();
     expect(sessionActor.getSnapshot().context.composer.suggestions).toEqual([]);
-
-    setTextAreaValue(composer(parent), "#pro");
-    composer(parent).setSelectionRange(4, 4);
-    composer(parent).dispatchEvent(new Event("input", { bubbles: true }));
-
-    expect(tags).toHaveBeenCalledOnce();
-    expect(sessionActor.getSnapshot().context.composer.suggestions[0]).toMatchObject({
-      display: "#project/codex",
-      replacement: "#project/codex",
-    });
-    expect(parent.querySelector(".codex-panel__composer-suggestion")?.textContent).toContain("#project/codex");
   });
 
   it.each([

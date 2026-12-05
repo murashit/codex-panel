@@ -113,6 +113,86 @@ async function verifySecretMapping(evaluate) {
   );
 }
 
+function setInputValue(evaluate, target, value, event = "input") {
+  return evaluate(`(() => {
+    const field = ${target};
+    field.value = ${JSON.stringify(value)};
+    field.dispatchEvent(new field.ownerDocument.defaultView.Event(${JSON.stringify(event)}, { bubbles: true }));
+  })()`);
+}
+
+async function verifyVaultComposer(evaluate) {
+  await evaluate(`(async () => {
+    await app.vault.create("Tag sample.md", "---\\ntags: [panel-front]\\n---\\n#panel-project/codex");
+    await app.vault.create("Tag variant.md", "#PANEL-PROJECT/codex");
+  })()`);
+  await until(() =>
+    evaluate(`["Tag sample.md", "Tag variant.md"].every(path =>
+    app.metadataCache.getFileCache(app.vault.getFileByPath(path))?.tags?.length)`),
+  );
+  const composer = 'document.querySelector(".codex-panel__composer-input")';
+  await evaluate(`${composer}.focus()`);
+  await setInputValue(evaluate, composer, "#panel-");
+  const tags = await until(() =>
+    evaluate(`(() => {
+    const labels = [...document.querySelectorAll(".codex-panel__suggestion-label")].map(el => el.textContent.toLowerCase());
+    return labels.includes("#panel-front") && labels.includes("#panel-project/codex") && labels.sort();
+  })()`),
+  );
+  assert.deepEqual(tags, ["#panel-front", "#panel-project/codex"]);
+  const selectedText = await evaluate(`(async () => {
+    const leaf = app.workspace.getLeaf("tab");
+    await leaf.openFile(app.vault.getFileByPath("Tag sample.md"));
+    const editor = leaf.view.editor;
+    app.workspace.setActiveLeaf(leaf, {focus:true});
+    editor.focus();
+    editor.setSelection({ line: 3, ch: 1 }, { line: 3, ch: 6 });
+    return editor.getSelection();
+  })()`);
+  assert.equal(selectedText, "panel");
+  await until(() => evaluate('app.workspace.getActiveFile()?.name === "Tag sample.md"'));
+  await evaluate(`${composer}.focus()`);
+  await setInputValue(evaluate, composer, "@selection");
+  const selection = await until(() =>
+    evaluate(`[...document.querySelectorAll(".codex-panel__composer-suggestion")]
+    .find(el => el.textContent.includes("Selection · Tag sample"))?.textContent`),
+  );
+  assert.ok(selection.includes("panel"), selection);
+  await evaluate(`${composer}.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }))`);
+  assert.equal(await evaluate(`${composer}.value`), '[[Tag sample]] "panel"');
+  await setInputValue(evaluate, composer, "");
+  await evaluate(`(() => {
+    const transfer = new DataTransfer();
+    transfer.items.add(new File([new Uint8Array([1])], "Paper.pdf"));
+    transfer.items.add(new File([new Uint8Array([0, 127, 128, 255])], "Paper.pdf"));
+    transfer.items.add(new File([new Uint8Array([137, 80, 78, 71])], "a".repeat(140) + ".png"));
+    transfer.items.add(new File([new Uint8Array([2])], "", { type: "image/png" }));
+    ${composer}.dispatchEvent(new ClipboardEvent("paste", { clipboardData: transfer, bubbles: true, cancelable: true }));
+  })()`);
+  const draft = await until(() => evaluate(`${composer}.value.includes("![[Codex Attachments/codex-panel-") && ${composer}.value`));
+  const generated = /!\[\[(Codex Attachments\/codex-panel-\d{8}-\d{6}\.png)\]\]/.exec(draft);
+  assert.ok(generated, draft);
+  const expected = [
+    ["", "Codex Attachments/Paper.pdf", [1]],
+    ["", "Codex Attachments/Paper 2.pdf", [0, 127, 128, 255]],
+    ["!", `Codex Attachments/${"a".repeat(116)}.png`, [137, 80, 78, 71]],
+    ["!", generated[1], [2]],
+  ];
+  assert.deepEqual(
+    draft.match(/!?\[\[[^\]]+\]\]/g),
+    expected.map(([prefix, path]) => `${prefix}[[${path}]]`),
+  );
+  for (const [, path, bytes] of expected) {
+    assert.deepEqual(
+      await evaluate(`(async () => [...new Uint8Array(await app.vault.readBinary(
+      app.vault.getFileByPath(${JSON.stringify(path)})))])()`),
+      bytes,
+      path,
+    );
+  }
+  await setInputValue(evaluate, composer, "");
+}
+
 async function runProbe() {
   const { source } = await openPanelVault();
   const { evaluate } = source;
@@ -262,16 +342,19 @@ async function runProbe() {
       return false;
     });
     console.log("Codex Panel connected in the test vault.");
+    await verifyVaultComposer(evaluate);
     const mirror = ".codex-panel-textarea-height-mirror";
     await until(() => evaluate(`!!document.querySelector("${mirror}")`));
     await evaluate("const popout = app.workspace.moveLeafToPopout(app.workspace.getLeavesOfType('codex-panel-view')[0])");
     await until(() => evaluate('!!popout.doc.querySelector(".codex-panel__composer-input")'));
-    const setDraft = (text) =>
-      evaluate(`(() => {
-      const composer = popout.doc.querySelector(".codex-panel__composer-input");
-      composer.value = ${JSON.stringify(text)};
-      composer.dispatchEvent(new popout.win.Event("input", { bubbles: true }));
-    })()`);
+    await evaluate(`popout.doc.querySelector('[aria-label="Show status"]')?.click()`);
+    const statusOpen = () => evaluate('!!popout.doc.querySelector(".codex-panel__status-panel-item")');
+    await until(statusOpen);
+    await evaluate('document.body.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true }))');
+    assert.ok(await statusOpen(), "Pointer events in the original window leave the popout menu open");
+    await evaluate('popout.doc.body.dispatchEvent(new popout.win.PointerEvent("pointerdown", { bubbles: true }))');
+    await until(async () => !(await statusOpen()));
+    const setDraft = (text) => setInputValue(evaluate, 'popout.doc.querySelector(".codex-panel__composer-input")', text);
     const composerSize = () =>
       evaluate(`(() => {
       const composer = popout.doc.querySelector(".codex-panel__composer-input");
@@ -356,11 +439,7 @@ async function runProbe() {
       "The inputs keep accessible names without hover tooltips, and an unselected secret displays a dash",
     );
     const setField = (selector, value, event) =>
-      evaluate(`(() => {
-        const field = ${settingsPage}.querySelector(${JSON.stringify(selector)});
-        field.value = ${JSON.stringify(value)};
-        field.dispatchEvent(new Event(${JSON.stringify(event)}, { bubbles: true }));
-      })()`);
+      setInputValue(evaluate, `${settingsPage}.querySelector(${JSON.stringify(selector)})`, value, event);
     const confirmDisabled = (label) =>
       evaluate(`${settingsPage}.querySelector(${JSON.stringify(`button[aria-label="${label}"]`)}).disabled`);
     assert.equal(await confirmDisabled("Link to Codex"), true, "An empty mapping cannot be submitted");

@@ -115,22 +115,6 @@ describe("VaultNoteCandidateProvider", () => {
     expect(provider.candidates()[0]?.headings).toMatchObject([{ heading: "New section" }]);
   });
 
-  it("returns normalized Obsidian tag candidates from file metadata", () => {
-    const app = appFixture({
-      files: [
-        { basename: "Alpha", path: "Alpha.md", stat: { mtime: 1 } },
-        { basename: "Beta", path: "Beta.md", stat: { mtime: 2 } },
-      ],
-      tags: new Map([
-        ["Alpha.md", { inline: ["#project/codex", "#daily"], frontmatter: ["web"] }],
-        ["Beta.md", ["#DAILY"]],
-      ]),
-    });
-    const provider = new VaultNoteCandidateProvider(app);
-
-    expect(provider.tags()).toEqual(["daily", "project/codex", "web"]);
-  });
-
   it("shares candidate caches and event subscriptions across panel providers", () => {
     let files = vaultFiles([{ basename: "Alpha", path: "Alpha.md", stat: { mtime: 1 } }]);
     const getFiles = vi.fn(() => files);
@@ -202,7 +186,6 @@ function appFixture(
     linktexts?: Map<string, string>;
     fileToLinktext?: (file: TFile, sourcePath: string, omitMdExtension?: boolean) => string;
     headings?: Map<string, { heading: string; level: number }[]>;
-    tags?: Map<string, string[] | { inline?: string[]; frontmatter?: string[] }>;
   } = {},
 ): AppFixture {
   const refs: { source: AppFixtureEventSource; name: string; callback: () => void; ref: EventRef }[] = [];
@@ -244,8 +227,6 @@ function appFixture(
           options.linktexts?.get(file.path) ?? (omitMdExtension === true ? file.path.replace(/\.md$/i, "") : file.path)),
       getFileCache: (file: TFile) => ({
         headings: options.headings?.get(file.path) ?? [],
-        tags: tagFixtureForPath(options.tags, file.path).inline.map((tag) => ({ tag })),
-        frontmatter: { tags: tagFixtureForPath(options.tags, file.path).frontmatter },
       }),
     },
     vault: {
@@ -262,15 +243,6 @@ function tFile(path: string, basename: string): TFile {
   const extensionStart = name.lastIndexOf(".");
   const extension = extensionStart === -1 ? "" : name.slice(extensionStart + 1);
   return Object.assign(new TFile(), { path, basename, extension, name });
-}
-
-function tagFixtureForPath(
-  tags: Map<string, string[] | { inline?: string[]; frontmatter?: string[] }> | undefined,
-  path: string,
-): { inline: string[]; frontmatter: string[] } {
-  const value = tags?.get(path);
-  if (!value) return { inline: [], frontmatter: [] };
-  return Array.isArray(value) ? { inline: value, frontmatter: [] } : { inline: value.inline ?? [], frontmatter: value.frontmatter ?? [] };
 }
 
 function vaultFiles(files: { basename: string; path: string; stat: { mtime: number } }[]): TFile[] {

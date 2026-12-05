@@ -5,7 +5,7 @@ import { expect, it, onTestFinished, vi } from "vitest";
 import { registerViewPointerDown } from "../../../src/shared/obsidian/view-pointer.obsidian";
 import { popoutWindow } from "../../support/dom";
 
-it("follows the view document across migration and stops listening on unload", () => {
+it("unregisters the migration callback and active document listener on unload", () => {
   const root = document.createElement("div");
   const next = popoutWindow();
   const owner = new Component();
@@ -19,16 +19,11 @@ it("follows the view document across migration and stops listening on unload", (
   };
   const handler = vi.fn();
   registerViewPointerDown(owner, root, handler);
-  document.dispatchEvent(new Event("pointerdown"));
-  expect(handler).toHaveBeenCalledTimes(1);
-  next.document.body.append(root);
   migrate(next);
-  document.dispatchEvent(new Event("pointerdown"));
-  expect(handler).toHaveBeenCalledTimes(1);
   next.document.dispatchEvent(new Event("pointerdown"));
-  expect(handler).toHaveBeenCalledTimes(2);
+  expect(handler).toHaveBeenCalledOnce();
   owner.unload();
   next.document.dispatchEvent(new Event("pointerdown"));
-  expect(handler).toHaveBeenCalledTimes(2);
+  expect(handler).toHaveBeenCalledOnce();
   expect(unregister).toHaveBeenCalledOnce();
 });
