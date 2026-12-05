@@ -198,6 +198,7 @@ async function runProbe() {
   const { evaluate } = source;
   try {
     if (process.argv[2] === "--after-restart") {
+      await until(() => evaluate('app.workspace.getLeavesOfType("codex-turn-diff-view").length === 0'));
       await openSecretSettings(evaluate);
       await verifySecretMapping(evaluate);
       console.log("Secret mapping persisted across an Obsidian restart.");
@@ -489,6 +490,16 @@ async function runProbe() {
       ),
       "PANEL_SMOKE_KEY",
       "Saving returns focus to the renamed row",
+    );
+    await evaluate('app.workspace.getLeaf("tab").setViewState({ type: "codex-turn-diff-view", active: true })');
+    await until(() => evaluate('app.workspace.getLeavesOfType("codex-turn-diff-view").length === 1'));
+    await evaluate("app.workspace.requestSaveLayout()");
+    await until(() =>
+      evaluate(`(async () => {
+      const layout = JSON.parse(await app.vault.adapter.read(app.vault.configDir + "/workspace.json"));
+      const hasDiff = node => node?.state?.type === "codex-turn-diff-view" || node?.children?.some(hasDiff);
+      return hasDiff(layout.main);
+    })()`),
     );
     console.log("Only action icons show tooltips, and incomplete mappings cannot be applied.");
   } finally {
