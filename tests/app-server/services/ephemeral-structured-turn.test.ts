@@ -265,25 +265,6 @@ describe("runEphemeralStructuredTurn", () => {
     expect(reject).toHaveBeenCalledWith(-32601, "Structured test does not handle server requests.");
   });
 
-  it("sends the selected model and effort to the newly created ephemeral thread", async () => {
-    const fake = structuredTurnServer();
-    fake.rpc["thread/start"].mockResolvedValue({ thread: { id: "new-ephemeral" } });
-    fake.rpc["turn/start"].mockResolvedValue({ turn: turn([agentMessage("answer", '{"ok":true}')]) });
-
-    await fake.run({
-      runtimeSettings: { model: "gpt-5.1", effort: "low" },
-    });
-
-    expect(fake.request).toHaveBeenCalledWith("turn/start", {
-      threadId: "new-ephemeral",
-      cwd: "/vault",
-      input: [{ type: "text", text: "Run.", text_elements: [] }],
-      outputSchema: { type: "object" },
-      model: "gpt-5.1",
-      effort: "low",
-    });
-  });
-
   it("requests an ephemeral thread with configured tools and capabilities disabled", async () => {
     const fake = structuredTurnServer();
     fake.rpc["config/read"].mockResolvedValue({

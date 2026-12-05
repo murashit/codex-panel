@@ -7,46 +7,8 @@ import type { EphemeralStructuredTurnRunner } from "../../../../src/app-server/s
 import { generateThreadTitleWithCodex } from "../../../../src/features/threads/app-server/thread-title-generation";
 
 import { structuredTurnServer } from "../../../app-server/services/structured-turn-server";
-import { appServerAgentMessageFixture, appServerCompletedTurnFixture } from "../../../support/app-server-records";
 
 describe("thread title", () => {
-  it("requests a title for the first dialogue with the selected model and returns the agent's answer", async () => {
-    const server = structuredTurnServer();
-    const answer = appServerAgentMessageFixture("title", '{"title":"Codex Panelの自動命名"}');
-    server.rpc["turn/start"].mockResolvedValue({ turn: appServerCompletedTurnFixture([answer]) });
-
-    const title = await generateThreadTitleWithCodex(server.run, titleContext(), {
-      threadNamingModel: "gpt-5.4-mini",
-      threadNamingEffort: "minimal",
-    });
-
-    expect(title).toBe("Codex Panelの自動命名");
-    expect(server.request).toHaveBeenCalledWith(
-      "thread/start",
-      expect.objectContaining({ serviceName: "codex-panel-naming", ephemeral: true }),
-    );
-    expect(server.request).toHaveBeenCalledWith(
-      "turn/start",
-      expect.objectContaining({
-        model: "gpt-5.4-mini",
-        effort: "minimal",
-        input: [expect.objectContaining({ type: "text", text: expect.stringContaining(titleContext().userRequest) })],
-        outputSchema: {
-          type: "object",
-          properties: { title: { type: "string", minLength: 1, maxLength: 40 } },
-          required: ["title"],
-          additionalProperties: false,
-        },
-      }),
-    );
-    expect(server.request).toHaveBeenCalledWith(
-      "turn/start",
-      expect.objectContaining({
-        input: [expect.objectContaining({ text: expect.stringContaining(titleContext().assistantResponse) })],
-      }),
-    );
-  });
-
   it("disconnects the naming client when the caller cancels an in-flight title", async () => {
     const server = structuredTurnServer();
     const controller = new AbortController();

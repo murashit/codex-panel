@@ -6,11 +6,11 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { json } from "node:stream/consumers";
 import { isDeepStrictEqual } from "node:util";
-import { expect, it } from "vitest";
+import { expect, it, vi } from "vitest";
 import { AppServerClient } from "../../src/app-server/connection/client";
 import { codexPanelAppServerInitializeParams } from "../../src/app-server/connection/client-profile";
 import { listHookCatalog, listSkillCatalog, setHookItemEnabled, trustHookItem } from "../../src/app-server/services/catalog";
-import { runEphemeralStructuredTurn, structuredStringOutput } from "../../src/app-server/services/ephemeral-structured-turn";
+import { runEphemeralStructuredTurn } from "../../src/app-server/services/ephemeral-structured-turn";
 import { readEffectiveConfig } from "../../src/app-server/services/runtime-metadata";
 import {
   acknowledgeThreadReceipt,
@@ -18,20 +18,26 @@ import {
   deleteThread,
   listPinnedThreads,
   listThreads,
-  listThreadTurns,
   readReferencedThreadTranscriptPage,
   readThreadForArchiveExport,
   readThreadReceipt,
   renameThread,
   restoreArchivedThread,
-  resumeThread,
   setThreadPinned,
   startThread,
 } from "../../src/app-server/services/threads";
 import { interruptTurn, startTurn, steerTurn } from "../../src/app-server/services/turns";
-import { panelDynamicTools } from "../../src/features/chat/app-server/adapters/dynamic-tool-registration";
 import { createChatAppServerGateway } from "../../src/features/chat/app-server/session-gateway";
 import { executePanelDynamicTool } from "../../src/features/chat/application/dynamic-tools";
+import { generateThreadTitleWithCodex } from "../../src/features/threads/app-server/thread-title-generation";
+
+interface ModelRequest {
+  model?: string;
+  reasoning?: { effort?: string };
+  text?: { format?: { schema?: unknown } };
+  tools?: { type: string; name?: string; tools?: { type: string; name: string }[] }[];
+  input?: { type: string; call_id?: string; output?: unknown }[];
+}
 
 const test = it.extend<{
   profile: {
@@ -39,7 +45,9 @@ const test = it.extend<{
     binary: string;
     readLaunchVariables: () => { PANEL_FIXTURE_TOKEN: string };
     holdNextResponse: () => Promise<() => void>;
-    modelInput: () => readonly unknown[];
+    modelRequest: () => ModelRequest;
+    waitForTurn: (id: string, status?: "completed" | "interrupted") => Promise<void>;
+    sendText: (threadId: string, text: string) => Promise<string>;
     client: AppServerClient;
   };
 }>({
@@ -48,12 +56,12 @@ const test = it.extend<{
     if (!binary) throw new Error(`Set PANEL_CODEX_BINARY to run "${task.name}" with the supported native Codex executable.`);
     const cwd = await mkdtemp(join(tmpdir(), "panel-contract-"));
     const home = join(cwd, "profile");
-    const previous = process.env["CODEX_HOME"];
     const fixtureToken = randomUUID();
-    const readLaunchVariables = () => ({ PANEL_FIXTURE_TOKEN: fixtureToken });
+    const readLaunchVariables = () => ({ CODEX_HOME: home, PANEL_FIXTURE_TOKEN: fixtureToken });
     let responseCount = 0;
     let hold: ((finish: () => void) => void) | undefined;
-    let modelInput: readonly unknown[] = [];
+    let lastModelRequest: ModelRequest = {};
+    const completedTurns = new Map<string, string>();
     const model = createServer(async (req, res) => {
       if (req.method !== "POST" || req.url !== "/v1/responses") {
         res.writeHead(404).end();
@@ -63,20 +71,16 @@ const test = it.extend<{
         res.writeHead(401).end();
         return;
       }
-      const body = (await json(req)) as {
-        text?: { format?: { schema?: unknown } };
-        tools?: { type: string; name?: string; tools?: { type: string; name: string }[] }[];
-        input?: { type: string; call_id?: string; output?: unknown }[];
-      };
-      modelInput = body.input ?? [];
+      const body = (await json(req)) as ModelRequest;
+      lastModelRequest = body;
       const responseId = `resp_${++responseCount}`;
       res.writeHead(200, { "Content-Type": "text/event-stream" });
       res.write(`data: ${JSON.stringify({ type: "response.created", response: { id: responseId } })}\n\n`);
       const namespace = body.tools?.find((tool) => tool.type === "namespace" && tool.name === "codex_panel");
       const backlinkTool = namespace?.tools?.find((tool) => tool.type === "function" && tool.name === "list_backlink_notes");
       const result = body.input?.find((i) => i.type === "function_call_output" && i.call_id === "panel_call");
-      const answer = isDeepStrictEqual(body.text?.format?.schema, structuredStringOutput("answer").schema)
-        ? '{"answer":"ready"}'
+      const answer = body.text?.format?.schema
+        ? '{"title":"Planning notes"}'
         : JSON.stringify(result?.output ?? "").includes("Found note.md")
           ? "Found note.md"
           : "Ready.";
@@ -108,7 +112,9 @@ const test = it.extend<{
       cwd,
       initializeParams: codexPanelAppServerInitializeParams(),
       handlers: {
-        onNotification() {},
+        onNotification(event) {
+          if (event.method === "turn/completed") completedTurns.set(event.params.turn.id, event.params.turn.status);
+        },
         onExit() {},
         onLog() {},
         onServerRequest(request, responder) {
@@ -129,7 +135,6 @@ const test = it.extend<{
       await once(model, "listening");
       const address = model.address();
       if (!address || typeof address === "string") throw new Error("Expected a loopback TCP address");
-      process.env["CODEX_HOME"] = home;
       const skill = join(home, "skills", "panel-smoke");
       await mkdir(skill, { recursive: true });
       await writeFile(join(skill, "SKILL.md"), "---\nname: panel-smoke\ndescription: Test profile skill\n---\nSample instructions.\n");
@@ -158,7 +163,12 @@ command = "echo panel-smoke"
         binary,
         readLaunchVariables,
         client,
-        modelInput: () => modelInput,
+        waitForTurn: (id, status = "completed") => expect.poll(() => completedTurns.get(id), { timeout: 10000 }).toBe(status),
+        sendText: async (threadId, text) => {
+          const { turn } = await startTurn(client, { cwd, threadId, clientUserMessageId: randomUUID(), input: [{ type: "text", text }] });
+          return turn.id;
+        },
+        modelRequest: () => lastModelRequest,
         holdNextResponse: () =>
           new Promise((resolve) => {
             hold = resolve;
@@ -166,8 +176,6 @@ command = "echo panel-smoke"
       });
     } finally {
       client.disconnect();
-      if (previous === undefined) delete process.env["CODEX_HOME"];
-      else process.env["CODEX_HOME"] = previous;
       model.closeAllConnections();
       await new Promise<void>((resolve) => model.close(() => resolve()));
       await rm(cwd, { recursive: true, force: true, maxRetries: 5 });
@@ -208,26 +216,45 @@ test("discovers profile skills and persists trust independently of hook enableme
   expect((await readHook("echo revised")).enabled).toBe(false);
 });
 
-function waitForTurn(client: AppServerClient, threadId: string, turnId: string, status: "completed" | "interrupted" = "completed") {
-  return expect
-    .poll(async () => (await listThreadTurns(client, threadId)).data.find((turn) => turn.id === turnId)?.status, { timeout: 10000 })
-    .toBe(status);
-}
-
-test("pages chat history and forks the selected conversation prefix before archiving", async ({ profile: { client, cwd } }) => {
-  const { thread } = await startThread(client, { cwd, dynamicTools: panelDynamicTools() });
-  const id = thread.id;
+test("pages chat history and forks the selected conversation prefix before archiving", async ({
+  profile: { client, cwd, modelRequest, sendText, waitForTurn },
+}) => {
+  const recordThreadSubscription = vi.fn();
+  const gateway = createChatAppServerGateway({ vaultPath: cwd, currentClient: () => client, recordThreadSubscription });
+  const started = await gateway.threadStart.startThread({ ephemeral: false, serviceTier: "priority", permissions: ":workspace" });
+  if (started.kind !== "completed") throw Error("Expected the persistent chat to start");
+  const id = started.value.thread.id;
+  expect(started.value).toMatchObject({
+    thread: { ephemeral: false },
+    activePermissionProfile: { id: ":workspace" },
+    serviceTier: "priority",
+  });
+  expect(recordThreadSubscription).toHaveBeenCalledExactlyOnceWith(id, client);
   async function completeTurn(text: string) {
-    const { turn } = await startTurn(client, {
-      cwd,
-      threadId: id,
-      clientUserMessageId: crypto.randomUUID(),
-      input: [{ type: "text", text }],
-    });
-    await waitForTurn(client, id, turn.id);
-    return turn.id;
+    const turnId = await sendText(id, text);
+    await waitForTurn(turnId);
+    return turnId;
   }
   const first = await completeTurn("Status?");
+  const tools = modelRequest().tools?.find((tool) => tool.type === "namespace" && tool.name === "codex_panel")?.tools;
+  expect(tools?.find((tool) => tool.name === "resolve_wikilinks")).toMatchObject({
+    type: "function",
+    parameters: {
+      required: ["wikilinks"],
+      additionalProperties: false,
+      properties: {
+        sourcePath: { type: "string" },
+        wikilinks: { type: "array", minItems: 1, items: { type: "string" } },
+      },
+    },
+  });
+  for (const name of ["list_outgoing_notes", "list_backlink_notes"]) {
+    expect(tools?.find((tool) => tool.name === name)).toMatchObject({
+      type: "function",
+      parameters: { required: ["notePath"], additionalProperties: false },
+    });
+  }
+
   const messages = [
     { kind: "user", text: "Status?" },
     { kind: "assistant", text: "Found note.md" },
@@ -236,8 +263,16 @@ test("pages chat history and forks the selected conversation prefix before archi
   const receipt = await readThreadReceipt(client, id);
   if (!receipt) throw new Error("Expected a read receipt for the completed turn");
   expect((await acknowledgeThreadReceipt(client, id, receipt.revision)).unread).toBe(false);
-  expect((await resumeThread(client, id, cwd)).initialTurnsPage?.data).toContainEqual(
-    expect.objectContaining({ id: first, status: "completed" }),
+  const adopt = vi.fn();
+  await gateway.threadResume.resumeThread(id, adopt);
+  expect(adopt).toHaveBeenCalledWith(
+    expect.objectContaining({
+      activation: expect.objectContaining({ thread: expect.objectContaining({ id }), modelProvider: "fixture" }),
+      rolloutPath: expect.any(String),
+      initialHistoryPage: expect.objectContaining({
+        turns: [{ id: first, items: expect.arrayContaining([expect.objectContaining({ role: "user", text: "Status?" })]) }],
+      }),
+    }),
   );
   const second = await completeTurn("Second question");
   expect((await readThreadForArchiveExport(client, id)).transcriptEntries).toMatchObject([
@@ -245,7 +280,6 @@ test("pages chat history and forks the selected conversation prefix before archi
     { kind: "user", text: "Second question" },
     { kind: "assistant", text: "Found note.md" },
   ]);
-  const gateway = createChatAppServerGateway({ vaultPath: cwd, currentClient: () => client, recordThreadSubscription() {} });
   const newest = await gateway.threadHistory.readHistoryPage(id, null, 1);
   expect(newest?.turns.map((t) => t.id)).toEqual([second]);
   if (!newest?.nextCursor) throw Error("Expected a second history page");
@@ -287,11 +321,11 @@ test.for(["new turn", "steer"] as const)(
         input: [{ type: "text", text: "Use the attachment", text_elements: [] }],
         additionalContext: { note: { kind: "untrusted", value: marker } },
       });
-    const attachedMessages = () => profile.modelInput().filter((item) => JSON.stringify(item).includes(marker));
+    const attachedMessages = () => (profile.modelRequest().input ?? []).filter((item) => JSON.stringify(item).includes(marker));
 
     const pending = flow === "steer" ? profile.holdNextResponse() : undefined;
     const first = await sendAttachment();
-    if (!pending) await waitForTurn(client, thread.id, first.turn.id);
+    if (!pending) await profile.waitForTurn(first.turn.id);
     const finish = await pending;
     expect(attachedMessages()).toHaveLength(1);
     if (finish) {
@@ -299,55 +333,113 @@ test.for(["new turn", "steer"] as const)(
       if (steer.kind === "not-dispatched") throw steer.error;
       await steer.completion;
       finish();
-      await waitForTurn(client, thread.id, first.turn.id);
+      await profile.waitForTurn(first.turn.id);
     } else {
       const plain = await startTurn(client, { cwd, threadId: thread.id, input, clientUserMessageId: crypto.randomUUID() });
-      await waitForTurn(client, thread.id, plain.turn.id);
+      await profile.waitForTurn(plain.turn.id);
     }
     expect(attachedMessages()).toHaveLength(1);
-    expect(JSON.stringify(profile.modelInput())).toContain("Plain follow-up");
+    expect(JSON.stringify(profile.modelRequest().input)).toContain("Plain follow-up");
     // Resubmitting the same stable source distinguishes historical text from a still-active, deduplicated entry.
     const again = await sendAttachment();
-    await waitForTurn(client, thread.id, again.turn.id);
+    await profile.waitForTurn(again.turn.id);
     expect(attachedMessages()).toHaveLength(2);
   },
 );
 
-test("receives a structured answer without adding a chat to the catalog", async ({
-  profile: { client, cwd, binary, readLaunchVariables },
+test("names the first dialogue with the selected model without adding a chat to the catalog", async ({
+  profile: { client, cwd, binary, readLaunchVariables, modelRequest },
 }) => {
-  const answer = await runEphemeralStructuredTurn(
-    { codexPath: binary, cwd, readLaunchVariables },
-    {
-      serviceName: "panel-smoke",
-      developerInstructions: "Return the requested JSON.",
-      prompt: "Status?",
-      outputSchema: structuredStringOutput("answer").schema,
-      runtimeSettings: { model: null, effort: null },
-      timeoutMs: 15000,
-      serverRequestRejectionMessage: "Unexpected server request",
-      exitedMessage: "Server exited",
-      timedOutMessage: "Turn timed out",
-    },
+  const dialogue = { userRequest: "Review my project plan", assistantResponse: "The notes are ready." };
+  const title = await generateThreadTitleWithCodex(
+    (request) => runEphemeralStructuredTurn({ codexPath: binary, cwd, readLaunchVariables }, request),
+    dialogue,
+    { threadNamingModel: "gpt-5.4", threadNamingEffort: "low" },
   );
-  expect(answer).toBe('{"answer":"ready"}');
+  expect(modelRequest()).toMatchObject({ model: "gpt-5.4", reasoning: { effort: "low" } });
+  expect(modelRequest().text?.format?.schema).toEqual({
+    type: "object",
+    properties: { title: { type: "string", minLength: 1, maxLength: 40 } },
+    required: ["title"],
+    additionalProperties: false,
+  });
+  const input = JSON.stringify(modelRequest().input);
+  expect(input).toContain(dialogue.userRequest);
+  expect(input).toContain(dialogue.assistantResponse);
+  expect(title).toBe("Planning notes");
   expect(await listThreads(client, cwd)).toEqual([]);
 });
 
-test("steers and interrupts an active turn", async ({ profile: { client, cwd, holdNextResponse } }) => {
+test.for(["named", "sandbox"] as const)(
+  "inherits %s permissions and separates parent messages in a side chat",
+  async (mode, { profile }) => {
+    const { client, cwd, sendText, waitForTurn } = profile;
+    const { thread } = await startThread(client, { cwd, serviceTier: "priority" });
+    await waitForTurn(await sendText(thread.id, "Parent discussion"));
+    const gateway = createChatAppServerGateway({ vaultPath: cwd, currentClient: () => client, recordThreadSubscription() {} });
+    const fork = await gateway.threadStart.forkSideChat(
+      thread.id,
+      {
+        model: "gpt-5.4",
+        reasoningEffort: "high",
+        serviceTier: "priority",
+        approvalsReviewer: "user",
+        ...(mode === "named" ? { permissions: ":workspace" } : { approvalPolicy: "on-request" as const }),
+        sandboxPolicy: {
+          type: "workspaceWrite",
+          writableRoots: [cwd],
+          networkAccess: false,
+          excludeTmpdirEnvVar: false,
+          excludeSlashTmp: false,
+        },
+      },
+      () => true,
+    );
+    if (fork.kind !== "completed") throw Error("Expected side chat to start");
+    expect(fork.value).toMatchObject({
+      thread: { ephemeral: true },
+      model: "gpt-5.4",
+      reasoningEffort: "high",
+      approvalsReviewer: "user",
+      ...(mode === "named"
+        ? { activePermissionProfile: { id: ":workspace" } }
+        : { sandboxPolicy: { type: "workspaceWrite" }, approvalPolicy: "on-request" }),
+    });
+    await waitForTurn(await sendText(fork.value.thread.id, "Side question"));
+    const request = profile.modelRequest();
+    const input = request.input?.map((item) => JSON.stringify(item)) ?? [];
+    expect(
+      input.filter(
+        (item) => item.includes("Parent discussion") || item.includes("Side conversation boundary.") || item.includes("Side question"),
+      ),
+    ).toEqual([
+      expect.stringContaining("Parent discussion"),
+      expect.stringContaining("Only messages submitted after this boundary are active user instructions"),
+      expect.stringContaining("Side question"),
+    ]);
+  },
+);
+
+test("steers and interrupts an active turn", async ({ profile: { client, cwd, holdNextResponse, sendText, waitForTurn } }) => {
   const pending = holdNextResponse();
-  const { thread } = await startThread(client, { cwd });
-  const { turn } = await startTurn(client, {
-    cwd,
-    threadId: thread.id,
-    clientUserMessageId: crypto.randomUUID(),
-    input: [{ type: "text", text: "Wait for more instructions" }],
+  const recordThreadSubscription = vi.fn();
+  const gateway = createChatAppServerGateway({ vaultPath: cwd, currentClient: () => client, recordThreadSubscription });
+  const started = await gateway.threadStart.startThread({ ephemeral: true, permissions: ":workspace", serviceTier: "priority" });
+  if (started.kind !== "completed") throw Error("Expected a temporary chat");
+  const { thread } = started.value;
+  expect(started.value).toMatchObject({
+    thread: { ephemeral: true },
+    activePermissionProfile: { id: ":workspace" },
+    serviceTier: "priority",
   });
+  expect(recordThreadSubscription).toHaveBeenCalledExactlyOnceWith(thread.id, client);
+  const turnId = await sendText(thread.id, "Wait for more instructions");
   const finish = await pending;
-  const steering = steerTurn(client, thread.id, turn.id, [{ type: "text", text: "Stop here" }], crypto.randomUUID());
+  const steering = steerTurn(client, thread.id, turnId, [{ type: "text", text: "Stop here" }], crypto.randomUUID());
   if (steering.kind === "not-dispatched") throw steering.error;
-  await expect(steering.completion).resolves.toMatchObject({ turnId: turn.id });
-  await interruptTurn(client, thread.id, turn.id);
+  await expect(steering.completion).resolves.toMatchObject({ turnId });
+  await interruptTurn(client, thread.id, turnId);
   finish();
-  await waitForTurn(client, thread.id, turn.id, "interrupted");
+  await waitForTurn(turnId, "interrupted");
+  expect(await listThreads(client, cwd)).toEqual([]);
 });

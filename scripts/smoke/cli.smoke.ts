@@ -16,7 +16,8 @@ it.each(windows ? ["exe", "cmd", "bat"] : ["native"])("starts and stops the %s l
   const directory = realpathSync.native(await mkdtemp(join(tmpdir(), "Panel smoke ")));
   const binary = join(directory, basename(source));
   const command = kind === "cmd" || kind === "bat" ? join(directory, `launch.${kind}`) : binary;
-  const previousHome = process.env["CODEX_HOME"];
+  const home = join(directory, "profile");
+  const launch = { codexPath: command, cwd: directory, readLaunchVariables: () => ({ CODEX_HOME: home }) };
   let client: AppServerClient | undefined;
   let launcher: ChildProcess | undefined;
   let launcherExited = false;
@@ -24,15 +25,12 @@ it.each(windows ? ["exe", "cmd", "bat"] : ["native"])("starts and stops the %s l
   onTestFinished(() => {
     vi.unstubAllEnvs();
     client?.disconnect();
-    if (previousHome === undefined) delete process.env["CODEX_HOME"];
-    else process.env["CODEX_HOME"] = previousHome;
     if (launcher && !launcherExited) launcher.kill();
     for (const pid of findServers(binary)) process.kill(pid, "SIGKILL");
   });
-  process.env["CODEX_HOME"] = join(directory, "profile");
-  await mkdir(process.env["CODEX_HOME"]);
+  await mkdir(home);
   await copyFile(resolve(source), binary);
-  expect(execFileSync(binary, ["--version"], { encoding: "utf8" }).trim()).toBe(
+  expect(execFileSync(binary, ["--version"], { encoding: "utf8", env: { ...process.env, CODEX_HOME: home } }).trim()).toBe(
     `codex-cli ${compatibility.codexAppServer.testedCliVersion}`,
   );
   if (kind === "bat") {
@@ -55,17 +53,16 @@ it.each(windows ? ["exe", "cmd", "bat"] : ["native"])("starts and stops the %s l
     },
   });
   client = new AppServerClient({
-    codexPath: command,
-    cwd: directory,
+    ...launch,
     initializeParams: codexPanelAppServerInitializeParams(),
     handlers: { onNotification() {}, onExit() {}, onLog() {}, onServerRequest() {} },
     requestTimeoutMs: 8000,
     ...(command !== binary && {
-      transportFactory: (handlers) => new StdioAppServerTransport({ codexPath: command, cwd: directory }, handlers, spawnProcess),
+      transportFactory: (handlers) => new StdioAppServerTransport(launch, handlers, spawnProcess),
     }),
   });
   const initialized = await client.connect();
-  expect(realpathSync.native(initialized.codexHome)).toBe(realpathSync.native(process.env["CODEX_HOME"]));
+  expect(realpathSync.native(initialized.codexHome)).toBe(realpathSync.native(home));
   expect(findServers(binary)).toHaveLength(1);
   client.disconnect();
   await expect.poll(() => findServers(binary), { timeout: 8000 }).toEqual([]);
