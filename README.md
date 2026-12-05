@@ -14,7 +14,6 @@ Codex Panel brings Codex into Obsidian, so you can work with it alongside your n
 ## Work with Codex in Obsidian
 
 - Follow tool activity and subagent progress, steer or interrupt a turn, and respond to questions and approval requests.
-- Review file changes in the panel’s diff view.
 - Keep separate conversations open side by side in different panels.
 - Ask a side question in a temporary chat with `/btw`, or use `/refer` to include recent turns from another conversation in your prompt.
 - Fork from a completed turn or roll back the latest turn.

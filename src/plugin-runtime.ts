@@ -1,6 +1,6 @@
 import type { Signal } from "@preact/signals";
 import type { App } from "obsidian";
-import { VIEW_TYPE_CODEX_PANEL, VIEW_TYPE_CODEX_THREADS, VIEW_TYPE_CODEX_TURN_DIFF } from "./constants";
+import { VIEW_TYPE_CODEX_PANEL, VIEW_TYPE_CODEX_THREADS } from "./constants";
 import type { ThreadFact } from "./domain/threads/facts";
 import { CodexExecutionRuntime } from "./execution-runtime";
 import type { ChatRuntimeView, ChatSharedThreadSurface, ChatViewRuntimeOwner } from "./features/chat/host/contracts";
@@ -8,8 +8,6 @@ import { CodexChatView } from "./features/chat/host/view.obsidian";
 import type { SelectionRewriteCommandController } from "./features/selection-rewrite/command.obsidian";
 import type { GenerateSelectionRewrite } from "./features/selection-rewrite/port";
 import { CodexThreadsView, type ThreadsRuntimeView, type ThreadsViewRuntimeOwner } from "./features/threads/view/view.obsidian";
-import type { TurnDiffViewState } from "./features/turn-diff/model";
-import { CodexTurnDiffView } from "./features/turn-diff/view.obsidian";
 import { getVaultPath } from "./plugin-vault.obsidian";
 import type { SettingsResources } from "./settings/application/resources";
 import type { SettingsTabHost } from "./settings/host/contracts";
@@ -164,23 +162,6 @@ export class CodexPanelRuntime implements ChatViewRuntimeOwner, ThreadsViewRunti
     return nextRuntime.runtime.settingsResources;
   }
 
-  private async openTurnDiff(state: TurnDiffViewState, signal: AbortSignal): Promise<void> {
-    const isCurrent = () => !signal.aborted;
-    if (!isCurrent()) return;
-    const existing = this.host.app.workspace.getLeavesOfType(VIEW_TYPE_CODEX_TURN_DIFF).at(0);
-    const leaf = existing ?? this.host.app.workspace.getLeaf("tab");
-    if (!existing) {
-      await leaf.setViewState({ type: VIEW_TYPE_CODEX_TURN_DIFF, active: true });
-    }
-    if (!isCurrent()) return;
-    await leaf.loadIfDeferred();
-    if (!isCurrent()) return;
-    if (leaf.view instanceof CodexTurnDiffView) {
-      leaf.view.setDiffPayload(state);
-    }
-    if (isCurrent()) await this.host.app.workspace.revealLeaf(leaf);
-  }
-
   private applyThreadRenamed(threadId: string, name: string | null): void {
     for (const view of this.panels.panelViews()) {
       const surface: ChatSharedThreadSurface = view.surface;
@@ -239,7 +220,6 @@ export class CodexPanelRuntime implements ChatViewRuntimeOwner, ThreadsViewRunti
       settings: () => this.host.preferences.value,
       workspace: {
         ...this.panels.forRuntime(lifetime.signal),
-        openTurnDiff: (state) => this.openTurnDiff(state, workspaceSignal),
         notifyPanelActivityChanged: (change) => {
           if (lifetime.signal.aborted) return;
           if (change === "ownership") this.scheduleWorkspacePanelReconcile({ restore: false });

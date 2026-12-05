@@ -119,7 +119,7 @@ describe("thread management commands", () => {
           boundary: { kind: "through-turn", turnId: "turn-3" },
         },
         runtime: expect.objectContaining({ active: host.sessionActor.getSnapshot().context.runtime.active }),
-        display: { history: transcriptFromItems(turnItems()), turnDiffs: new Map(), historyCursor: null },
+        display: { history: transcriptFromItems(turnItems()), historyCursor: null },
       },
       true,
     );
@@ -131,15 +131,12 @@ describe("thread management commands", () => {
   it("keeps only the selected turn prefix and its display metadata", async () => {
     const items = [...turnItems().slice(0, 2), taskProgress("turn-1"), ...turnItems().slice(2)];
     const host = hostMock({ items, activeThread: { id: "source" } });
-    host.sessionActor.send({ type: "thread-stream.turn-diff-updated", turnId: "turn-1", diff: "diff one" });
-    host.sessionActor.send({ type: "thread-stream.turn-diff-updated", turnId: "turn-2", diff: "diff two" });
     await createThreadCommands(host).forkThreadFromTurn("source", "turn-1", false);
     expect(host.openForkDraft).toHaveBeenCalledWith(
       expect.objectContaining({
         draft: expect.objectContaining({ boundary: { kind: "through-turn", turnId: "turn-1" } }),
         display: {
           history: transcriptFromItems(items.slice(0, 3)),
-          turnDiffs: new Map([["turn-1", "diff one"]]),
           historyCursor: null,
         },
       }),
@@ -232,7 +229,7 @@ describe("thread management commands", () => {
           replacement: { sourceThreadId: "source", sourceLatestTurnId: "turn-3", saveMarkdown: false },
           initialPrompt: "three",
         }),
-        display: { history: transcriptFromItems(turnItems().slice(0, 4)), turnDiffs: new Map(), historyCursor: null },
+        display: { history: transcriptFromItems(turnItems().slice(0, 4)), historyCursor: null },
       }),
       false,
     );
@@ -253,7 +250,7 @@ describe("thread management commands", () => {
           boundary: { kind: "before-turn", turnId: "turn-2" },
           initialPrompt: "two",
         }),
-        display: { history: transcriptFromItems(turnItems().slice(0, 2)), turnDiffs: new Map(), historyCursor: null },
+        display: { history: transcriptFromItems(turnItems().slice(0, 2)), historyCursor: null },
       }),
       false,
     );
@@ -292,7 +289,7 @@ describe("thread management commands", () => {
           sourceThreadId: "source",
           boundary: { kind: "before-turn", turnId: "turn-3" },
         }),
-        display: { history: transcriptFromItems(turnItems().slice(0, 4)), turnDiffs: new Map(), historyCursor: null },
+        display: { history: transcriptFromItems(turnItems().slice(0, 4)), historyCursor: null },
       }),
       true,
     );
@@ -304,7 +301,7 @@ describe("thread management commands", () => {
     expect(host.openForkDraft).toHaveBeenCalledExactlyOnceWith(
       expect.objectContaining({
         draft: expect.objectContaining({ boundary: { kind: "before-turn", turnId: "turn-1" }, initialPrompt: "one" }),
-        display: { history: new ThreadTranscript(), turnDiffs: new Map(), historyCursor: null },
+        display: { history: new ThreadTranscript(), historyCursor: null },
       }),
       false,
     );

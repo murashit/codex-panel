@@ -33,7 +33,7 @@ export function applyPersistentForkFixture(sessionActor: ChatSessionActor) {
     preparation: {
       draft: { kind: "persistent", sourceThreadId: "source", boundary: { kind: "through-turn", turnId: "turn" } },
       runtime: sessionActor.getSnapshot().context.runtime,
-      display: { history: new ThreadTranscript(), turnDiffs: new Map() },
+      display: { history: new ThreadTranscript() },
     },
   });
 }

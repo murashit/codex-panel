@@ -88,8 +88,6 @@ export function turnRuntimeFactFromNotification(
         type: "itemContentUpdated",
         item: fileChangeItem(notification.params.itemId, notification.params.turnId, notification.params.changes, "inProgress"),
       };
-    case "turn/diff/updated":
-      return { type: "thread-stream.turn-diff-updated", turnId: notification.params.turnId, diff: notification.params.diff };
     case "hook/started":
       return hookRunFact(notification.params.run, notification.params.turnId, "running");
     case "hook/completed":

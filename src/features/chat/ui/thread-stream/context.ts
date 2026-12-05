@@ -1,4 +1,3 @@
-import type { TurnDiffViewState } from "../../../turn-diff/model";
 import type { ApprovalAction, McpElicitationAction, McpElicitationFieldEdit, PendingRequestId } from "../../domain/pending-requests/model";
 import type { PlanImplementationTarget } from "../../domain/thread-stream/conversation";
 import type { ThreadStreamForkTarget } from "./model";
@@ -42,18 +41,13 @@ export interface TextItemActionContext extends TextItemDetailStateContext {
   onFork: (target: ThreadStreamForkTarget, archiveSource: boolean) => void;
 }
 
-export interface TextItemMetadataContext extends TextItemDetailStateContext {
-  activeThreadId: string | null;
-  openTurnDiff: (state: TurnDiffViewState) => void;
-}
-
 interface ThreadStreamRenderContext {
   loadOlderTurns: () => void;
   openThreadInNewView: (threadId: string) => void;
   pendingRequests: PendingRequestBlockContext;
 }
 
-export interface TextItemContext extends TextItemContentContext, TextItemActionContext, TextItemMetadataContext {}
+export interface TextItemContext extends TextItemContentContext, TextItemActionContext {}
 
 export interface ThreadStreamContext extends ThreadStreamRenderContext, TextItemContext {}
 

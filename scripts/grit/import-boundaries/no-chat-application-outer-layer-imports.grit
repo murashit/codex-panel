@@ -10,7 +10,7 @@ private pattern js_module_reference() {
 js_module_reference() as $stmt where {
   $stmt <: contains `$source` where {
     $source <: or {
-      r"^[\"'](?:(?:\.\./)+(?:app-server|host|ui|shared/ui)|(?:\.\./){2,}(?:selection-rewrite|threads|turn-diff)|src/(?:app-server|shared/ui|features/(?:chat/(?:app-server|host|ui)|selection-rewrite|threads|turn-diff)))(?:/.*)?[\"']$",
+      r"^[\"'](?:(?:\.\./)+(?:app-server|host|ui|shared/ui)|(?:\.\./){2,}(?:selection-rewrite|threads)|src/(?:app-server|shared/ui|features/(?:chat/(?:app-server|host|ui)|selection-rewrite|threads)))(?:/.*)?[\"']$",
       r"^[\"'](?:obsidian|preact(?:/.*)?)[\"']$",
       r"^[\"'].*\.(?:dom|measure|obsidian)(?:\.[cm]?[jt]sx?)?[\"']$"
     }

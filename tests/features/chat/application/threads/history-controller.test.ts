@@ -438,7 +438,6 @@ function applyForkDraft(sessionActor: ReturnType<typeof createChatSessionActor>,
       runtime: sessionActor.getSnapshot().context.runtime,
       display: {
         history: transcriptFromItems([message(turnId, turnId, turnId)]),
-        turnDiffs: new Map(),
         historyCursor: "source-older",
       },
     },

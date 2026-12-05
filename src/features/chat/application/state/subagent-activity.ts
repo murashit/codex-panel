@@ -109,7 +109,6 @@ function reduceChildRuntimeFact(state: ChatSubagentActivityState, threadId: stri
       }));
     case "thread-stream.user-message-observed":
     case "thread-stream.item-output-appended":
-    case "thread-stream.turn-diff-updated":
     case "request.resolved":
     case "thread-stream.system-item-added":
       return state;

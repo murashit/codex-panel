@@ -1,12 +1,11 @@
 import { signal } from "@preact/signals";
 import { Notice, Plugin } from "obsidian";
-import { VIEW_TYPE_CODEX_PANEL, VIEW_TYPE_CODEX_THREADS, VIEW_TYPE_CODEX_TURN_DIFF } from "./constants";
+import { VIEW_TYPE_CODEX_PANEL, VIEW_TYPE_CODEX_THREADS } from "./constants";
 import { errorMessage } from "./domain/text/error-message";
 import { registerReadingSourceSections } from "./features/chat/host/obsidian/reading-source-section.obsidian";
 import { CodexChatView } from "./features/chat/host/view.obsidian";
 import { registerSelectionRewriteCommand } from "./features/selection-rewrite/command.obsidian";
 import { CodexThreadsView } from "./features/threads/view/view.obsidian";
-import { CodexTurnDiffView } from "./features/turn-diff/view.obsidian";
 import { CodexPanelRuntime } from "./plugin-runtime";
 import { CodexPanelSettingTab } from "./settings/host/tab.obsidian";
 import { DEFAULT_SETTINGS, normalizeSettings, settingsMatchStoredSettings } from "./settings/preferences";
@@ -37,7 +36,6 @@ export default class CodexPanelPlugin extends Plugin {
     this.runtime.reconnectWorkspaceViews();
 
     this.registerView(VIEW_TYPE_CODEX_PANEL, (leaf) => new CodexChatView(leaf, this.runtime));
-    this.registerView(VIEW_TYPE_CODEX_TURN_DIFF, (leaf) => new CodexTurnDiffView(leaf));
     this.registerView(VIEW_TYPE_CODEX_THREADS, (leaf) => new CodexThreadsView(leaf, this.runtime));
     this.registerEvent(
       this.app.workspace.on("active-leaf-change", (leaf) => {
@@ -99,7 +97,6 @@ export default class CodexPanelPlugin extends Plugin {
 
     this.app.workspace.onLayoutReady(() => {
       if (generation !== this.loadGeneration) return;
-      for (const leaf of this.app.workspace.getLeavesOfType(VIEW_TYPE_CODEX_TURN_DIFF)) leaf.detach();
       this.runtime.scheduleWorkspacePanelReconcile();
     });
   }

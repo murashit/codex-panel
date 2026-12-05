@@ -5,12 +5,11 @@ import * as obsidian from "obsidian";
 import { beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import type { ClientRequestParams } from "../src/app-server/connection/rpc-messages";
 import * as structuredTurn from "../src/app-server/services/ephemeral-structured-turn";
-import { VIEW_TYPE_CODEX_PANEL, VIEW_TYPE_CODEX_THREADS, VIEW_TYPE_CODEX_TURN_DIFF } from "../src/constants";
+import { VIEW_TYPE_CODEX_PANEL, VIEW_TYPE_CODEX_THREADS } from "../src/constants";
 import { sideChatDraft } from "../src/features/chat/application/threads/fork-draft";
 import type { ChatRuntimeView, CodexChatHost } from "../src/features/chat/host/contracts";
 import { CodexChatView } from "../src/features/chat/host/view.obsidian";
 import { CodexThreadsView } from "../src/features/threads/view/view.obsidian";
-import { CodexTurnDiffView } from "../src/features/turn-diff/view.obsidian";
 import type CodexPanelPlugin from "../src/main";
 import { CodexPanelSettingTab } from "../src/settings/host/tab.obsidian";
 import type { FakeTransport } from "./app-server/connection/fake-transport";
@@ -332,33 +331,6 @@ describe("CodexPanelPlugin runtime integration", () => {
     expect(view.getState()).toMatchObject({ threadId: "fresh" });
   });
 
-  it.each(["replace", "reset"])("keeps static diff presentation workspace-owned during %s", async (action) => {
-    const plugin = await pluginWithLeaves([]);
-    onTestFinished(() => {
-      plugin.runtime.reset();
-    });
-    const diffLeaf = leaf();
-    const diffView = new CodexTurnDiffView({ ...diffLeaf, containerEl: document.createElement("div") } as never);
-    diffLeaf.view = diffView;
-    const loading = deferred<void>();
-    diffLeaf.loadIfDeferred.mockReturnValue(loading.promise);
-    Object.assign(plugin.app.workspace, { getLeaf: () => diffLeaf });
-    const payload = { threadId: "thread", turnId: "turn", files: ["Snapshot.md"], diff: "@@\n+saved change" };
-    const opening = currentChatHost(plugin).workspace.openTurnDiff(payload);
-    await vi.waitFor(() => {
-      expect(diffLeaf.loadIfDeferred).toHaveBeenCalledOnce();
-    });
-    if (action === "replace") await publishCodexPath(plugin, "codex-next");
-    else {
-      plugin.runtime.reset();
-      plugin.runtime.initialize();
-    }
-    loading.resolve();
-    await opening;
-    expect(diffView.contentEl.textContent?.includes("Snapshot.md")).toBe(action === "replace");
-    expect(plugin.app.workspace.revealLeaf).toHaveBeenCalledTimes(action === "replace" ? 1 : 0);
-  });
-
   it("publishes panel status immediately and repairs duplicates only for ownership changes", async () => {
     const first = leaf({ state: { threadId: "same" } });
     const duplicate = leaf({ state: { threadId: "same" } });
@@ -399,33 +371,6 @@ describe("CodexPanelPlugin runtime integration", () => {
     activation.resolve(leaf());
     await opening;
     expect(activated).toHaveBeenCalledOnce();
-    plugin.runtime.reset();
-  });
-
-  it.each(["new", "existing"])("shows the requested diff when a %s leaf finishes loading", async (kind) => {
-    const diffLeaf = leaf();
-    const plugin = await pluginWithLeaves([], { turnDiffLeaves: kind === "existing" ? [diffLeaf] : [] });
-    const getLeaf = vi.fn(() => diffLeaf);
-    Object.assign(plugin.app.workspace, { getLeaf });
-    const view = new CodexTurnDiffView({ ...diffLeaf, containerEl: document.createElement("div") } as never);
-    const load = deferred<void>();
-    diffLeaf.loadIfDeferred.mockImplementation(async () => {
-      await load.promise;
-      diffLeaf.view = view;
-    });
-    const payload = { threadId: "thread", turnId: "turn", files: ["Note.md"], diff: "@@\n-old\n+replacement" };
-
-    const opening = currentChatHost(plugin).workspace.openTurnDiff(payload);
-    await vi.waitFor(() => expect(diffLeaf.loadIfDeferred).toHaveBeenCalled());
-    expect(plugin.app.workspace.revealLeaf).not.toHaveBeenCalled();
-    expect(getLeaf.mock.calls).toEqual(kind === "new" ? [["tab"]] : []);
-    expect(diffLeaf.setViewState.mock.calls).toEqual(kind === "new" ? [[{ type: VIEW_TYPE_CODEX_TURN_DIFF, active: true }]] : []);
-    load.resolve();
-    await opening;
-    expect(view.contentEl.textContent).toContain("Note.md");
-    expect(view.contentEl.textContent).toContain("replacement");
-    expect(plugin.app.workspace.revealLeaf).toHaveBeenCalledWith(diffLeaf);
-    await view.onClose();
     plugin.runtime.reset();
   });
 

@@ -5,7 +5,7 @@ import { IconButton, IconRendererProvider, ToolbarIconAction } from "../../../sr
 import { renderUiRoot, unmountUiRoot } from "../../../src/shared/ui/preact-root.dom";
 
 describe("UI icons", () => {
-  it("presents the host icon alongside the button label", () => {
+  it("renders the host icon on the labelled button", () => {
     const parent = document.createElement("div");
     onTestFinished(() => unmountUiRoot(parent));
     // The Obsidian icon renderer owns the contents of the element it receives.
@@ -17,15 +17,13 @@ describe("UI icons", () => {
     renderUiRoot(
       parent,
       <IconRendererProvider renderer={renderIcon}>
-        <IconButton icon="file-diff" label="View diff">
-          View diff
-        </IconButton>
+        <IconButton icon="copy" label="Copy" />
       </IconRendererProvider>,
     );
 
-    const button = parent.querySelector('[aria-label="View diff"]');
-    expect(button?.textContent).toBe("View diff");
-    expect(button?.querySelector("img")?.alt).toBe("file-diff");
+    const button = parent.querySelector('[aria-label="Copy"]');
+    expect(button?.firstElementChild?.tagName).toBe("IMG");
+    expect(button?.querySelector("img")?.alt).toBe("copy");
   });
 
   it("labels toolbar actions and suppresses clicks while disabled", () => {

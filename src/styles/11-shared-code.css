@@ -43,11 +43,6 @@
   color: var(--text-accent);
 }
 
-.codex-panel-diff__line--file {
-  color: var(--codex-panel-text-normal);
-  font-weight: var(--font-semibold);
-}
-
 .codex-panel-diff__line--context {
   color: var(--codex-panel-text-muted);
 }

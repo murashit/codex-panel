@@ -461,63 +461,25 @@ describe("panel thread stream rendering and action menu", () => {
     expect(textContents(element, ".codex-panel__output-title")).toEqual(["update src/main.ts", "Patch output"]);
   });
 
-  it("renders the edited files footer with an open diff action when aggregated turn diff exists", () => {
-    const openTurnDiff = vi.fn();
-    const input = {
-      workspaceRoot: "/vault/project",
+  it("keeps a patch in activity details and omits a turn-wide edit summary", () => {
+    const { blocks, context } = projectedThreadStream({
       items: [
-        assistantDialogueFixture("draft", "Work in progress", { turnId: "turn" }),
         {
-          id: "patch-1",
+          id: "patch",
           kind: "fileChange",
           role: "tool",
           turnId: "turn",
           statusLabel: "Completed",
-          changes: [{ kind: "update", path: "/vault/project/src/main.ts", diff: "@@\n-old\n+new" }],
+          changes: [{ kind: "update", path: "/vault/Note.md", diff: "@@\n-before\n+after" }],
         },
-        {
-          id: "patch-2",
-          kind: "fileChange",
-          role: "tool",
-          turnId: "turn",
-          statusLabel: "Completed",
-          changes: [
-            { kind: "update", path: "/tmp/outside.txt", diff: "" },
-            { kind: "update", path: "/vault/project/styles.css", diff: "" },
-            { kind: "update", path: "/vault/project/src/main.ts", diff: "" },
-          ],
-        },
-        assistantDialogueFixture("a1", "Done", { turnId: "turn" }),
-      ] satisfies ThreadStreamItem[],
-      turnDiffs: new Map([["turn", "diff --git a/src/main.ts b/src/main.ts\n@@\n-old\n+new"]]),
-      openTurnDiff,
-    };
-    const { blocks, context } = projectedThreadStream(input);
-
-    const assistant = renderThreadStreamBlockElement(expectPresent(blocks.find((block) => block.key === "item:a1")), context);
-    const button = assistant.querySelector<HTMLButtonElement>(".codex-panel__open-turn-diff");
-    const summary = assistant.querySelector<HTMLElement>(".codex-panel__edited-files summary");
-
-    expect(assistant.querySelector(".codex-panel__edited-files")?.textContent).toContain("Edited 3 files");
-    expect(summary?.tabIndex).toBe(-1);
-    expect(button?.getAttribute("aria-label")).toBe("View diff");
-    expect(button?.tabIndex).toBe(0);
-    expect(button?.textContent).toContain("View diff");
-    button?.click();
-    expect(openTurnDiff).toHaveBeenCalledWith({
-      threadId: "thread",
-      turnId: "turn",
-      files: ["/tmp/outside.txt", "src/main.ts", "styles.css"],
-      diff: "diff --git a/src/main.ts b/src/main.ts\n@@\n-old\n+new",
+        assistantDialogueFixture("answer", "Done", { turnId: "turn" }),
+      ],
     });
 
-    const withoutDiff = projectedThreadStream({ ...input, turnDiffs: new Map() });
-    const withoutDiffElement = renderThreadStreamBlockElement(
-      expectPresent(withoutDiff.blocks.find((block) => block.key === "item:a1")),
-      withoutDiff.context,
-    );
-    expect(withoutDiffElement.querySelector(".codex-panel__edited-files")?.textContent).toContain("Edited 3 files");
-    expect(withoutDiffElement.querySelector(".codex-panel__open-turn-diff")).toBeNull();
+    const activity = renderThreadStreamBlockElement(expectPresent(blocks[0]), context);
+    const answer = renderThreadStreamBlockElement(expectPresent(blocks.find((block) => block.key === "item:answer")), context);
+    expect(activity.querySelector(".codex-panel-diff")?.textContent).toContain("after");
+    expect(answer.textContent).not.toMatch(/Edited \d+ files?|View diff/);
   });
 
   it("combines file references and web attachments in collapsed user dialogue context", () => {

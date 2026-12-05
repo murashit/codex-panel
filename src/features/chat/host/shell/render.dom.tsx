@@ -250,11 +250,10 @@ function ChatPanelThreadStreamRegion({
   const registrations = display.registrations.value;
   const {
     history: { items: stableItems },
-    turnDiffs,
   } = model.threadStream;
   const history = useMemo(
-    () => projectHistoryDuringTurn(stableItems, model.activeTurn.turnId, model.turnBusy, dependencies.context.vaultPath, turnDiffs),
-    [stableItems, model.activeTurn.turnId, model.turnBusy, dependencies.context.vaultPath, turnDiffs],
+    () => projectHistoryDuringTurn(stableItems, model.activeTurn.turnId, model.turnBusy, dependencies.context.vaultPath),
+    [stableItems, model.activeTurn.turnId, model.turnBusy, dependencies.context.vaultPath],
   );
   const context = useMemo(() => {
     const inputs = displaySelection(() => selectThreadStreamContext(display.session.value));

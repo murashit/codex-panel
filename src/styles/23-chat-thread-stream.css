@@ -35,15 +35,13 @@
 
 .codex-panel__approval-details summary,
 .codex-panel__output summary,
-.codex-panel-diff-file summary,
 .codex-panel__output-title {
   color: var(--text-muted);
   font-size: var(--font-ui-small);
 }
 
 .codex-panel__approval-details summary,
-.codex-panel__output summary,
-.codex-panel-diff-file summary {
+.codex-panel__output summary {
   cursor: default;
 }
 
@@ -282,7 +280,6 @@
   font-size: var(--font-ui-smaller);
 }
 
-.codex-panel__edited-files,
 .codex-panel__context-items,
 .codex-panel__auto-reviews {
   margin-top: var(--codex-panel-item-gap);
@@ -290,25 +287,10 @@
   font-size: var(--font-ui-smaller);
 }
 
-.codex-panel__edited-files {
-  display: block;
-}
-
-.codex-panel__edited-files-details {
-  display: block;
-}
-
 .codex-panel__context-items-details {
   display: block;
 }
 
-.codex-panel__edited-files-summary {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--codex-panel-control-gap);
-}
-
-.codex-panel__edited-files-details > summary,
 .codex-panel__context-items-details > summary,
 .codex-panel__auto-reviews > summary {
   cursor: default;
@@ -316,46 +298,14 @@
 
 .codex-panel__approval-details summary:hover,
 .codex-panel__output summary:hover,
-.codex-panel-diff-file summary:hover,
 .codex-panel__activity-group > summary:hover,
 .codex-panel__stream-item-collapse-details > summary:hover,
-.codex-panel__edited-files-details > summary:hover,
 .codex-panel__context-items-details > summary:hover,
 .codex-panel__auto-reviews > summary:hover {
   color: var(--nav-item-color-hover, var(--text-normal));
 }
 
-.codex-panel__open-turn-diff {
-  display: inline-flex;
-  flex: 0 0 auto;
-  align-items: center;
-  gap: var(--codex-panel-panel-gap);
-  width: auto;
-  height: auto;
-  min-width: 0;
-  padding: 0;
-  --icon-size: var(--codex-panel-size-icon-xs);
-  color: var(--text-muted);
-  font-size: var(--font-ui-smaller);
-  line-height: var(--line-height-tight);
-  cursor: default;
-}
-
-.codex-panel__open-turn-diff svg {
-  width: calc(var(--codex-panel-size-icon-xs) - var(--codex-panel-rail-width) / 2);
-  height: calc(var(--codex-panel-size-icon-xs) - var(--codex-panel-rail-width) / 2);
-}
-
-.codex-panel__open-turn-diff:hover {
-  background: transparent;
-  color: var(--nav-item-color-hover, var(--text-normal));
-}
-
-.codex-panel__open-turn-diff:focus-visible {
-  background: var(--background-modifier-hover);
-}
-
-.codex-panel__edited-files-separator {
+.codex-panel__context-item-separator {
   color: var(--text-faint);
 }
 

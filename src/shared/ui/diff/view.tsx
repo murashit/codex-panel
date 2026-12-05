@@ -1,18 +1,7 @@
 import type { ComponentChild as UiNode } from "preact";
-import {
-  type DiffDisplayLine,
-  type DiffLineView,
-  diffLineViews,
-  displayDiffLineText,
-  rawDiffDisplayLines,
-  unifiedDiffDisplayLines,
-} from "./display-lines";
+import { type DiffDisplayLine, type DiffLineView, diffLineViews, displayDiffLineText, rawDiffDisplayLines } from "./display-lines";
 
 type DiffLineClass = DiffDisplayLine["kind"];
-
-export function UnifiedDiffView({ diff, className }: { diff: string; className?: string | undefined }): UiNode {
-  return <DiffLineList lines={unifiedDiffDisplayLines(diff)} className={className} />;
-}
 
 export function DiffLineList({ lines, className }: { lines: readonly DiffDisplayLine[]; className?: string | undefined }): UiNode {
   const preClassName = ["codex-panel-diff", className].filter(Boolean).join(" ");
@@ -25,8 +14,8 @@ export function DiffLineList({ lines, className }: { lines: readonly DiffDisplay
   );
 }
 
-export function RawDiffView({ diff, className }: { diff: string; className?: string | undefined }): UiNode {
-  return <DiffLineList lines={rawDiffDisplayLines(diff)} className={className} />;
+export function RawDiffView({ diff }: { diff: string }): UiNode {
+  return <DiffLineList lines={rawDiffDisplayLines(diff)} />;
 }
 
 function DiffLine({ line }: { line: DiffLineView }): UiNode {
@@ -49,7 +38,6 @@ function DiffLine({ line }: { line: DiffLineView }): UiNode {
 function diffLineClassName(className: DiffLineClass): string {
   if (className === "added") return "codex-panel-diff__line codex-panel-diff__line--added";
   if (className === "context") return "codex-panel-diff__line codex-panel-diff__line--context";
-  if (className === "file") return "codex-panel-diff__line codex-panel-diff__line--file";
   if (className === "hunk") return "codex-panel-diff__line codex-panel-diff__line--hunk";
   return "codex-panel-diff__line codex-panel-diff__line--removed";
 }

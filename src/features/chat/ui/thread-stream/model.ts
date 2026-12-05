@@ -111,14 +111,6 @@ export interface ContextItemTextView {
   detail?: string;
 }
 
-export interface EditedFilesTextView {
-  files: readonly string[];
-  turnDiff?: {
-    turnId: string;
-    diff: string;
-  };
-}
-
 export interface TextItemDetailSectionView {
   title?: string;
   facts?: readonly { readonly key: string; readonly value: string }[];
@@ -136,7 +128,6 @@ export interface ThreadStreamTextView {
   copyText?: string;
   actionTargets: ThreadStreamTextActionTargets;
   metadata: {
-    editedFiles?: EditedFilesTextView;
     contextItems?: {
       itemId: string;
       items: readonly ContextItemTextView[];

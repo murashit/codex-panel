@@ -1,11 +1,11 @@
-import { diffWordsWithSpace, parsePatch, type StructuredPatch } from "diff";
+import { diffWordsWithSpace } from "diff";
 
 const MAX_INLINE_DIFF_CHARS = 4000;
 const MAX_INLINE_DIFF_EDIT_LENGTH = 500;
 
 export interface DiffDisplayLine {
   text: string;
-  kind: "added" | "removed" | "context" | "hunk" | "file";
+  kind: "added" | "removed" | "context" | "hunk";
 }
 
 type DiffLineClass = DiffDisplayLine["kind"];
@@ -24,47 +24,11 @@ export interface DiffLineView extends DiffDisplayLine {
   inlineParts: InlineDiffPart[] | null;
 }
 
-export function unifiedDiffDisplayLines(diff: string): DiffDisplayLine[] {
-  const patches = parsedGitPatches(diff);
-  if (!patches) return rawDiffDisplayLines(diff);
-
-  const displayLines: DiffDisplayLine[] = [];
-  let inFileHeader = false;
-  let patchIndex = 0;
-  let hunkIndex = 0;
-  let remainingHunkLines = 0;
-  for (const line of diff.split("\n")) {
-    if (remainingHunkLines > 0) {
-      displayLines.push({ text: line, kind: line.startsWith("+") ? "added" : line.startsWith("-") ? "removed" : "context" });
-      remainingHunkLines -= 1;
-      continue;
-    }
-    if (line.startsWith("diff --git ")) {
-      const file = displayFilePath(patches[patchIndex]);
-      patchIndex += 1;
-      hunkIndex = 0;
-      displayLines.push(file ? { text: file, kind: "file" } : { text: line, kind: "context" });
-      inFileHeader = Boolean(file);
-      continue;
-    }
-    if (line.startsWith("@@")) {
-      inFileHeader = false;
-      if (/^@@ -\d+(?:,\d+)? \+\d+(?:,\d+)? @@/.test(line)) {
-        remainingHunkLines = patches[patchIndex - 1]?.hunks[hunkIndex]?.lines.length ?? 0;
-        hunkIndex += 1;
-      }
-    }
-    if (inFileHeader && (line.startsWith("index ") || line.startsWith("--- ") || line.startsWith("+++ "))) continue;
-    displayLines.push({ text: line, kind: diffLineClassFromText(line) });
-  }
-  return displayLines;
-}
-
 export function rawDiffDisplayLines(diff: string): DiffDisplayLine[] {
   return diff.split("\n").map((text) => ({ text, kind: diffLineClassFromText(text) }));
 }
 
-function diffLineClassFromText(text: string): Exclude<DiffLineClass, "file"> {
+function diffLineClassFromText(text: string): DiffLineClass {
   if (text.startsWith("+") && !text.startsWith("+++")) return "added";
   if (text.startsWith("-") && !text.startsWith("---")) return "removed";
   if (text.startsWith("@@")) return "hunk";
@@ -74,22 +38,6 @@ function diffLineClassFromText(text: string): Exclude<DiffLineClass, "file"> {
 export function displayDiffLineText(text: string, lineClass: DiffLineClass): string {
   const displayText = lineClass === "added" || lineClass === "removed" ? text.slice(1) : text;
   return displayText || " ";
-}
-
-function parsedGitPatches(diff: string): readonly StructuredPatch[] | null {
-  try {
-    const patches = parsePatch(diff).filter((patch) => patch.isGit === true);
-    return patches.length > 0 ? patches : null;
-  } catch {
-    return null;
-  }
-}
-
-function displayFilePath(patch: StructuredPatch | undefined): string | null {
-  if (!patch) return null;
-  const fileName = patch.newFileName && patch.newFileName !== "/dev/null" ? patch.newFileName : patch.oldFileName;
-  if (!fileName || fileName === "/dev/null") return null;
-  return fileName.replace(/^[ab]\//, "");
 }
 
 export function diffLineViews(lines: readonly DiffDisplayLine[]): DiffLineView[] {

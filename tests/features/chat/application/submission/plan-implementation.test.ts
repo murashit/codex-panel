@@ -100,7 +100,7 @@ describe("implementPlan", () => {
     const preparation = {
       draft: { kind: "persistent" as const, sourceThreadId: "thread", boundary: { kind: "through-turn" as const, turnId: "turn" } },
       runtime: sessionActor.getSnapshot().context.runtime,
-      display: { history: transcriptFromItems([plan]), turnDiffs: new Map() },
+      display: { history: transcriptFromItems([plan]) },
     };
     sessionActor.send({ type: "panel.fork-draft-applied", preparation });
     const connecting = deferred<boolean>();

@@ -83,7 +83,7 @@ describe("CodexChatView thread state", () => {
       await view.surface.applyForkDraft({
         draft: { kind: "persistent", sourceThreadId: "child", boundary: { kind: "through-turn", turnId: "turn-child" } },
         runtime: sessionFixture().context.runtime,
-        display: { history: new ThreadTranscript(), turnDiffs: new Map() },
+        display: { history: new ThreadTranscript() },
       });
     } else await view.surface.activateThread(destination);
 
@@ -256,7 +256,7 @@ describe("CodexChatView thread state", () => {
       {
         draft: { kind: "persistent", sourceThreadId: "source", boundary: { kind: "through-turn", turnId: "source-turn" } },
         runtime: sessionFixture().context.runtime,
-        display: { history: new ThreadTranscript(), turnDiffs: new Map() },
+        display: { history: new ThreadTranscript() },
       },
       "Continue this fork",
     );
@@ -318,7 +318,7 @@ describe("CodexChatView thread state", () => {
               replacement: { sourceThreadId: "source", sourceLatestTurnId: "source-last", saveMarkdown: false },
             },
             runtime: sessionFixture().context.runtime,
-            display: { history: new ThreadTranscript(), turnDiffs: new Map() },
+            display: { history: new ThreadTranscript() },
           },
           "Continue this fork",
         );

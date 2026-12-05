@@ -142,7 +142,7 @@ export class ThreadActivation {
       ...response.activation,
       resumeId,
       expectedPanelTargetRevision: previous.revision,
-      ...(displaySnapshot ? { history: displaySnapshot.history, turnDiffs: displaySnapshot.turnDiffs } : {}),
+      ...(displaySnapshot ? { history: displaySnapshot.history } : {}),
       initialHistoryPage: response.initialHistoryPage,
       activeTurnId: response.initialHistoryPage?.activeTurnId ?? null,
     });

@@ -23,7 +23,6 @@ import type { GoalDraft, UiAction } from "./ui";
 
 interface ThreadActivationOptions {
   resumeId?: symbol;
-  turnDiffs?: ReadonlyMap<string, string>;
   history?: ThreadTranscript;
   initialHistoryPage?: ThreadHistoryPage | null;
   activeTurnId?: string | null;

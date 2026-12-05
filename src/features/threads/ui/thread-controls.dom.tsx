@@ -1,18 +1,9 @@
-import type {
-  ButtonHTMLAttributes,
-  Ref,
-  TargetedFocusEvent,
-  TargetedKeyboardEvent,
-  TargetedMouseEvent,
-  ComponentChild as UiNode,
-} from "preact";
+import type { Ref, TargetedFocusEvent, TargetedKeyboardEvent, TargetedMouseEvent, ComponentChild as UiNode } from "preact";
 import { useLayoutEffect, useRef } from "preact/hooks";
-import { IconButton } from "../../../shared/ui/icon.dom";
+import { IconButton, type IconButtonProps } from "../../../shared/ui/icon.dom";
 import type { ThreadRowCoreProjection } from "./row-projection";
 
 import type { ThreadRenameActiveState, ThreadRenameEditor } from "./thread-rename-editor";
-
-type ButtonProps = ButtonHTMLAttributes & { disabled?: boolean | undefined };
 
 let nextRenameLabelId = 0;
 
@@ -271,12 +262,9 @@ function ThreadControlButton({
   onAction,
   ...props
 }: {
-  icon: string;
-  label: string;
   className: string;
-  buttonRef?: Ref<HTMLButtonElement> | undefined;
   onAction: (event: TargetedMouseEvent<HTMLButtonElement>) => void;
-} & Omit<ButtonProps, "className" | "onClick" | "type">): UiNode {
+} & Omit<IconButtonProps, "className" | "onClick" | "type">): UiNode {
   return (
     <IconButton
       {...props}

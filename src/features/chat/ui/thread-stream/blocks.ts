@@ -20,7 +20,6 @@ interface ThreadStreamBlockProjectionInput {
   loadingHistory: boolean;
   items: readonly ThreadStreamItem[];
   workspaceRoot: string;
-  turnDiffs: ReadonlyMap<string, string>;
   textActionTargetsByItemId: ReadonlyMap<string, ThreadStreamTextActionTargets>;
   pendingRequests: PendingRequestBlockProjection | null;
   subagentActivities: ReadonlyMap<string, ActiveSubagentActivity>;
@@ -42,10 +41,7 @@ function historyViewBlocks(input: ThreadStreamBlockProjectionInput): readonly Th
   return [{ kind: "historyBar", key: "history-bar", loadingHistory: input.loadingHistory }];
 }
 
-type LayoutInput = Pick<
-  ThreadStreamBlockProjectionInput,
-  "items" | "activeTurnId" | "workspaceRoot" | "turnDiffs" | "textActionTargetsByItemId"
->;
+type LayoutInput = Pick<ThreadStreamBlockProjectionInput, "items" | "activeTurnId" | "workspaceRoot" | "textActionTargetsByItemId">;
 
 export function layoutViewBlocks(input: LayoutInput): readonly ThreadStreamViewBlock[] {
   return layoutBlocksForInput(input).map((block) => threadStreamViewBlockFromLayoutBlock(block, input));
@@ -127,8 +123,6 @@ function layoutBlocksForInput(input: LayoutInput): ThreadStreamLayoutBlock[] {
   return threadStreamLayoutBlocks(
     activeTurnId ? threadStreamItemsWithoutActiveTaskProgress(input.items, activeTurnId) : input.items,
     activeTurnId,
-    input.workspaceRoot,
-    input.turnDiffs,
   );
 }
 

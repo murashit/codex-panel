@@ -2,8 +2,8 @@ import { Fragment, type ComponentChild as UiNode } from "preact";
 import { useLayoutEffect, useRef } from "preact/hooks";
 import { listenOutsideDomEvent } from "../../../../shared/ui/events.dom";
 import { IconButton } from "../../../../shared/ui/icon.dom";
-import type { TextItemActionContext, TextItemContext, TextItemDetailStateContext, TextItemMetadataContext } from "./context";
-import type { ContextItemTextView, EditedFilesTextView, TextItemDetailSectionView, ThreadStreamTextView } from "./model";
+import type { TextItemActionContext, TextItemContext, TextItemDetailStateContext } from "./context";
+import type { ContextItemTextView, TextItemDetailSectionView, ThreadStreamTextView } from "./model";
 import { CollapsibleTextContent, TextContent } from "./text-content.dom";
 
 function closeStreamItemRoleMenuOnOutsidePointer(root: HTMLElement, onClose: () => void): () => void {
@@ -23,7 +23,6 @@ function Text({ view, context }: { view: ThreadStreamTextView; context: TextItem
       ) : (
         <TextContent key={view.contentKey} view={view} context={context} />
       )}
-      {view.metadata.editedFiles ? <EditedFiles view={view.metadata.editedFiles} context={context} /> : null}
       {view.metadata.contextItems ? (
         <ContextItems itemId={view.metadata.contextItems.itemId} items={view.metadata.contextItems.items} context={context} />
       ) : null}
@@ -132,51 +131,6 @@ function TextAction({ icon, label, className, onClick }: { icon: string; label: 
   );
 }
 
-function EditedFiles({ view, context }: { view: EditedFilesTextView; context: TextItemMetadataContext }): UiNode {
-  const editedFiles = view.files;
-  const turnDiff = view.turnDiff;
-  const activeThreadId = context.activeThreadId;
-  const label = editedFiles.length === 1 ? "Edited 1 file" : `Edited ${String(editedFiles.length)} files`;
-  return (
-    <div className="codex-panel__edited-files">
-      <details className="codex-panel__edited-files-details">
-        <summary tabIndex={-1}>
-          <span className="codex-panel__edited-files-summary">
-            <span>{label}</span>
-            {turnDiff && activeThreadId ? (
-              <>
-                <span className="codex-panel__edited-files-separator">·</span>
-                <IconButton
-                  icon="file-diff"
-                  label="View diff"
-                  className="clickable-icon codex-panel__open-turn-diff"
-                  onClick={(event) => {
-                    event.preventDefault();
-                    event.stopPropagation();
-                    context.openTurnDiff({
-                      threadId: activeThreadId,
-                      turnId: turnDiff.turnId,
-                      files: [...editedFiles],
-                      diff: turnDiff.diff,
-                    });
-                  }}
-                >
-                  <span className="codex-panel__open-turn-diff-label">View diff</span>
-                </IconButton>
-              </>
-            ) : null}
-          </span>
-        </summary>
-        <ul>
-          {editedFiles.map((file) => (
-            <li key={file}>{file}</li>
-          ))}
-        </ul>
-      </details>
-    </div>
-  );
-}
-
 function ContextItems({
   itemId,
   items,
@@ -201,7 +155,7 @@ function ContextItems({
             <span>{item.label}</span>
             {item.detail ? (
               <>
-                <span className="codex-panel__edited-files-separator"> · </span>
+                <span className="codex-panel__context-item-separator"> · </span>
                 <span>{item.detail}</span>
               </>
             ) : null}

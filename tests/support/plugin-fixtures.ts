@@ -2,7 +2,7 @@
 
 import { FileSystemAdapter } from "obsidian";
 import { vi } from "vitest";
-import { VIEW_TYPE_CODEX_PANEL, VIEW_TYPE_CODEX_THREADS, VIEW_TYPE_CODEX_TURN_DIFF } from "../../src/constants";
+import { VIEW_TYPE_CODEX_PANEL, VIEW_TYPE_CODEX_THREADS } from "../../src/constants";
 import type { ChatViewRuntimeOwner, CodexChatHost } from "../../src/features/chat/host/contracts";
 import type { CodexChatView } from "../../src/features/chat/host/view.obsidian";
 import type CodexPanelPlugin from "../../src/main";
@@ -22,10 +22,7 @@ import { noThreadActivity, threadMutationCommandsMock } from "./thread-mutations
 
 const { default: CodexPanelPluginClass } = await import("../../src/main");
 
-export async function pluginWithLeaves(
-  leaves: TestLeaf[],
-  options: { threadsLeaves?: TestLeaf[]; turnDiffLeaves?: TestLeaf[] } = {},
-): Promise<CodexPanelPlugin> {
+export async function pluginWithLeaves(leaves: TestLeaf[], options: { threadsLeaves?: TestLeaf[] } = {}): Promise<CodexPanelPlugin> {
   const adapter = new FileSystemAdapter();
   vi.spyOn(adapter, "getBasePath").mockReturnValue("/vault");
   const plugin = new CodexPanelPluginClass(
@@ -36,7 +33,6 @@ export async function pluginWithLeaves(
         getLeavesOfType: vi.fn((type: string) => {
           if (type === VIEW_TYPE_CODEX_PANEL) return leaves;
           if (type === VIEW_TYPE_CODEX_THREADS) return options.threadsLeaves ?? [];
-          if (type === VIEW_TYPE_CODEX_TURN_DIFF) return options.turnDiffLeaves ?? [];
           return [];
         }),
         revealLeaf: vi.fn().mockResolvedValue(undefined),

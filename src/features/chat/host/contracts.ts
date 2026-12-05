@@ -21,7 +21,6 @@ import type {
 import type { ThreadTitlePort } from "../../threads/workflows/ports";
 import type { ThreadAutoTitleWork } from "../../threads/workflows/thread-auto-title-work";
 import type { ThreadMutationCommands } from "../../threads/workflows/thread-mutation-commands";
-import type { TurnDiffViewState } from "../../turn-diff/model";
 import type { ForkDisplaySnapshot } from "../application/threads/fork-display-snapshot";
 import type { ForkDraftPreparation } from "../application/threads/fork-draft";
 
@@ -63,7 +62,6 @@ export interface RuntimePanelOperations {
 }
 
 export interface WorkspacePresentation {
-  openTurnDiff(state: TurnDiffViewState): Promise<void>;
   notifyPanelActivityChanged(change: "status" | "ownership"): void;
 }
 

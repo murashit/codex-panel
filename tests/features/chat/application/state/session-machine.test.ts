@@ -637,7 +637,6 @@ function threadScopedResidue(options: { threadId?: string; turnId?: string; draf
     },
     threadStream: {
       historyCursor: "cursor",
-      turnDiffs: new Map([[turnId, "@@"]]),
     },
     requests: {
       approvals: [approval(1)],
@@ -665,7 +664,6 @@ function threadScopedResidue(options: { threadId?: string; turnId?: string; draf
 function expectThreadScopeReset(state: ChatSessionSnapshot, options: { items: readonly ThreadStreamItem[] }): void {
   expect(state.context.activeTurn.turnId).toBeNull();
   expect(sessionStreamItems(state)).toEqual(options.items);
-  expect(state.context.threadStream.turnDiffs.size).toBe(0);
   expect(state.context.threadStream.historyCursor).toBeNull();
   expect(state.hasTag("loading-history")).toBe(false);
   expect(state.context.requests.approvals).toEqual([]);
