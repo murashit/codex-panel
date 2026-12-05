@@ -163,14 +163,12 @@ export class ThreadCatalog {
       },
     );
     const read = () => this.projectObservedActiveThreadsResult(observer.getCurrentResult());
-    observer.subscribe(() => {
+    const unsubscribe = observer.subscribe(() => {
       if (!this.scope.isDisposed()) changed(read);
     });
     return {
       read,
-      close: this.scope.trackObserver(() => {
-        observer.destroy();
-      }),
+      close: this.scope.trackObserver(unsubscribe),
     };
   }
 

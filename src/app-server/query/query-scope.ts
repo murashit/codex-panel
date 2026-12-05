@@ -78,10 +78,7 @@ export class AppServerQueryScope {
     const publish = (result: ReturnType<typeof observer.getCurrentResult>) => {
       changed({ value: result.data ?? null, error: result.error instanceof Error ? result.error : null, isFetching: result.isFetching });
     };
-    observer.subscribe(publish);
-    const stop = this.trackObserver(() => {
-      observer.destroy();
-    });
+    const stop = this.trackObserver(observer.subscribe(publish));
     publish(observer.getCurrentResult());
     return stop;
   }

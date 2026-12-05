@@ -95,13 +95,11 @@ export class AppServerMetadataQueries {
     const emit = (result = observer.getCurrentResult()): void => {
       if (!this.scope.isDisposed()) listener(query.resource(result.data?.value));
     };
-    observer.subscribe((result) => {
+    const unsubscribe = observer.subscribe((result) => {
       if (!result.isFetching) emit(result);
     });
     emit();
-    return this.scope.trackObserver(() => {
-      observer.destroy();
-    });
+    return this.scope.trackObserver(unsubscribe);
   }
 
   modelsResourceSnapshot(modelProvider?: string): SharedServerMetadataResourceFor<"models"> {
@@ -120,11 +118,9 @@ export class AppServerMetadataQueries {
     const emit = () => {
       if (!this.scope.isDisposed()) listener(this.modelsResourceSnapshot(provider));
     };
-    observer.subscribe(emit);
+    const unsubscribe = observer.subscribe(emit);
     emit();
-    return this.scope.trackObserver(() => {
-      observer.destroy();
-    });
+    return this.scope.trackObserver(unsubscribe);
   }
 
   watchModels(changed: ResultListener<readonly ModelMetadata[]>): () => void {
