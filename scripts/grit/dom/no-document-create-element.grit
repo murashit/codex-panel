@@ -1,9 +1,8 @@
 language js
 
-// Temporary coverage for Obsidian Community's automated prefer-create-el check.
 // Remove once the upstream ESLint rule flags these calls or we confirm Community review accepts them.
 JsCallExpression(callee=$method, arguments=JsCallArguments(args=[$tag])) as $call where {
   $method <: JsStaticMemberExpression(object=$receiver, member="createElement"),
   $receiver <: JsStaticMemberExpression(member=r"^(?:doc|ownerDocument)$"),
-  register_diagnostic(span=$call, message="Use an Obsidian element helper in the target document.", severity="error")
+  register_diagnostic(span=$call, message="Obsidian Community's automated prefer-create-el check flags document.createElement(). Use an Obsidian element helper in the target document.", severity="error")
 }

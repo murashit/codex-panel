@@ -8,7 +8,7 @@ Use [.node-version](../.node-version) and `npm ci` for project tools. Prose and 
 
 Trace the caller to the owner. Keep feature rules local, shared pure rules in `src/domain/`, reusable execution and UI support in `src/shared/`. Group by responsibility. Translate protocol at adapters. Runtime and workspace coordinate across features. Colocate host adapters (.obsidian, .dom, .measure) with their consumers. In Chat, application contracts expose values and actions to UI. Group host projections by area and display transformations by consumer. Keep composition and session lifetime with their owners.
 
-Name modules for their responsibilities. Prefer functions and factories. Classes suit mutable resources, external class APIs and errors. Fix lint diagnostics at source. Justify necessary suppressions locally.
+Name modules for their responsibilities. Prefer functions and factories. Classes suit mutable resources, external class APIs and errors. Fix lint diagnostics at source. Justify necessary suppressions locally. Trigger each new or changed lint diagnostic and check that its message alone explains what it flags, why it matters and how to fix it.
 
 ### UI changes
 
