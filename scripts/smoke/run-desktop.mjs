@@ -77,7 +77,7 @@ async function runDesktop(args, restart = false) {
         const socket = await connect(page);
         try {
           const screenshot = await socket.call("Page.captureScreenshot", {});
-          await writeFile("/tmp/obsidian.png", Buffer.from(screenshot.data, "base64"));
+          await writeFile("/tmp/obsidian.png", Buffer.from(screenshot.data, "base64"), { flag: "r+" });
         } finally {
           socket.close();
         }
