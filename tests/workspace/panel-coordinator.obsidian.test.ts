@@ -172,6 +172,21 @@ describe("WorkspacePanelCoordinator", () => {
     expect(restored.loadIfDeferred).toHaveBeenCalledOnce();
   });
 
+  it("repairs a duplicate once when the host reports another layout change during the write", async () => {
+    const first = leaf({ state: { threadId: "shared" } });
+    const duplicate = leaf({ state: { threadId: "shared" } });
+    const coordinator = panels(await pluginWithLeaves([first, duplicate]));
+    duplicate.setViewState.mockImplementationOnce(async (next: ReturnType<typeof duplicate.getViewState>) => {
+      coordinator.reconcileWorkspacePanels(null, "repair");
+      duplicate.getViewState.mockReturnValue(next);
+    });
+    coordinator.reconcileWorkspacePanels(null, "repair");
+    await new Promise<void>((resolve) => window.setTimeout(resolve, 0));
+    expect(first.getViewState().state).toMatchObject({ threadId: "shared" });
+    expect(duplicate.getViewState().state).toEqual({ version: 1 });
+    expect(duplicate.setViewState).toHaveBeenCalledOnce();
+  });
+
   it("suppresses outstanding restoration writes and allows an independent repair after failure", async () => {
     const first = leaf({ state: { threadId: "same" } });
     const duplicate = leaf({ state: { threadId: "same" } });

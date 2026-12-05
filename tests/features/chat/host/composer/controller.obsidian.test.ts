@@ -561,7 +561,15 @@ describe("ChatComposerController", () => {
     const { parent, sessionActor, renderShell } = composerControllerFixture({ controller: { attachmentHandler: { saveFiles } } });
     const event = new Event("paste", { bubbles: true, cancelable: true });
     Object.defineProperty(event, "clipboardData", {
-      value: { files: [], items: [{ kind: "file", getAsFile: () => file }] },
+      value: {
+        files: [],
+        items: [
+          { kind: "string" },
+          { kind: "file", getAsFile: () => null },
+          { kind: "file", getAsFile: () => new File([], "empty.txt") },
+          { kind: "file", getAsFile: () => file },
+        ],
+      },
     });
 
     renderShell();

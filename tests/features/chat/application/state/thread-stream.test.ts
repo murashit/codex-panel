@@ -79,6 +79,22 @@ describe("thread stream state", () => {
     expect(threadStreamItems(state)).toEqual([{ ...server, text: "final", referencedFiles: local.referencedFiles }, tool]);
   });
 
+  it("reconciles a delayed user echo with an existing history turn without losing other entries", () => {
+    const earlier = userDialogue("earlier", { turnId: "previous" });
+    const existing = assistantDialogueFixture("reply", "Answer", { turnId: "turn" });
+    const local = userDialogue("local-user-1", { clientId: "client" });
+    const notice = { id: "notice", kind: "system", role: "system", text: "Connected" } as const;
+    const state = activeView(null, [], [earlier, existing, notice, local]);
+    const server = userDialogue("server", { turnId: "turn", clientId: "client" });
+    const next = reduceThreadStreamSlice(state, { type: "thread-stream.user-message-observed", item: server });
+
+    expect(next.history.turns).toEqual([
+      { id: "previous", items: [earlier] },
+      { id: "turn", items: [existing, server] },
+    ]);
+    expect(threadStreamItems(next)).toEqual([earlier, existing, server, notice]);
+  });
+
   it.each([
     { match: "text alone", text: "same", sourceItemId: "other", localTurnId: "turn", clientId: "" },
     { match: "source identity alone", text: "different", sourceItemId: "shared", localTurnId: "turn", clientId: "" },

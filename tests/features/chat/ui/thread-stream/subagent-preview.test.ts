@@ -54,6 +54,20 @@ describe("subagent activity preview", () => {
     ).toBe("inactive in src");
   });
 
+  it("identifies the changed vault file in a subagent activity preview", () => {
+    const preview = subagentActivityPreview(
+      {
+        id: "patch",
+        kind: "fileChange",
+        role: "tool",
+        statusLabel: "Completed",
+        changes: [{ kind: "update", path: "/vault/Notes/Plan.md", diff: "+Follow up" }],
+      },
+      "/vault",
+    );
+    expect(preview).toBe("Notes/Plan.md");
+  });
+
   it("uses the first non-empty assistant line and omits user items", () => {
     const assistant: ThreadStreamItem = assistantDialogueFixture("answer", "\n  Tests are passing.  \nMore detail");
     const user: ThreadStreamItem = userDialogueFixture("prompt", "Do the work");

@@ -350,8 +350,20 @@ describe("chat panel session runtime", () => {
     publishGoalChange?.("thread-1", initial, { ...initial, tokensUsed: 1 });
     expect(sessionActor.getSnapshot().context.ui.disclosures.goalObjectiveExpanded.has("thread-1")).toBe(true);
 
-    publishGoalChange?.("thread-1", initial, { ...initial, objective: "Replacement" });
+    expect(sessionActor.getSnapshot().context.threadStream.history.items).toEqual([]);
+
+    const edited = { ...initial, objective: "Replacement" };
+    publishGoalChange?.("thread-1", initial, edited);
     expect(sessionActor.getSnapshot().context.ui.disclosures.goalObjectiveExpanded.has("thread-1")).toBe(false);
+
+    const limited = { ...edited, status: "budgetLimited" as const };
+    publishGoalChange?.("thread-1", edited, limited);
+    publishGoalChange?.("thread-1", limited, null);
+    expect(sessionActor.getSnapshot().context.threadStream.history.items).toMatchObject([
+      { kind: "goal", text: "updated: Replacement" },
+      { kind: "goal", text: "budget limited: Replacement" },
+      { kind: "goal", text: "cleared: Replacement" },
+    ]);
   });
 
   it("does not connect for a submission after the panel starts closing", async () => {
