@@ -26,7 +26,11 @@ Run `npm test -- <file>` offline. Use .obsidian.test.ts(x) for simulated Obsidia
 
 ## Review and simplify a change
 
-Trace related callers, tests and fixtures beyond the diff. Demonstrate a reachable broken contract, concrete maintenance cost or measured cost at the expected workload. Compare repair, removal and consolidation under failure and concurrency. Check dependency guarantees before adding coordination. Record why a simpler design loses a guarantee and document coupled assumptions at their owner. In review comments, identify the affected caller and distinguish confirmed issues from suggested improvements or open questions.
+Before handoff, look for responsibilities that the change and related code, tests, fixtures or guidance could remove or consolidate. Implement the simplest design that meets the requirements.
+
+Before patching a reported symptom, trace its cause across affected paths. If their assumptions conflict, reconsider how responsibilities are divided. Choose the scope of the fix from that analysis. For code, account for failure and concurrency, and check dependency guarantees before adding coordination.
+
+Support findings with a reachable contract violation, a concrete maintenance cost or measured impact at the expected workload. Identify the affected caller or reader and label suggestions and open questions separately. If a simpler design would break required behavior, explain in the review when and how it fails. State necessary guarantees in the provider’s contract and rules in the instructions readers use.
 
 ### Investigate duplication
 
