@@ -69,6 +69,9 @@ export function installObsidianElementHelpers(): void {
   HTMLElement.prototype.empty = function empty(): void {
     this.replaceChildren();
   };
+  HTMLElement.prototype.setText = function setText(text): void {
+    this.replaceChildren(text);
+  };
   HTMLElement.prototype.hide = function hide(): void {
     this.style.display = "none";
   };

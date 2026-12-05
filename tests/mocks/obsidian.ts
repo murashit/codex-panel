@@ -480,6 +480,21 @@ export class ButtonComponent {
     this.buttonEl = parent.createEl("button", { attr: { type: "button" } });
   }
 
+  setClass(cls: string): this {
+    this.buttonEl.addClass(cls);
+    return this;
+  }
+
+  setIcon(icon: string): this {
+    setIcon(this.buttonEl, icon);
+    return this;
+  }
+
+  setTooltip(label: string): this {
+    this.buttonEl.title = label;
+    return this;
+  }
+
   setButtonText(text: string): this {
     this.buttonEl.textContent = text;
     return this;
@@ -539,6 +554,15 @@ export class DropdownComponent {
     this.selectEl.addClass("dropdown");
   }
 
+  getValue(): string {
+    return this.selectEl.value;
+  }
+
+  setDisabled(disabled: boolean): this {
+    this.selectEl.disabled = disabled;
+    return this;
+  }
+
   addOption(value: string, label: string): this {
     const option = document.createElement("option");
     option.value = value;
@@ -565,6 +589,10 @@ export class TextComponent {
 
   constructor(parent: HTMLElement) {
     this.inputEl = parent.createEl("input");
+  }
+
+  getValue(): string {
+    return this.inputEl.value;
   }
 
   setPlaceholder(value: string): this {

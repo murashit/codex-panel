@@ -65,7 +65,7 @@ describe("createChatPanelRuntimeNotices", () => {
           activePermissionProfile: { id: "workspace-write", extends: null },
           sandboxPolicy: {
             type: "workspaceWrite",
-            writableRoots: ["/vault/Notes"],
+            writableRoots: ["/vault/Notes", "/vault-backup"],
             networkAccess: false,
             excludeTmpdirEnvVar: false,
             excludeSlashTmp: false,
@@ -84,7 +84,7 @@ describe("createChatPanelRuntimeNotices", () => {
           { key: "Profile", value: "workspace-write" },
           { key: "Sandbox", value: "workspace-write" },
           { key: "Sandbox network", value: "blocked" },
-          { key: "Extra writable roots", value: "Vault/Notes" },
+          { key: "Extra writable roots", value: "Vault/Notes, /vault-backup" },
         ],
       },
       {
@@ -94,6 +94,20 @@ describe("createChatPanelRuntimeNotices", () => {
           { key: "Auto review", value: "on" },
         ],
       },
+    ]);
+  });
+
+  it.each([
+    [{ type: "dangerFullAccess" }, "danger-full-access", "allowed", "all files"],
+    [{ type: "externalSandbox", networkAccess: "restricted" }, "external sandbox", "restricted", "-"],
+    [{ type: "readOnly", networkAccess: true }, "read-only", "allowed", "-"],
+  ] as const)("reports the active sandbox's actual access (%j)", (sandboxPolicy, sandbox, network, roots) => {
+    const state = sessionFixture({ activeThread: { id: "thread-1" }, runtime: { active: { sandboxPolicy } } });
+    expect(noticesFixture(() => state, noticesSharedFixture()).permissionDetails()[0]?.auditFacts).toEqual([
+      { key: "Profile", value: "(legacy sandbox)" },
+      { key: "Sandbox", value: sandbox },
+      { key: "Sandbox network", value: network },
+      { key: "Extra writable roots", value: roots },
     ]);
   });
 

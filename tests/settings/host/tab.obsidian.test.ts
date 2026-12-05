@@ -58,6 +58,41 @@ describe("settings tab", () => {
     expect(client.request).not.toHaveBeenCalled();
   });
 
+  it("recovers invalid mappings and verifies the selected secret again before saving", () => {
+    const stored = new Map<string, unknown>([["codex-panel:secret-environment", "corrupt"]]);
+    const secrets = new Set(["first", "second"]);
+    const app = {
+      loadLocalStorage: (key: string) => stored.get(key),
+      saveLocalStorage: (key: string, value: unknown) => stored.set(key, value),
+      secretStorage: { listSecrets: () => [...secrets] },
+    };
+    const tab = new CodexPanelSettingTab(app as never, {} as never, settingsTabHost());
+    onTestFinished(() => tab.hide());
+    const name = "Secret environment variable mappings";
+    const page = renderDeclarativeDefinition(declarativeDefinitionByName(tab.getSettingDefinitions(), name), name);
+    const reset = page.querySelector("button");
+    expect(reset?.textContent).toBe("Reset mappings");
+    reset?.click();
+    expect(stored.get("codex-panel:secret-environment")).toEqual([]);
+    page.querySelector<HTMLButtonElement>('[aria-label="Add variable"]')?.click();
+    const input = page.querySelector("input");
+    const select = page.querySelector("select");
+    const confirm = page.querySelector<HTMLButtonElement>('[aria-label="Link to Codex"]');
+    if (!input || !select || !confirm) throw new Error("Missing secret mapping editor");
+    input.value = "TOKEN";
+    input.dispatchEvent(new Event("change"));
+    select.value = "first";
+    select.dispatchEvent(new Event("change"));
+    secrets.delete("first");
+    confirm.click();
+    expect(page.querySelector('[role="status"]')?.textContent).toContain("no longer");
+    expect(stored.get("codex-panel:secret-environment")).toEqual([]);
+    select.value = "second";
+    select.dispatchEvent(new Event("change"));
+    confirm.click();
+    expect(stored.get("codex-panel:secret-environment")).toEqual([{ name: "TOKEN", secretId: "second" }]);
+  });
+
   it("keeps the selected automatic naming model when saving its reasoning effort", async () => {
     const saveSettings = vi.fn().mockResolvedValue(undefined);
     const tab = newSettingsTab({
