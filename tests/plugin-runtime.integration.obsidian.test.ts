@@ -449,7 +449,10 @@ describe("CodexPanelPlugin runtime integration", () => {
     await matchingView.surface.activateThread(record.id);
     expect(matchingView.getState()).toMatchObject({ threadId: record.id });
     await unrelatedView.setState({ threadId: "other", threadTitle: "Other title" }, {} as never);
-    const view = new CodexThreadsView({ ...threadsLeaf, containerEl: document.createElement("div") } as never, plugin.runtime);
+    const view = new CodexThreadsView(
+      { ...threadsLeaf, app: plugin.app, containerEl: document.createElement("div") } as never,
+      plugin.runtime,
+    );
     threadsLeaf.view = view;
     onTestFinished(() => view.onClose());
     await view.onOpen();
@@ -828,7 +831,10 @@ describe("CodexPanelPlugin runtime integration", () => {
       threadListClient(async () => [threadListRecord({ id: path, name: `From ${path}` })]),
     );
     const views = leaves.map((target) => {
-      const view = new CodexThreadsView({ ...target, containerEl: document.createElement("div") } as never, plugin.runtime);
+      const view = new CodexThreadsView(
+        { ...target, app: plugin.app, containerEl: document.createElement("div") } as never,
+        plugin.runtime,
+      );
       target.view = view;
       onTestFinished(() => view.onClose());
       return view;

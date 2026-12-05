@@ -29,7 +29,7 @@ export class CodexThreadsView extends RuntimeItemView<ThreadsViewSession> {
           root: this.containerEl,
           host: plugin,
           registerPointerDown: (handler) => {
-            registerViewPointerDown(owner, this.containerEl, handler);
+            registerViewPointerDown(owner, this.app.workspace, this.containerEl, handler);
           },
           viewWindow: () => this.containerEl.doc.defaultView,
         }),

@@ -22,6 +22,8 @@ export function chatMetadataCacheFixture() {
 
 export function chatWorkspaceFixture() {
   return {
+    containerEl: document.body,
+    iterateAllLeaves: vi.fn(),
     getActiveFile: vi.fn(() => null),
     getActiveViewOfType: vi.fn(() => null),
     getLastOpenFiles: vi.fn(() => []),
