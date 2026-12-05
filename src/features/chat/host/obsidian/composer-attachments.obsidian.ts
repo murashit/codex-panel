@@ -10,10 +10,8 @@ import type { ComposerAttachment, ComposerAttachmentHandler, ComposerAttachmentS
 interface VaultComposerAttachmentHandlerOptions {
   app: App;
   attachmentFolder: () => string;
-  now?: () => Date;
 }
 
-const GENERATED_ATTACHMENT_PREFIX = "codex-panel";
 const IMAGE_EXTENSIONS = new Set(["avif", "bmp", "gif", "heic", "heif", "jpeg", "jpg", "png", "svg", "webp"]);
 const MIME_EXTENSION_BY_TYPE: ReadonlyMap<string, string> = new Map([
   ["application/pdf", "pdf"],
@@ -53,7 +51,7 @@ async function saveComposerAttachmentFiles(
     const failures: { name: string; message: string }[] = [];
     for (const file of files) {
       try {
-        const filename = attachmentFilename(file, options.now?.() ?? new Date());
+        const filename = attachmentFilename(file);
         const path = await uniqueVaultPath(destination, folder, filename);
         await vault.createBinary(path, await file.arrayBuffer());
         const kind = isImageFile(file, path) ? "image" : "file";
@@ -81,15 +79,12 @@ function attachmentFolderPath(value: string, normalizePath: (path: string) => st
   });
 }
 
-function attachmentFilename(file: File, now: Date): string {
-  const originalName = file.name.trim();
-  const filename = sanitizeVaultFilename(originalName || generatedAttachmentFilename(file, now));
-  return filename || generatedAttachmentFilename(file, now);
-}
-
-function generatedAttachmentFilename(file: File, now: Date): string {
-  const extension = extensionForMimeType(file.type);
-  return `${GENERATED_ATTACHMENT_PREFIX}-${localDate(now, "")}-${localTime(now, "HHmmss")}${extension ? `.${extension}` : ""}`;
+function attachmentFilename(file: File): string {
+  const filename = sanitizeVaultFilename(file.name.trim());
+  if (filename) return filename;
+  const now = new Date();
+  const extension = MIME_EXTENSION_BY_TYPE.get(file.type.toLowerCase());
+  return `codex-panel-${localDate(now, "")}-${localTime(now, "HHmmss")}${extension ? `.${extension}` : ""}`;
 }
 
 function isImageFile(file: File, path: string): boolean {
@@ -103,10 +98,6 @@ function pathExtension(path: string): string | null {
   const filename = path.split("/").pop() ?? "";
   const dotIndex = filename.lastIndexOf(".");
   return dotIndex >= 0 ? filename.slice(dotIndex + 1).toLowerCase() : null;
-}
-
-function extensionForMimeType(type: string): string | null {
-  return MIME_EXTENSION_BY_TYPE.get(type.toLowerCase()) ?? null;
 }
 
 function attachmentDisplayName(path: string): string {

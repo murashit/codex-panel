@@ -1,6 +1,6 @@
 import * as fc from "fast-check";
 import { describe, expect, it } from "vitest";
-import { sanitizeVaultPathSegment, vaultRelativeFolderPath } from "../../../src/domain/files/vault-write-paths";
+import { sanitizeVaultFilename, sanitizeVaultPathSegment, vaultRelativeFolderPath } from "../../../src/domain/files/vault-write-paths";
 
 describe("vault write paths", () => {
   it("sanitizes Obsidian path and subpath marker characters", () => {
@@ -41,6 +41,13 @@ describe("vault write paths", () => {
     expect(sanitizeVaultPathSegment(`${"a".repeat(119)}😀`)).toBe("a".repeat(119));
     expect(sanitizeVaultPathSegment(`${".".repeat(120)}a`)).toBe("");
     expect(sanitizeVaultPathSegment(`a\ud800b\udc00`)).toBe("a-b-");
+  });
+
+  it.each([
+    ["潮".repeat(110), ".png", "潮".repeat(83)],
+    ["潮".repeat(110), ".元-資料", "潮".repeat(81)],
+  ])("preserves the extension when truncating a filename", (stem, extension, expectedStem) => {
+    expect(sanitizeVaultFilename(stem + extension)).toBe(expectedStem + extension);
   });
 
   it.each(["/outside", String.raw`C:\outside`, String.raw`\\server\share`])("rejects absolute vault folder path %s", (path) => {
