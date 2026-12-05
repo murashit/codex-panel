@@ -1,7 +1,9 @@
-import { readFile, writeFile } from "node:fs/promises";
+import { readFile } from "node:fs/promises";
 import path from "node:path";
 import coverage from "istanbul-lib-coverage";
 import sourceMaps from "istanbul-lib-source-maps";
+
+import { writeReport } from "../report.mjs";
 
 async function readMap(file) {
   return coverage.createCoverageMap(JSON.parse(await readFile(file, "utf8")));
@@ -36,5 +38,4 @@ for (const [file, lines] of lineHits(baseline)) {
   files[path.relative(process.cwd(), file)] = uncovered;
 }
 if (!desktopHits.has(path.resolve("src/main.ts"))) throw Error("Desktop coverage did not map to Panel sources");
-await writeFile("reports/coverage-lines.json", JSON.stringify({ totals, uncoveredLines: files }, null, 2));
-console.log(JSON.stringify({ ...totals, report: "reports/coverage-lines.json" }));
+await writeReport("reports/coverage-lines.json", { totals, uncoveredLines: files });

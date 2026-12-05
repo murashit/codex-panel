@@ -29,7 +29,7 @@ export default defineConfig({
     coverage: {
       exclude: ["src/generated/**"],
       include: ["src/**/*.{ts,tsx}"],
-      reporter: ["text"],
+      reporter: ["json"],
     },
     environment: "node",
     globals: false,

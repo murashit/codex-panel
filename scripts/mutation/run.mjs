@@ -13,7 +13,7 @@ const command = [
   "--concurrency",
   "2",
   "--reporters",
-  "clear-text,progress-append-only,json,html",
+  "progress-append-only,json",
 ];
 
 function writeMetadata(cwd, metadata) {
