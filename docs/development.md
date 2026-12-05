@@ -34,15 +34,15 @@ Support findings with a reachable contract violation, a concrete maintenance cos
 
 ### Investigate duplication
 
-After structural changes read the JSON from `npm run --silent review:duplication`. For whole-repository review run `npm run review:duplication:all` and read `reports/duplication/jscpd-report.json`. Inspect both sites and callers. Share a rule with one owner. Preserve independent expectations and readable test sequences.
+After structural changes run `npm run review:duplication` and read `reports/duplication/changed.json`. For whole-repository review run `npm run review:duplication:all` and read `reports/duplication/jscpd-report.json`. Inspect both sites and callers. Share a rule with one owner. Preserve independent expectations and readable test sequences.
 
 ### Evaluate what the tests protect
 
-For behavior changes, `npm run review:mutation` writes findings to `reports/review-mutation/mutation.json` when changed lines are in scope. Both changed-line review commands default to the merge base with origin/main. Append `-- --base HEAD` for local edits. Clear `reports/review-mutation/stryker-incremental.json` if changes to shared test setup, dependencies or configuration could affect cached results.
+For behavior changes, run `npm run review:mutation` and read `reports/review-mutation/review.json`. It records a skipped run when no source lines changed, or points to the Stryker findings after a run. Both changed-line review commands default to the merge base with origin/main. Append `-- --base HEAD` for local edits. Clear `reports/review-mutation/stryker-incremental.json` if changes to shared test setup, dependencies or configuration could affect cached results.
 
-Assert the caller's result. Remove assertions blocking valid refactors and cases duplicating protection. Simplify equivalent branches and cover distinct regressions. No score target. For Linux coverage, set `PANEL_CODEX_BINARY` to the supported native executable and run `npm run --silent test:coverage` with the desktop smoke prerequisites below. The command combines Vitest, native CLI contracts and the pinned Obsidian desktop smoke, including restart. For a fast local Vitest measurement, use `npm run test:coverage:unit`. `reports/coverage-lines.json` lists uncovered Panel source lines using the Vitest executable-line denominator. Standard output gives cumulative line counts and the report path as JSON. Progress goes to standard error.
+Assert the caller's result. Remove assertions blocking valid refactors and cases duplicating protection. Simplify equivalent branches and cover distinct regressions. No score target. For Linux coverage, set `PANEL_CODEX_BINARY` to the supported native executable and run `npm run test:coverage` with the desktop smoke prerequisites below. The command combines Vitest, native CLI contracts and the pinned Obsidian desktop smoke, including restart. For a fast local Vitest measurement, use `npm run test:coverage:unit`. `reports/coverage-lines.json` lists uncovered Panel source lines using the Vitest executable-line denominator. The command prints the report path. Vitest alone writes `coverage/coverage-final.json`.
 
-For broader runs use the [mutation workflow](../.github/workflows/mutation.yml). Dispatch with `gh workflow run mutation.yml`. Add `-f force=true` when shared setup, dependencies or environment changes invalidate cached results. Download the run’s mutation artifact and verify its execution outcome, commit and `completed` in `run.json` before interpreting the report. Interrupted runs can contain partial results. On Linux with GNU timeout run `node scripts/mutation/run.mjs` locally (`--force` for a fresh run). For focused diagnostics use `npm run test:mutation -- <options>`.
+For full runs, read `reports/mutation/mutation.json`. The scheduled run also records completion and checkpoint reuse in `reports/mutation/run.json`. For broader runs use the [mutation workflow](../.github/workflows/mutation.yml). Dispatch with `gh workflow run mutation.yml`. Add `-f force=true` when shared setup, dependencies or environment changes invalidate cached results. Download the run’s mutation artifact and verify its execution outcome, commit and `completed` in `run.json` before interpreting the report. Interrupted runs can contain partial results. On Linux with GNU timeout run `node scripts/mutation/run.mjs` locally (`--force` for a fresh run). For focused diagnostics use `npm run test:mutation -- <options>`.
 
 ## Validate a change
 
@@ -50,7 +50,7 @@ For broader runs use the [mutation workflow](../.github/workflows/mutation.yml).
 | --- | --- |
 | Source, tests, dependencies, executable config | `npm run fix`, inspect diff, then `npm run check` |
 | Prose | `npm run check:docs`, verify instructions against implementation, applicable review |
-| Compatibility declarations, dependency pins or baseline logic | Also `npm run --silent api:baseline` for JSON |
+| Compatibility declarations, dependency pins or baseline logic | Also run `npm run api:baseline` and read `reports/api-baseline.json` |
 | Versions, runtime floor, compatibility history or release checks | Also `npm run release:check` with release tags available |
 | Release | All code and metadata checks above, then [Release](release.md) |
 

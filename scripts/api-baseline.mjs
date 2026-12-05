@@ -1,5 +1,6 @@
 import { readFile } from "node:fs/promises";
 import path from "node:path";
+import { writeReport } from "./report.mjs";
 import { parseVersion } from "./version.mjs";
 
 const obsidianCodeMirrorPeers = ["@codemirror/state", "@codemirror/view"];
@@ -10,7 +11,8 @@ if (process.argv.slice(2).some((arg) => arg !== "--json")) {
 }
 
 const report = await createApiBaselineReport();
-console.log(JSON.stringify(report, null, 2));
+if (process.argv.includes("--json")) console.log(JSON.stringify(report, null, 2));
+else await writeReport("reports/api-baseline.json", report);
 if (report.failures.length) process.exitCode = 1;
 
 function minorKey(version) {

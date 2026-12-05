@@ -5,6 +5,8 @@ import { join, relative, sep } from "node:path";
 import { parseArgs, promisify } from "node:util";
 import { Stryker } from "@stryker-mutator/core";
 
+import { writeReport } from "../report.mjs";
+
 const [review, ...args] = process.argv.slice(2);
 const { values } = parseArgs({ args, options: { base: { type: "string", default: "origin/main" } } });
 const run = promisify(execFile);
@@ -52,11 +54,17 @@ for (const [file, original] of paths) {
   if (ranges.length) changes.set(file, ranges);
 }
 
+const duplicationReport = "reports/duplication/changed.json";
+const mutationSummary = "reports/review-mutation/review.json";
 const mutationReport = "reports/review-mutation/mutation.json";
-if (review === "mutation") rmSync(mutationReport, { force: true });
+if (review === "mutation") {
+  rmSync(mutationSummary, { force: true });
+  rmSync(mutationReport, { force: true });
+}
 
 if (!changes.size) {
-  console.log(JSON.stringify(review === "duplication" ? { duplicates: [] } : { mutatedFiles: 0, report: null }));
+  if (review === "duplication") await writeReport(duplicationReport, { duplicates: [] });
+  else await writeReport(mutationSummary, { status: "skipped", reason: "no-changed-source-lines", report: null });
 } else if (review === "mutation") {
   const mutate = [];
   for (const [file, ranges] of changes) {
@@ -73,6 +81,7 @@ if (!changes.size) {
     allowEmpty: true,
     allowConsoleColors: false,
   }).runMutationTest();
+  await writeReport(mutationSummary, { status: "completed", report: mutationReport });
 } else {
   const directory = mkdtempSync(join(tmpdir(), "panel-duplication-"));
   try {
@@ -96,7 +105,7 @@ if (!changes.size) {
         findings.push({ firstFile: sides[0], secondFile: sides[1] });
       }
     }
-    console.log(JSON.stringify({ duplicates: findings }, null, 2));
+    await writeReport(duplicationReport, { duplicates: findings });
   } finally {
     rmSync(directory, { recursive: true, force: true });
   }
