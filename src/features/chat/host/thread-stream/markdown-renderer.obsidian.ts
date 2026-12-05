@@ -46,7 +46,7 @@ export class ThreadStreamMarkdownRenderer {
 
   renderObsidianMarkdown(parent: HTMLElement, text: string): () => void {
     const owner = this.options.owner.addChild(new Component());
-    const staging = parent.doc.createElement("div");
+    const staging = parent.doc.createDocumentFragment().createDiv();
     this.renderRoots.add(staging);
     owner.register(() => this.renderRoots.delete(staging));
     const dispose = () => {

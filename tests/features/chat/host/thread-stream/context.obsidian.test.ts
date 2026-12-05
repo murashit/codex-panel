@@ -234,10 +234,12 @@ describe("thread stream surface", () => {
   });
 
   it("opens rendered Codex thread links in an available Panel", async () => {
-    const parent = document.createElement("div");
-    document.body.appendChild(parent);
+    const doc = document.implementation.createHTMLDocument();
+    const parent = doc.body.createDiv();
     const postprocess = captureMarkdownPostprocessor();
     const renderMarkdown = vi.spyOn(MarkdownRenderer, "render").mockImplementationOnce((_app, _text, staging) => {
+      expect(staging.ownerDocument).toBe(doc);
+      expect(staging.isConnected).toBe(false);
       staging.createEl("a", { text: "Other", attr: { href: "codex://threads/thread-1" } });
       postprocess(staging);
       return Promise.resolve();

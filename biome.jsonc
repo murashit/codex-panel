@@ -92,7 +92,6 @@
       "includes": ["**/src/features/chat/ui/**/*.{ts,tsx}"]
     },
 
-    // Domain calculations, state transitions, facts, and projections consume effects as data.
     {
       "path": "./scripts/grit/runtime/no-direct-ambient-effects.grit",
       "includes": [
@@ -104,7 +103,11 @@
       ]
     },
 
-    // Workflows exchange values and actions, not browser elements.
+    {
+      "path": "./scripts/grit/dom/no-document-create-element.grit",
+      "includes": ["**/src/**/*.obsidian.{ts,tsx}"]
+    },
+
     {
       "path": "./scripts/grit/dom/no-workflow-dom-handles.grit",
       "includes": [
@@ -115,7 +118,6 @@
       ]
     },
 
-    // Preact root cleanup has one owner.
     {
       "path": "./scripts/grit/dom/no-preact-root-api-imports.grit",
       "includes": ["**/src/**/*.{ts,tsx}", "!**/src/shared/ui/preact-root.dom.tsx"]
@@ -158,7 +160,6 @@
       "complexity": {
         // TypeScript noPropertyAccessFromIndexSignature requires brackets for unknown record keys.
         "useLiteralKeys": "off",
-        // Keep selectors easy to override alongside Obsidian styles.
         "noExcessiveSelectorClasses": {
           "level": "error",
           "options": {
@@ -180,7 +181,6 @@
           "level": "error",
           "options": { "entries": [{ "object": "Reflect", "property": "get" }, { "object": "Reflect", "property": "apply" }] }
         },
-        // Detect stalled scalar loops such as the UTF-8 truncation search.
         "noUnmodifiedLoopCondition": "error"
       },
       "style": {

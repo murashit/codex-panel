@@ -12,7 +12,6 @@ js_module_reference() as $stmt where {
     $source <: or {
       r"^[\"'](?:(?:\.\./)+(?:[^/\"']+/)*(?:app-server|host|ui|picker|view)|src/(?:app-server|[^\"']*/(?:host|ui|picker|view)))(?:/.*)?[\"']$",
       r"^[\"'](?:obsidian|preact(?:/.*)?)[\"']$",
-      // These names identify integration modules; they do not grant DOM permissions to the importing file.
       r"^[\"'].*\.(?:dom|measure|obsidian)(?:\.[cm]?[jt]sx?)?[\"']$"
     }
   },
