@@ -68,7 +68,7 @@ describe("chat panel session runtime", () => {
     document.body.replaceChildren();
   });
 
-  it.each(["pin", "diff", "archive-result", "slash-archive", "slash-rename", "fork", "slash-fork"] as const)(
+  it.each(["pin", "archive-result", "slash-archive", "slash-rename", "fork", "slash-fork"] as const)(
     "delivers delayed %s failures only to the initiating conversation",
     async (operation) => {
       const origin = threadFixture({ id: "source-with-history" });
@@ -85,7 +85,7 @@ describe("chat panel session runtime", () => {
           environment: {
             plugin: {
               appServerConnection: contextConnection.connection,
-              workspace: { openForkDraft: mutation, openTurnDiff: mutation },
+              workspace: { openForkDraft: mutation },
               threadCatalog: { activeThreadsSnapshot: () => [origin] },
               threadMutations: threadMutationCommandsMock({
                 setThreadPinned: mutation,
@@ -104,8 +104,6 @@ describe("chat panel session runtime", () => {
         let submission: Promise<void> | undefined;
         if (operation === "pin") runtime.shell.parts.toolbar.actions.threads.setPinned(origin.id, true);
         else if (operation === "archive-result") runtime.shell.parts.toolbar.actions.threads.archive.confirm(origin.id, false);
-        else if (operation === "diff")
-          runtime.shell.parts.threadStream.context.actions.openTurnDiff({ threadId: origin.id, turnId: "turn", files: [], diff: "" });
         else if (operation === "fork") runtime.shell.parts.threadStream.context.actions.forkThreadFromTurn(origin.id, "turn", false);
         else {
           runtime.composer.input.setDraft(
@@ -761,7 +759,6 @@ describe("chat panel session runtime", () => {
           openForkDraft: vi.fn(),
           openThreadInNewView: vi.fn().mockResolvedValue(undefined),
           openThreadInAvailableView: overrides.plugin?.workspace?.openThreadInAvailableView ?? vi.fn().mockResolvedValue(undefined),
-          openTurnDiff: vi.fn().mockResolvedValue(undefined),
           notifyPanelActivityChanged: vi.fn(),
           ...overrides.plugin?.workspace,
           openThreadFromPanel: overrides.plugin?.workspace?.openThreadFromPanel ?? vi.fn().mockResolvedValue(undefined),

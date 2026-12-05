@@ -302,18 +302,6 @@ describe("ChatInboundHandler", () => {
   });
 
   describe("app-server source of truth updates", () => {
-    it("keeps the latest diff for the active turn when notifications arrive from other scopes", () => {
-      const handler = handlerForState(activeRunningState());
-      for (const params of [
-        { ...activeScope, diff: "@@\n-old\n+first" },
-        { ...activeScope, diff: "@@\n-old\n+second" },
-        { ...activeScope, threadId: "thread-other", diff: "@@\n-wrong\n+wrong" },
-        { ...activeScope, turnId: "turn-other", diff: "@@\n-wrong\n+wrong" },
-      ])
-        handler.handleNotification({ method: "turn/diff/updated", params });
-      expect(handler.currentState().context.threadStream.turnDiffs).toEqual(new Map([["turn-active", "@@\n-old\n+second"]]));
-    });
-
     it("leaves non-prompt unscoped hook runs outside the active turn", () => {
       const state = activeRunningState();
       const handler = handlerForState(state);

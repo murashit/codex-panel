@@ -56,15 +56,13 @@ describe("CodexPanelPlugin lifecycle", () => {
       vi.useFakeTimers();
       const first = leaf({ state: { threadId: "same" } });
       const duplicate = leaf({ state: { threadId: "same" } });
-      const diff = leaf();
-      const plugin = await pluginWithLeaves([first, duplicate], { turnDiffLeaves: [diff] });
+      const plugin = await pluginWithLeaves([first, duplicate]);
       const ready = deferred<() => void>();
       vi.mocked(plugin.app.workspace.onLayoutReady).mockImplementation((callback) => ready.resolve(callback));
       await plugin.onload();
       const layoutReady = await ready.promise;
       if (readyAt === "after unload") plugin.onunload();
       layoutReady();
-      expect(diff.detach).toHaveBeenCalledTimes(readyAt === "after unload" ? 0 : 1);
       if (readyAt === "before unload") plugin.onunload();
       await vi.runAllTimersAsync();
       const expectedRestores = readyAt === "while loaded" ? 1 : 0;

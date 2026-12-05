@@ -4,8 +4,6 @@ import { threadStreamLayoutBlocks } from "../../../../../src/features/chat/ui/th
 import { assistantDialogueFixture, userDialogueFixture } from "../../support/dialogue";
 import { taskProgressFixture } from "../../support/thread-stream";
 
-const noDiffs = new Map<string, string>();
-
 function commandItem(id: string, text: string, turnId: string): ThreadStreamItem {
   return {
     id,
@@ -61,9 +59,12 @@ describe("display block grouping keeps thread stream details subordinate to conv
       },
     ];
 
-    expect(
-      threadStreamLayoutBlocks(items, null, "/vault", noDiffs).map((block) => (block.type === "item" ? block.item.id : block.id)),
-    ).toEqual(["u1", "turn-t1-activity", "a1", "turn-error:t1"]);
+    expect(threadStreamLayoutBlocks(items, null).map((block) => (block.type === "item" ? block.item.id : block.id))).toEqual([
+      "u1",
+      "turn-t1-activity",
+      "a1",
+      "turn-error:t1",
+    ]);
   });
 
   it("groups completed hook and review logs before the final assistant message", () => {
@@ -101,7 +102,7 @@ describe("display block grouping keeps thread stream details subordinate to conv
       assistantDialogue("a1", "done", "t1"),
     ];
 
-    const blocks = threadStreamLayoutBlocks(items, null, "/vault", noDiffs);
+    const blocks = threadStreamLayoutBlocks(items, null);
 
     expect(blockIds(blocks)).toEqual(["u1", "turn-t1-activity", "a1"]);
     expect(blocks[1]).toMatchObject({
@@ -132,7 +133,7 @@ describe("display block grouping keeps thread stream details subordinate to conv
       assistantDialogue("a3", "done", "t1"),
     ];
 
-    const blocks = threadStreamLayoutBlocks(items, null, "/vault", noDiffs);
+    const blocks = threadStreamLayoutBlocks(items, null);
     expect(blocks.map((block) => block.type)).toEqual(["item", "activityGroup", "item"]);
     expect(blocks[1]).toMatchObject({
       summary: "Work details",
@@ -149,7 +150,7 @@ describe("display block grouping keeps thread stream details subordinate to conv
       assistantDialogue("a1", "done", "t1"),
     ];
 
-    const blocks = threadStreamLayoutBlocks(items, null, "/vault", noDiffs);
+    const blocks = threadStreamLayoutBlocks(items, null);
 
     expect(blockIds(blocks)).toEqual(["s1", "s2", "turn-t1-activity", "a1"]);
   });
@@ -163,7 +164,7 @@ describe("display block grouping keeps thread stream details subordinate to conv
       userDialogueFixture("second", "and update docs", { turnId: "t1" }),
       assistantDialogue("answer", "done", "t1"),
     ];
-    const blocks = threadStreamLayoutBlocks(items, null, "/vault", noDiffs);
+    const blocks = threadStreamLayoutBlocks(items, null);
     expect(blockIds(blocks)).toEqual(["prompt", "first", "second", "turn-t1-activity", "answer"]);
     expect(blocks[3]).toMatchObject({
       items: [
@@ -181,7 +182,7 @@ describe("display block grouping keeps thread stream details subordinate to conv
       assistantDialogue("a1", "done", "t1"),
     ];
 
-    expect(threadStreamLayoutBlocks(items, "t1", "/vault", noDiffs).map((block) => block.type)).toEqual(["item", "item"]);
+    expect(threadStreamLayoutBlocks(items, "t1").map((block) => block.type)).toEqual(["item", "item"]);
   });
 
   it("groups task progress and agent activity inside completed turn work details", () => {
@@ -207,7 +208,7 @@ describe("display block grouping keeps thread stream details subordinate to conv
       assistantDialogue("a1", "done", "t1"),
     ];
 
-    const blocks = threadStreamLayoutBlocks(items, null, "/vault", noDiffs);
+    const blocks = threadStreamLayoutBlocks(items, null);
     expect(blocks[1]).toMatchObject({
       summary: "Work details",
       items: [{ item: { id: "plan-progress-t1" } }, { item: { id: "agent-1" } }],
@@ -221,9 +222,7 @@ describe("display block grouping keeps thread stream details subordinate to conv
       assistantDialogue("a1", "still working", "t1"),
     ];
 
-    const assistantBlock = threadStreamLayoutBlocks(items, "t1", "/vault", noDiffs).find(
-      (block) => block.type === "item" && block.item.id === "a1",
-    );
+    const assistantBlock = threadStreamLayoutBlocks(items, "t1").find((block) => block.type === "item" && block.item.id === "a1");
     expect(assistantBlock?.type === "item" ? assistantBlock.annotations : null).toBeUndefined();
   });
 });

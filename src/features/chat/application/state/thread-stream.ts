@@ -24,7 +24,6 @@ export interface ChatThreadStreamState {
   readonly activeSegment: ChatThreadStreamActiveSegment | null;
   readonly pendingSteers: readonly UserThreadStreamDialogueItem[];
   readonly history: ThreadTranscript;
-  readonly turnDiffs: ReadonlyMap<string, string>;
   readonly historyCursor: string | null;
   readonly hasPriorTurns: boolean;
   readonly reportedLogs: ReadonlySet<string>;
@@ -62,7 +61,6 @@ export function initialChatThreadStreamState(
     activeSegment: null,
     pendingSteers: [],
     history: page ? reconcileHistory(history, page.turns) : history,
-    turnDiffs: new Map(),
     historyCursor: page?.nextCursor ?? null,
     hasPriorTurns: page ? historyHasPriorTurns(page) : hadPriorTurns,
     reportedLogs: new Set(),
@@ -171,10 +169,6 @@ export function reduceThreadStreamSlice(state: ChatThreadStreamState, action: Th
           kind: action.kind,
           fallbackText: action.fallbackText,
         });
-      });
-    case "thread-stream.turn-diff-updated":
-      return patchObject(state, {
-        turnDiffs: updatedTurnDiffs(state.turnDiffs, action.turnId, action.diff),
       });
   }
 }
@@ -321,14 +315,4 @@ function activeSegmentFromItems(turnId: string | null, items: readonly ThreadStr
     if (item.sourceItemId) indexBySourceItemId.set(item.sourceItemId, index);
   });
   return { turnId, items, indexById, indexBySourceItemId };
-}
-
-function updatedTurnDiffs(turnDiffs: ReadonlyMap<string, string>, turnId: string, diff: string): ReadonlyMap<string, string> {
-  const next = new Map(turnDiffs);
-  if (diff.trim().length > 0) {
-    next.set(turnId, diff);
-  } else {
-    next.delete(turnId);
-  }
-  return next;
 }

@@ -401,7 +401,6 @@ export interface ChatHostFixtureOverrides {
   openThreadInNewView?: CodexChatHost["workspace"]["openThreadInNewView"];
   openThreadInAvailableView?: CodexChatHost["workspace"]["openThreadInAvailableView"];
   openThreadFromPanel?: CodexChatHost["workspace"]["openThreadFromPanel"];
-  openTurnDiff?: CodexChatHost["workspace"]["openTurnDiff"];
   notifyPanelActivityChanged?: CodexChatHost["workspace"]["notifyPanelActivityChanged"];
   threadMutations?: Partial<CodexChatHost["threadMutations"]>;
 }
@@ -461,7 +460,6 @@ export function chatHost(overrides: ChatHostFixtureOverrides = {}): TestCodexCha
       openThreadInNewView: overrides.openThreadInNewView ?? vi.fn(),
       openThreadInAvailableView: overrides.openThreadInAvailableView ?? vi.fn(),
       openThreadFromPanel: overrides.openThreadFromPanel ?? vi.fn(),
-      openTurnDiff: overrides.openTurnDiff ?? vi.fn(),
       notifyPanelActivityChanged: overrides.notifyPanelActivityChanged ?? vi.fn(),
     }),
     appServerQueries,

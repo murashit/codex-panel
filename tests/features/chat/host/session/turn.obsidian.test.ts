@@ -120,7 +120,6 @@ describe("chat submissions", () => {
       runtime: sessionFixture({ runtime: { active: { collaborationMode: "plan" } } }).context.runtime,
       display: {
         history: transcriptFromItems([planDialogueFixture("p1", "Forked plan", { turnId: "turn" })]),
-        turnDiffs: new Map(),
       },
     });
     view.surface.setComposerText("My draft");

@@ -36,8 +36,7 @@ export type StreamUpdate =
       delta: string;
       kind: "command" | "fileChange";
       fallbackText: string;
-    }
-  | { type: "thread-stream.turn-diff-updated"; turnId: string; diff: string };
+    };
 
 export type TurnRuntimeFact =
   | {

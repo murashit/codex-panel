@@ -302,9 +302,6 @@ export function createChatPanelSessionRuntime(host: ChatPanelSessionRuntimeHost)
       openThreadInNewView: (threadId) => {
         status.runPanelAction(() => environment.plugin.workspace.openThreadInNewView(threadId));
       },
-      openTurnDiff: (state) => {
-        status.runPanelAction(() => environment.plugin.workspace.openTurnDiff(state));
-      },
     },
     requests: turn.pendingRequests,
   });

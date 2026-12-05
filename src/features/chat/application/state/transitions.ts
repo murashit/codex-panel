@@ -92,10 +92,7 @@ export function activateThread(state: SessionContext, action: ActiveThreadResume
       ...runtimeBase,
       active: activeRuntimeFromAction(action),
     },
-    threadStream: {
-      ...restoredTurn.threadStream,
-      turnDiffs: creatingFork ? state.threadStream.turnDiffs : (action.turnDiffs ?? restoredTurn.threadStream.turnDiffs),
-    },
+    threadStream: restoredTurn.threadStream,
     activeTurn: restoredTurn.activeTurn,
     pendingSubmission: creating && state.pendingSubmission ? { ...state.pendingSubmission, targetThreadId: action.thread.id } : null,
     requests: sameConversation ? turnScopedState.requests : initialChatRequestState(),
@@ -267,7 +264,6 @@ export function prepareFork(state: SessionContext, action: EventOf<"panel.fork-d
     runtime: action.preparation.runtime,
     threadStream: {
       ...initialChatThreadStreamState(display.history),
-      turnDiffs: display.turnDiffs,
       historyCursor: display.historyCursor ?? null,
     },
     composer: { ...initialComposerState(), draft: draft.initialPrompt ?? "" },

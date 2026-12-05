@@ -3,7 +3,6 @@ import { dialogueDisplayText } from "../../domain/thread-stream/format/proposed-
 import type { ThreadStreamItem, ThreadStreamNoticeSection, ThreadStreamUserInputQuestionResult } from "../../domain/thread-stream/items";
 import type { ThreadStreamItemAnnotations } from "./layout";
 import {
-  type EditedFilesTextView,
   type TextItemDetailSectionView,
   type ThreadStreamTextActionTargets,
   type ThreadStreamTextView,
@@ -57,19 +56,10 @@ function copyTextForTextItem(item: TextItem, body: string, activeTurnId: string 
 
 function textMetadataView(item: TextItem, annotations?: ThreadStreamItemAnnotations): ThreadStreamTextMetadataView {
   return {
-    ...definedPatch("editedFiles", editedFilesView(item, annotations)),
     ...definedPatch("contextItems", contextItemsView(item)),
     autoReviewSummaries: item.kind === "dialogue" ? (annotations?.autoReviewSummaries ?? []) : [],
     systemDetails: item.kind === "system" ? systemDetailViews(item.noticeSections ?? []) : [],
     userInputDetails: item.kind === "userInputResult" ? userInputQuestionDetailViews(item.questions) : [],
-  };
-}
-
-function editedFilesView(item: TextItem, annotations?: ThreadStreamItemAnnotations): EditedFilesTextView | undefined {
-  if (item.kind !== "dialogue" || !annotations?.editedFiles || annotations.editedFiles.length === 0) return undefined;
-  return {
-    files: annotations.editedFiles,
-    ...definedPatch("turnDiff", item.turnId && annotations.turnDiff ? { turnId: item.turnId, diff: annotations.turnDiff.diff } : undefined),
   };
 }
 

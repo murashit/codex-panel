@@ -593,7 +593,7 @@ describe("WorkspacePanelCoordinator", () => {
                 boundary: { kind: "through-turn", turnId: "turn" },
               },
               runtime: sessionFixture().context.runtime,
-              display: { history: new ThreadTranscript(), turnDiffs: new Map() },
+              display: { history: new ThreadTranscript() },
             };
       const coordinator = panels(plugin);
       await coordinator.openForkDraft(preparation);
@@ -651,7 +651,7 @@ describe("WorkspacePanelCoordinator", () => {
     const activation = deferred<boolean>();
     const open = vi.spyOn(view.surface, "activateThread").mockReturnValue(activation.promise);
     const focus = vi.spyOn(view.surface, "focusComposer");
-    const displaySnapshot = { history: new ThreadTranscript(), turnDiffs: new Map([["turn", "diff"]]) };
+    const displaySnapshot = { history: new ThreadTranscript() };
     const reveal = vi.mocked(plugin.app.workspace.revealLeaf);
 
     const opening = panels(plugin).openThreadInNewView("thread-1", displaySnapshot);

@@ -203,13 +203,11 @@ describe("chat panel projection integration", () => {
               turnId: "turn",
             },
           ]),
-          turnDiffs: new Map(),
         },
       },
     });
     const dependencies = threadStreamDependenciesFixture();
     const projection = projectThreadStream(state, dependencies);
-    expect(projection.context.activeThreadId).toBeNull();
     const targets = projection.blocks.flatMap((block) => (block.kind === "text" ? [block.view.actionTargets] : []));
     expect(targets.some((target) => target.rollback)).toBe(true);
     const fork = targets.find((target) => target.fork)?.fork;

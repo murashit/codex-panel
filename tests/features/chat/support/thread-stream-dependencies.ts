@@ -15,7 +15,6 @@ export function threadStreamActionsFixture() {
     implementPlan: vi.fn(),
     openThreadInAvailableView: vi.fn(),
     openThreadInNewView: vi.fn(),
-    openTurnDiff: vi.fn(),
   };
 }
 

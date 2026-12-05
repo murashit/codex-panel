@@ -369,7 +369,6 @@ describe("ThreadActivation", () => {
 
     await commands.activate("thread", {
       history: transcriptFromItems([displayUser, progress]),
-      turnDiffs: new Map([["turn", "diff --git a/Note.md b/Note.md"]]),
     });
 
     expect(readHistoryPage.mock.calls).toEqual(initial ? [] : [["thread", null, 20]]);
@@ -383,7 +382,6 @@ describe("ThreadActivation", () => {
       progress,
       expect.objectContaining({ id: "answer", text: "Done" }),
     ]);
-    expect(state.context.threadStream.turnDiffs.get("turn")).toBe("diff --git a/Note.md b/Note.md");
   });
 
   it("does not publish completion work after its activation is superseded", async () => {

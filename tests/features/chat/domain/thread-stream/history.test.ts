@@ -47,7 +47,7 @@ describe("thread history reconciliation", () => {
       items = reconcileHistoryItems(items, [{ id: "turn", items: [historyItem] }]);
 
       expect(items).toMatchObject([{ kind: "reasoning", statusLabel: "Completed", executionState: "completed" }]);
-      expect(threadStreamLayoutBlocks(items, null, "/vault", new Map())).toEqual([]);
+      expect(threadStreamLayoutBlocks(items, null)).toEqual([]);
     }
   });
 

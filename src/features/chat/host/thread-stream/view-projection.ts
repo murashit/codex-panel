@@ -1,5 +1,4 @@
 import type { McpServerRegistration } from "../../../../domain/runtime/tool-inventory";
-import type { TurnDiffViewState } from "../../../turn-diff/model";
 import { activePanelOperationDecision } from "../../application/panel-operation-policy";
 import { activeThreadState, type ChatSessionSnapshot, forkDraft } from "../../application/state/model";
 import {
@@ -30,7 +29,6 @@ export interface ChatThreadStreamActions {
   implementPlan: (itemId: string) => void;
   openThreadInAvailableView: (threadId: string) => void;
   openThreadInNewView: (threadId: string) => void;
-  openTurnDiff: (state: TurnDiffViewState) => void;
 }
 
 export interface ChatThreadStreamDependencies extends Pick<ThreadStreamContext, "renderObsidianMarkdown" | "renderStreamMarkdown"> {
@@ -50,19 +48,17 @@ export function projectHistoryDuringTurn(
   activeTurnId: string | null,
   turnBusy: boolean,
   workspaceRoot: string,
-  turnDiffs: ReadonlyMap<string, string>,
 ): readonly ThreadStreamViewBlock[] | undefined {
   if (!turnBusy || !activeTurnId || !stableItems.length || stableItems.some((item) => item.turnId === activeTurnId)) return undefined;
-  return layoutViewBlocks({ items: stableItems, activeTurnId, workspaceRoot, turnDiffs, textActionTargetsByItemId: new Map() });
+  return layoutViewBlocks({ items: stableItems, activeTurnId, workspaceRoot, textActionTargetsByItemId: new Map() });
 }
 
 export function threadStreamContext(
   model: ReturnType<typeof selectThreadStreamContext>,
   dependencies: ChatThreadStreamDependencies,
 ): ThreadStreamContext {
-  const forkSourceThreadId = model.forkSourceThreadId ?? model.activeThreadId;
+  const { forkSourceThreadId } = model;
   return {
-    activeThreadId: model.activeThreadId,
     disclosures: {
       details: model.disclosureDetails,
       activityGroups: model.disclosureActivityGroups,
@@ -88,7 +84,6 @@ export function threadStreamContext(
       }
     },
     openThreadInNewView: dependencies.actions.openThreadInNewView,
-    openTurnDiff: dependencies.actions.openTurnDiff,
     pendingRequests: {
       controlNamespace: dependencies.panelId,
       actions: dependencies.requests.actions,
@@ -138,7 +133,6 @@ export function projectThreadStreamBlocks(
       loadingHistory: model.loadingHistory,
       items,
       workspaceRoot,
-      turnDiffs: model.threadStream.turnDiffs,
       textActionTargetsByItemId,
       pendingRequests,
       subagentActivities,
@@ -187,8 +181,7 @@ type ChatPanelThreadStreamModel = ReturnType<typeof selectChatPanelThreadStream>
 
 export function selectThreadStreamContext(state: ChatSessionSnapshot) {
   return {
-    activeThreadId: activeThreadState(state)?.id ?? null,
-    forkSourceThreadId: forkDraft(state)?.sourceThreadId ?? null,
+    forkSourceThreadId: forkDraft(state)?.sourceThreadId ?? activeThreadState(state)?.id ?? null,
     disclosureDetails: state.context.ui.disclosures.details,
     disclosureActivityGroups: state.context.ui.disclosures.activityGroups,
     disclosureTextDetails: state.context.ui.disclosures.textDetails,

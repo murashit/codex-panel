@@ -1,4 +1,3 @@
-import { pathRelativeToRoot } from "../../../../domain/files/paths";
 import { lastCompletedAssistantDialoguesByTurn, threadStreamUserRoles } from "../../domain/thread-stream/conversation";
 import type { ThreadStreamDialogueItem, ThreadStreamItem } from "../../domain/thread-stream/items";
 import { threadStreamIsAutoReviewDecision } from "../../domain/thread-stream/review-items";
@@ -9,8 +8,6 @@ import { reviewNotificationPresentation } from "./review-notifications";
 const STEERING_ACTIVITY_LABEL = "steering";
 
 export interface ThreadStreamItemAnnotations {
-  editedFiles?: string[];
-  turnDiff?: { diff: string };
   autoReviewSummaries?: string[];
   reviewNotification?: string;
 }
@@ -43,16 +40,10 @@ export type ThreadStreamLayoutBlock =
       items: ThreadStreamActivityGroupItem[];
     };
 
-export function threadStreamLayoutBlocks(
-  items: readonly ThreadStreamItem[],
-  activeTurnId: string | null,
-  workspaceRoot: string,
-  turnDiffs: ReadonlyMap<string, string>,
-): ThreadStreamLayoutBlock[] {
+export function threadStreamLayoutBlocks(items: readonly ThreadStreamItem[], activeTurnId: string | null): ThreadStreamLayoutBlock[] {
   const { notificationByResultId, foldedNotificationIds } = reviewNotificationPresentation(items);
   const visibleItems = items.filter((item) => !foldedNotificationIds.has(item.id) && !isEmptyCompletedReasoningItem(item));
   const roles = threadStreamUserRoles(visibleItems);
-  const editedFilesByTurn = editedFilesForTurns(visibleItems, workspaceRoot);
   const autoReviewSummariesByTurn = autoReviewSummariesForTurns(visibleItems);
   const completedOutcomes = lastCompletedAssistantDialoguesByTurn(visibleItems);
   if (activeTurnId !== null) completedOutcomes.delete(activeTurnId);
@@ -85,22 +76,17 @@ export function threadStreamLayoutBlocks(
     if (turnId && groupedActivities.has(turnId) && isCompletedTurnDetailItem(item, roles[index], completedOutcomes)) {
       continue;
     }
-    if (turnId && completedOutcomes.get(turnId)?.id === item.id && groupedActivities.has(turnId)) {
-      const groupItems = groupedActivities.get(turnId) ?? [];
-      blocks.push({
-        type: "activityGroup",
-        id: `turn-${turnId}-activity`,
-        turnId,
-        summary: "Work details",
-        items: groupItems,
-      });
+    if (turnId && completedOutcomes.get(turnId) === item) {
+      const groupItems = groupedActivities.get(turnId);
+      if (groupItems) {
+        blocks.push({ type: "activityGroup", id: `turn-${turnId}-activity`, turnId, summary: "Work details", items: groupItems });
+      }
+      const autoReviewSummaries = autoReviewSummariesByTurn.get(turnId);
+      blocks.push({ type: "item", item, ...(autoReviewSummaries && { annotations: { autoReviewSummaries } }) });
+      continue;
     }
     const notification = notificationByResultId.get(item.id);
-    const annotations =
-      notification === undefined
-        ? annotationsForTurnOutcome(item, editedFilesByTurn, autoReviewSummariesByTurn, completedOutcomes, turnDiffs)
-        : { reviewNotification: notification };
-    blocks.push({ type: "item", item, ...(annotations === undefined ? {} : { annotations }) });
+    blocks.push({ type: "item", item, ...(notification === undefined ? {} : { annotations: { reviewNotification: notification } }) });
   }
 
   return blocks;
@@ -127,51 +113,7 @@ function isCompletedTurnDetailItem(
   const turnId = item.turnId;
   if (!turnId || role) return false;
   if (isTerminalTurnErrorItem(item)) return false;
-  return completedOutcomes.get(turnId)?.id !== item.id;
-}
-
-function annotationsForTurnOutcome(
-  item: ThreadStreamItem,
-  editedFilesByTurn: Map<string, string[]>,
-  autoReviewSummariesByTurn: Map<string, string[]>,
-  completedOutcomes: ReadonlyMap<string, ThreadStreamDialogueItem>,
-  turnDiffs: ReadonlyMap<string, string>,
-): ThreadStreamItemAnnotations | undefined {
-  if (!item.turnId || completedOutcomes.get(item.turnId)?.id !== item.id) return undefined;
-  if (item.kind !== "dialogue") return undefined;
-  const editedFiles = editedFilesByTurn.get(item.turnId);
-  const autoReviewSummaries = autoReviewSummariesByTurn.get(item.turnId);
-  const diff = turnDiffs.get(item.turnId);
-  const turnDiff = diff && diff.trim().length > 0 ? { diff } : undefined;
-  if (!editedFiles?.length && !autoReviewSummaries?.length && !turnDiff) {
-    return undefined;
-  }
-  return {
-    ...(editedFiles?.length ? { editedFiles } : {}),
-    ...(turnDiff ? { turnDiff } : {}),
-    ...(autoReviewSummaries?.length ? { autoReviewSummaries } : {}),
-  };
-}
-
-function editedFilesForTurns(items: readonly ThreadStreamItem[], workspaceRoot: string): Map<string, string[]> {
-  const byTurn = new Map<string, Set<string>>();
-  for (const item of items) {
-    if (!item.turnId || item.kind !== "fileChange") continue;
-    const files = editedFilesForItem(item, workspaceRoot);
-    if (files.length === 0) continue;
-    const set = byTurn.get(item.turnId) ?? new Set<string>();
-    for (const file of files) set.add(file);
-    byTurn.set(item.turnId, set);
-  }
-
-  return new Map([...byTurn].map(([turnId, files]) => [turnId, [...files].sort((a, b) => a.localeCompare(b))]));
-}
-
-function editedFilesForItem(item: ThreadStreamItem, workspaceRoot: string): string[] {
-  if (item.kind !== "fileChange") return [];
-  return item.changes.flatMap((change) =>
-    change.path && change.path !== "(unknown)" ? [pathRelativeToRoot(change.path, workspaceRoot)] : [],
-  );
+  return completedOutcomes.get(turnId) !== item;
 }
 
 function autoReviewSummariesForTurns(items: readonly ThreadStreamItem[]): Map<string, string[]> {

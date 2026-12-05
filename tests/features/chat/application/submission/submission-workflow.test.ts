@@ -741,7 +741,7 @@ describe("deferred fork submission", () => {
             : {}),
         },
         runtime: sessionActor.getSnapshot().context.runtime,
-        display: { history: new ThreadTranscript(), turnDiffs: new Map() },
+        display: { history: new ThreadTranscript() },
       },
     });
     return {

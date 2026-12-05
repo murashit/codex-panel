@@ -109,7 +109,6 @@ describe("CodexChatView workspace restoration", () => {
       runtime: sessionFixture().context.runtime,
       display: {
         history: transcriptFromItems([assistantDialogueFixture("retained-message", "Retained history", { turnId: "turn-1" })]),
-        turnDiffs: new Map([["turn-1", "retained diff"]]),
         historyCursor: "older-page",
       },
     };
@@ -143,7 +142,7 @@ describe("CodexChatView workspace restoration", () => {
     await view.surface.applyForkDraft({
       draft,
       runtime: sessionFixture().context.runtime,
-      display: { history: new ThreadTranscript(), turnDiffs: new Map() },
+      display: { history: new ThreadTranscript() },
     });
     view.surface.setComposerText("Retry this prompt");
     await submitComposerByEnter(view);

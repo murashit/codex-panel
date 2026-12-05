@@ -6,11 +6,11 @@ import { transcriptFromItems } from "../../support/transcript";
 
 describe("fork display snapshots", () => {
   it.each([
-    { kind: "through-turn", turnId: "turn-1", items: ["u1", "plan-progress-turn-1"], diffs: [["turn-1", "diff one"]], cursor: "older" },
-    { kind: "before-turn", turnId: "turn-2", items: ["u1", "plan-progress-turn-1"], diffs: [["turn-1", "diff one"]], cursor: "older" },
-    { kind: "before-turn", turnId: "turn-1", items: [], diffs: [], cursor: "older" },
-    { kind: "before-turn", turnId: "unloaded", items: [], diffs: [], cursor: null },
-  ] as const)("captures scoped items, diffs and paging cursor $kind $turnId", ({ kind, turnId, items, diffs, cursor }) => {
+    { kind: "through-turn", turnId: "turn-1", items: ["u1", "plan-progress-turn-1"], cursor: "older" },
+    { kind: "before-turn", turnId: "turn-2", items: ["u1", "plan-progress-turn-1"], cursor: "older" },
+    { kind: "before-turn", turnId: "turn-1", items: [], cursor: "older" },
+    { kind: "before-turn", turnId: "unloaded", items: [], cursor: null },
+  ] as const)("captures scoped items and paging cursor $kind $turnId", ({ kind, turnId, items, cursor }) => {
     const stable = initialChatThreadStreamState(
       transcriptFromItems([
         taskProgress("turn-1", { id: "u1" }),
@@ -23,16 +23,11 @@ describe("fork display snapshots", () => {
       ...stable,
       historyCursor: "older",
       ...threadStreamActiveState("turn-active", [taskProgress("turn-active")]),
-      turnDiffs: new Map([
-        ["turn-1", "diff one"],
-        ["turn-2", "diff two"],
-      ]),
     };
 
     const snapshot = captureForkDisplaySnapshot(state, { kind, turnId });
 
     expect(snapshot.history.items.map((item) => item.id)).toEqual(items);
-    expect([...snapshot.turnDiffs]).toEqual(diffs);
     expect(snapshot.historyCursor).toBe(cursor);
   });
 });

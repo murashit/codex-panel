@@ -19,7 +19,7 @@ export function sideChatDraft(
   return {
     draft: { kind: "side-chat", sourceThreadId, sourceThreadTitle },
     runtime: forkDraftRuntime({ ...runtime, pending: initialChatRuntimeState().pending }),
-    display: { history: new ThreadTranscript(), turnDiffs: new Map() },
+    display: { history: new ThreadTranscript() },
   };
 }
 

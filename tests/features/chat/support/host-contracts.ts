@@ -64,7 +64,6 @@ export function workspacePanelsFixture(overrides: Partial<WorkspacePanels> = {})
     openThreadInNewView: vi.fn(),
     openThreadInAvailableView: vi.fn(),
     openThreadFromPanel: vi.fn(),
-    openTurnDiff: vi.fn(),
     notifyPanelActivityChanged: vi.fn(),
     ...overrides,
   };

@@ -24,13 +24,12 @@ interface TestThreadStreamProjection {
 }
 
 export function projectedThreadStream(context: TestThreadStreamContext): TestThreadStreamProjection {
-  const { items, activeTurnId = null, workspaceRoot = "/vault", turnDiffs = new Map(), ...overrides } = context;
+  const { items, activeTurnId = null, workspaceRoot = "/vault", ...overrides } = context;
   const blocks = threadStreamViewBlocks({
     activeThreadId: "thread",
     activeTurnId,
     workspaceRoot,
     items,
-    turnDiffs,
     historyCursor: null,
     loadingHistory: false,
     textActionTargetsByItemId: new Map(),
@@ -45,7 +44,6 @@ type TestThreadStreamContext = Partial<ThreadStreamContext> & {
   activeTurnId?: string | null;
   items: readonly ThreadStreamItem[];
   workspaceRoot?: string;
-  turnDiffs?: ReadonlyMap<string, string>;
 };
 
 export function testDisclosures(
@@ -64,7 +62,6 @@ function renderingContext(overrides: Partial<ThreadStreamContext>): ThreadStream
     parent.textContent = text;
   };
   return {
-    activeThreadId: "thread",
     disclosures: testDisclosures(),
     forkMenuItemId: null,
     loadOlderTurns: () => {},
@@ -74,7 +71,6 @@ function renderingContext(overrides: Partial<ThreadStreamContext>): ThreadStream
     onImplementPlan: () => {},
     onRollback: () => {},
     onFork: () => {},
-    openTurnDiff: () => {},
     openThreadInNewView: () => {},
     renderObsidianMarkdown: (element, text) => {
       renderText(element, text);

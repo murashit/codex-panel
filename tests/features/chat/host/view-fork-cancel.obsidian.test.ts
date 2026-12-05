@@ -36,7 +36,7 @@ describe("fork cancellation", () => {
               initialPrompt: "original prompt",
             },
             runtime: sessionFixture().context.runtime,
-            display: { history: new ThreadTranscript(), turnDiffs: new Map() },
+            display: { history: new ThreadTranscript() },
           },
     );
     view.surface.setComposerText(text);

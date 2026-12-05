@@ -143,18 +143,17 @@ describe("thread stream presentation blocks", () => {
 function blockInput(
   input: Omit<
     Parameters<typeof threadStreamViewBlocks>[0],
-    "turnDiffs" | "textActionTargetsByItemId" | "pendingRequests" | "subagentActivities" | "authRecovery"
+    "textActionTargetsByItemId" | "pendingRequests" | "subagentActivities" | "authRecovery"
   > &
     Partial<
       Pick<
         Parameters<typeof threadStreamViewBlocks>[0],
-        "turnDiffs" | "textActionTargetsByItemId" | "pendingRequests" | "subagentActivities" | "authRecovery"
+        "textActionTargetsByItemId" | "pendingRequests" | "subagentActivities" | "authRecovery"
       >
     >,
 ): Parameters<typeof threadStreamViewBlocks>[0] {
   return {
     ...input,
-    turnDiffs: input.turnDiffs ?? new Map(),
     textActionTargetsByItemId: input.textActionTargetsByItemId ?? new Map(),
     pendingRequests: input.pendingRequests ?? null,
     subagentActivities: input.subagentActivities ?? new Map(),
