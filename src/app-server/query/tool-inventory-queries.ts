@@ -65,10 +65,10 @@ export class AppServerToolInventoryQueries {
     const emit = (): void => {
       listener(this.snapshot(threadId));
     };
-    for (const observer of observers) observer.subscribe(emit);
+    const unsubscribes = observers.map((observer) => observer.subscribe(emit));
     emit();
     return this.scope.trackObserver(() => {
-      for (const observer of observers) observer.destroy();
+      for (const unsubscribe of unsubscribes) unsubscribe();
     });
   }
 
@@ -79,11 +79,9 @@ export class AppServerToolInventoryQueries {
       const result = observer.getCurrentResult();
       listener(result.isSuccess && !result.isFetching && !result.isStale ? result.data.servers : null);
     };
-    observer.subscribe(emit);
+    const unsubscribe = observer.subscribe(emit);
     emit();
-    return this.scope.trackObserver(() => {
-      observer.destroy();
-    });
+    return this.scope.trackObserver(unsubscribe);
   }
 
   async ensure(threadId: string | null): Promise<ToolInventorySnapshot> {

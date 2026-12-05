@@ -27,11 +27,9 @@ export class AppServerThreadGoalQueries {
       const result = observer.getCurrentResult();
       listener(result.data ?? null, result.error ? errorMessage(result.error) : null);
     };
-    observer.subscribe(emit);
+    const unsubscribe = observer.subscribe(emit);
     emit();
-    return this.scope.trackObserver(() => {
-      observer.destroy();
-    });
+    return this.scope.trackObserver(unsubscribe);
   }
 
   observeChanges(listener: ThreadGoalChangeListener): () => void {
