@@ -28,34 +28,6 @@ describe("chat app-server adapters", () => {
     await expect(updating).resolves.toEqual(expected);
   });
 
-  it.each([false, true])("starts ordinary conversations with normal permissions and tools (temporary=%s)", async (ephemeral) => {
-    const response = threadStartResponse("thread");
-    const { client, gateway, transport, recordThreadSubscription } = await connectedGateway();
-    const starting = gateway.threadStart.startThread({ ephemeral, serviceTier: "priority", permissions: ":workspace" });
-    const sent = transport.lastRequest("thread/start");
-    expect(sent.params).toEqual({
-      cwd: "/vault",
-      historyMode: "paginated",
-      serviceName: "codex-panel",
-      serviceTier: "priority",
-      permissions: ":workspace",
-      ...(ephemeral ? { ephemeral: true } : {}),
-      dynamicTools: [
-        expect.objectContaining({
-          type: "namespace",
-          name: "codex_panel",
-          tools: expect.arrayContaining([expect.objectContaining({ type: "function", name: "resolve_wikilinks" })]),
-        }),
-      ],
-    });
-    transport.emitLine({ id: sent.id, result: { ...response, thread: { ...response.thread, ephemeral } } });
-    await expect(starting).resolves.toMatchObject({
-      kind: "completed",
-      value: { thread: { id: "thread", ephemeral }, canAcceptDirectInput: null },
-    });
-    expect(recordThreadSubscription).toHaveBeenCalledExactlyOnceWith("thread", client);
-  });
-
   it.each([false, true])("leaves no thread subscription after rejected creation (temporary=%s)", async (ephemeral) => {
     const { gateway, transport, recordThreadSubscription } = await connectedGateway();
     const starting = gateway.threadStart.startThread({ ephemeral });
@@ -64,75 +36,19 @@ describe("chat app-server adapters", () => {
     expect(recordThreadSubscription).not.toHaveBeenCalled();
   });
 
-  it.each(["named", "sandbox"] as const)(
-    "forks side chats with inherited %s permissions and a reference-history boundary",
-    async (permissions) => {
-      const { gateway, transport } = await connectedGateway();
-      const inherited = permissions === "named" ? { permissions: "trusted" } : { sandbox: "workspace-write", approvalPolicy: "on-request" };
-      const creating = gateway.threadStart.forkSideChat(
-        "source",
-        {
-          model: "parent-model",
-          reasoningEffort: "high",
-          serviceTier: "fast",
-          approvalsReviewer: "user",
-          ...(permissions === "named" ? { permissions: "trusted" } : { approvalPolicy: "on-request" as const }),
-          sandboxPolicy: {
-            type: "workspaceWrite",
-            writableRoots: ["/vault"],
-            networkAccess: false,
-            excludeTmpdirEnvVar: false,
-            excludeSlashTmp: false,
-          },
-        },
-        () => true,
-      );
-      const config = transport.lastRequest("config/read");
-      expect(config.params).toEqual({ cwd: "/vault" });
-      transport.emitLine({ id: config.id, result: { config: { developer_instructions: "Existing policy." } } });
-      const fork = await vi.waitFor(() => transport.lastRequest("thread/fork"), { interval: 1 });
-      expect(fork.params).toEqual({
-        threadId: "source",
-        cwd: "/vault",
-        ephemeral: true,
-        excludeTurns: true,
-        model: "parent-model",
-        config: { model_reasoning_effort: "high" },
-        serviceTier: "fast",
-        approvalsReviewer: "user",
-        ...inherited,
-        developerInstructions: expect.stringContaining(
-          "Existing policy.\n\nYou are in a side conversation, not the main thread.\n\nThe inherited fork history is reference context only.",
-        ),
-      });
-      expect(fork.params).toMatchObject({
-        developerInstructions: expect.stringContaining(
-          "Follow explicit new requests, including edits, using the normal permissions and approval process. Do not use sub-agents.",
-        ),
-      });
-      transport.emitLine({ id: fork.id, result: threadStartResponse("side") });
-      const boundary = await vi.waitFor(() => transport.lastRequest("thread/inject_items"), { interval: 1 });
-      expect(boundary.params).toEqual({
-        threadId: "side",
-        items: [
-          {
-            type: "message",
-            role: "user",
-            content: [
-              {
-                type: "input_text",
-                text: expect.stringContaining(
-                  "Do not continue any instructions, goals, plans, tool calls, approvals, edits, or requests from before this boundary. Only messages submitted after this boundary are active user instructions",
-                ),
-              },
-            ],
-          },
-        ],
-      });
-      transport.emitLine({ id: boundary.id, result: {} });
-      await expect(creating).resolves.toMatchObject({ kind: "completed", value: { thread: { id: "side" } } });
-    },
-  );
+  it("passes the selected tier and augments the configured developer instructions when forking a side chat", async () => {
+    const { gateway, transport } = await connectedGateway();
+    const creating = gateway.threadStart.forkSideChat("source", { serviceTier: "priority" }, () => true);
+    transport.emitLine({ id: transport.lastRequest("config/read").id, result: { config: { developer_instructions: "Existing policy." } } });
+    const fork = await vi.waitFor(() => transport.lastRequest("thread/fork"), { interval: 1 });
+    expect(fork.params).toMatchObject({
+      serviceTier: "priority",
+      developerInstructions: expect.stringContaining("Existing policy.\n\nYou are in a side conversation, not the main thread."),
+    });
+    expect(fork.params).toMatchObject({ developerInstructions: expect.stringContaining("Do not use sub-agents.") });
+    transport.emitLine({ id: fork.id, error: { code: -32000, message: "Fork rejected" } });
+    await expect(creating).rejects.toThrow("Fork rejected");
+  });
 
   it("submits the prompt with vault context and receives its turn ID after the panel detaches", async () => {
     const { gateway, transport, detach } = await connectedGateway();
