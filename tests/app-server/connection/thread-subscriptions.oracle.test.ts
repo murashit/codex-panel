@@ -37,7 +37,14 @@ oracleProperty({
     arbitrary: events,
     runs: 200,
     fixedSeeds: [20261206],
-    fixed: [...handoffs, { name: "single resumable owner", history: [{ kind: "interest", panel: 0, thread: "b", mode: "resume" }] }],
+    fixed: [
+      ...handoffs,
+      ...handoffs.map(({ name, history }) => ({
+        name: `${name} with reconciliation`,
+        history: history.flatMap((event): Event[] => [event, { kind: "reconcile" }]),
+      })),
+      { name: "single resumable owner", history: [{ kind: "interest", panel: 0, thread: "b", mode: "resume" }] },
+    ],
   },
   model: owedSubscriptions,
   async driver(history: History, observe) {
@@ -76,7 +83,7 @@ oracleProperty({
       law: "handoff",
       history: { fixed: "single resumable owner" },
       corrupt: () => [
-        { checkpoint: "transport", value: { violations: [], attached: [false, true], methods: ["thread/resume", "thread/resume"] } },
+        { checkpoint: "transport", value: { violations: [], attached: [false, true], methods: [[], ["thread/resume", "thread/resume"]] } },
       ],
     },
     {
@@ -88,8 +95,8 @@ oracleProperty({
     {
       name: "handoff lost the release between panel owners",
       law: "handoff",
-      history: { fixed: "release-first / resume-reply / claim-second" },
-      corrupt: () => [{ checkpoint: "transport", value: { violations: [], attached: [true, false], methods: ["thread/resume"] } }],
+      history: { fixed: "release-first / resume-reply / claim-second with reconciliation" },
+      corrupt: () => [{ checkpoint: "transport", value: { violations: [], attached: [true, false], methods: [["thread/resume"], []] } }],
     },
   ],
 });
@@ -186,7 +193,7 @@ function subscriptionInterleavings() {
 
   return {
     observation: () => ({
-      methods: updates.map(({ method }) => method),
+      methods: ["a", "b"].map((id) => updates.filter((update) => update.threadId === id).map((update) => update.method)),
       attached: ["a", "b"].map((thread) => attached.has(thread)),
       violations,
     }),

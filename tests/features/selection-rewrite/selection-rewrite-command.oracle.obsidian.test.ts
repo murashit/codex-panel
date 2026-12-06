@@ -37,7 +37,7 @@ oracleProperty({
         run();
       });
       await startGeneration();
-      if (change === "replaced-file") view.file = Object.assign(new TFile(), { path: "Other.md" });
+      if (change === "replaced-file") view.file = Object.assign(new TFile(), { path: view.file?.path });
       else if (change === "renamed-file" && view.file) view.file.path = "Renamed.md";
       else {
         cm.dispatch({ changes: { from: 0, to: cm.state.doc.length, insert: "Edited this sentence." } });

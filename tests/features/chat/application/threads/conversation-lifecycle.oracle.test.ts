@@ -63,7 +63,20 @@ oracleProperty({
       response: resumeSnapshot("thread", { initialHistoryPage: page }),
     });
     const rows = () =>
-      sessionStreamItems(sessionActor.getSnapshot()).map((item) => [item.id, "text" in item ? item.text : null, item.turnId ?? null]);
+      sessionStreamItems(sessionActor.getSnapshot()).map((item) =>
+        item.kind === "dialogue"
+          ? {
+              id: item.id,
+              text: item.text,
+              turn: item.turnId ?? null,
+              client: item.clientId ?? null,
+              role: item.role,
+              copy: item.role === "user" ? (item.copyText ?? null) : null,
+              files: item.referencedFiles ?? [],
+              attachments: item.contextAttachments ?? [],
+            }
+          : { id: item.id, kind: item.kind },
+      );
     try {
       sessionActor.send(resumedThreadFixture("thread"));
       const initial = deferred<ThreadHistoryPage>();
@@ -73,12 +86,12 @@ oracleProperty({
       const item = localUserDialogueItemFromInput({ id: "local-user-1", clientId: "send", text: "Repeat", codexInput: [] });
       sessionActor.send({ type: "turn.optimistic-started", target, item });
       observe("submitted", rows());
-      const server = userDialogueFixture("server", "Repeat", { turnId: "turn", clientId: "send" });
+      const server = userDialogueFixture("server", "Repeat", { turnId: "turn", clientId: "send", copyText: "Repeat" });
       const initialAnswer = assistantDialogueFixture("summary", "Summary", { turnId: "turn" });
       const publish = async () => {
         initial.resolve(
           historyPage({
-            "previous-turn": [userDialogueFixture("previous", "Repeat", { clientId: "prior" })],
+            "previous-turn": [userDialogueFixture("previous", "Repeat", { clientId: "prior", copyText: "Repeat" })],
             turn: [server, initialAnswer],
           }),
         );
@@ -89,15 +102,9 @@ oracleProperty({
       if (historyFirst) await publish();
       else ack();
       observe("first receipt", rows());
-      observe("active segment", sessionActor.getSnapshot().context.threadStream.activeSegment?.items ?? null);
       if (historyFirst) ack();
       else await publish();
-      observe(
-        "both receipts",
-        sessionStreamItems(sessionActor.getSnapshot()).map((entry, index) =>
-          index === 0 ? [entry.id, "text" in entry ? entry.text : null, entry.turnId ?? null] : entry,
-        ),
-      );
+      observe("both receipts", rows());
       sessionActor.send({ type: "thread-stream.user-message-observed", item: server });
       const delta = (text: string) => sessionActor.send(assistantDelta({ itemId: "answer", turnId: "turn", delta: text }));
       delta("A");
