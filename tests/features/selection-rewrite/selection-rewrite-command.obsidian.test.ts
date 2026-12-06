@@ -1,28 +1,17 @@
 // @vitest-environment jsdom
-
 import { StateEffect } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
-import { signal } from "@preact/signals";
-import { type Command, type Editor, type EditorPosition, editorInfoField, MarkdownView, Plugin, TFile } from "obsidian";
+import type { MarkdownView } from "obsidian";
 import { act } from "preact/test-utils";
 import { afterEach, describe, expect, it, vi } from "vitest";
-
-import {
-  registerSelectionRewriteCommand,
-  type SelectionRewriteCommandHost,
-} from "../../../src/features/selection-rewrite/command.obsidian";
 import type { GenerateSelectionRewrite } from "../../../src/features/selection-rewrite/port";
 import { deferred } from "../../support/async";
 import { changeInputValue, installObsidianDomShims } from "../../support/dom";
+import { button, cleanup, commandHarness, startGeneration } from "./selection-rewrite-command.fixture";
 
 installObsidianDomShims();
-const cleanups: Array<() => void> = [];
-afterEach(() => {
-  void act(() => {
-    for (const cleanup of cleanups.splice(0)) cleanup();
-  });
-  document.body.replaceChildren();
-});
+
+afterEach(cleanup);
 
 describe("selection rewrite command", () => {
   it("uses the current send shortcut and model for an already open rewrite instruction", async () => {
@@ -121,53 +110,6 @@ describe("selection rewrite command", () => {
     void act(() => button("Apply").click());
     expect(cm.state.doc.toString()).toBe("😀Revise this sentence.");
   });
-
-  it.each(["changed", "restored", "replaced-file", "renamed-file"])(
-    "rejects a %s target and recovers after reselecting and reopening",
-    async (change) => {
-      const result = deferred<string>();
-      const generate = vi
-        .fn<GenerateSelectionRewrite>()
-        .mockImplementationOnce(() => result.promise)
-        .mockResolvedValueOnce("Recovered rewrite.");
-      const { run, cm, view } = commandHarness({ generate });
-      void act(() => {
-        run();
-      });
-      await startGeneration();
-      if (change === "replaced-file") view.file = Object.assign(new TFile(), { path: "Other.md" });
-      else if (change === "renamed-file" && view.file) view.file.path = "Renamed.md";
-      else {
-        cm.dispatch({ changes: { from: 0, to: cm.state.doc.length, insert: "Edited this sentence." } });
-        if (change === "restored") cm.dispatch({ changes: { from: 0, to: cm.state.doc.length, insert: "Revise this sentence." } });
-      }
-      await act(async () => {
-        result.resolve("Rewritten sentence.");
-      });
-      void act(() => button("Apply").click());
-      void act(() => button("Regenerate").click());
-
-      expect(cm.state.doc.toString()).toBe(change === "changed" ? "Edited this sentence." : "Revise this sentence.");
-      expect(document.querySelector(".codex-panel-selection-emphasis")).toBeNull();
-      expect(generate).toHaveBeenCalledOnce();
-      expect(document.querySelector(".codex-panel-selection-rewrite__status")?.textContent).toMatch(
-        /select the text again.*reopen Rewrite selection/i,
-      );
-      expect(document.querySelector('[role="dialog"]')).not.toBeNull();
-
-      cm.dispatch({ changes: { from: 0, to: cm.state.doc.length, insert: "Edited this sentence." }, selection: { anchor: 0, head: 21 } });
-      void act(() => {
-        run();
-      });
-      await startGeneration();
-      expect(generate).toHaveBeenCalledTimes(2);
-      expect(generate.mock.calls[1]?.[0].prompt).toContain("Selected text:\n```text\nEdited this sentence.\n```");
-      void act(() => button("Apply").click());
-
-      expect(cm.state.doc.toString()).toBe("Recovered rewrite.");
-      expect(document.querySelector('[role="dialog"]')).toBeNull();
-    },
-  );
 
   it.each(["resolve", "reject"])("replaces a pending rewrite and ignores its late %s", async (outcome) => {
     const pending = deferred<string>();
@@ -324,87 +266,3 @@ describe("selection rewrite command", () => {
     expect(document.querySelector('[role="dialog"]')).toBeNull();
   });
 });
-
-function commandHarness(options: { noteText?: string; anchor?: number; head?: number; generate?: GenerateSelectionRewrite } = {}) {
-  const noteText = options.noteText ?? "Revise this sentence.";
-  const cm = new EditorView({
-    parent: document.body,
-    doc: noteText,
-    selection: { anchor: options.anchor ?? 0, head: options.head ?? noteText.length },
-  });
-  // jsdom does not measure CodeMirror's DOM selection geometry.
-  vi.spyOn(cm, "coordsAtPos").mockReturnValue(new DOMRect(100, 100, 20, 20));
-  const posToOffset = (position: EditorPosition): number => cm.state.doc.line(position.line + 1).from + position.ch;
-  const editor = {
-    posToOffset,
-    offsetToPos: (offset: number) => {
-      const line = cm.state.doc.lineAt(offset);
-      return { line: line.number - 1, ch: offset - line.from };
-    },
-    getCursor: (side: "from" | "to" | "head" | "anchor" = "head") => {
-      const offset = cm.state.selection.main[side];
-      const line = cm.state.doc.lineAt(offset);
-      return { line: line.number - 1, ch: offset - line.from };
-    },
-    getSelection: () => cm.state.sliceDoc(cm.state.selection.main.from, cm.state.selection.main.to),
-    getValue: () => cm.state.doc.toString(),
-    getRange: (from: EditorPosition, to: EditorPosition) => cm.state.sliceDoc(posToOffset(from), posToOffset(to)),
-    replaceRange(replacement: string, from: EditorPosition, to: EditorPosition) {
-      cm.dispatch({ changes: { from: posToOffset(from), to: posToOffset(to), insert: replacement } });
-    },
-  };
-  const lifetime = new (class extends Plugin {})({} as never, {} as never);
-  lifetime.load();
-  let callback: Command["editorCheckCallback"];
-  const settings: SelectionRewriteCommandHost["preferences"]["value"] = {
-    sendShortcut: "enter",
-    rewriteSelectionModel: null,
-    rewriteSelectionEffort: null,
-  };
-  const plugin = {
-    preferences: signal(settings),
-    register: (cleanup: () => void) => lifetime.register(cleanup),
-    registerEditorExtension: (extension: Parameters<Plugin["registerEditorExtension"]>[0]) => {
-      cm.dispatch({ effects: StateEffect.appendConfig.of([editorInfoField.init(() => view), extension]) });
-    },
-    addCommand: (command: Command) => {
-      callback = command.editorCheckCallback;
-    },
-  };
-  const view = new MarkdownView({} as never);
-  const container = document.body.createDiv();
-  container.append(cm.dom);
-  Object.assign(view, { containerEl: container });
-  view.file = Object.assign(new TFile(), { path: "Draft.md", basename: "Draft" });
-  Object.assign(view, { editor });
-  const controller = registerSelectionRewriteCommand(plugin as never, options.generate ?? (async () => "Rewritten sentence."));
-  cleanups.push(() => {
-    lifetime.unload();
-    cm.destroy();
-  });
-  return {
-    cm,
-    view,
-    plugin,
-    controller,
-    lifetime,
-    run: (checking = false, targetView = view) => callback?.(checking, editor as unknown as Editor, targetView),
-  };
-}
-
-async function startGeneration(): Promise<void> {
-  await act(async () => {
-    const instruction = document.querySelector<HTMLTextAreaElement>(".codex-panel-selection-rewrite__instruction");
-    if (!instruction) throw new Error("Missing rewrite instruction");
-    changeInputValue(instruction, "Make it concise.");
-  });
-  await act(async () => {
-    button("Generate").click();
-  });
-}
-
-function button(label: string): HTMLButtonElement {
-  const element = document.querySelector<HTMLButtonElement>(`button[aria-label="${label}"]`);
-  if (!element) throw new Error(`Missing ${label} button`);
-  return element;
-}

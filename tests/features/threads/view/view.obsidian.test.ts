@@ -1,43 +1,27 @@
 // @vitest-environment jsdom
-
 import { signal } from "@preact/signals";
 import { act } from "preact/test-utils";
-import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
+import { describe, expect, it, onTestFinished, vi } from "vitest";
 import { BUILT_IN_PINNED_THREAD_SECTION_ID } from "../../../../src/app-server/protocol/thread";
 import { type PanelThreadActivity, threadListActivity } from "../../../../src/domain/threads/activity";
 import type { Thread } from "../../../../src/domain/threads/model";
 import type { ThreadTitleContext } from "../../../../src/domain/threads/title";
 import type { ThreadsViewHost } from "../../../../src/features/threads/view/session";
 import type { CodexThreadsView } from "../../../../src/features/threads/view/view.obsidian";
-import type { ThreadTitlePort } from "../../../../src/features/threads/workflows/ports";
 import type { ArchiveThreadResult } from "../../../../src/features/threads/workflows/thread-mutation-commands";
-import { DEFAULT_SETTINGS } from "../../../../src/settings/preferences";
 import { notices } from "../../../mocks/obsidian";
 import { deferred, waitForAsyncWork } from "../../../support/async";
 import { mountAuthoredStyles } from "../../../support/authored-styles";
-import { chatWorkspaceFixture } from "../../../support/chat-obsidian";
 import { changeInputValue, installObsidianDomShims } from "../../../support/dom";
 import { panelThreadFixture } from "../../../support/panel-thread";
 import { type ThreadListReader, threadCatalogFixture, threadListRecord } from "../../../support/thread-catalog";
-import { noThreadActivity, threadMutationCommandsMock } from "../../../support/thread-mutations";
-
-const openViews: CodexThreadsView[] = [];
+import { threadMutationCommandsMock } from "../../../support/thread-mutations";
+import { setupView, threadsHost, threadsView, titlePortFixture } from "./view.fixture";
 
 installObsidianDomShims();
 
 describe("CodexThreadsView", () => {
-  beforeEach(() => {
-    vi.useRealTimers();
-    notices.length = 0;
-  });
-
-  afterEach(async () => {
-    for (const view of openViews.splice(0)) {
-      await view.onClose();
-      view.unload();
-      view.containerEl.remove();
-    }
-  });
+  setupView();
 
   it("keeps the view closed when an outstanding refresh delivers a late thread", async () => {
     const pending = deferred<ReturnType<typeof threadListRecord>[]>();
@@ -179,26 +163,6 @@ describe("CodexThreadsView", () => {
       await view.onClose();
       view.containerEl.remove();
     }
-  });
-
-  it.each(["thread", "new-panel"])("reports %s navigation failure only while the view is open", async (target) => {
-    const pending = deferred<void>();
-    const navigate = vi.fn().mockRejectedValueOnce(new Error("Could not open panel")).mockReturnValueOnce(pending.promise);
-    const host = threadsHost(target === "thread" ? { openThreadInAvailableView: navigate } : { openNewPanel: navigate });
-    const view = await threadsView(host);
-    await view.refresh();
-    const selector = target === "thread" ? ".codex-panel-threads__row-main" : '[aria-label="Open new panel"]';
-    view.containerEl.querySelector<HTMLElement>(selector)?.click();
-    await waitForAsyncWork(() => {
-      expect(notices).toEqual(["Could not open panel"]);
-    });
-    view.containerEl.querySelector<HTMLElement>(selector)?.click();
-    await view.onClose();
-    await act(async () => pending.reject(new Error("Closed view navigation failed")));
-    expect(navigate).toHaveBeenCalledTimes(2);
-    const other = target === "thread" ? host.openNewPanel : host.openThreadInAvailableView;
-    expect(other).not.toHaveBeenCalled();
-    expect(notices).toEqual(["Could not open panel"]);
   });
 
   it.each([false, true])("loads a requested next page with an empty first page: %s", async (empty) => {
@@ -709,52 +673,6 @@ describe("CodexThreadsView", () => {
     ]);
   });
 });
-
-function threadsHost(overrides: Partial<ThreadsViewHost> = {}) {
-  return {
-    settings: () => DEFAULT_SETTINGS,
-    threadCatalog:
-      overrides.threadCatalog ?? threadCatalogFixture(async () => [threadListRecord({ id: "thread", preview: "Thread preview" })]).catalog,
-    threadActivity: noThreadActivity,
-    threadMutations: threadMutationCommandsMock(),
-    threadTitlePort: titlePortFixture(),
-    openNewPanel: vi.fn<ThreadsViewHost["openNewPanel"]>().mockResolvedValue(undefined),
-    openThreadInAvailableView: vi.fn<ThreadsViewHost["openThreadInAvailableView"]>().mockResolvedValue(undefined),
-    ...overrides,
-  } satisfies ThreadsViewHost;
-}
-
-function titlePortFixture() {
-  return {
-    persistedContext: vi.fn<ThreadTitlePort["persistedContext"]>().mockResolvedValue(null),
-    generateTitle: vi.fn<ThreadTitlePort["generateTitle"]>().mockRejectedValue(new Error("Unexpected title generation.")),
-  } satisfies ThreadTitlePort;
-}
-
-async function threadsView(host = threadsHost()) {
-  const { CodexThreadsView } = await import("../../../../src/features/threads/view/view.obsidian");
-  const containerEl = document.createElement("div");
-  const view = new CodexThreadsView(
-    {
-      app: {
-        workspace: chatWorkspaceFixture(),
-        vault: {
-          adapter: {},
-        },
-      },
-      containerEl,
-    } as never,
-    {
-      attachThreadsView: (runtimeView) => {
-        runtimeView.attachRuntime(host);
-      },
-    },
-  );
-  openViews.push(view);
-  view.load();
-  await view.onOpen();
-  return view;
-}
 
 function threadFixture(overrides: Partial<Thread> = {}): Thread {
   return panelThreadFixture({ id: "thread", ...overrides });

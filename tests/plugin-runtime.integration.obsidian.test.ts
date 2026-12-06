@@ -1,18 +1,16 @@
 // @vitest-environment jsdom
-
 import { setImmediate as nextTask } from "node:timers/promises";
 import * as obsidian from "obsidian";
-import { beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
+import { describe, expect, it, onTestFinished, vi } from "vitest";
 import type { ClientRequestParams } from "../src/app-server/connection/rpc-messages";
 import * as structuredTurn from "../src/app-server/services/ephemeral-structured-turn";
 import { VIEW_TYPE_CODEX_PANEL, VIEW_TYPE_CODEX_THREADS } from "../src/constants";
 import { sideChatDraft } from "../src/features/chat/application/threads/fork-draft";
-import type { ChatRuntimeView, CodexChatHost } from "../src/features/chat/host/contracts";
+import type { ChatRuntimeView } from "../src/features/chat/host/contracts";
 import { CodexChatView } from "../src/features/chat/host/view.obsidian";
 import { CodexThreadsView } from "../src/features/threads/view/view.obsidian";
 import type CodexPanelPlugin from "../src/main";
 import { CodexPanelSettingTab } from "../src/settings/host/tab.obsidian";
-import type { FakeTransport } from "./app-server/connection/fake-transport";
 import {
   completedTurn,
   connectedClient,
@@ -22,46 +20,29 @@ import {
   submitComposerByEnter,
 } from "./features/chat/host/view-connection-harness";
 import { notices } from "./mocks/obsidian";
-import { installAppServerTransport } from "./support/app-server-transport";
+import {
+  attachTestPanel,
+  connectServer,
+  currentChatHost,
+  resumeRequestedThread,
+  resumeThreadId,
+  setupPluginRuntimeIntegration,
+  threadCatalog,
+  transport,
+} from "./plugin-runtime.integration.fixture";
 import { deferred, waitForAsyncWork } from "./support/async";
 import { installObsidianDomShims, textContents } from "./support/dom";
-import { attachChatHost, chatView, leaf, pluginWithLeaves, publishCodexPath, type TestLeaf } from "./support/plugin-fixtures";
+import { chatView, leaf, pluginWithLeaves, publishCodexPath, type TestLeaf } from "./support/plugin-fixtures";
 import { threadListClient, threadListRecord } from "./support/thread-catalog";
 
 installObsidianDomShims();
-
-const connectServer = vi.fn();
-
-function threadCatalog(plugin: CodexPanelPlugin) {
-  return currentChatHost(plugin).threadCatalog;
-}
 
 function threadFacts(plugin: CodexPanelPlugin) {
   return currentChatHost(plugin).threadFacts;
 }
 
-let transport: FakeTransport;
-
-function currentChatHost(plugin: CodexPanelPlugin): CodexChatHost {
-  return attachChatHost(plugin.runtime);
-}
-
 describe("CodexPanelPlugin runtime integration", () => {
-  beforeEach(() => {
-    vi.useRealTimers();
-    connectServer.mockReset().mockImplementation(() => connectedClient());
-    installAppServerTransport(({ codexPath, cwd }, nextTransport) => {
-      transport = nextTransport;
-      let server: ReturnType<typeof connectedClient>;
-      return async (request) => {
-        if (request.method === "initialize") {
-          server = await connectServer(codexPath, cwd);
-          return { codexHome: "/tmp/codex", platformFamily: "unix", platformOs: "macos", userAgent: "test" };
-        }
-        return server.request(request.method, request.params);
-      };
-    });
-  });
+  setupPluginRuntimeIntegration();
 
   it("restores the foreground conversation on startup and the background conversation when its leaf becomes active", async () => {
     const resume = resumeRequestedThread();
@@ -844,14 +825,6 @@ describe("CodexPanelPlugin runtime integration", () => {
   });
 });
 
-function resumeThreadId(params: unknown): string {
-  return (params as ClientRequestParams<"thread/resume">).threadId;
-}
-
-function resumeRequestedThread(respond = (id: string) => Promise.resolve(resumedThread(id))) {
-  return vi.fn((params: unknown) => respond(resumeThreadId(params)));
-}
-
 function conversationRoles(target: TestLeaf) {
   return target.view instanceof CodexChatView ? textContents(target.view.contentEl, ".codex-panel__stream-item-role") : [];
 }
@@ -864,16 +837,6 @@ async function twoAvailablePanels() {
   const second = attachTestPanel(plugin, secondLeaf);
   await first.onOpen();
   return { first, second, workspace: currentChatHost(plugin).workspace };
-}
-
-function attachTestPanel(plugin: CodexPanelPlugin, target: TestLeaf) {
-  const view = chatView(CodexChatView, target, plugin.runtime);
-  target.view = view;
-  onTestFinished(async () => {
-    await view.onClose();
-    plugin.runtime.reset();
-  });
-  return view;
 }
 
 function failInitialExecutable(client: ReturnType<typeof connectedClient>): void {
