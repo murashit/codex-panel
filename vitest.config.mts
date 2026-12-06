@@ -2,6 +2,17 @@ import { fileURLToPath } from "node:url";
 import { configDefaults, defineConfig } from "vitest/config";
 
 export default defineConfig({
+  plugins: [
+    {
+      name: "panel-oracle-checks",
+      configureVitest({ vitest }) {
+        const reporters = vitest.config.reporters;
+        const checker = fileURLToPath(new URL("./scripts/oracles/reporter.mjs", import.meta.url));
+        if (reporters.some(Array.isArray) && !reporters.some((reporter) => Array.isArray(reporter) && reporter[0] === checker))
+          reporters.push([checker, {}]);
+      },
+    },
+  ],
   test: {
     projects: [
       {

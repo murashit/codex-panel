@@ -20,6 +20,10 @@ For each CLI update, identify improvements the new version enables in existing P
 
 When handing off a release, identify the prepared candidate or published version, verification evidence and outstanding approval or recovery work. Distinguish GitHub publication from pending Community review.
 
+## Oracle changes
+
+Before changing or deleting an existing oracle, report the proposal to the maintainer and wait for approval. Name the law, say exactly what you would change, and explain why. If the guarantee changes, give one concrete history and the expected result before and after. If you would weaken or remove a check, identify what it currently catches and how that behavior will be covered. For a refactor that preserves the guarantee, explain the change to the model or test and its purpose.
+
 ## Review and Completion
 
 For material complexity, ownership, dependency, state or async lifetime choices, involve an independent read-only contributor before deciding. Have them derive the simplest complete model from requirements and existing guarantees before seeing proposals. A fresh read-only subagent outside design and implementation reviews final behavior, contracts, regressions and [simplifications](docs/development.md#review-and-simplify-a-change).

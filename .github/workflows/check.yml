@@ -121,8 +121,36 @@ jobs:
             exit 1
           fi
 
+      - name: Locate the reviewed contract inputs
+        if: github.event_name == 'pull_request'
+        id: contract
+        run: |
+          test "$(git rev-parse HEAD^1)" = "$BASE_SHA"
+          test "$(git rev-parse HEAD^2)" = "$HEAD_SHA"
+          policy="$RUNNER_TEMP/oracle-policy.mjs"
+          if git cat-file -e "$BASE_SHA:scripts/oracles/changes.mjs" 2>/dev/null; then
+            git show "$BASE_SHA:scripts/oracles/changes.mjs" > "$policy"
+          else
+            cp scripts/oracles/changes.mjs "$policy"
+          fi
+          contract=$(node "$policy" "$BASE_SHA" "$HEAD_SHA")
+          tree=$(git merge-tree --write-tree "$BASE_SHA" "$contract")
+          node "$policy" --verify-tree "$tree" "$GITHUB_SHA"
+          if ! git diff --quiet "$tree" "$GITHUB_SHA" -- tests scripts vitest.config.mts; then
+            echo "tree=$tree" >> "$GITHUB_OUTPUT"
+          fi
+
       - name: Check
+        id: check
+        env:
+          PANEL_ORACLE_BASE: ${{ github.event.pull_request.base.sha }}
         run: npm run check
+
+      - name: Require completed oracle verification
+        if: github.event_name == 'pull_request' && steps.check.outputs.verified_suite != 'full'
+        run: |
+          echo "::error::npm run check did not complete the full Vitest suite and oracle verification"
+          exit 1
 
       - name: Check API baseline metadata
         run: npm run api:baseline
@@ -155,6 +183,15 @@ jobs:
           previous=$(git describe --tags --abbrev=0 "$TAG^")
           npm run commitlint -- --from "$previous" --to "$TAG" --verbose
           PREVIOUS_RELEASE_TAG="$previous" RELEASE_VERSION="$TAG" npm run release:check
+
+      - name: Run models with differing pre-implementation test inputs
+        if: steps.contract.outputs.tree != ''
+        env:
+          CONTRACT_TREE: ${{ steps.contract.outputs.tree }}
+          PANEL_ORACLE_BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          git restore --source="$CONTRACT_TREE" --staged --worktree -- tests scripts vitest.config.mts
+          node_modules/.bin/vitest run --config ./vitest.config.mts .oracle
 
       - name: Stage checked release assets
         if: github.event_name != 'pull_request'
