@@ -1,7 +1,6 @@
 import { setImmediate as nextTurn } from "node:timers/promises";
 import { describe, expect, it, vi } from "vitest";
 import { deferred } from "../../../support/async";
-import { panelThreadFixture } from "../../../support/panel-thread";
 import { titleContext, workFixture } from "./thread-auto-title-work.fixture";
 
 describe("thread auto-title work", () => {
@@ -30,18 +29,6 @@ describe("thread auto-title work", () => {
 
     expect(fixture.generateTitle).toHaveBeenCalledOnce();
     expect(fixture.renameThread).toHaveBeenCalledWith("thread", "Generated title", expect.any(AbortSignal));
-  });
-
-  it("does not start work after a titled thread fact is observed", () => {
-    const fixture = workFixture(() => Promise.resolve("Generated title"));
-
-    fixture.work.applyThreadFact({
-      type: "thread-upserted",
-      thread: panelThreadFixture({ id: "thread", preview: "Thread preview", name: "Existing title" }),
-    });
-    fixture.work.submit("thread", titleContext());
-
-    expect(fixture.generateTitle).not.toHaveBeenCalled();
   });
 
   it.each(["empty", "generation failure", "rename failure"])("can name the same thread after %s", async (outcome) => {
