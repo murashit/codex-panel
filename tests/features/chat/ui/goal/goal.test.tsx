@@ -158,7 +158,6 @@ describe("GoalPanel", () => {
       expect(modCallbacks.onSave).toHaveBeenCalledWith("mod save");
     } finally {
       unmountUiRoot(parent);
-      measuredHeight.mockRestore();
     }
   });
 
@@ -223,16 +222,11 @@ async function outsidePointerDown(): Promise<void> {
 }
 
 function mockGoalObjectiveMeasurements(measurements: { scrollHeight: number; clientHeight: number }): void {
-  const scrollHeight = vi.spyOn(HTMLElement.prototype, "scrollHeight", "get").mockImplementation(() => measurements.scrollHeight);
-  const clientHeight = vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockImplementation(() => measurements.clientHeight);
-  onTestFinished(() => {
-    scrollHeight.mockRestore();
-    clientHeight.mockRestore();
-  });
+  vi.spyOn(HTMLElement.prototype, "scrollHeight", "get").mockImplementation(() => measurements.scrollHeight);
+  vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockImplementation(() => measurements.clientHeight);
 }
 
 function mockResizeObserver(): () => void {
-  const original = window.ResizeObserver;
   const callbacks = new Set<() => void>();
   class TestResizeObserver implements ResizeObserver {
     private readonly notify: () => void;
@@ -250,10 +244,7 @@ function mockResizeObserver(): () => void {
       callbacks.delete(this.notify);
     }
   }
-  window.ResizeObserver = TestResizeObserver;
-  onTestFinished(() => {
-    window.ResizeObserver = original;
-  });
+  vi.stubGlobal("ResizeObserver", TestResizeObserver);
   return () => {
     for (const callback of callbacks) callback();
   };

@@ -115,13 +115,11 @@ const { CodexChatView } = await import("../../../../src/features/chat/host/view.
 
 export function setupViewConnectionHarness(): void {
   installObsidianDomShims();
-  let restoreDefaultThreadStreamViewportMetrics: (() => void) | null = null;
 
   beforeEach(() => {
-    vi.useRealTimers();
     notices.length = 0;
     connectionMock.reset();
-    restoreDefaultThreadStreamViewportMetrics = mockThreadStreamViewportOffsetMetrics({ clientHeight: 320, clientWidth: 240 });
+    mockThreadStreamViewportOffsetMetrics();
   });
 
   afterEach(async () => {
@@ -131,15 +129,9 @@ export function setupViewConnectionHarness(): void {
     createdViews = [];
     for (const scope of createdQueryScopes) scope.dispose();
     createdQueryScopes = [];
-    restoreDefaultThreadStreamViewportMetrics?.();
-    restoreDefaultThreadStreamViewportMetrics = null;
     document.body.replaceChildren();
-    try {
-      // DOM cleanup queues jsdom's focus frame; finish it before discarding the fake clock.
-      if (vi.isFakeTimers()) await vi.runOnlyPendingTimersAsync();
-    } finally {
-      vi.useRealTimers();
-    }
+    // DOM cleanup queues jsdom's focus frame; finish it before discarding the fake clock.
+    if (vi.isFakeTimers()) await vi.runOnlyPendingTimersAsync();
   });
 }
 
@@ -324,33 +316,13 @@ export function composerElement(view: { containerEl: HTMLElement }): HTMLTextAre
   return composer;
 }
 
-function mockThreadStreamViewportOffsetMetrics(metrics: { clientHeight: number; clientWidth: number }): () => void {
-  const offsetHeightDescriptor = Object.getOwnPropertyDescriptor(HTMLElement.prototype, "offsetHeight");
-  const offsetWidthDescriptor = Object.getOwnPropertyDescriptor(HTMLElement.prototype, "offsetWidth");
-  Object.defineProperty(HTMLElement.prototype, "offsetHeight", {
-    configurable: true,
-    get() {
-      return this instanceof HTMLElement && this.classList.contains("codex-panel__thread-stream") ? metrics.clientHeight : 0;
-    },
+function mockThreadStreamViewportOffsetMetrics(): void {
+  vi.spyOn(HTMLElement.prototype, "offsetHeight", "get").mockImplementation(function (this: HTMLElement) {
+    return this instanceof HTMLElement && this.classList.contains("codex-panel__thread-stream") ? 320 : 0;
   });
-  Object.defineProperty(HTMLElement.prototype, "offsetWidth", {
-    configurable: true,
-    get() {
-      return this instanceof HTMLElement && this.classList.contains("codex-panel__thread-stream") ? metrics.clientWidth : 0;
-    },
+  vi.spyOn(HTMLElement.prototype, "offsetWidth", "get").mockImplementation(function (this: HTMLElement) {
+    return this instanceof HTMLElement && this.classList.contains("codex-panel__thread-stream") ? 240 : 0;
   });
-  return () => {
-    restorePrototypeProperty(HTMLElement.prototype, "offsetHeight", offsetHeightDescriptor);
-    restorePrototypeProperty(HTMLElement.prototype, "offsetWidth", offsetWidthDescriptor);
-  };
-}
-
-function restorePrototypeProperty<T extends object>(target: T, property: keyof T, descriptor: PropertyDescriptor | undefined): void {
-  if (descriptor) {
-    Object.defineProperty(target, property, descriptor);
-  } else {
-    Reflect.deleteProperty(target, property);
-  }
 }
 
 export function requiredTextArea(parent: ParentNode, selector: string): HTMLTextAreaElement {

@@ -123,39 +123,35 @@ describe("createChatRuntimeSettingsCommands", () => {
 
   it("preserves timed-out intent and rejects its late notification while a newer update waits", async () => {
     vi.useFakeTimers();
-    try {
-      const store = createChatSessionActor(sessionFixture({ activeThread: { id: "thread" } }));
-      const port = settingsPortFixture();
-      const messages: string[] = [];
-      const commands = runtimeCommandsFixture(store, port, messages);
-      const old = commands.requestModel("model-B");
-      await vi.advanceTimersByTimeAsync(10_000);
-      await expect(old).resolves.toBe(false);
-      expect(store.getSnapshot().context.runtime.active.model).toBeNull();
-      expect(store.getSnapshot().context.runtime.pending.model).toEqual({ kind: "set", value: "model-B" });
-      expect(vi.getTimerCount()).toBe(0);
+    const store = createChatSessionActor(sessionFixture({ activeThread: { id: "thread" } }));
+    const port = settingsPortFixture();
+    const messages: string[] = [];
+    const commands = runtimeCommandsFixture(store, port, messages);
+    const old = commands.requestModel("model-B");
+    await vi.advanceTimersByTimeAsync(10_000);
+    await expect(old).resolves.toBe(false);
+    expect(store.getSnapshot().context.runtime.active.model).toBeNull();
+    expect(store.getSnapshot().context.runtime.pending.model).toEqual({ kind: "set", value: "model-B" });
+    expect(vi.getTimerCount()).toBe(0);
 
-      let resolved = false;
-      const current = commands.requestModel("model-C").then((ok) => {
-        resolved = true;
-        return ok;
-      });
-      await vi.advanceTimersByTimeAsync(0);
-      expect(port.updateThreadSettings).toHaveBeenNthCalledWith(2, "thread", { model: "model-C" });
-      applySettingsNotification(store, { model: "model-B" });
-      await vi.advanceTimersByTimeAsync(0);
-      expect(resolved).toBe(false);
-      expect(store.getSnapshot().context.runtime.active.model).toBe("model-B");
-      expect(store.getSnapshot().context.runtime.pending.model).toEqual({ kind: "set", value: "model-C" });
-      applySettingsNotification(store, { model: "model-C" });
-      await expect(current).resolves.toBe(true);
-      expect(store.getSnapshot().context.runtime.active.model).toBe("model-C");
-      expect(store.getSnapshot().context.runtime.pending.model).toEqual({ kind: "unchanged" });
-      expect(port.updateThreadSettings).toHaveBeenCalledTimes(2);
-      expect(vi.getTimerCount()).toBe(0);
-    } finally {
-      vi.useRealTimers();
-    }
+    let resolved = false;
+    const current = commands.requestModel("model-C").then((ok) => {
+      resolved = true;
+      return ok;
+    });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(port.updateThreadSettings).toHaveBeenNthCalledWith(2, "thread", { model: "model-C" });
+    applySettingsNotification(store, { model: "model-B" });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(resolved).toBe(false);
+    expect(store.getSnapshot().context.runtime.active.model).toBe("model-B");
+    expect(store.getSnapshot().context.runtime.pending.model).toEqual({ kind: "set", value: "model-C" });
+    applySettingsNotification(store, { model: "model-C" });
+    await expect(current).resolves.toBe(true);
+    expect(store.getSnapshot().context.runtime.active.model).toBe("model-C");
+    expect(store.getSnapshot().context.runtime.pending.model).toEqual({ kind: "unchanged" });
+    expect(port.updateThreadSettings).toHaveBeenCalledTimes(2);
+    expect(vi.getTimerCount()).toBe(0);
   });
 
   it.each(["persistent", "ephemeral"] as const)("requests and resets permission profiles in a %s thread", async (kind) => {

@@ -22,7 +22,6 @@ export function currentChatHost(plugin: CodexPanelPlugin): CodexChatHost {
 
 export function setupPluginRuntimeIntegration() {
   beforeEach(() => {
-    vi.useRealTimers();
     connectServer.mockReset().mockImplementation(() => connectedClient());
     installAppServerTransport(({ codexPath, cwd }, nextTransport) => {
       transport = nextTransport;

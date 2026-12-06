@@ -129,10 +129,9 @@ describe("Open thread picker", () => {
   });
 
   it("closes once when attaching the native picker fails", async () => {
-    const open = vi.spyOn(Modal.prototype, "open").mockImplementationOnce(() => {
+    vi.spyOn(Modal.prototype, "open").mockImplementationOnce(() => {
       throw new Error("Cannot open picker");
     });
-    onTestFinished(() => open.mockRestore());
     const { modal, onClosed } = picker();
     await waitForAsyncWork(() => expect(onClosed).toHaveBeenCalledOnce());
     expect(notices.at(-1)).toBe("Cannot open picker");
@@ -144,7 +143,6 @@ describe("Open thread picker", () => {
     const { modal, shows, onClosed } = picker();
     await shows(["recent"]);
     const nativeClose = vi.spyOn(Modal.prototype, "close").mockImplementation(() => {});
-    onTestFinished(() => nativeClose.mockRestore());
     modal.close();
     modal.close();
     expect(nativeClose).toHaveBeenCalledOnce();

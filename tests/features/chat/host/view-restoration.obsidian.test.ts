@@ -245,8 +245,6 @@ describe("CodexChatView workspace restoration", () => {
       expect(removeListener).toHaveBeenCalledWith("pointerdown", pointerListener, undefined);
     } finally {
       view.unload();
-      addListener.mockRestore();
-      removeListener.mockRestore();
     }
   });
 

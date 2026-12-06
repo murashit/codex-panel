@@ -12,7 +12,6 @@ const openViews: CodexThreadsView[] = [];
 
 export function setupView() {
   beforeEach(() => {
-    vi.useRealTimers();
     notices.length = 0;
   });
   afterEach(async () => {

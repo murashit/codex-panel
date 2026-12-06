@@ -175,7 +175,6 @@ describe("thread stream surface", () => {
         ]);
         expect(notices.slice(noticeCount)).toEqual(["Cannot open files outside the vault.", "Cannot open files outside the vault."]);
       } finally {
-        render.mockRestore();
         parent.remove();
       }
     },
@@ -225,10 +224,6 @@ describe("thread stream surface", () => {
       owner.unload();
       expect(unregister).toHaveBeenCalledWith(postprocess);
     } finally {
-      register.mockRestore();
-      unregister.mockRestore();
-      open.mockRestore();
-      render.mockRestore();
       parent.remove();
     }
   });
@@ -237,7 +232,7 @@ describe("thread stream surface", () => {
     const doc = document.implementation.createHTMLDocument();
     const parent = doc.body.createDiv();
     const postprocess = captureMarkdownPostprocessor();
-    const renderMarkdown = vi.spyOn(MarkdownRenderer, "render").mockImplementationOnce((_app, _text, staging) => {
+    vi.spyOn(MarkdownRenderer, "render").mockImplementationOnce((_app, _text, staging) => {
       expect(staging.ownerDocument).toBe(doc);
       expect(staging.isConnected).toBe(false);
       staging.createEl("a", { text: "Other", attr: { href: "codex://threads/thread-1" } });
@@ -254,7 +249,6 @@ describe("thread stream surface", () => {
 
     expect(link?.classList.contains("codex-panel__thread-link")).toBe(true);
     expect(openThreadInAvailableView).toHaveBeenCalledWith("thread-1");
-    renderMarkdown.mockRestore();
     parent.remove();
   });
 
@@ -444,9 +438,6 @@ function markdownOwner(): Component {
 
 function captureMarkdownPostprocessor(): (element: HTMLElement) => void {
   const register = vi.spyOn(MarkdownPreviewRenderer, "registerPostProcessor");
-  onTestFinished(() => {
-    register.mockRestore();
-  });
   return (element) => {
     const postprocess = register.mock.calls.at(-1)?.[0];
     if (!postprocess) throw new Error("Expected registered Markdown postprocessor");

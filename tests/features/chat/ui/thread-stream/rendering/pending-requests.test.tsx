@@ -287,7 +287,6 @@ describe("panel pending request rendering", () => {
       expect(actions.cancelUserInput).not.toHaveBeenCalled();
     } finally {
       unmountUiRootInAct(parent);
-      vi.useRealTimers();
     }
   });
 

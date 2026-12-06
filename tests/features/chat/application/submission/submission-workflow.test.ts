@@ -599,25 +599,21 @@ describe("turn submission", () => {
   });
 
   it("keeps local user ids distinct when submissions share the same timestamp", async () => {
-    const now = vi.spyOn(Date, "now").mockReturnValue(1234);
-    try {
-      const first = createHost();
-      const second = createHost();
-      for (const host of [first.host, second.host]) {
-        resumeThread(host.sessionActor);
-      }
-
-      await submitText(first.host, "first");
-      await submitText(second.host, "second");
-
-      const firstId = first.startTurn.mock.calls[0]?.[0].clientUserMessageId;
-      const secondId = second.startTurn.mock.calls[0]?.[0].clientUserMessageId;
-      expect(firstId).toEqual(expect.any(String));
-      expect(secondId).toEqual(expect.any(String));
-      expect(firstId).not.toBe(secondId);
-    } finally {
-      now.mockRestore();
+    vi.spyOn(Date, "now").mockReturnValue(1234);
+    const first = createHost();
+    const second = createHost();
+    for (const host of [first.host, second.host]) {
+      resumeThread(host.sessionActor);
     }
+
+    await submitText(first.host, "first");
+    await submitText(second.host, "second");
+
+    const firstId = first.startTurn.mock.calls[0]?.[0].clientUserMessageId;
+    const secondId = second.startTurn.mock.calls[0]?.[0].clientUserMessageId;
+    expect(firstId).toEqual(expect.any(String));
+    expect(secondId).toEqual(expect.any(String));
+    expect(firstId).not.toBe(secondId);
   });
 
   it("does not append stale steer dialogues after the active turn changes", async () => {
