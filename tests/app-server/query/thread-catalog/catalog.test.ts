@@ -97,9 +97,9 @@ describe("thread catalog", () => {
     });
     catalog.facts.apply({ type, threadId: "target" });
     finish.resolve();
-    await expect(read).resolves.toBe(false);
+    await expect(read).resolves.toBeNull();
     expect(catalog.activeThreadsSnapshot()?.map((row) => row.id)).not.toContain("target");
-    await expect(catalog.withResumePublication("target", async (publish) => publish(thread("target")))).resolves.toBe(true);
+    await expect(catalog.withResumePublication("target", async (publish) => publish(thread("target")))).resolves.toEqual(thread("target"));
   });
 
   it("orders resume publication against archive facts held for fork replacement", async () => {
@@ -120,7 +120,7 @@ describe("thread catalog", () => {
     const afterRestore = resume();
     replacement.finish(true);
     release.resolve();
-    await expect(Promise.all([beforeArchive, afterRestore])).resolves.toEqual([false, true]);
+    await expect(Promise.all([beforeArchive, afterRestore])).resolves.toEqual([null, thread("source")]);
   });
 
   it("keeps active and archived thread list snapshots separate", async () => {

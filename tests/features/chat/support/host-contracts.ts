@@ -47,7 +47,7 @@ export function threadCatalogPublicationFixture(): Pick<
   "beginReplacement" | "visibleThreadId" | "withResumePublication"
 > {
   return {
-    withResumePublication: (_id, operation) => operation(() => true),
+    withResumePublication: (_id, operation) => operation((thread) => thread),
     beginReplacement: vi.fn(() => ({ attach: vi.fn(), finish: vi.fn() })),
     visibleThreadId: vi.fn((_threads, threadId) => threadId),
   };

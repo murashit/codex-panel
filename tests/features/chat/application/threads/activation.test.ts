@@ -54,7 +54,7 @@ describe("ThreadActivation", () => {
   it("drops adopted hydration when disconnected before the subscription boundary releases", async () => {
     const { commands, sessionActor, readHistoryPage } = createThreadActivationFixture({
       withThreadActivation: async (_threadId, operation) => {
-        const result = await operation(() => true);
+        const result = await operation((thread) => thread);
         sessionActor.send({ type: "connection.scoped-cleared" });
         return result;
       },
