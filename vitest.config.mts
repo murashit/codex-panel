@@ -8,7 +8,7 @@ export default defineConfig({
         extends: true,
         test: {
           name: "unit",
-          exclude: [...configDefaults.exclude, "upstream/codex/**", "**/.stryker-tmp/**", "**/*.obsidian.test.{ts,tsx}"],
+          exclude: [...configDefaults.exclude, "upstream/codex/**", "**/*.obsidian.test.{ts,tsx}"],
         },
       },
       {
