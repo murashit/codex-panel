@@ -25,12 +25,17 @@ const ACTIVE_THREADS_QUERY_KEY = ["threads", "active"] as const;
 const SEARCH_QUERY_KEY = ["threads", "search"] as const;
 const ARCHIVED_THREADS_QUERY_KEY = ["threads", "archived"] as const;
 
+interface PendingResume {
+  threadId: string;
+  confirmed?: Partial<Pick<Thread, "name" | "isPinned">>;
+}
+
 type ActiveThreadsQueryKey = typeof ACTIVE_THREADS_QUERY_KEY;
 
 export class ThreadCatalog {
   private requestedPageCount: number | undefined;
   // Only outstanding RPCs need a fence. Navigation and panel closure do not retire shared facts.
-  private readonly pendingResumes = new Set<{ threadId: string }>();
+  private readonly pendingResumes = new Set<PendingResume>();
   private replacements: PendingReplacement[] = [];
 
   readonly facts: ThreadFactSink = {
@@ -47,14 +52,16 @@ export class ThreadCatalog {
     private readonly onPublishedFacts: (facts: readonly ThreadFact[]) => void = () => undefined,
   ) {}
 
-  async withResumePublication<T>(threadId: string, operation: (publish: (thread: Thread) => boolean) => Promise<T>): Promise<T> {
-    const read = { threadId };
+  async withResumePublication<T>(threadId: string, operation: (publish: (thread: Thread) => Thread | null) => Promise<T>): Promise<T> {
+    const read: PendingResume = { threadId };
     this.pendingResumes.add(read);
     try {
       return await operation((thread) => {
-        if (this.scope.isDisposed() || !this.pendingResumes.has(read)) return false;
-        this.facts.apply({ type: "thread-upserted", thread });
-        return true;
+        if (this.scope.isDisposed() || !this.pendingResumes.has(read)) return null;
+        this.facts.apply({ type: "thread-upserted", thread: { ...thread, ...read.confirmed } });
+        // Publishing notifies listeners synchronously. They may retire or update this read.
+        if (this.scope.isDisposed() || !this.pendingResumes.has(read)) return null;
+        return { ...thread, ...read.confirmed };
       });
     } finally {
       this.pendingResumes.delete(read);
@@ -73,6 +80,12 @@ export class ThreadCatalog {
     const immediate: ThreadFact[] = [];
     for (const fact of facts) {
       if (fact.type === "thread-archived" || fact.type === "thread-deleted") this.retireResumes(fact.threadId);
+      if (fact.type === "thread-renamed" || fact.type === "thread-pinned") {
+        const change = fact.type === "thread-renamed" ? { name: fact.name } : { isPinned: fact.isPinned };
+        for (const read of this.pendingResumes) {
+          if (read.threadId === fact.threadId) read.confirmed = { ...read.confirmed, ...change };
+        }
+      }
       const pending = this.replacementFor(threadIdForFact(fact));
       if (!pending?.defer(fact)) immediate.push(fact);
     }

@@ -32,5 +32,5 @@ export interface ThreadCatalogPublication {
 }
 
 export interface ThreadResumePublication {
-  withResumePublication<T>(threadId: string, operation: (publish: (thread: Thread) => boolean) => Promise<T>): Promise<T>;
+  withResumePublication<T>(threadId: string, operation: (publish: (thread: Thread) => Thread | null) => Promise<T>): Promise<T>;
 }
