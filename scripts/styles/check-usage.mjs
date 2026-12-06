@@ -1,4 +1,4 @@
-import { readdir, readFile } from "node:fs/promises";
+import { glob, readFile } from "node:fs/promises";
 import path from "node:path";
 import { readStyleFiles } from "./build.mjs";
 
@@ -9,8 +9,8 @@ if (process.argv.length > 2) {
 }
 
 const cssFiles = await readStyleFiles();
-const sourceFiles = await listCodeFiles(path.join(root, "src"));
-const testFiles = await listCodeFiles(path.join(root, "tests"));
+const sourceFiles = await Array.fromAsync(glob("src/**/*.{ts,tsx}", { exclude: ["src/generated/**"] }));
+const testFiles = await Array.fromAsync(glob("tests/**/*.{ts,tsx}"));
 
 const cssTexts = await readTexts(cssFiles);
 for (const source of cssTexts) source.text = stripCssComments(source.text);
@@ -126,20 +126,6 @@ function locationsInTexts(texts, needle) {
     locations.push(`${relative(file)}:${line}`);
   }
   return locations;
-}
-
-async function listCodeFiles(directory) {
-  const result = [];
-  for (const entry of await readdir(directory, { withFileTypes: true })) {
-    const file = path.join(directory, entry.name);
-    if (file === path.join(root, "src", "generated")) continue;
-    if (entry.isDirectory()) {
-      result.push(...(await listCodeFiles(file)));
-    } else if (entry.isFile() && [".ts", ".tsx"].includes(path.extname(entry.name))) {
-      result.push(file);
-    }
-  }
-  return result.sort((left, right) => relative(left).localeCompare(relative(right)));
 }
 
 function printCandidates({ testOnlyCandidates, candidates, unusedCustomProperties, dynamicPrefixes }) {
