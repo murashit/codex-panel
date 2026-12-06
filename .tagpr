@@ -5,5 +5,5 @@
     release = false
     changelog = false
     commitPrefix = chore(release):
-    postVersionCommand = node scripts/release/sync-lock.mjs
+    postVersionCommand = npm version $TAGPR_NEXT_VERSION --allow-same-version --no-git-tag-version --ignore-scripts
     template = .github/tagpr.tmpl

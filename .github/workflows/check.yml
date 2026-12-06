@@ -234,6 +234,12 @@ jobs:
           permission-pull-requests: write
           permission-issues: read
 
+      - name: Set up Node.js for release preparation and publication
+        uses: actions/setup-node@v7.1.0
+        with:
+          node-version-file: .node-version
+          package-manager-cache: false
+
       - name: Maintain release PR or tag approved merge
         if: github.event_name == 'push'
         id: tagpr
@@ -257,13 +263,6 @@ jobs:
           git checkout --detach "$GITHUB_SHA"
           test "$(git rev-parse "refs/tags/$TAG^{commit}")" = "$CHECKED_SHA"
           test "$(cat "$ASSET_DIR/checked-sha")" = "$CHECKED_SHA"
-
-      - name: Set up Node.js for the publisher
-        if: steps.tagpr.outputs.tag != '' || github.event_name == 'workflow_dispatch'
-        uses: actions/setup-node@v7.1.0
-        with:
-          node-version-file: .node-version
-          package-manager-cache: false
 
       - name: Install locked publisher dependencies
         if: steps.tagpr.outputs.tag != '' || github.event_name == 'workflow_dispatch'
