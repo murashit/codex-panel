@@ -34,15 +34,17 @@ Support findings with a reachable contract violation, a concrete maintenance cos
 
 ### Investigate duplication
 
-After structural changes run `npm run review:duplication` and read `reports/duplication/changed.json`. For whole-repository review run `npm run review:duplication:all` and read `reports/duplication/jscpd-report.json`. Inspect both sites and callers. Share a rule with one owner. Preserve independent expectations and readable test sequences.
+After structural changes run `npm run review:duplication`. Inspect both sites and callers for pairs touching changed lines in `reports/duplication/changed.json`. The default base is the merge base with origin/main. Use `-- --base HEAD` to review local edits. For whole-repository review run `npm run review:duplication:all` and read `reports/duplication/jscpd-report.json`. Share a rule with one owner. Preserve independent expectations and readable test sequences.
 
 ### Evaluate what the tests protect
 
-For behavior changes, run `npm run review:mutation` and read `reports/review-mutation/review.json`. It records a skipped run when no source lines changed, or points to the Stryker findings after a run. Both changed-line review commands default to the merge base with origin/main. Append `-- --base HEAD` for local edits. Clear `reports/review-mutation/stryker-incremental.json` if changes to shared test setup, dependencies or configuration could affect cached results.
+For changes whose outcome depends on event order, write the expected observable behavior before changing the implementation. Derive it from the product contract. If the contract leaves two outcomes possible, settle that choice before encoding an expectation. When several histories share a simple rule, express it as a model independent of the production transitions and run it in the ordinary Vitest suite. Keep direct assertions for observables the model does not cover.
+
+For review, run `npm run review:mutation` to inspect surviving and uncovered mutations in the diff against origin/main. Pass `-- --since HEAD` for uncommitted changes or `-- --include "src/path/to/module.ts"` to focus on one module.
+
+For a regression, demonstrate that the same expectation fails on the affected revision and passes with the fix.
 
 Assert the caller's result. Remove assertions blocking valid refactors and cases duplicating protection. Simplify equivalent branches and cover distinct regressions. No score target. For Linux coverage, set `PANEL_CODEX_BINARY` to the supported native executable and run `npm run test:coverage` with the desktop smoke prerequisites below. The command combines Vitest, native CLI contracts and the pinned Obsidian desktop smoke, including restart. For a fast local Vitest measurement, use `npm run test:coverage:unit`. `reports/coverage-lines.json` lists uncovered Panel source lines using the Vitest executable-line denominator. The command prints the report path. Vitest alone writes `coverage/coverage-final.json`.
-
-For full runs, read `reports/mutation/mutation.json`. The scheduled run also records completion and checkpoint reuse in `reports/mutation/run.json`. For broader runs use the [mutation workflow](../.github/workflows/mutation.yml). Dispatch with `gh workflow run mutation.yml`. Add `-f force=true` when shared setup, dependencies or environment changes invalidate cached results. Download the run’s mutation artifact and verify its execution outcome, commit and `completed` in `run.json` before interpreting the report. Interrupted runs can contain partial results. On Linux with GNU timeout run `node scripts/mutation/run.mjs` locally (`--force` for a fresh run). For focused diagnostics use `npm run test:mutation -- <options>`.
 
 ## Validate a change
 

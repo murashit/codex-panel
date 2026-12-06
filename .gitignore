@@ -1,6 +1,5 @@
 node_modules/
 .pnpm-store/
-.stryker-tmp/
 .jj/
 .codex/
 main.js
@@ -12,3 +11,4 @@ dist/
 coverage/
 reports/
 tmp/
+.mutator/
