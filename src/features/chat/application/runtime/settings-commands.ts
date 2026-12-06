@@ -1,3 +1,4 @@
+import { createActor, fromTransition, waitFor } from "xstate";
 import type { ReasoningEffort } from "../../../../domain/runtime/catalog";
 import {
   type ReasoningEffortNormalization,
@@ -26,13 +27,7 @@ import {
 } from "../../domain/runtime/thread-settings-patch";
 import { activePanelOperationDecision } from "../panel-operation-policy";
 import type { ChatSessionActor } from "../state/actor";
-import {
-  activeThreadId,
-  type ChatSessionSnapshot,
-  capturePanelTargetLease,
-  type PanelTargetLease,
-  panelTargetLeaseIsCurrent,
-} from "../state/model";
+import { activeThreadId, type ChatSessionSnapshot, capturePanelTargetLease, panelTargetLeaseIsCurrent } from "../state/model";
 
 export type RuntimeSettingsUpdateResult =
   | { kind: "accepted" }
@@ -134,8 +129,45 @@ async function commitPendingThreadSettings(
       if (collaborationModeWarning) reportCollaborationModeWarning(host);
       collaborationModeApplied ||= !collaborationModeWarning && "collaborationMode" in update;
       if (Object.keys(update).length === 0) return { ok: true, collaborationModeApplied };
-      const outcome = await updateRuntimeSettings(host, threadId, target, update);
+      const attempt = createActor(settingsConfirmation).start();
+      const previous = state(host).context.runtime.active;
+      const subscription = host.sessionActor.subscribe((current) => {
+        if (
+          !panelTargetLeaseIsCurrent(current, target) ||
+          activeThreadId(current) !== threadId ||
+          current.context.connection.phase.kind === "disconnected" ||
+          current.context.connection.phase.kind === "failed"
+        )
+          attempt.send({ type: "retired" });
+        else if (current.context.runtime.active !== previous && runtimeSettingsMatch(current.context.runtime.active, update))
+          attempt.send({ type: "matched" });
+      });
+      let listening = true;
+      let response: RuntimeSettingsUpdateResult;
+      try {
+        const acknowledge = (result: RuntimeSettingsUpdateResult) => {
+          if (listening) attempt.send({ type: "ack", result, matches: runtimeSettingsMatch(state(host).context.runtime.active, update) });
+        };
+        void host.runtimeSettingsPort.updateThreadSettings(threadId, update).then(acknowledge, () => {
+          acknowledge({ kind: "unknown" });
+        });
+        await waitFor(attempt, ({ context }) => typeof context !== "string", { timeout: 10000 });
+        // Retirement can supersede the result before the command resumes.
+        const latest = attempt.getSnapshot().context;
+        response = typeof latest === "string" ? { kind: "unknown" } : latest;
+      } catch {
+        response = { kind: "unknown" };
+      } finally {
+        listening = false;
+        subscription.unsubscribe();
+        attempt.stop();
+      }
       if (!panelTargetLeaseIsCurrent(state(host), target)) break;
+      // Notifications can supersede a match before the awaiting command resumes.
+      const outcome =
+        response.kind === "accepted" && !runtimeSettingsMatch(state(host).context.runtime.active, update)
+          ? { kind: "unknown" as const }
+          : response;
       if (
         outcome.kind === "unknown" &&
         // eslint-disable-next-line @typescript-eslint/no-unsafe-type-assertion -- intents is an owned patch constructed from PendingRuntimeIntentState fields, without arbitrary external keys.
@@ -159,55 +191,18 @@ async function commitPendingThreadSettings(
   });
 }
 
-async function updateRuntimeSettings(
-  host: RuntimeSettingsCommandsContext,
-  threadId: string,
-  target: PanelTargetLease,
-  update: RuntimeSettingsPatch,
-): Promise<RuntimeSettingsUpdateResult> {
-  const previous = state(host).context.runtime.active;
-  let confirm!: () => void;
-  let cancel!: (result: RuntimeSettingsUpdateResult) => void;
-  const confirmed = new Promise<void>((resolve) => {
-    confirm = resolve;
-  });
-  const cancelled = new Promise<RuntimeSettingsUpdateResult>((resolve) => {
-    cancel = resolve;
-  });
-  const subscription = host.sessionActor.subscribe(() => {
-    const current = state(host);
-    if (
-      !panelTargetLeaseIsCurrent(current, target) ||
-      activeThreadId(current) !== threadId ||
-      current.context.connection.phase.kind === "disconnected" ||
-      current.context.connection.phase.kind === "failed"
-    ) {
-      cancel({ kind: "not-started" });
-    } else if (current.context.runtime.active !== previous && runtimeSettingsMatch(current.context.runtime.active, update)) {
-      confirm();
-    }
-  });
-  const timeout = window.setTimeout(() => {
-    cancel({ kind: "unknown" });
-  }, 10_000);
-  try {
-    return await Promise.race([
-      cancelled,
-      host.runtimeSettingsPort.updateThreadSettings(threadId, update).then(async (result) => {
-        if (result.kind !== "accepted") return result;
-        // ACK queues the update. Dependent partial updates need its observed values;
-        // an already matching value needs no notification (Codex may omit it).
-        if (!runtimeSettingsMatch(state(host).context.runtime.active, update)) await confirmed;
-        return runtimeSettingsMatch(state(host).context.runtime.active, update) ? result : { kind: "unknown" as const };
-      }),
-    ]);
-  } catch {
-    return { kind: "unknown" };
-  } finally {
-    window.clearTimeout(timeout);
-    subscription.unsubscribe();
+type ConfirmationState = "awaitingAck" | "matchedBeforeAck" | "awaitingMatch" | RuntimeSettingsUpdateResult;
+type ConfirmationEvent = { type: "matched" | "retired" } | { type: "ack"; result: RuntimeSettingsUpdateResult; matches: boolean };
+
+const settingsConfirmation = fromTransition((state: ConfirmationState, event: ConfirmationEvent): ConfirmationState => {
+  if (event.type === "retired") return { kind: "not-started" };
+  if (typeof state !== "string") return state;
+  if (event.type === "ack") {
+    if (event.result.kind !== "accepted" || event.matches) return event.result;
+    return state === "matchedBeforeAck" ? { kind: "unknown" } : "awaitingMatch";
   }
-}
+  return state === "awaitingMatch" ? { kind: "accepted" } : "matchedBeforeAck";
+}, "awaitingAck");
 
 function reportUnconfirmedSettings(host: RuntimeSettingsCommandsHost): void {
   host.addSystemMessage(
