@@ -43,7 +43,7 @@ export function createThreadActivationFixture({
     addSystemMessage: overrides.addSystemMessage ?? addSystemMessage,
     showLatestPageAtBottom,
   });
-  const recordResumedThread = vi.fn<(thread: Thread) => boolean>(() => true);
+  const recordResumedThread = vi.fn((thread: Thread) => thread);
   const host: ThreadActivationHost = {
     sessionActor,
     history,
