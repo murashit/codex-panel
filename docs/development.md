@@ -38,7 +38,9 @@ After structural changes run `npm run review:duplication`. Inspect both sites an
 
 ### Evaluate what the tests protect
 
-For changes whose outcome depends on event order, write the expected observable behavior before changing the implementation. Derive it from the product contract. If the contract leaves two outcomes possible, settle that choice before encoding an expectation. When several histories share a simple rule, express it as a model independent of the production transitions and run it in the ordinary Vitest suite. Keep direct assertions for observables the model does not cover.
+Before implementing a stateful change, review its public behavior and commit the oracle separately. Define the expected trace in a sibling `*.model.ts`. Drive the public API from a `*.oracle.test.ts[x]` or `*.oracle.obsidian.test.ts[x]` file. Register the contract with `oracleProperty`, declare its production files in `owns`, and calibrate the checker against a plausible wrong trace. Keep ordinary tests for distinct observables.
+
+Run the focused test while implementing. Use the seed and path printed on failure to replay a history. A full run checks direct ownership of changed executable modules against the merge base with origin/main when available. PR validation checks commit order. It reruns the oracles against the merged product when the pre-implementation test or tooling files differ.
 
 For review, run `npm run review:mutation` to inspect surviving and uncovered mutations in the diff against origin/main. Pass `-- --since HEAD` for uncommitted changes or `-- --include "src/path/to/module.ts"` to focus on one module.
 

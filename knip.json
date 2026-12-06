@@ -1,6 +1,7 @@
 {
   "entry": [
     "scripts/smoke/**/*.smoke.{ts,mts}",
+    "scripts/oracles/changes.mjs",
     "scripts/remark.config.mjs",
     "scripts/smoke/{coverage-report,desktop,run-desktop}.mjs",
     "*.config.{ts,mjs}",
