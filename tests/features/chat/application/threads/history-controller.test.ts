@@ -132,7 +132,7 @@ describe("HistoryController", () => {
       .mockReturnValueOnce(stale.promise)
       .mockReturnValueOnce(current.promise)
       .mockResolvedValueOnce(historyPage({ turn: [message("recovered", "Recovered")] }));
-    const { loader, sessionActor, addSystemMessage } = historyFixture(readHistoryPage, { historyCursor: "older" });
+    const { loader, sessionActor, addSystemMessage, showLatestPageAtBottom } = historyFixture(readHistoryPage, { historyCursor: "older" });
 
     const staleLoad = loader.loadOlder();
     const duplicate = loader.loadOlder();
@@ -154,6 +154,7 @@ describe("HistoryController", () => {
 
     await loader.loadOlder();
     expect(readHistoryPage).toHaveBeenLastCalledWith("thread", "older", 20);
+    expect(showLatestPageAtBottom).not.toHaveBeenCalled();
     expect(sessionStreamItems(sessionActor.getSnapshot())).toEqual([expect.objectContaining({ id: "recovered", text: "Recovered" })]);
   });
 

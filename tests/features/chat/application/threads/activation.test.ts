@@ -384,6 +384,36 @@ describe("ThreadActivation", () => {
     ]);
   });
 
+  it.each(["page", "error"])("ignores an old history %s while the next resume is pending", async (outcome) => {
+    const { commands, sessionActor, host, readHistoryPage, resumeThread } = createThreadActivationFixture();
+    const pending = deferred<ThreadHistoryPage>();
+    const resume = deferred<void>();
+    sessionActor.send(resumedThreadFixture("old"));
+    readHistoryPage.mockReturnValueOnce(pending.promise);
+    resumeThread.mockImplementationOnce(async (id, adopt) => {
+      await resume.promise;
+      adopt(activation(id, { initialHistoryPage: historyPage({ turn: [userDialogueFixture("new-prompt", "New")] }) }));
+    });
+    const oldRead = host.history.loadLatest();
+    const opening = commands.activate("new");
+    try {
+      await waitForAsyncWork(() => expect(resumeThread).toHaveBeenCalledOnce());
+      if (outcome === "page") pending.resolve(historyPage({ turn: [userDialogueFixture("old-prompt", "Old")] }));
+      else pending.reject(new Error("Obsolete error"));
+      await oldRead;
+      await nextTask();
+      expect(activeThreadId(sessionActor.getSnapshot())).toBe("old");
+      expect(sessionActor.getSnapshot().context.threadStream.history.items).toEqual([]);
+      expect(host.addSystemMessage).not.toHaveBeenCalled();
+      resume.resolve();
+      await expect(opening).resolves.toBe(true);
+      expect(sessionActor.getSnapshot().context.threadStream.history.items.map((item) => item.id)).toEqual(["new-prompt"]);
+    } finally {
+      resume.resolve();
+      sessionActor.stop();
+    }
+  });
+
   it("does not publish completion work after its activation is superseded", async () => {
     const history = deferred<ThreadHistoryPage>();
     const { commands, sessionActor, readHistoryPage } = createThreadActivationFixture();
