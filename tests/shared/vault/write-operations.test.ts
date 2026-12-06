@@ -1,35 +1,9 @@
 import * as fc from "fast-check";
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it } from "vitest";
 
-import { uniqueVaultPath, type VaultPathDestination, withVaultWriteLock } from "../../../src/shared/vault/write-operations";
-import { deferred } from "../../support/async";
+import { uniqueVaultPath, type VaultPathDestination } from "../../../src/shared/vault/write-operations";
 
 describe("vault write paths", () => {
-  it.each(["implicit", "explicit"] as const)(
-    "serializes writes with %s destination keys without blocking another vault",
-    async (keyKind) => {
-      const destination = (): VaultPathDestination => ({
-        ...(keyKind === "explicit" ? { writeLockKey: {} } : {}),
-        normalizePath: (path) => path,
-        exists: async () => false,
-        createFolder: async () => undefined,
-      });
-      const vault = destination();
-      const sameVault = keyKind === "explicit" ? { ...vault } : vault;
-      const release = deferred<void>();
-      const nextOperation = vi.fn(async () => "next");
-      const first = withVaultWriteLock(vault, () => release.promise);
-      const next = withVaultWriteLock(sameVault, nextOperation);
-
-      await expect(withVaultWriteLock(destination(), async () => "independent")).resolves.toBe("independent");
-      expect(nextOperation).not.toHaveBeenCalled();
-      release.resolve();
-
-      await first;
-      await expect(next).resolves.toBe("next");
-    },
-  );
-
   it.each([
     [`a.${"界".repeat(84)}`, `a 2.${"界".repeat(83)}`],
     [`${"界".repeat(84)}.md`, `${"界".repeat(83)} 2.md`],

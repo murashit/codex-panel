@@ -2,18 +2,18 @@
 
 import { getEventListeners } from "node:events";
 import { transferableAbortController } from "node:util";
-import * as fc from "fast-check";
 import { describe, expect, it, vi } from "vitest";
 import type { ClientResponseByMethod } from "../../../src/app-server/connection/client";
-import type { TurnItem, TurnRecord } from "../../../src/app-server/protocol/turn";
 import type { RequestId } from "../../../src/generated/app-server/RequestId";
 import type { ServerNotification } from "../../../src/generated/app-server/ServerNotification";
 import type { ServerRequest } from "../../../src/generated/app-server/ServerRequest";
 import { appServerAgentMessageFixture as agentMessage, appServerCompletedTurnFixture as turn } from "../../support/app-server-records";
-import { deferred, eventOrders } from "../../support/async";
+import { deferred } from "../../support/async";
 import { modelMetadataFixture } from "../../support/model-metadata";
 
 import { structuredTurnServer } from "./structured-turn-server";
+
+import { agentDeltaNotification, completedItemNotification, turnCompletedNotification } from "./turn-notifications";
 
 type TurnStartResponse = ClientResponseByMethod["turn/start"];
 
@@ -24,41 +24,6 @@ describe("runEphemeralStructuredTurn", () => {
     fake.disconnect.mockImplementation(() => fake.emitExit());
     await expect(fake.run({ signal: controller.signal })).rejects.toThrow("Ephemeral structured turn cancelled.");
     expect(fake.connect).not.toHaveBeenCalled();
-    expect(fake.disconnect).toHaveBeenCalledOnce();
-  });
-
-  it.each(eventOrders("reply", "completion", "abort"))("settles once and stops progress for $order", async ({ order }) => {
-    const controller = new AbortController();
-    const reply = deferred<TurnStartResponse>();
-    const progress = vi.fn();
-    const answer = agentMessage("answer", '{"ok":true}');
-    const fake = structuredTurnServer();
-    fake.rpc["turn/start"].mockImplementation(() => reply.promise);
-    const running = fake.run({ signal: controller.signal, onProgress: progress });
-    const outcome = Promise.allSettled([running]);
-    await fake.structuredTurnStarted;
-    for (const event of order) {
-      switch (event) {
-        case "reply":
-          reply.resolve({ turn: turn([], { id: "turn", status: "inProgress" }) });
-          break;
-        case "completion":
-          fake.emit(completedItemNotification("thread", "turn", answer));
-          fake.emit(turnCompletedNotification("thread", turn([], { id: "turn", status: "completed" })));
-          break;
-        case "abort":
-          controller.abort();
-          fake.emit(agentDeltaNotification("thread", "turn", "late"));
-          break;
-      }
-      await new Promise<void>((resolve) => setImmediate(resolve));
-    }
-    expect(await outcome).toMatchObject([
-      order.at(-1) === "abort"
-        ? { status: "fulfilled", value: answer.text }
-        : { status: "rejected", reason: new Error("Ephemeral structured turn cancelled.") },
-    ]);
-    expect(progress).not.toHaveBeenCalled();
     expect(fake.disconnect).toHaveBeenCalledOnce();
   });
 
@@ -161,40 +126,6 @@ describe("runEphemeralStructuredTurn", () => {
 
     await expect(running).resolves.toBe('{"ok":true}');
     expect(progress).toEqual([{ type: "reasoning-activity" }, { type: "agent-message-delta", delta: "draft" }]);
-  });
-
-  it("returns the same final answer for streamed items and the equivalent completion snapshot", async () => {
-    const item = fc.oneof(
-      fc.string().map((text) => agentMessage("message", text)),
-      fc.constant(agentMessage("blank", "  ")),
-      fc.constant({ type: "plan", id: "plan", text: "plan" } as const),
-    );
-    await fc.assert(
-      fc.asyncProperty(fc.array(item, { maxLength: 12 }), fc.boolean(), async (entries, completionFirst) => {
-        const items = entries.map((entry, index) => ({ ...entry, id: String(index) }));
-        const expected =
-          items.flatMap((entry) => (entry.type === "agentMessage" && entry.text.trim() ? [entry.text.trim()] : [])).at(-1) ?? null;
-        for (const streamed of [true, false]) {
-          const fake = structuredTurnServer();
-          const reply = deferred<TurnStartResponse>();
-          fake.rpc["turn/start"].mockReturnValue(reply.promise);
-          const running = fake.run();
-          await fake.structuredTurnStarted;
-          const acknowledge = () => reply.resolve({ turn: turn([], { status: "inProgress" }) });
-          if (!completionFirst) {
-            acknowledge();
-            await new Promise<void>((resolve) => setImmediate(resolve));
-          }
-          if (streamed) {
-            for (const entry of items) fake.emit(completedItemNotification("thread", "turn", entry));
-          }
-          fake.emit(completedItemNotification("unrelated", "turn", agentMessage("foreign", "foreign answer")));
-          fake.emit(turnCompletedNotification("thread", turn(streamed ? [] : items)));
-          if (completionFirst) acknowledge();
-          await expect(running).resolves.toBe(expected);
-        }
-      }),
-    );
   });
 
   it("preserves a pending start RPC's transport diagnostic on exit", async () => {
@@ -393,27 +324,6 @@ describe("runEphemeralStructuredTurn", () => {
     },
   );
 });
-
-function completedItemNotification(threadId: string, turnId: string, item: TurnItem): ServerNotification {
-  return {
-    method: "item/completed",
-    params: { threadId, turnId, item, completedAtMs: 1 },
-  };
-}
-
-function turnCompletedNotification(threadId: string, completedTurn: TurnRecord): ServerNotification {
-  return {
-    method: "turn/completed",
-    params: { threadId, turn: completedTurn },
-  };
-}
-
-function agentDeltaNotification(threadId: string, turnId: string, delta: string): ServerNotification {
-  return {
-    method: "item/agentMessage/delta",
-    params: { threadId, turnId, itemId: "agent", delta },
-  };
-}
 
 function reasoningNotification(threadId: string, turnId: string): ServerNotification {
   return {

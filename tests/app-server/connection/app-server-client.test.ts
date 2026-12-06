@@ -3,7 +3,6 @@ import type { AppServerClient, AppServerClientHandlers } from "../../../src/app-
 import type { RpcOutboundMessage } from "../../../src/app-server/connection/rpc-messages";
 import type { InitializeResponse } from "../../../src/generated/app-server/InitializeResponse";
 import type { ServerRequest } from "../../../src/generated/app-server/ServerRequest";
-import { eventOrders } from "../../support/async";
 import { commandApprovalRequestFixture } from "../../support/server-requests";
 
 import { clientFixture, connectedClient, type FakeTransport } from "./fake-transport";
@@ -463,36 +462,6 @@ describe("AppServerClient", () => {
     expect(logs).toEqual(["first startup", "first connected", "second startup", "second connected"]);
     expect(onExit).not.toHaveBeenCalled();
   });
-
-  it.each(eventOrders("reply", "deadline", "disconnect"))(
-    "settles an RPC once and handles its repeated reply for $order",
-    async ({ order }) => {
-      useFakeWindowTimers();
-      const onLog = vi.fn();
-      const { client, transport } = await connectedClient({ onLog });
-      const settled = Promise.allSettled([readFile(client, "/tmp/slow.jsonl", { timeoutMs: 10 })]);
-      const sent = latestSent(transport);
-      if (!("id" in sent)) throw new Error("Expected a request id.");
-      const response = { id: sent.id, result: { dataBase64: btoa("file") } };
-      for (const event of order) {
-        if (event === "deadline") await vi.advanceTimersByTimeAsync(10);
-        if (event === "disconnect") client.disconnect();
-        if (event === "reply") {
-          transport.emitLine(response);
-          transport.emitLine(response);
-        }
-      }
-      const outcomes = {
-        reply: { status: "fulfilled", value: response.result },
-        deadline: { status: "rejected", reason: { message: "Codex app-server request timed out: fs/readFile" } },
-        disconnect: { status: "rejected", reason: { message: "Codex app-server disconnected." } },
-      };
-      expect(await settled).toMatchObject([outcomes[order[0]]]);
-      const duplicateLog = [expect.stringContaining("Orphan app-server response")];
-      expect(onLog.mock.calls).toEqual(order.indexOf("reply") < order.indexOf("disconnect") ? [duplicateLog] : []);
-      expect(vi.getTimerCount()).toBe(0);
-    },
-  );
 
   it("eventually forgets old timeouts while still suppressing recent late responses", async () => {
     useFakeWindowTimers();

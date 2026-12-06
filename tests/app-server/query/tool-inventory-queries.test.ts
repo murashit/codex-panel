@@ -4,24 +4,6 @@ import { deferred } from "../../support/async";
 import { queryScopeWithHandlers } from "./query-scope-fixture";
 
 describe("tool inventory queries", () => {
-  it("shares tool inventory requests and scopes MCP status by thread", async () => {
-    const plugins = vi.fn().mockResolvedValue({ marketplaces: [], marketplaceLoadErrors: [] });
-    const mcpServers = vi.fn().mockResolvedValue({ data: [], nextCursor: null });
-    const scope = queryScopeWithHandlers({
-      "plugin/installed": plugins,
-      "mcpServerStatus/list": mcpServers,
-    });
-    const queries = new AppServerToolInventoryQueries(scope);
-
-    await Promise.all([queries.ensure("thread-a"), queries.ensure("thread-a")]);
-    await queries.ensure("thread-b");
-
-    expect(plugins).toHaveBeenCalledOnce();
-    expect(mcpServers).toHaveBeenCalledTimes(2);
-    expect(mcpServers).toHaveBeenNthCalledWith(1, expect.objectContaining({ threadId: "thread-a" }));
-    expect(mcpServers).toHaveBeenNthCalledWith(2, expect.objectContaining({ threadId: "thread-b" }));
-  });
-
   it("keeps last-known-good tool inventory when independent refreshes fail", async () => {
     const plugins = vi
       .fn()

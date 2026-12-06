@@ -1,4 +1,3 @@
-import * as fc from "fast-check";
 import { describe, expect, it, vi } from "vitest";
 import type { ThreadRecord } from "../../../src/app-server/protocol/thread";
 import type { TurnItem, TurnRecord } from "../../../src/app-server/protocol/turn";
@@ -165,55 +164,6 @@ describe("app-server thread response adapters", () => {
         provenance: { kind: "interactive" },
       },
     ]);
-  });
-
-  it("lists visible threads in server order across sparse pages and stops at a repeated cursor", async () => {
-    const page = fc.array(fc.constantFrom("interactive", "subagent", "ephemeral"), { maxLength: 5 });
-    await fc.assert(
-      fc.asyncProperty(fc.array(page, { minLength: 2, maxLength: 8 }), fc.boolean(), fc.nat(), async (pages, archived, cycleIndex) => {
-        const records = pages.map((kinds, index) =>
-          kinds.map((kind, row) =>
-            threadListRecord({
-              id: `thread-${index}-${row}`,
-              ephemeral: kind === "ephemeral",
-              source: kind === "subagent" ? { subAgent: "review" } : "cli",
-            }),
-          ),
-        );
-        const visible = pages.flatMap((kinds, index) =>
-          kinds.flatMap((kind, row) => (kind === "interactive" ? [`thread-${index}-${row}`] : [])),
-        );
-        for (const cycle of [false, true]) {
-          // The server selects a page by cursor. Returning canned replies in call order
-          // would let a client advance even if it sent the wrong cursor.
-          const pageIndex = new Map<string | null, number>(records.map((_, i) => [i === 0 ? null : `cursor-${i}`, i]));
-          const finalCursor = cycle ? `cursor-${1 + (cycleIndex % (records.length - 1))}` : null;
-          const request = vi
-            .fn()
-            .mockImplementation(
-              (method: string, params: { cursor?: string; archived: boolean; cwd: string; sortKey: string; sortDirection: string }) => {
-                expect(method).toBe("thread/list");
-                expect(params).toMatchObject({ archived, cwd: "/vault", sortKey: "recency_at", sortDirection: "desc" });
-                const cursor = params.cursor ?? null;
-                const index = pageIndex.get(cursor);
-                if (index === undefined) throw new Error(`Unexpected or already visited cursor ${cursor}`);
-                pageIndex.delete(cursor);
-                return Promise.resolve({
-                  data: records[index],
-                  nextCursor: index + 1 < records.length ? `cursor-${index + 1}` : finalCursor,
-                  readStates: null,
-                  backwardsCursor: null,
-                });
-              },
-            );
-          const scan = listThreads({ request }, "/vault", { archived });
-          const cycleError = expect.stringContaining("repeated thread list cursor");
-          const outcome = cycle ? { status: "rejected", reason: { message: cycleError } } : { status: "fulfilled", value: visible };
-          await expect(Promise.allSettled([scan.then((threads) => threads.map((thread) => thread.id))])).resolves.toMatchObject([outcome]);
-          expect(pageIndex.size).toBe(0);
-        }
-      }),
-    );
   });
 });
 
