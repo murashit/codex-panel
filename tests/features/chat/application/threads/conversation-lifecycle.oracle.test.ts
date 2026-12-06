@@ -1,5 +1,5 @@
 import { setImmediate as nextTask } from "node:timers/promises";
-import { expect, it } from "vitest";
+import { differs, oracleProperty, pass } from "@tanstack/oracles";
 import { chatThreadHistoryPageFromNewestFirstTurnsPage } from "../../../../../src/features/chat/app-server/mappers/thread-stream/turn-items";
 import { localUserDialogueItemFromInput } from "../../../../../src/features/chat/application/submission/local-user-dialogue";
 import type { ThreadHistoryPage } from "../../../../../src/features/chat/domain/thread-stream/history";
@@ -14,19 +14,37 @@ import { resumedThreadFixture } from "../../support/activation-event";
 import { assistantDialogueFixture, userDialogueFixture } from "../../support/dialogue";
 import { assistantDelta, historyPage, sessionStreamItems } from "../../support/thread-stream";
 
-const earlier = ["previous", "Repeat", "previous-turn"];
-const submitted = ["server", "Repeat", "turn"];
-const fromHistory = [earlier, submitted, ["summary", "Summary", "turn"]];
-const answer = (text: string) => ["answer", text, "turn"];
+import { expectedTrace, type History } from "./conversation-lifecycle.model";
 
-it.each([
-  { firstReceipt: "history", firstSettlement: "refresh" },
-  { firstReceipt: "history", firstSettlement: "completion" },
-  { firstReceipt: "ack", firstSettlement: "refresh" },
-  { firstReceipt: "ack", firstSettlement: "completion" },
-])(
-  "preserves a conversation across reconnect ($firstReceipt first, then $firstSettlement first)",
-  async ({ firstReceipt, firstSettlement }) => {
+oracleProperty({
+  id: "conversation.reconnect",
+  owns: ["src/features/chat/domain/thread-stream/local-dialogue-ids.ts#matchesOptimisticUserDialogue"],
+  law: {
+    statement: "A reconnect preserves distinct submissions, canonical identities and streamed text through late history and completion.",
+    authority: "docs/design.md: keep conversation items recognizable as they move from a live response into history; PRs #386 and #387.",
+    limits: "One reconnect, two equal-text submissions, both receipt orders and both settlement orders.",
+  },
+  histories: [
+    { firstReceipt: "history", firstSettlement: "refresh" },
+    { firstReceipt: "history", firstSettlement: "completion" },
+    { firstReceipt: "ack", firstSettlement: "refresh" },
+    { firstReceipt: "ack", firstSettlement: "completion" },
+  ],
+  label: ({ firstReceipt, firstSettlement }: History) => `${firstReceipt} then ${firstSettlement}`,
+  model: expectedTrace,
+  check: (_history, observed, expected) => differs("reconnect trace", "continuity", observed, expected) ?? pass,
+  calibrations: [
+    {
+      name: "equal-text submissions incorrectly coalesced",
+      law: "continuity",
+      history: { enumerated: 0 },
+      corrupt: (trace) =>
+        trace.map((entry) =>
+          entry.checkpoint === "both receipts" && Array.isArray(entry.value) ? { ...entry, value: entry.value.slice(1) } : entry,
+        ),
+    },
+  ],
+  driver: async ({ firstReceipt, firstSettlement }, observe) => {
     const page = chatThreadHistoryPageFromNewestFirstTurnsPage({
       data: [
         appServerCompletedTurnFixture(
@@ -54,7 +72,7 @@ it.each([
       const target = { threadId: "thread", revision: sessionActor.getSnapshot().context.panelTargetRevision };
       const item = localUserDialogueItemFromInput({ id: "local-user-1", clientId: "send", text: "Repeat", codexInput: [] });
       sessionActor.send({ type: "turn.optimistic-started", target, item });
-      expect(rows()).toEqual([["local-user-1", "Repeat", null]]);
+      observe("submitted", rows());
       const server = userDialogueFixture("server", "Repeat", { turnId: "turn", clientId: "send" });
       const initialAnswer = assistantDialogueFixture("summary", "Summary", { turnId: "turn" });
       const publish = async () => {
@@ -70,37 +88,34 @@ it.each([
       const historyFirst = firstReceipt === "history";
       if (historyFirst) await publish();
       else ack();
-      expect(rows()).toEqual(historyFirst ? fromHistory : [["local-user-1", "Repeat", "turn"]]);
-      expect(sessionActor.getSnapshot().context.threadStream.activeSegment?.items).toEqual(
-        historyFirst ? [server, initialAnswer] : [{ ...item, turnId: "turn" }],
-      );
+      observe("first receipt", rows());
+      observe("active segment", sessionActor.getSnapshot().context.threadStream.activeSegment?.items ?? null);
       if (historyFirst) ack();
       else await publish();
-      expect(sessionStreamItems(sessionActor.getSnapshot())).toEqual([
-        expect.objectContaining({ id: "previous", text: "Repeat", turnId: "previous-turn" }),
-        server,
-        initialAnswer,
-      ]);
+      observe(
+        "both receipts",
+        sessionStreamItems(sessionActor.getSnapshot()).map((entry, index) =>
+          index === 0 ? [entry.id, "text" in entry ? entry.text : null, entry.turnId ?? null] : entry,
+        ),
+      );
       sessionActor.send({ type: "thread-stream.user-message-observed", item: server });
       const delta = (text: string) => sessionActor.send(assistantDelta({ itemId: "answer", turnId: "turn", delta: text }));
       delta("A");
-      expect(rows()).toEqual([...fromHistory, answer("A")]);
+      observe("streaming", rows());
 
       const obsolete = deferred<ThreadHistoryPage>();
       readHistoryPage.mockReturnValueOnce(obsolete.promise);
       const oldRead = host.history.loadLatest();
       sessionActor.send({ type: "connection.scoped-cleared" });
-      expect(rows()).toEqual([...fromHistory, answer("A")]);
-      await expect(commands.ensureRestoredThreadLoaded()).resolves.toBe(true);
+      observe("disconnected", rows());
+      observe("restored", await commands.ensureRestoredThreadLoaded());
       const pending = deferred<ThreadHistoryPage>();
       readHistoryPage.mockReturnValueOnce(pending.promise);
       const refresh = host.history.loadLatest();
       obsolete.resolve(historyPage({}));
       await oldRead;
       await nextTask();
-      expect(rows()).toEqual([...fromHistory, answer("A")]);
-      expect(sessionActor.getSnapshot().hasTag("loading-history")).toBe(true);
-
+      observe("obsolete read", { rows: rows(), loading: sessionActor.getSnapshot().hasTag("loading-history") });
       delta("B");
       const complete = () => sessionActor.send({ type: "turn.completed", turnId: "turn", outcome: "completed", turnItems: [] });
       const finishRead = async () => {
@@ -109,14 +124,13 @@ it.each([
       };
       if (firstSettlement === "refresh") await finishRead();
       else complete();
-      expect(rows()).toEqual([...fromHistory, answer("AB")]);
-      expect(sessionActor.getSnapshot().context.activeTurn.turnId).toBe(firstSettlement === "refresh" ? "turn" : null);
+      const settlement = () => ({ rows: rows(), active: sessionActor.getSnapshot().context.activeTurn.turnId });
+      observe("first settlement", settlement());
       if (firstSettlement === "refresh") complete();
       else await finishRead();
-      expect(rows()).toEqual([...fromHistory, answer("AB")]);
-      expect(sessionActor.getSnapshot().context.activeTurn.turnId).toBeNull();
+      observe("settled", settlement());
     } finally {
       sessionActor.stop();
     }
   },
-);
+});

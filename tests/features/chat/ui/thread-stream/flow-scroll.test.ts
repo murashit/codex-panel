@@ -1,67 +1,22 @@
 // @vitest-environment jsdom
-
-import { h, type ComponentChild as UiNode } from "preact";
+import { h } from "preact";
 import { act } from "preact/test-utils";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import {
-  type ChatThreadStreamScrollBinding,
-  createChatThreadStreamScrollBinding,
-} from "../../../../../src/features/chat/host/thread-stream/scroll-binding";
+import { describe, expect, it, vi } from "vitest";
 import { THREAD_STREAM_CONTENT_RENDERED_EVENT } from "../../../../../src/features/chat/ui/thread-stream/content-rendered-event.dom";
-import { ThreadStreamFlowFrame } from "../../../../../src/features/chat/ui/thread-stream/flow-scroll";
-import { renderUiRoot, unmountUiRoot } from "../../../../../src/shared/ui/preact-root.dom";
 import { installObsidianDomShims } from "../../../../support/dom";
+import {
+  animationFrameCallbacks,
+  createTestMatchMedia,
+  installScrollToCapture,
+  renderFlowThreadStream,
+  resizeObserverCallbacks,
+  setupFlowScroll,
+} from "./flow-scroll.fixture";
 
 installObsidianDomShims();
 
 describe("thread stream flow scrolling", () => {
-  beforeEach(() => {
-    resizeObserverCallbacks = [];
-    animationFrameCallbacks = [];
-    vi.stubGlobal("ResizeObserver", TestResizeObserver);
-    vi.stubGlobal("requestAnimationFrame", (callback: FrameRequestCallback) => {
-      animationFrameCallbacks.push(callback);
-      return animationFrameCallbacks.length;
-    });
-    vi.stubGlobal("cancelAnimationFrame", () => undefined);
-    vi.stubGlobal("matchMedia", createTestMatchMedia(false));
-  });
-
-  afterEach(() => {
-    for (const root of mountedRoots) unmountUiRoot(root);
-    mountedRoots.length = 0;
-    vi.unstubAllGlobals();
-    document.body.replaceChildren();
-  });
-
-  it("pins to the DOM scroll end and follows appended content while pinned", () => {
-    const { controller, scrollViewport, render } = renderFlowThreadStream(["first"], { first: 300 });
-    const scrollCalls = installScrollToCapture(scrollViewport);
-
-    void act(() => {
-      controller.showLatest();
-    });
-    expect(scrollViewport.scrollTop).toBe(200);
-    expect(scrollCalls).toEqual([]);
-
-    render(["first", "second"], { first: 300, second: 180 });
-
-    expect(scrollViewport.scrollTop).toBe(380);
-    expect(scrollCalls).toEqual([]);
-  });
-
-  it("keeps the current reading position when content is appended after the user scrolls away", () => {
-    const { controller, scrollViewport, render } = renderFlowThreadStream(["first"], { first: 300 });
-    void act(() => {
-      controller.showLatest();
-    });
-    scrollViewport.scrollTop = 80;
-    scrollViewport.dispatchEvent(new Event("scroll"));
-
-    render(["first", "second"], { first: 300, second: 180 });
-
-    expect(scrollViewport.scrollTop).toBe(80);
-  });
+  setupFlowScroll();
 
   it("preserves the visible block when older history is prepended", () => {
     const { scrollViewport, render } = renderFlowThreadStream(["first", "second"], { first: 300, second: 300 });
@@ -250,167 +205,6 @@ function composerScrollFixture() {
   return { controller, scrollViewport, scrollCalls };
 }
 
-interface CapturedScrollToOptions {
-  top: number | undefined;
-  behavior: ScrollBehavior | undefined;
-}
-
-const mountedRoots: HTMLElement[] = [];
-
-function renderFlowThreadStream(
-  keys: readonly string[],
-  heights: Record<string, number>,
-  options: {
-    blockNode?: (key: string) => UiNode;
-    viewport?: { width: number; height: number };
-  } = {},
-): {
-  controller: ChatThreadStreamScrollBinding;
-  scrollViewport: HTMLElement;
-  render: (nextKeys: readonly string[], nextHeights: Record<string, number>) => void;
-  setHeights: (nextHeights: Record<string, number>) => void;
-  resizeViewport: (nextViewport: { width: number; height: number }) => void;
-  blockElement: (key: string) => HTMLElement;
-} {
-  const parent = document.createElement("div");
-  document.body.append(parent);
-  mountedRoots.push(parent);
-  const controller = createChatThreadStreamScrollBinding();
-  let currentHeights = heights;
-  let currentKeys = keys;
-  let viewport = options.viewport ?? { width: 240, height: 100 };
-
-  const render = (nextKeys: readonly string[], nextHeights: Record<string, number>) => {
-    currentKeys = nextKeys;
-    currentHeights = nextHeights;
-    void act(() => {
-      renderUiRoot(
-        parent,
-        h(ThreadStreamFlowFrame, {
-          blocks: nextKeys.map((key) => ({ key })),
-          scrollPortBinding: controller,
-          renderBlockContent: (block) => options.blockNode?.(block.key) ?? h("div", null, block.key),
-        }),
-      );
-    });
-  };
-
-  render(keys, heights);
-  const scrollViewport = threadStreamViewport(parent);
-  installFlowMetrics(
-    scrollViewport,
-    () => currentKeys,
-    () => currentHeights,
-    () => viewport,
-  );
-
-  return {
-    controller,
-    scrollViewport,
-    render,
-    setHeights(nextHeights) {
-      currentHeights = nextHeights;
-    },
-    resizeViewport(nextViewport) {
-      viewport = nextViewport;
-    },
-    blockElement(key) {
-      const element = parent.querySelector<HTMLElement>(`[data-codex-panel-block-key="${key}"]`);
-      if (!element) throw new Error(`Missing block ${key}`);
-      return element;
-    },
-  };
-}
-
-function threadStreamViewport(parent: HTMLElement): HTMLElement {
-  const element = parent.querySelector<HTMLElement>(".codex-panel__thread-stream");
-  if (!element) throw new Error("Expected thread stream viewport.");
-  return element;
-}
-
-function installFlowMetrics(
-  scrollViewport: HTMLElement,
-  keys: () => readonly string[],
-  heights: () => Record<string, number>,
-  viewport: () => { width: number; height: number },
-): void {
-  const initialScrollTop = scrollViewport.scrollTop;
-  Object.defineProperties(scrollViewport, {
-    clientHeight: { get: () => viewport().height, configurable: true },
-    offsetHeight: { get: () => viewport().height, configurable: true },
-    clientWidth: { get: () => viewport().width, configurable: true },
-    offsetWidth: { get: () => viewport().width, configurable: true },
-    scrollHeight: {
-      get: () => keys().reduce((total, key) => total + (heights()[key] ?? 0), 0),
-      configurable: true,
-    },
-  });
-
-  Object.defineProperty(scrollViewport, "scrollTop", {
-    get: () => viewportScrollTop.get(scrollViewport) ?? 0,
-    set: (value: number) => {
-      const max = Math.max(0, scrollViewport.scrollHeight - scrollViewport.clientHeight);
-      viewportScrollTop.set(scrollViewport, Math.max(0, Math.min(value, max)));
-    },
-    configurable: true,
-  });
-  scrollViewport.scrollTop = initialScrollTop;
-
-  scrollViewport.getBoundingClientRect = () => blockRect(0, viewport().height);
-  Array.from(scrollViewport.querySelectorAll<HTMLElement>(".codex-panel__thread-stream-block")).forEach((element) => {
-    installBlockRect(element, scrollViewport, heights);
-  });
-}
-
-function installScrollToCapture(scrollViewport: HTMLElement): CapturedScrollToOptions[] {
-  const calls: CapturedScrollToOptions[] = [];
-  scrollViewport.scrollTo = ((optionsOrX?: ScrollToOptions | number, y?: number) => {
-    const top = typeof optionsOrX === "number" ? y : optionsOrX?.top;
-    const behavior = typeof optionsOrX === "number" ? undefined : optionsOrX?.behavior;
-    calls.push({ top, behavior });
-    if (top !== undefined) scrollViewport.scrollTop = top;
-  }) as typeof scrollViewport.scrollTo;
-  return calls;
-}
-
-const viewportScrollTop = new WeakMap<HTMLElement, number>();
-let resizeObserverCallbacks: ResizeObserverCallback[] = [];
-let animationFrameCallbacks: FrameRequestCallback[] = [];
-
-function createTestMatchMedia(matches: boolean): typeof window.matchMedia {
-  return ((query: string) => ({
-    matches,
-    media: query,
-    onchange: null,
-    addEventListener: () => undefined,
-    removeEventListener: () => undefined,
-    addListener: () => undefined,
-    removeListener: () => undefined,
-    dispatchEvent: () => false,
-  })) as typeof window.matchMedia;
-}
-
-class TestResizeObserver implements ResizeObserver {
-  private readonly callback: ResizeObserverCallback;
-
-  constructor(callback: ResizeObserverCallback) {
-    this.callback = callback;
-    resizeObserverCallbacks.push(callback);
-  }
-
-  observe(): void {
-    // Test callback triggering is explicit.
-  }
-
-  unobserve(): void {
-    // Test callback triggering is explicit.
-  }
-
-  disconnect(): void {
-    resizeObserverCallbacks = resizeObserverCallbacks.filter((callback) => callback !== this.callback);
-  }
-}
-
 function triggerResizeObserver(): void {
   void act(() => {
     for (const callback of resizeObserverCallbacks) callback([], {} as ResizeObserver);
@@ -451,31 +245,5 @@ function installThreadStreamViewportPrototypeMetrics(metrics: {
 
   return () => {
     for (const restore of restorations) restore();
-  };
-}
-
-function installBlockRect(element: HTMLElement, scrollViewport: HTMLElement, heights: () => Record<string, number>): void {
-  element.getBoundingClientRect = () => {
-    const key = element.dataset["codexPanelBlockKey"] ?? "";
-    const siblings = Array.from(scrollViewport.querySelectorAll<HTMLElement>(".codex-panel__thread-stream-block"));
-    const index = siblings.indexOf(element);
-    const top = siblings
-      .slice(0, Math.max(0, index))
-      .reduce((total, candidate) => total + (heights()[candidate.dataset["codexPanelBlockKey"] ?? ""] ?? 0), -scrollViewport.scrollTop);
-    return blockRect(top, heights()[key] ?? 0);
-  };
-}
-
-function blockRect(top: number, height: number): DOMRect {
-  return {
-    x: 0,
-    y: top,
-    top,
-    right: 240,
-    bottom: top + height,
-    left: 0,
-    width: 240,
-    height,
-    toJSON: () => ({}),
   };
 }

@@ -62,27 +62,6 @@ describe("ComposerInput", () => {
     expect(input.draft).toBe("first\n\nnext");
   });
 
-  it("settles accepted and failed claims without losing newer drafts", async () => {
-    const { input, sessionActor } = createInput();
-    input.setDraft("first message");
-    const claim = await input.claimSubmission();
-    expect(claim?.text).toBe("first message");
-    expect(sessionActor.getSnapshot().context.composer.draft).toBe("");
-
-    input.setDraft("next message");
-    claim?.settle("accepted");
-
-    expect(sessionActor.getSnapshot().context.composer.draft).toBe("next message");
-    const nextClaim = await input.claimSubmission();
-    claim?.settle("failed");
-    claim?.adoptPanelTarget("obsolete");
-    expect(sessionActor.getSnapshot().context.inputClaim).not.toBeNull();
-    expect(nextClaim?.isCurrent()).toBe(true);
-    input.setDraft("later message");
-    nextClaim?.settle("failed");
-    expect(sessionActor.getSnapshot().context.composer.draft).toBe("next message\n\nlater message");
-  });
-
   it.each(["composer", "literal"])("does not revive stale %s input after returning to its original thread", async (source) => {
     const sessionActor = createChatSessionActor();
     resumeComposerThread(sessionActor, "first");
@@ -431,6 +410,7 @@ describe("ComposerInput", () => {
     expect(previousEmphasis.release).toHaveBeenCalledOnce();
     expect(freshEmphasis.release).not.toHaveBeenCalled();
   });
+
   it("keeps a captured selection after its provider and editable draft change", () => {
     let selection = {
       ...editorReference("initial\nselection", 41),

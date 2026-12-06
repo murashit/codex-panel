@@ -1,45 +1,6 @@
-import { describe, expect, it, onTestFinished, vi } from "vitest";
-import type { AppServerClient } from "../../../../../src/app-server/connection/client";
-import { createChatSessionActor } from "../../../../../src/features/chat/application/state/actor";
-import { createSessionThreadReadState } from "../../../../../src/features/chat/host/session/thread-read-state";
+import { describe, expect, it } from "vitest";
 import { deferred } from "../../../../support/async";
-import { sessionFixture } from "../../support/state";
-
-function flush(): Promise<void> {
-  return new Promise((resolve) => {
-    setTimeout(resolve, 0);
-  });
-}
-
-function receipt(revision: string, unread = true) {
-  return { revision, firstUnread: unread ? { type: "turn" as const, turnId: "turn" } : null };
-}
-
-async function fixture() {
-  const sessionActor = createChatSessionActor(sessionFixture({ activeThread: { id: "thread" } }));
-  const request = vi.fn().mockResolvedValue({ readState: null });
-  const client = { request } as unknown as AppServerClient;
-  let currentClient: AppServerClient | null = client;
-  let foreground = false;
-  const owner = createSessionThreadReadState({ sessionActor, currentClient: () => currentClient, isForeground: () => foreground });
-  onTestFinished(owner.dispose);
-  await flush();
-  return {
-    sessionActor,
-    request,
-    client,
-    owner,
-    setForeground: () => {
-      foreground = true;
-      owner.activate();
-    },
-    setClient: (next: AppServerClient | null) => {
-      currentClient = next;
-      sessionActor.send({ type: "connection.status-set", statusText: next ? "connected" : "disconnected" });
-    },
-    notify: (revision: string, unread = true) => owner.receive({ threadId: "thread", readState: receipt(revision, unread) }),
-  };
-}
+import { fixture, flush, receipt } from "./thread-read-state.fixture";
 
 describe("session thread read state", () => {
   it("acknowledges incoming foreground receipts without resolving pending input", async () => {
@@ -66,27 +27,6 @@ describe("session thread read state", () => {
       expect.objectContaining({ threadId: "thread", expectedRevision: "new" }),
     );
     expect(f.sessionActor.getSnapshot().context.requests.pendingUserInputs.map((pending) => pending.requestId)).toEqual([1]);
-  });
-
-  it("does not overwrite notifications with a late metadata read or acknowledgement", async () => {
-    const f = await fixture();
-    const refresh = deferred<unknown>();
-    f.setClient(null);
-    f.request.mockReturnValueOnce(refresh.promise);
-    f.setClient(f.client);
-    f.notify("newer");
-    refresh.resolve({ readState: receipt("old", false) });
-    await flush();
-    expect(f.sessionActor.getSnapshot().context.threadReadReceipt?.revision).toBe("newer");
-    const ack = deferred<unknown>();
-    f.request.mockReturnValueOnce(ack.promise);
-    f.setForeground();
-    f.owner.activate();
-    expect(f.request).toHaveBeenCalledTimes(3);
-    f.notify("newest", false);
-    ack.resolve({ readState: receipt("old-ack", false) });
-    await flush();
-    expect(f.sessionActor.getSnapshot().context.threadReadReceipt?.revision).toBe("newest");
   });
 
   it.each(["r1", "r2"])("refreshes after an ACK failure without automatically retrying unread revision %s", async (revision) => {

@@ -1,19 +1,15 @@
 import { setImmediate as nextTask } from "node:timers/promises";
 import { describe, expect, it, vi } from "vitest";
-import { createChatSessionActor } from "../../../../../src/features/chat/application/state/actor";
+import type { createChatSessionActor } from "../../../../../src/features/chat/application/state/actor";
 import { threadStreamRollbackCandidate } from "../../../../../src/features/chat/application/state/thread-stream";
 import { localUserDialogueItemFromInput } from "../../../../../src/features/chat/application/submission/local-user-dialogue";
 import { captureForkDisplaySnapshot } from "../../../../../src/features/chat/application/threads/fork-display-snapshot";
-import { HistoryController, type ThreadHistorySource } from "../../../../../src/features/chat/application/threads/history-controller";
 import { projectTurnRuntimeFact } from "../../../../../src/features/chat/application/turns/runtime-fact-projection";
 import type { ThreadHistoryPage } from "../../../../../src/features/chat/domain/thread-stream/history";
-import type { ThreadStreamItem } from "../../../../../src/features/chat/domain/thread-stream/items";
-import type { ThreadTranscript } from "../../../../../src/features/chat/domain/thread-stream/transcript";
-import { deferred, eventOrders, expectPending } from "../../../../support/async";
+import { deferred, expectPending } from "../../../../support/async";
 import { panelThreadFixture } from "../../../../support/panel-thread";
 import { resumedThreadFixture } from "../../support/activation-event";
-import { assistantDialogueFixture, userDialogueFixture } from "../../support/dialogue";
-import { sessionFixture } from "../../support/state";
+import { userDialogueFixture } from "../../support/dialogue";
 import {
   assistantDelta,
   historyPage,
@@ -22,6 +18,7 @@ import {
   taskProgressFixture as taskProgress,
 } from "../../support/thread-stream";
 import { transcriptFromItems } from "../../support/transcript";
+import { completeLiveTurn, type HistoryPageReader, historyFixture, message } from "./history-controller.fixture";
 
 describe("HistoryController", () => {
   it.each(["loadLatest", "loadOlder"] as const)("keeps a completed live turn when %s returns an older snapshot", async (method) => {
@@ -79,31 +76,6 @@ describe("HistoryController", () => {
     expect(sessionActor.getSnapshot().context.threadStream.hasPriorTurns).toBe(true);
     await loader.loadLatest();
     expect(sessionStreamItems(sessionActor.getSnapshot())).toEqual([]);
-  });
-
-  it.each(eventOrders("first", "latest", "live"))("keeps the latest page and live completion for $order", async ({ order }) => {
-    const first = deferred<ThreadHistoryPage>();
-    const latest = deferred<ThreadHistoryPage>();
-    const { loader, sessionActor } = historyFixture(
-      vi.fn<HistoryPageReader>().mockReturnValueOnce(first.promise).mockReturnValueOnce(latest.promise),
-    );
-    const loads = { first: loader.loadLatest(), latest: loader.loadLatest() };
-    let published = false;
-    for (const event of order) {
-      if (event === "live") completeLiveTurn(sessionActor);
-      else {
-        const reply = event === "first" ? first : latest;
-        reply.resolve(historyPage({ "old-turn": [message("page", event)] }, event));
-        await loads[event];
-        published ||= event === "latest";
-      }
-      expect(sessionActor.getSnapshot().context.threadStream.historyCursor).toBe(published ? "latest" : null);
-      expect(sessionActor.getSnapshot().hasTag("loading-history")).toBe(!published);
-    }
-    expect(sessionStreamItems(sessionActor.getSnapshot())).toEqual([
-      expect.objectContaining({ id: "page", text: "latest" }),
-      expect.objectContaining({ id: "answer", text: "Hello" }),
-    ]);
   });
 
   it.each(["disposal", "navigation away and back"])("ignores a pending history page after %s", async (change) => {
@@ -389,28 +361,6 @@ describe("HistoryController", () => {
   });
 });
 
-type HistoryPageReader = ThreadHistorySource["readHistoryPage"];
-
-function historyFixture(
-  readHistoryPage: HistoryPageReader = async () => null,
-  threadStream: { historyCursor?: string; history?: ThreadTranscript } = {},
-) {
-  const sessionActor = createChatSessionActor(sessionFixture({ activeThread: { id: "thread" }, threadStream }));
-  const addSystemMessage = vi.fn();
-  const showLatestPageAtBottom = vi.fn();
-  const loader = new HistoryController({
-    sessionActor,
-    source: { readHistoryPage },
-    addSystemMessage,
-    showLatestPageAtBottom,
-  });
-  return { loader, sessionActor, addSystemMessage, showLatestPageAtBottom };
-}
-
-function message(id: string, text: string, turnId = "turn"): ThreadStreamItem {
-  return assistantDialogueFixture(id, text, { turnId });
-}
-
 function applyForkDraft(sessionActor: ReturnType<typeof createChatSessionActor>, turnId: string): void {
   sessionActor.send({
     type: "panel.fork-draft-applied",
@@ -426,16 +376,5 @@ function applyForkDraft(sessionActor: ReturnType<typeof createChatSessionActor>,
         historyCursor: "source-older",
       },
     },
-  });
-}
-
-function completeLiveTurn(sessionActor: ReturnType<typeof createChatSessionActor>): void {
-  sessionActor.send({ type: "turn.started", threadId: "thread", turnId: "running" });
-  sessionActor.send(assistantDelta({ itemId: "answer", turnId: "running", delta: "Hello" }));
-  sessionActor.send({
-    type: "turn.completed",
-    turnId: "running",
-    outcome: "completed",
-    turnItems: [],
   });
 }

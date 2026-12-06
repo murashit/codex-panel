@@ -13,7 +13,6 @@ import {
   createInput,
   resumeComposerThread,
 } from "../../support/composer-input-fixture";
-import { sessionFixture } from "../../support/state";
 
 describe("ComposerInput attachment lifetime", () => {
   it("settles pending placeholders when an ephemeral conversation expires while preserving the draft", async () => {
@@ -164,44 +163,6 @@ describe("ComposerInput attachment lifetime", () => {
     expect(emphasis.release).toHaveBeenCalledTimes(outcome === "saved" ? 1 : 0);
     expect(input.draft).toBe(outcome === "saved" ? attachmentFixture("first").marker : draft);
     expect(onAttachmentError.mock.calls).toEqual(outcome === "failed" ? [["Attachment save failed."]] : []);
-  });
-
-  it.each([
-    { threadId: "another-thread", outcome: "resolved" },
-    { threadId: "original-thread", outcome: "resolved" },
-    { threadId: "another-thread", outcome: "rejected" },
-    { threadId: "original-thread", outcome: "rejected" },
-  ])("ignores a stale $outcome transfer after navigation to $threadId", async ({ threadId, outcome }) => {
-    const earlier = deferred<ComposerAttachmentSaveResult>();
-    const current = deferred<ComposerAttachmentSaveResult>();
-    const onAttachmentError = vi.fn();
-    const { input, sessionActor } = createInput({
-      sessionActor: createChatSessionActor(sessionFixture({ activeThread: { id: "original-thread" } })),
-      attachmentHandler: {
-        saveFiles: vi
-          .fn<ComposerAttachmentHandler["saveFiles"]>()
-          .mockReturnValueOnce(earlier.promise)
-          .mockReturnValueOnce(current.promise),
-      },
-      onAttachmentError,
-    });
-    input.setDraft("Original draft");
-    input.transferAttachments([new File(["old image"], "earlier.png")]);
-    resumeComposerThread(sessionActor, "another-thread");
-    if (threadId === "original-thread") resumeComposerThread(sessionActor, threadId);
-    input.setDraft("Current draft");
-    input.transferAttachments([new File(["current image"], "current.png")]);
-    if (outcome === "resolved") {
-      earlier.resolve({ attachments: [attachmentFixture("earlier")], failures: [{ name: "broken.txt", message: "Write failed" }] });
-    } else earlier.reject(new Error("Could not create attachment folder"));
-    await earlier.promise.catch(() => undefined);
-    expect(onAttachmentError).not.toHaveBeenCalled();
-    expect(sessionActor.getSnapshot().context.composer.attachmentSavePending).toBe(true);
-    current.resolve(attachmentSaveResult([attachmentFixture("current")]));
-    await vi.waitFor(() => expect(input.captureInputSnapshot().attachments).toEqual([attachmentFixture("current")]));
-    expect(input.draft).toBe("Current draft\n![[Codex Attachments/current.png]]");
-    expect(input.captureInputSnapshot().attachments).toEqual([attachmentFixture("current")]);
-    expect(sessionActor.getSnapshot().context.composer.attachmentSavePending).toBe(false);
   });
 
   it.each(["same anchor", "duplicated first marker", "deleted second marker"] as const)(

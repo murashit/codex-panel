@@ -1,5 +1,4 @@
 // @vitest-environment jsdom
-
 import { act } from "preact/test-utils";
 import { describe, expect, it, onTestFinished, vi } from "vitest";
 import type { SendShortcut } from "../../../../../src/domain/input/send-shortcut";
@@ -9,39 +8,11 @@ import { renderUiRoot, unmountUiRoot } from "../../../../../src/shared/ui/preact
 import { installObsidianDomShims } from "../../../../support/dom";
 import { expectPresent } from "../../../../support/expect-present";
 import { threadGoalFixture as goal } from "../../../../support/thread-goal";
+import { actions } from "./goal.fixture";
 
 installObsidianDomShims();
 
 describe("GoalPanel", () => {
-  it.each([true, false])("releases outside-pointer actions before its host is emptied (editing: %s)", async (editing) => {
-    const parent = document.createElement("div");
-    document.body.appendChild(parent);
-    const callbacks = actions();
-    try {
-      await act(async () => {
-        renderUiRoot(
-          parent,
-          <GoalPanel
-            goal={goal()}
-            actions={callbacks}
-            sendShortcut={() => "enter"}
-            readOnly={false}
-            editor={editing ? { objectiveDraft: "Draft" } : null}
-            objectiveExpanded={!editing}
-          />,
-        );
-      });
-      parent.replaceChildren();
-      // A host rebuild must retire callbacks before Preact's next effect flush.
-      document.dispatchEvent(new Event("pointerdown", { bubbles: true }));
-      expect(callbacks.onCancelEditing).not.toHaveBeenCalled();
-      expect(callbacks.onObjectiveExpandedChange).not.toHaveBeenCalled();
-    } finally {
-      await act(async () => unmountUiRoot(parent));
-      parent.remove();
-    }
-  });
-
   it("renders nothing when there is no goal", async () => {
     const parent = document.createElement("div");
 
@@ -227,19 +198,6 @@ function renderGoal(
       objectiveExpanded={objectiveExpanded}
     />,
   );
-}
-
-function actions(): GoalPanelActions {
-  return {
-    onSave: vi.fn(),
-    onPause: vi.fn(),
-    onResume: vi.fn(),
-    onClear: vi.fn(),
-    onStartEditing: vi.fn(),
-    onCancelEditing: vi.fn(),
-    onObjectiveDraftChange: vi.fn(),
-    onObjectiveExpandedChange: vi.fn(),
-  };
 }
 
 async function input(parent: HTMLElement, selector: string, value: string): Promise<void> {

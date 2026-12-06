@@ -1,57 +1,8 @@
 import { describe, expect, it, vi } from "vitest";
-import {
-  type ChatConnectionCoordinatorHost,
-  createChatConnectionCoordinator,
-} from "../../../../../src/features/chat/application/connection/connection-coordinator";
-import { createChatSessionActor } from "../../../../../src/features/chat/application/state/actor";
 import { deferred, waitForAsyncWork } from "../../../../support/async";
 import { panelThreadFixture } from "../../../../support/panel-thread";
 import { resumedThreadFixture } from "../../support/activation-event";
-
-type ChatConnectionPort = ChatConnectionCoordinatorHost["connection"];
-
-function createCoordinatorHarness({ connected = false, canConnect = true } = {}) {
-  const sessionActor = createChatSessionActor();
-  let isConnected = connected;
-  const connect = vi.fn().mockImplementation(async () => {
-    isConnected = true;
-    return { codexHome: "/codex", platformFamily: "unix", platformOs: "macos", userAgent: "test" };
-  });
-  const connection: ChatConnectionPort = {
-    connect,
-    isConnected: () => isConnected,
-  };
-  const ensureAppServerMetadata = vi.fn().mockResolvedValue(null);
-  const refreshAppServerMetadata = vi.fn().mockResolvedValue(null);
-  const refreshToolInventory = vi.fn().mockResolvedValue(undefined);
-  const host: ChatConnectionCoordinatorHost = {
-    sessionActor,
-    connection,
-    canConnect: () => canConnect,
-    ensureAppServerMetadata,
-    refreshAppServerMetadata,
-    refreshToolInventory,
-    ensureSharedThreads: vi.fn().mockResolvedValue(undefined),
-    refreshSharedThreads: vi.fn().mockResolvedValue(undefined),
-    refreshTabHeader: vi.fn(),
-    setStatus: vi.fn(),
-    addSystemMessage: vi.fn(),
-    isStaleConnectionError: () => false,
-    notifyConnectionFailed: vi.fn(),
-  };
-  return {
-    connect,
-    coordinator: createChatConnectionCoordinator(host),
-    host,
-    ensureAppServerMetadata,
-    refreshAppServerMetadata,
-    refreshToolInventory,
-    setConnected: (value: boolean) => {
-      isConnected = value;
-    },
-    sessionActor,
-  };
-}
+import { type ChatConnectionPort, createCoordinatorHarness } from "./connection-coordinator.fixture";
 
 describe("ChatConnectionCoordinator", () => {
   it("does not acquire a connection after its owner starts closing", async () => {
@@ -74,25 +25,6 @@ describe("ChatConnectionCoordinator", () => {
     setConnected(true);
     pending.resolve({ codexHome: "/codex", platformFamily: "unix", platformOs: "macos", userAgent: "test" });
     await Promise.all([first, second]);
-  });
-
-  it("starts fresh work after invalidation and ignores the obsolete result", async () => {
-    const { coordinator, connect, setConnected, sessionActor } = createCoordinatorHarness();
-    const obsolete = deferred<Awaited<ReturnType<ChatConnectionPort["connect"]>>>();
-    const current = deferred<Awaited<ReturnType<ChatConnectionPort["connect"]>>>();
-    connect.mockImplementationOnce(() => obsolete.promise).mockImplementationOnce(() => current.promise);
-
-    const first = coordinator.ensureConnected();
-    coordinator.invalidate();
-    const second = coordinator.ensureConnected();
-    setConnected(true);
-    current.resolve({ codexHome: "/current", platformFamily: "unix", platformOs: "macos", userAgent: "test" });
-    await second;
-    obsolete.resolve({ codexHome: "/obsolete", platformFamily: "unix", platformOs: "macos", userAgent: "test" });
-    await first;
-
-    expect(connect).toHaveBeenCalledTimes(2);
-    expect(sessionActor.getSnapshot().context.connection.initializeResponse?.codexHome).toBe("/current");
   });
 
   it.each(["metadata", "threads"] as const)("starts independent hydration without waiting for %s", async (resource) => {

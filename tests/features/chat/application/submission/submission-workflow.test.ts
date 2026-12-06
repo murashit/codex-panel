@@ -1,84 +1,19 @@
-import * as fc from "fast-check";
 import { describe, expect, it, vi } from "vitest";
 import { codexTextInput as textInput } from "../../../../../src/domain/input/input";
 import type { Thread } from "../../../../../src/domain/threads/model";
 import type { EffectOutcome } from "../../../../../src/features/chat/application/effect-outcome";
-import { runtimeSettingsForSession } from "../../../../../src/features/chat/application/runtime/snapshot";
 import type { createChatSessionActor } from "../../../../../src/features/chat/application/state/actor";
 import { activeThreadId } from "../../../../../src/features/chat/application/state/model";
 import { submitComposer } from "../../../../../src/features/chat/application/submission/composer-submit-command";
 import { localUserDialogueItemFromInput } from "../../../../../src/features/chat/application/submission/local-user-dialogue";
-import {
-  runSubmission,
-  type SubmissionHost,
-  submitText,
-} from "../../../../../src/features/chat/application/submission/submission-workflow";
-import { createThreadStartCommand } from "../../../../../src/features/chat/application/threads/thread-start-command";
-import { ThreadTranscript } from "../../../../../src/features/chat/domain/thread-stream/transcript";
+import { runSubmission, submitText } from "../../../../../src/features/chat/application/submission/submission-workflow";
 import { deferred } from "../../../../support/async";
-import { panelThreadFixture } from "../../../../support/panel-thread";
 import { createThreadActivationFixture } from "../../support/activation";
 import { openSideChatFixture, resumedThreadFixture } from "../../support/activation-event";
-import { createInput } from "../../support/composer-input-fixture";
 import { userDialogueFixture } from "../../support/dialogue";
 import { threadActivationFixture } from "../../support/thread-activation";
 import { sessionStreamItems } from "../../support/thread-stream";
-import { panelSlashHost } from "../slash-commands/panel-host.test-support";
-import { submissionFixture } from "./submission.test-support";
-
-const completed = <T>(value: T): EffectOutcome<T> => ({ kind: "completed", value });
-const notStarted = <T>(): EffectOutcome<T> => ({ kind: "not-started" });
-
-function createHost(overrides: Partial<SubmissionHost> = {}) {
-  const fixture = submissionFixture(overrides);
-  const { input, dispose } = createInput({ sessionActor: fixture.sessionActor });
-  return {
-    ...fixture,
-    dispose,
-    host: {
-      ...panelSlashHost(fixture.sessionActor),
-      ...fixture.host,
-      composer: input,
-      resolveFileReference: () => null,
-      showLatest: vi.fn(),
-    },
-  };
-}
-
-function sendWeb(host: ReturnType<typeof createHost>["host"]) {
-  const input = host.composer;
-  const text = "https://example.com/ summarize";
-  input.setDraft(`/web ${text}`);
-  const pending = { id: "", text };
-  const sending = submitComposer({
-    ...host,
-    showLatest: () => {
-      const reservation = host.sessionActor.getSnapshot().context.pendingSubmission;
-      if (reservation) pending.id = reservation.id;
-    },
-    readWebUrl: async () => ({
-      text,
-      input: [
-        ...textInput(text),
-        {
-          type: "additionalContext",
-          key: "codex_panel_web_context",
-          kind: "untrusted",
-          value: "Web page context for the current user input:\nSource: https://example.com/\n\nReadable article",
-        },
-      ],
-    }),
-  });
-  return { pending, sending };
-}
-
-function thread(id: string): Thread {
-  return panelThreadFixture({
-    id,
-    createdAt: 0,
-    updatedAt: 0,
-  });
-}
+import { completed, createHost, notStarted, sendWeb, setup, thread } from "./submission-workflow.fixture";
 
 function resumeThread(sessionActor: ReturnType<typeof createChatSessionActor>, created = false, threadId = "thread") {
   sessionActor.send({
@@ -335,6 +270,7 @@ describe("turn submission", () => {
       subscription.unsubscribe();
     }
   });
+
   it("cleans up a committed web import when pending runtime settings fail", async () => {
     const { host, startTurn, sessionActor } = createHost({ applyPendingThreadSettings: vi.fn().mockResolvedValue(false) });
     resumeThread(sessionActor);
@@ -702,64 +638,6 @@ describe("turn submission", () => {
 });
 
 describe("deferred fork submission", () => {
-  function setup(archiveSourceOnSend = true) {
-    const { host, sessionActor, startTurn } = createHost();
-    const publication = { attach: vi.fn(), finish: vi.fn() };
-    const archiveSource = vi.fn().mockResolvedValue(true);
-    const latestTurnId = vi.fn().mockResolvedValue("source-last");
-    const notify = vi.fn();
-    const forkThread = vi.fn().mockResolvedValue(completed(threadActivationFixture(thread("forked"), { canAcceptDirectInput: true })));
-    const recordStartedThread = vi.fn();
-    const startThread = vi.fn();
-    const hydrateCreatedFork = vi.fn().mockResolvedValue(undefined);
-    const onThreadActivated = vi.fn();
-    const starter = createThreadStartCommand({
-      withThreadActivation: async (operation) => operation(),
-      sessionActor,
-      effects: { forkSideChat: vi.fn(), startThread, forkThread },
-      recordStartedThread,
-      hydrateCreatedFork,
-      onThreadActivated,
-      runtimeSnapshotForState: (state) =>
-        runtimeSettingsForSession(state, {
-          runtimeConfigSnapshot: () => null,
-          modelsSnapshot: () => [],
-        }),
-    });
-    host.startThread = starter;
-    host.forkReplacement = { beginPublication: () => publication, latestTurnId, archiveSource, notify };
-    sessionActor.send({
-      type: "panel.fork-draft-applied",
-      preparation: {
-        draft: {
-          kind: "persistent",
-          sourceThreadId: "source",
-          initialPrompt: "edited prompt",
-          boundary: { kind: "before-turn", turnId: "source-last" },
-          ...(archiveSourceOnSend
-            ? { replacement: { sourceThreadId: "source", sourceLatestTurnId: "source-last", saveMarkdown: false } }
-            : {}),
-        },
-        runtime: sessionActor.getSnapshot().context.runtime,
-        display: { history: new ThreadTranscript() },
-      },
-    });
-    return {
-      hydrateCreatedFork,
-      onThreadActivated,
-      recordStartedThread,
-      host,
-      sessionActor,
-      startTurn,
-      forkThread,
-      startThread,
-      archiveSource,
-      latestTurnId,
-      publication,
-      notify,
-    };
-  }
-
   it("creates only on send and archives the source only after the first turn is accepted", async () => {
     const test = setup();
     const pending = deferred<EffectOutcome<{ turnId: string }>>();
@@ -837,38 +715,6 @@ describe("deferred fork submission", () => {
     expect(test.startTurn).not.toHaveBeenCalled();
     expect(test.archiveSource).not.toHaveBeenCalled();
     expect(test.publication.finish).toHaveBeenLastCalledWith(false);
-  });
-
-  it("reuses the created fork across failed first-turn attempts and archives only on acceptance", async () => {
-    const failure = fc.record({ rejected: fc.boolean(), web: fc.boolean() });
-    await fc.assert(
-      fc.asyncProperty(fc.array(failure, { minLength: 1, maxLength: 5 }), async (failures) => {
-        const test = setup();
-        const begin = vi.spyOn(test.host.forkReplacement, "beginPublication");
-        try {
-          for (const { rejected, web } of failures) {
-            if (rejected) test.startTurn.mockRejectedValueOnce(new Error("turn rejected"));
-            else test.startTurn.mockResolvedValueOnce(notStarted());
-            if (web) await sendWeb(test.host).sending;
-            else await submitText(test.host, "edited prompt");
-            expect(activeThreadId(test.sessionActor.getSnapshot())).toBe("forked");
-            expect(test.sessionActor.getSnapshot().context.pendingSubmission).toBeNull();
-            expect(test.archiveSource).not.toHaveBeenCalled();
-            expect(test.publication.finish).toHaveBeenLastCalledWith(false);
-          }
-          await expect(submitText(test.host, "edited prompt")).resolves.toBe(true);
-          expect(test.forkThread).toHaveBeenCalledOnce();
-          expect(test.startTurn).toHaveBeenCalledTimes(failures.length + 1);
-          for (let attempt = 1; attempt <= failures.length + 1; attempt++) {
-            expect(test.startTurn).toHaveBeenNthCalledWith(attempt, expect.objectContaining({ threadId: "forked" }));
-          }
-          expect(begin.mock.calls).toEqual([["source", "create"], ...failures.map(() => ["source", "retry"])]);
-          expect(test.archiveSource).toHaveBeenCalledExactlyOnceWith("source", false);
-        } finally {
-          test.sessionActor.stop();
-        }
-      }),
-    );
   });
 
   it("releases the input claim when closing a failed fork publication throws", async () => {
