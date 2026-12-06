@@ -38,7 +38,7 @@ export interface ThreadActivationHost {
   history: HistoryController;
   effects: ThreadResumeEffects;
   ensureConnected: () => Promise<boolean>;
-  withThreadActivation<T>(threadId: string, operation: (publish: (thread: Thread) => boolean) => Promise<T>): Promise<T>;
+  withThreadActivation<T>(threadId: string, operation: (publish: (thread: Thread) => Thread | null) => Promise<T>): Promise<T>;
   closing: () => boolean;
   notifyActiveThreadIdentityChanged: () => void;
   addSystemMessage: (text: string) => void;
@@ -99,8 +99,9 @@ export class ThreadActivation {
       if (signal.aborted || this.host.closing()) return null;
       let result: AdoptedThread | null = null;
       await this.host.effects.resumeThread(threadId, (snapshot) => {
-        if (!publish(snapshot.activation.thread) || signal.aborted || this.host.closing()) return;
-        const target = this.applyResumedThread(snapshot, initialPanelTarget, resume.id, displaySnapshot);
+        const thread = publish(snapshot.activation.thread);
+        if (!thread || signal.aborted || this.host.closing()) return;
+        const target = this.applyResumedThread(thread, snapshot, initialPanelTarget, resume.id, displaySnapshot);
         if (target) result = { snapshot, target };
       });
       return result;
@@ -131,15 +132,17 @@ export class ThreadActivation {
   }
 
   private applyResumedThread(
+    thread: Thread,
     response: ThreadResumeSnapshot,
     previous: PanelTargetLease,
     resumeId: symbol,
     displaySnapshot?: ForkDisplaySnapshot,
   ): ActiveThreadTarget | null {
-    const target = resumedTarget(previous, response.activation.thread.id);
+    const target = resumedTarget(previous, thread.id);
     this.host.sessionActor.send({
       type: "active-thread.resumed",
       ...response.activation,
+      thread,
       resumeId,
       expectedPanelTargetRevision: previous.revision,
       ...(displaySnapshot ? { history: displaySnapshot.history } : {}),
