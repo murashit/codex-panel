@@ -55,13 +55,15 @@ export class ThreadCatalog {
   async withResumePublication<T>(threadId: string, operation: (publish: (thread: Thread) => Thread | null) => Promise<T>): Promise<T> {
     const read: PendingResume = { threadId };
     this.pendingResumes.add(read);
+    const current = (thread: Thread) =>
+      !this.scope.isDisposed() && this.pendingResumes.has(read) ? { ...thread, ...read.confirmed } : null;
     try {
       return await operation((thread) => {
-        if (this.scope.isDisposed() || !this.pendingResumes.has(read)) return null;
-        this.facts.apply({ type: "thread-upserted", thread: { ...thread, ...read.confirmed } });
+        const publishable = current(thread);
+        if (!publishable) return null;
+        this.facts.apply({ type: "thread-upserted", thread: publishable });
         // Publishing notifies listeners synchronously. They may retire or update this read.
-        if (this.scope.isDisposed() || !this.pendingResumes.has(read)) return null;
-        return { ...thread, ...read.confirmed };
+        return current(thread);
       });
     } finally {
       this.pendingResumes.delete(read);
