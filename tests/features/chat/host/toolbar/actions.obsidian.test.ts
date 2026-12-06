@@ -112,26 +112,22 @@ describe("chat toolbar", () => {
     });
     const writeText = vi.fn<(value: string) => Promise<void>>().mockResolvedValue(undefined);
     vi.stubGlobal("navigator", Object.create(navigator, { clipboard: { value: { writeText } } }));
-    try {
-      copy.click();
-      const details = writeText.mock.calls[0]?.[0];
-      if (!details) throw new Error("Expected copied debug details");
-      expect(JSON.parse(details)).toMatchObject({
-        vaultPath: "/vault",
-        configuredCommand: "codex",
-        activeThreadId: "thread-1",
-        connection: {
-          connected: true,
-          serverDiagnostics: {
-            mcpServers: [
-              { name: "notes", environmentId: "work", connectionStatus: "failed", authStatus: null, toolCount: null, message: "offline" },
-            ],
-          },
+    copy.click();
+    const details = writeText.mock.calls[0]?.[0];
+    if (!details) throw new Error("Expected copied debug details");
+    expect(JSON.parse(details)).toMatchObject({
+      vaultPath: "/vault",
+      configuredCommand: "codex",
+      activeThreadId: "thread-1",
+      connection: {
+        connected: true,
+        serverDiagnostics: {
+          mcpServers: [
+            { name: "notes", environmentId: "work", connectionStatus: "failed", authStatus: null, toolCount: null, message: "offline" },
+          ],
         },
-      });
-    } finally {
-      vi.unstubAllGlobals();
-    }
+      },
+    });
   });
 });
 

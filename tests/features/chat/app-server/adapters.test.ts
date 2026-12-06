@@ -253,14 +253,10 @@ describe("chat app-server adapters", () => {
 
   it("rejects an unanswered file read at its requested deadline", async () => {
     vi.useFakeTimers();
-    try {
-      const { gateway } = await connectedGateway();
-      const reading = Promise.allSettled([gateway.readFileBase64("/tmp/rollout.jsonl", { timeoutMs: 20 })]);
-      await vi.advanceTimersByTimeAsync(20);
-      await expect(reading).resolves.toMatchObject([{ status: "rejected", reason: { message: expect.stringMatching(/timed out/i) } }]);
-    } finally {
-      vi.useRealTimers();
-    }
+    const { gateway } = await connectedGateway();
+    const reading = Promise.allSettled([gateway.readFileBase64("/tmp/rollout.jsonl", { timeoutMs: 20 })]);
+    await vi.advanceTimersByTimeAsync(20);
+    await expect(reading).resolves.toMatchObject([{ status: "rejected", reason: { message: expect.stringMatching(/timed out/i) } }]);
   });
 });
 

@@ -75,28 +75,24 @@ describe("web context reader", () => {
 
   it("rejects web requests that do not respond before the timeout", async () => {
     vi.useFakeTimers();
-    try {
-      const response = deferred<never>();
-      requestUrl.mockReturnValue(
-        Object.assign(response.promise, { arrayBuffer: response.promise, json: response.promise, text: response.promise }),
-      );
-      const reading = readWebUrl(
-        {
-          resolveFileReference: () => null,
-          viewWindow: () => window,
-          requestTimeoutMs: 10,
-        },
-        "https://example.com/article",
-        "",
-        emptyComposerInputSnapshot(),
-      );
-      await Promise.all([
-        expect(reading).rejects.toThrow("Web request timed out for https://example.com/article."),
-        vi.advanceTimersByTimeAsync(10),
-      ]);
-    } finally {
-      vi.useRealTimers();
-    }
+    const response = deferred<never>();
+    requestUrl.mockReturnValue(
+      Object.assign(response.promise, { arrayBuffer: response.promise, json: response.promise, text: response.promise }),
+    );
+    const reading = readWebUrl(
+      {
+        resolveFileReference: () => null,
+        viewWindow: () => window,
+        requestTimeoutMs: 10,
+      },
+      "https://example.com/article",
+      "",
+      emptyComposerInputSnapshot(),
+    );
+    await Promise.all([
+      expect(reading).rejects.toThrow("Web request timed out for https://example.com/article."),
+      vi.advanceTimersByTimeAsync(10),
+    ]);
   });
 });
 

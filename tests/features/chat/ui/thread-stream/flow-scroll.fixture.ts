@@ -23,7 +23,6 @@ export function setupFlowScroll() {
   afterEach(() => {
     for (const root of mountedRoots) unmountUiRoot(root);
     mountedRoots.length = 0;
-    vi.unstubAllGlobals();
     document.body.replaceChildren();
   });
 }

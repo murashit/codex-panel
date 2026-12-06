@@ -1,10 +1,12 @@
-import { afterEach, vi } from "vitest";
+import { beforeEach, vi } from "vitest";
 
-// A setup file runs for every suite, even in a reused worker. Suite-specific
-// teardown runs first so it can still flush its fake clock and dispose resources.
-afterEach(() => {
-  vi.restoreAllMocks();
-  vi.useRealTimers();
-  vi.unstubAllGlobals();
-  vi.unstubAllEnvs();
+// Register first so suite cleanup can flush fake clocks and dispose resources.
+// Test-finished callbacks still run when a suite's afterEach throws.
+beforeEach(({ onTestFinished }) => {
+  onTestFinished(() => {
+    vi.restoreAllMocks();
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+    vi.unstubAllEnvs();
+  });
 });

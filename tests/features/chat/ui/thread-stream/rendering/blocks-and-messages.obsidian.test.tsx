@@ -206,12 +206,11 @@ describe("panel thread stream rendering and action menu", () => {
     const parent = document.createElement("div");
     const markdown = "**Answer** [[Note]]";
     // The host owns wiki-link resolution. Supply its rendered link at the Obsidian API boundary.
-    const hostRender = vi.spyOn(MarkdownRenderer, "render").mockImplementationOnce((_app, body, element) => {
+    vi.spyOn(MarkdownRenderer, "render").mockImplementationOnce((_app, body, element) => {
       expect(body).toBe(markdown);
       element.createEl("a", { text: "Note", attr: { href: "Note.md" } });
       return Promise.resolve();
     });
-    onTestFinished(() => hostRender.mockRestore());
     const renderer = markdownRendererFixture();
     const render = (item: ThreadStreamItem, activeTurnId: string | null) =>
       renderThreadStreamBlocksInAct(
@@ -247,7 +246,7 @@ describe("panel thread stream rendering and action menu", () => {
     const parent = document.createElement("div");
     const slow = deferred<void>();
     const liveChildren = new Set<string>();
-    const renderMarkdown = vi.spyOn(MarkdownRenderer, "render").mockImplementation(async (_app, text, element, _source, owner) => {
+    vi.spyOn(MarkdownRenderer, "render").mockImplementation(async (_app, text, element, _source, owner) => {
       const child = owner.addChild(new Component());
       liveChildren.add(text);
       child.register(() => {
@@ -256,7 +255,6 @@ describe("panel thread stream rendering and action menu", () => {
       if (text === "second") await slow.promise;
       element.textContent = text;
     });
-    onTestFinished(() => renderMarkdown.mockRestore());
     const renderer = markdownRendererFixture();
     const render = (text: string) =>
       renderThreadStreamBlocksInAct(
