@@ -146,12 +146,13 @@ describe("chat app-server adapters", () => {
     { timestamps: "missing", newer: null, older: 1 },
   ])("reads newest-first history in conversation order with $timestamps timestamps", async ({ newer, older }) => {
     const { gateway, transport } = await connectedGateway();
-    const reading = gateway.threadHistory.readHistoryPage("thread", "cursor", 20);
+    const requestedLimit = 7;
+    const reading = gateway.threadHistory.readHistoryPage("thread", "cursor", requestedLimit);
     const sent = transport.lastRequest("thread/turns/list");
     expect(sent.params).toEqual({
       threadId: "thread",
       cursor: "cursor",
-      limit: 20,
+      limit: requestedLimit,
       sortDirection: "desc",
       itemsView: "full",
     });

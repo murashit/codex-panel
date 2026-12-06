@@ -112,10 +112,14 @@ describe("runEphemeralStructuredTurn", () => {
       fake.emit(turnCompletedNotification("thread", turn([], { id: "turn", status: "completed" })));
       return deferred<TurnStartResponse>().promise;
     });
-    const running = fake.run({ timeoutMs: 125 });
+    const timeoutMs = 125;
+    const running = fake.run({ timeoutMs });
     await fake.structuredTurnStarted;
-    vi.advanceTimersByTime(125);
-    await expect(running).rejects.toThrow("Structured test timed out.");
+    const outcome = Promise.allSettled([running]);
+    await vi.advanceTimersByTimeAsync(timeoutMs - 1);
+    expect(fake.disconnect).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(1);
+    expect(await outcome).toEqual([{ status: "rejected", reason: new Error("Structured test timed out.") }]);
     expect(fake.disconnect).toHaveBeenCalledOnce();
   });
 

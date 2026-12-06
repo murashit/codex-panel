@@ -16,7 +16,7 @@ import { resumeSnapshot as activation, createThreadActivationFixture } from "../
 import { applyPersistentForkFixture, resumedThreadFixture } from "../../support/activation-event";
 import { userDialogueFixture } from "../../support/dialogue";
 import { threadActivationFixture } from "../../support/thread-activation";
-import { historyPage, taskProgressFixture as taskProgress } from "../../support/thread-stream";
+import { historyPage, historyPageSize, taskProgressFixture as taskProgress } from "../../support/thread-stream";
 import { transcriptFromItems } from "../../support/transcript";
 
 describe("ThreadActivation", () => {
@@ -265,7 +265,7 @@ describe("ThreadActivation", () => {
 
     expect(resumeThread).toHaveBeenCalledWith("thread", expect.any(Function));
     expect(activeThreadId(sessionActor.getSnapshot())).toBe("thread");
-    expect(readHistoryPage).toHaveBeenCalledWith("thread", null, 20);
+    expect(readHistoryPage).toHaveBeenCalledWith("thread", null, historyPageSize);
     expect(host.notifyActiveThreadIdentityChanged).toHaveBeenCalledOnce();
     expect(recordResumedThread).toHaveBeenCalledWith(response.activation.thread);
     expect(activeThreadState(sessionActor.getSnapshot())?.canAcceptDirectInput).toBe(false);
@@ -301,7 +301,7 @@ describe("ThreadActivation", () => {
       historyCursor: "earliest",
     });
     expect(showLatestPageAtBottom).toHaveBeenCalledOnce();
-    expect(readHistoryPage).toHaveBeenCalledExactlyOnceWith("thread", "older", 20);
+    expect(readHistoryPage).toHaveBeenCalledExactlyOnceWith("thread", "older", historyPageSize);
   });
 
   it.each([
@@ -548,7 +548,7 @@ describe("ThreadActivation", () => {
     await expect(commands.activate("thread")).resolves.toBe(true);
 
     expect(recoverTokenUsageFromRollout).toHaveBeenCalledWith("/tmp/rollout.jsonl");
-    expect(readHistoryPage).toHaveBeenCalledWith("thread", null, 20);
+    expect(readHistoryPage).toHaveBeenCalledWith("thread", null, historyPageSize);
     expect(activeThreadState(sessionActor.getSnapshot())?.tokenUsage).toBeNull();
 
     recovery.resolve(tokenUsageFixture(42));

@@ -86,7 +86,6 @@ describe("selection rewrite command", () => {
       expect(context).toContain(`LATER CONTEXT\n😀 ${selected}\nUnsaved paragraph.`);
       expect(context).not.toContain("EARLY CONTEXT");
       expect(context).not.toContain("LIVE-ONLY TEXT");
-      expect(context?.length).toBeLessThanOrEqual(20_000);
 
       await act(async () => {
         result.resolve(replacement);

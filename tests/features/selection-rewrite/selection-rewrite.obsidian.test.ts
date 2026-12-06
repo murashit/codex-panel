@@ -51,12 +51,12 @@ describe("selection rewrite prompt", () => {
   });
 
   it("retains the full rewrite target and bounds its surrounding note context", () => {
-    const lengths = fc.oneof(
-      fc.tuple(fc.integer({ min: 0, max: 20_000 }), fc.integer({ min: 20_000, max: 30_000 })),
-      fc.tuple(fc.integer({ min: 20_000, max: 30_000 }), fc.integer({ min: 0, max: 20_000 })),
-    );
+    const contextLimit = 20_000;
+    const withinLimit = fc.integer({ min: 0, max: contextLimit });
+    const overLimit = fc.integer({ min: contextLimit + 1, max: contextLimit * 2 });
+    const lengths = fc.oneof(fc.tuple(withinLimit, overLimit), fc.tuple(overLimit, withinLimit));
     fc.assert(
-      fc.property(lengths, fc.integer({ min: 1, max: 25_000 }), ([before, after], size) => {
+      fc.property(lengths, fc.integer({ min: 1, max: contextLimit + 1 }), ([before, after], size) => {
         const selectedText = "S".repeat(size);
         const prompt = buildSelectionRewritePrompt(
           rewriteInput({
@@ -71,14 +71,14 @@ describe("selection rewrite prompt", () => {
 
         expect(prompt).toContain(`Selected text:\n\`\`\`text\n${selectedText}\n\`\`\``);
         // Two omission markers can occupy four characters of the note budget.
-        expect(context).toContain(selectedText.slice(0, 19_996));
-        expect(context?.length).toBeLessThanOrEqual(20_000);
+        expect(context).toContain(selectedText.slice(0, contextLimit - 4));
+        expect(context?.length).toBeLessThanOrEqual(contextLimit);
       }),
       {
         examples: [
-          [[100, 100], 25_000],
-          [[0, 25_000], 1],
-          [[25_000, 0], 1],
+          [[100, 100], contextLimit + 1],
+          [[0, contextLimit + 1], 1],
+          [[contextLimit + 1, 0], 1],
         ],
       },
     );

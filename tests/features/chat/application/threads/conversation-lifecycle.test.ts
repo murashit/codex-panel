@@ -11,11 +11,12 @@ import {
 import { deferred } from "../../../../support/async";
 import { createThreadActivationFixture, resumeSnapshot } from "../../support/activation";
 import { resumedThreadFixture } from "../../support/activation-event";
-import { userDialogueFixture } from "../../support/dialogue";
+import { assistantDialogueFixture, userDialogueFixture } from "../../support/dialogue";
 import { assistantDelta, historyPage, sessionStreamItems } from "../../support/thread-stream";
 
 const earlier = ["previous", "Repeat", "previous-turn"];
 const submitted = ["server", "Repeat", "turn"];
+const fromHistory = [earlier, submitted, ["summary", "Summary", "turn"]];
 const answer = (text: string) => ["answer", text, "turn"];
 
 it.each([
@@ -29,7 +30,11 @@ it.each([
     const page = chatThreadHistoryPageFromNewestFirstTurnsPage({
       data: [
         appServerCompletedTurnFixture(
-          [appServerUserMessageFixture("server", "Repeat", { clientId: "send" }), appServerAgentMessageFixture("answer", "A")],
+          [
+            appServerUserMessageFixture("server", "Repeat", { clientId: "send" }),
+            appServerAgentMessageFixture("summary", "Summary"),
+            appServerAgentMessageFixture("answer", "A"),
+          ],
           { id: "turn", status: "inProgress" },
         ),
         appServerCompletedTurnFixture([appServerUserMessageFixture("previous", "Repeat", { clientId: "prior" })], { id: "previous-turn" }),
@@ -51,9 +56,13 @@ it.each([
       sessionActor.send({ type: "turn.optimistic-started", target, item });
       expect(rows()).toEqual([["local-user-1", "Repeat", null]]);
       const server = userDialogueFixture("server", "Repeat", { turnId: "turn", clientId: "send" });
+      const initialAnswer = assistantDialogueFixture("summary", "Summary", { turnId: "turn" });
       const publish = async () => {
         initial.resolve(
-          historyPage({ "previous-turn": [userDialogueFixture("previous", "Repeat", { clientId: "prior" })], turn: [server] }),
+          historyPage({
+            "previous-turn": [userDialogueFixture("previous", "Repeat", { clientId: "prior" })],
+            turn: [server, initialAnswer],
+          }),
         );
         await loading;
       };
@@ -61,19 +70,27 @@ it.each([
       const historyFirst = firstReceipt === "history";
       if (historyFirst) await publish();
       else ack();
-      expect(rows()).toEqual(historyFirst ? [earlier, submitted] : [["local-user-1", "Repeat", "turn"]]);
+      expect(rows()).toEqual(historyFirst ? fromHistory : [["local-user-1", "Repeat", "turn"]]);
+      expect(sessionActor.getSnapshot().context.threadStream.activeSegment?.items).toEqual(
+        historyFirst ? [server, initialAnswer] : [{ ...item, turnId: "turn" }],
+      );
       if (historyFirst) ack();
       else await publish();
+      expect(sessionStreamItems(sessionActor.getSnapshot())).toEqual([
+        expect.objectContaining({ id: "previous", text: "Repeat", turnId: "previous-turn" }),
+        server,
+        initialAnswer,
+      ]);
       sessionActor.send({ type: "thread-stream.user-message-observed", item: server });
       const delta = (text: string) => sessionActor.send(assistantDelta({ itemId: "answer", turnId: "turn", delta: text }));
       delta("A");
-      expect(rows()).toEqual([earlier, submitted, answer("A")]);
+      expect(rows()).toEqual([...fromHistory, answer("A")]);
 
       const obsolete = deferred<ThreadHistoryPage>();
       readHistoryPage.mockReturnValueOnce(obsolete.promise);
       const oldRead = host.history.loadLatest();
       sessionActor.send({ type: "connection.scoped-cleared" });
-      expect(rows()).toEqual([earlier, submitted, answer("A")]);
+      expect(rows()).toEqual([...fromHistory, answer("A")]);
       await expect(commands.ensureRestoredThreadLoaded()).resolves.toBe(true);
       const pending = deferred<ThreadHistoryPage>();
       readHistoryPage.mockReturnValueOnce(pending.promise);
@@ -81,7 +98,7 @@ it.each([
       obsolete.resolve(historyPage({}));
       await oldRead;
       await nextTask();
-      expect(rows()).toEqual([earlier, submitted, answer("A")]);
+      expect(rows()).toEqual([...fromHistory, answer("A")]);
       expect(sessionActor.getSnapshot().hasTag("loading-history")).toBe(true);
 
       delta("B");
@@ -92,11 +109,11 @@ it.each([
       };
       if (firstSettlement === "refresh") await finishRead();
       else complete();
-      expect(rows()).toEqual([earlier, submitted, answer("AB")]);
+      expect(rows()).toEqual([...fromHistory, answer("AB")]);
       expect(sessionActor.getSnapshot().context.activeTurn.turnId).toBe(firstSettlement === "refresh" ? "turn" : null);
       if (firstSettlement === "refresh") complete();
       else await finishRead();
-      expect(rows()).toEqual([earlier, submitted, answer("AB")]);
+      expect(rows()).toEqual([...fromHistory, answer("AB")]);
       expect(sessionActor.getSnapshot().context.activeTurn.turnId).toBeNull();
     } finally {
       sessionActor.stop();

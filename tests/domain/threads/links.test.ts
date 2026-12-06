@@ -29,8 +29,9 @@ describe("Codex thread deep links", () => {
 
   it("rejects malformed encoding and excessively long thread ids", () => {
     expect(codexThreadIdFromHref("codex://threads/%E0%A4%A")).toBeNull();
-    expect(codexThreadIdFromHref(`codex://threads/${"x".repeat(160)}`)).toBe("x".repeat(160));
-    expect(codexThreadIdFromHref(`codex://threads/${"x".repeat(161)}`)).toBeNull();
+    const longestId = "x".repeat(160);
+    expect(codexThreadIdFromHref(`codex://threads/${longestId}`)).toBe(longestId);
+    expect(codexThreadIdFromHref(`codex://threads/${longestId}x`)).toBeNull();
   });
 
   it("escapes a title as an ordinary Markdown link", () => {

@@ -1,7 +1,7 @@
 import { describe, expect, it, onTestFinished, vi } from "vitest";
 
 import { SettingsTabResources } from "../../../src/settings/host/tab-resources";
-import { deferred, waitForAsyncWork } from "../../support/async";
+import { deferred, expectPending, waitForAsyncWork } from "../../support/async";
 import { appServerThread, hook, model, settingsClient, settingsResources } from "../test-support";
 
 describe("SettingsTabResources", () => {
@@ -74,6 +74,7 @@ describe("SettingsTabResources", () => {
     await controller.setHookEnabled(hook({ enabled: false }), true);
     expect(client.requestHandlers["config/batchWrite"]).toHaveBeenCalledOnce();
 
+    await expectPending(mutation);
     refresh.resolve();
     await mutation;
     expect(controller.hooks()).toMatchObject({ kind: "idle", catalog: { hooks: [{ enabled: true }] } });

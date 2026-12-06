@@ -10,7 +10,7 @@ import {
   type ThreadMutationCommandsHost,
 } from "../../../../src/features/threads/workflows/thread-mutation-commands";
 import { DEFAULT_SETTINGS } from "../../../../src/settings/preferences";
-import { deferred } from "../../../support/async";
+import { deferred, expectPending, waitForAsyncWork } from "../../../support/async";
 import { threadListRecord } from "../../../support/thread-catalog";
 
 const threadId = "abcdef12-9999";
@@ -90,10 +90,10 @@ describe("ThreadMutationCommands", () => {
     const { mutations } = operationsFixture({ client });
 
     const generated = mutations.renameThread(threadId, "Generated title");
-    await Promise.resolve();
+    await waitForAsyncWork(() => expect(client.request).toHaveBeenCalledOnce());
     const firstManual = mutations.renameThread(threadId, "First manual title");
     const latestManual = mutations.renameThread(threadId, " Latest   manual title ");
-    await Promise.resolve();
+    await Promise.all([expectPending(generated), expectPending(firstManual), expectPending(latestManual)]);
 
     expect(client.request).toHaveBeenCalledTimes(1);
     generatedSave.resolve({});

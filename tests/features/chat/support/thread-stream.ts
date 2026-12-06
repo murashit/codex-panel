@@ -35,6 +35,8 @@ export function taskProgressFixture(
   };
 }
 
+export const historyPageSize = 20;
+
 export function historyPage(
   turns: Readonly<Record<string, readonly ThreadStreamItem[]>>,
   nextCursor: string | null = null,

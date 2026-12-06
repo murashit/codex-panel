@@ -386,6 +386,8 @@ describe("pending request actions", () => {
   });
 
   describe("optional questions", () => {
+    const timeoutMs = 120_000;
+
     beforeEach(() => {
       vi.useFakeTimers();
       vi.stubGlobal("window", globalThis);
@@ -394,14 +396,15 @@ describe("pending request actions", () => {
 
     it("uses the displayed deadline when the input waits in the session mailbox", () => {
       const { receive, sessionActor } = pendingRequestFixture();
+      const expectedDeadline = Date.now() + timeoutMs;
       const subscription = sessionActor.subscribe(() => {
         subscription.unsubscribe();
         receive(inputRequest(false));
         vi.advanceTimersByTime(15_000);
       });
       sessionActor.send({ type: "connection.status-set", statusText: "Ready" });
-      expect(sessionActor.getSnapshot().context.requests.pendingUserInputs[0]?.autoResolutionAtMs).toBe(121_000);
-      vi.advanceTimersByTime(104_999);
+      expect(sessionActor.getSnapshot().context.requests.pendingUserInputs[0]?.autoResolutionAtMs).toBe(expectedDeadline);
+      vi.advanceTimersByTime(expectedDeadline - Date.now() - 1);
       expect(sessionActor.getSnapshot().context.requests.pendingUserInputs).toHaveLength(1);
       vi.advanceTimersByTime(1);
       expect(sessionActor.getSnapshot().context.requests.pendingUserInputs).toHaveLength(0);
@@ -424,17 +427,19 @@ describe("pending request actions", () => {
               pendingRequests.actions.setUserInputDraft(7, "direction", "Right");
             }
           }
-          const deadline = lastEdit + 120_000;
+          const deadline = lastEdit + timeoutMs;
           expect(sessionActor.getSnapshot().context.requests.pendingUserInputs[0]?.autoResolutionAtMs).toBe(deadline);
           vi.advanceTimersByTime(deadline - Date.now() - 1);
           expect(responder.respond).not.toHaveBeenCalled();
           vi.advanceTimersByTime(1);
           expect(responder.respond).toHaveBeenCalledExactlyOnceWith({ answers: {} });
+          expect(sessionActor.getSnapshot().context.requests.pendingUserInputs).toEqual([]);
           pendingRequests.actions.setUserInputDraft(7, "direction", "late");
           receive(request);
           expect(sessionActor.getSnapshot().context.requests.pendingUserInputs[0]?.params.questions[0]?.draft).toBeUndefined();
           vi.clearAllTimers();
         }),
+        { examples: [[[["edit", 500]]]] },
       );
     });
 
@@ -445,14 +450,14 @@ describe("pending request actions", () => {
       response.respond.mockImplementationOnce(() => {
         throw new Error("offline");
       });
-      vi.advanceTimersByTime(120_000);
+      vi.advanceTimersByTime(timeoutMs);
       const retry = receive(request);
       expect(sessionActor.getSnapshot().context.requests.pendingUserInputs[0]?.autoResolutionAtMs).toBeNull();
-      vi.advanceTimersByTime(120_000);
+      vi.advanceTimersByTime(timeoutMs);
       expect(retry.respond).not.toHaveBeenCalled();
       if (next === "edit") {
         pendingRequests.actions.setUserInputDraft(7, "direction", "Right");
-        vi.advanceTimersByTime(120_000);
+        vi.advanceTimersByTime(timeoutMs);
       } else {
         pendingRequests.actions.skipUserInput(7);
       }
@@ -460,31 +465,22 @@ describe("pending request actions", () => {
       expect(sessionActor.getSnapshot().context.requests.pendingUserInputs).toEqual([]);
     });
 
-    it.each(["submit", "timeout"])("extends the deadline on editing before %s resolves the request", (action) => {
+    it("submits the edited answer and cancels its deadline", () => {
       const { sessionActor, receive, pendingRequests } = pendingRequestFixture();
       const response = receive(inputRequest(false));
-      vi.advanceTimersByTime(100_000);
       pendingRequests.actions.setUserInputDraft(7, "direction", "Left");
-      expect(sessionActor.getSnapshot().context.requests.pendingUserInputs[0]?.autoResolutionAtMs).toBe(221_000);
-      vi.advanceTimersByTime(119_999);
-      expect(response.respond).not.toHaveBeenCalled();
-      if (action === "submit") {
-        pendingRequests.actions.setUserInputDraft(7, "direction", "Right");
-        pendingRequests.actions.resolveUserInput(7);
-      } else {
-        vi.advanceTimersByTime(1);
-      }
-      vi.advanceTimersByTime(120_000);
-      expect(response.respond).toHaveBeenCalledExactlyOnceWith(
-        action === "submit" ? { answers: { direction: { answers: ["Right"] } } } : { answers: {} },
-      );
+      vi.advanceTimersByTime(timeoutMs - 1);
+      pendingRequests.actions.setUserInputDraft(7, "direction", "Right");
+      pendingRequests.actions.resolveUserInput(7);
+      vi.advanceTimersByTime(timeoutMs);
+      expect(response.respond).toHaveBeenCalledExactlyOnceWith({ answers: { direction: { answers: ["Right"] } } });
       expect(sessionActor.getSnapshot().context.requests.pendingUserInputs).toEqual([]);
     });
 
     it.each(["timeout", "skip"])("resolves by %s without an answer or result item", (action) => {
       const { sessionActor, receive, pendingRequests } = pendingRequestFixture();
       const response = receive(inputRequest(false));
-      vi.advanceTimersByTime(119_999);
+      vi.advanceTimersByTime(timeoutMs - 1);
       expect(response.respond).not.toHaveBeenCalled();
       if (action === "skip") pendingRequests.actions.skipUserInput(7);
       expect(response.respond).toHaveBeenCalledTimes(action === "skip" ? 1 : 0);
@@ -512,7 +508,7 @@ describe("pending request actions", () => {
       if (action === "resolved")
         handler.handleNotification({ method: "serverRequest/resolved", params: { threadId: "thread-active", requestId: 7 } });
       else handler.clearServerRequests(action);
-      vi.advanceTimersByTime(120_000);
+      vi.advanceTimersByTime(timeoutMs);
       expect(response.respond).not.toHaveBeenCalled();
       expect(response.reject).toHaveBeenCalledTimes(action === "resolved" ? 0 : 1);
     });
