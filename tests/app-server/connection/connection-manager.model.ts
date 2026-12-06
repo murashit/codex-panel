@@ -1,55 +1,55 @@
-type Phase = "idle" | "starting" | "readyReply" | "publishing" | "connected" | "failedReply" | "exited" | "settling";
+export type ConnectionEvent =
+  | { kind: "connect" | "disconnect" | "notify" | "request" | "log" | "exit"; slot: number }
+  | { kind: "ready" | "fail"; slot: number; retire: "immediately" | "microtask" | "never"; join?: boolean };
 
-export function expectedConnection(events: { kind: string; slot: number; flush: string }[]) {
-  let count = 0;
-  let phase: Phase = "idle";
-  let calls = 0;
-  let firstCaller = 0;
-  const staleCallers: number[] = [];
-  const boundaries = events.map(({ kind, slot, flush }) => {
-    const latest = count > 0 && slot % count === count - 1;
-    const running = latest && ["starting", "readyReply", "publishing", "connected", "failedReply"].includes(phase);
-    const deliveryDelta = Number(running && ["notify", "request", "log"].includes(kind));
-
-    if (kind === "connect" && phase === "idle") {
-      firstCaller = calls;
-      count++;
-      phase = "starting";
-    } else if (kind === "disconnect") {
-      if (phase === "publishing") {
-        for (let caller = firstCaller; caller < calls; caller++) staleCallers.push(caller);
+export function expectedConnection(events: ConnectionEvent[]) {
+  let generation = 0;
+  let phase: "idle" | "starting" | "connected" = "idle";
+  const callers: (string | null)[] = [];
+  const settle = (result: string) => {
+    for (let i = 0; i < callers.length; i++) if (callers[i] === null) callers[i] = result;
+  };
+  const boundaries = events.map((event) => {
+    const running = phase !== "idle" && event.slot % generation === generation - 1;
+    const joining = event.kind === "ready" && event.join;
+    const deliveryDelta = Number(running && (joining || ["notify", "request", "log"].includes(event.kind)));
+    if (event.kind === "connect" || joining) {
+      if (phase === "idle") {
+        generation++;
+        phase = "starting";
       }
-      phase = "idle";
-    } else if (latest && phase === "starting" && kind === "ready") {
-      phase = "readyReply";
-    } else if (latest && phase === "starting" && kind === "fail") {
-      phase = "failedReply";
-    } else if (running && kind === "exit") {
-      phase = phase === "connected" || phase === "publishing" ? "idle" : "exited";
+      const connected = phase === "connected" && !(joining && event.retire !== "never");
+      const result = connected ? `/tmp/connection-${generation}` : null;
+      callers.push(result);
+      if (!joining) callers.push(result);
     }
-
-    if (kind === "connect") calls += 2;
-
-    // The RPC settles first. A failed attempt becomes retryable when its owner
-    // receives the rejection on the following microtask.
-    if (flush !== "none") {
-      if (phase === "publishing") phase = "connected";
-      else if (phase === "readyReply") phase = flush === "turn" ? "connected" : "publishing";
-      else if (phase === "settling") phase = "idle";
-      else if (phase === "failedReply" || phase === "exited") phase = flush === "turn" ? "idle" : "settling";
+    if (event.kind === "disconnect" || ("retire" in event && event.retire !== "never")) {
+      settle("stale");
+      phase = "idle";
+    } else if (running && event.kind === "exit") {
+      settle("failed");
+      phase = "idle";
+    } else if (running && phase === "starting" && (event.kind === "ready" || event.kind === "fail")) {
+      settle(event.kind === "ready" ? `/tmp/connection-${generation}` : "failed");
+      phase = event.kind === "ready" ? "connected" : "idle";
     }
     return {
       checkpoint: "boundary",
-      value: { kind, running, deliveryDelta, addedByDuplicate: 0, liveLimitExceeded: false, retiredCurrent: false, failures: 0 },
+      value: {
+        generation,
+        running,
+        deliveryDelta,
+        addedByDuplicate: 0,
+        live: Number(phase !== "idle"),
+        current: phase === "connected" ? "latest" : "none",
+      },
     };
   });
-  return {
-    staleCallers,
-    trace: [
-      ...boundaries,
-      { checkpoint: "retired callers", value: staleCallers.map(() => "stale") },
-      { checkpoint: "recovered", value: ["/tmp/recovered", true, true, true, 0] },
-      { checkpoint: "closed", value: [0, 0] },
-    ],
-  };
+  settle("stale");
+  return [
+    ...boundaries,
+    { checkpoint: "callers", value: callers },
+    { checkpoint: "recovered", value: ["/tmp/recovered", true, true, true, 0] },
+    { checkpoint: "closed", value: 0 },
+  ];
 }

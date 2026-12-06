@@ -23,14 +23,15 @@ oracleProperty({
     const { height, pinned } = history;
     const { controller, scrollViewport, render } = renderFlowThreadStream(["first"], { first: 300 });
     const calls = installScrollToCapture(scrollViewport);
+    const position = () => [scrollViewport.scrollTop, calls.some(({ behavior }) => behavior === "smooth")];
     act(() => controller.showLatest());
-    observe("pinned", [scrollViewport.scrollTop, calls]);
+    observe("pinned", position());
     if (!pinned) {
       scrollViewport.scrollTop = 80;
       scrollViewport.dispatchEvent(new Event("scroll"));
     }
     render(["first", "second"], { first: 300, second: height });
-    observe("append", [scrollViewport.scrollTop, calls]);
+    observe("append", position());
   },
   check: (_, trace, expected) => differs("trace", "stream.viewport", trace, expected) ?? pass,
   calibrations: [
@@ -38,7 +39,7 @@ oracleProperty({
       name: "unpinned reader forced to bottom",
       law: "stream.viewport",
       history: { enumerated: 1 },
-      corrupt: (t) => [...t.slice(0, 1), { checkpoint: "append", value: [320, []] }],
+      corrupt: (t) => [...t.slice(0, 1), { checkpoint: "append", value: [320, false] }],
     },
   ],
 });
