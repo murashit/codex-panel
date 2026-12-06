@@ -52,6 +52,7 @@ export default defineConfig([
       parser: tseslint.parser,
     },
     rules: {
+      "vitest/no-standalone-expect": ["error", { additionalTestBlockFunctions: ["oracleProperty"] }],
       "vitest/expect-expect": [
         "error",
         {

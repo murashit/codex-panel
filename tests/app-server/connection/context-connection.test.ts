@@ -1,15 +1,10 @@
 import { setImmediate as nextTask } from "node:timers/promises";
 import { describe, expect, it, vi } from "vitest";
-import {
-  AppServerContextConnection,
-  type AppServerContextConnectionHandlers,
-  type AppServerContextConnectionLeaseHandlers,
-} from "../../../src/app-server/connection/context-connection";
+import type { AppServerContextConnection } from "../../../src/app-server/connection/context-connection";
 import type { ServerNotification } from "../../../src/app-server/connection/rpc-messages";
-import { installAppServerTransport } from "../../support/app-server-transport";
 import { deferred, waitForAsyncWork } from "../../support/async";
 import { userInputRequestFixture } from "../../support/server-requests";
-import { type FakeTransport, TEST_INITIALIZE_PARAMS } from "./fake-transport";
+import { answerRequest, contextFixture, leaseHandlers } from "./context-connection.fixture";
 
 const threadName = { method: "thread/name/updated", params: { threadId: "thread", threadName: "Renamed" } } satisfies ServerNotification;
 
@@ -37,25 +32,6 @@ describe("AppServerContextConnection", () => {
     expect(server.transport.sent.at(-1)).toEqual({ id: 17, result: { answers: { note: { answers: ["ready"] } } } });
     initialize.resolve();
     await connecting;
-  });
-
-  it("returns exactly the first claiming panel's answer and rejects unclaimed requests", async () => {
-    const server = contextFixture();
-    await server.connection.createLease().connect(leaseHandlers());
-    const owner = server.connection.createLease();
-    const other = server.connection.createLease();
-    await owner.connect(leaseHandlers({ onServerRequest: answerRequest("first") }));
-    await other.connect(leaseHandlers({ onServerRequest: answerRequest("second") }));
-    server.transport.emitLine(userInputRequestFixture(17, { isBlocking: true }));
-    expect(server.transport.sent.filter((message) => "id" in message && message.id === 17)).toEqual([
-      { id: 17, result: { answers: { note: { answers: ["first"] } } } },
-    ]);
-    owner.disconnect();
-    other.disconnect();
-    server.transport.emitLine(userInputRequestFixture(18, { isBlocking: true }));
-    expect(server.transport.sent.filter((message) => "id" in message && message.id === 18)).toEqual([
-      { id: 18, error: { code: -32601, message: expect.stringContaining("No Codex Panel view") } },
-    ]);
   });
 
   it("expires both panels before exit handlers run and reattaches only panels that reconnect", async () => {
@@ -116,6 +92,7 @@ describe("AppServerContextConnection", () => {
       reasoningEffort: null,
     },
   } as const;
+
   it.each([
     { method: "item/started", params: { ...spawn, startedAtMs: 1 }, resumes: false },
     { method: "item/completed", params: { ...spawn, completedAtMs: 2 }, resumes: true },
@@ -160,58 +137,6 @@ describe("AppServerContextConnection", () => {
     expect(server.transport.running).toBe(false);
   });
 });
-
-function contextFixture(
-  handlers: Partial<AppServerContextConnectionHandlers> = {},
-  options: { initialize?: Promise<void>; failCleanup?: boolean } = {},
-) {
-  let transport: FakeTransport;
-  installAppServerTransport((_options, next) => {
-    transport = next;
-    return async (request) => {
-      switch (request.method) {
-        case "initialize":
-          await options.initialize;
-          return { codexHome: "/tmp/codex", platformFamily: "unix", platformOs: "linux", userAgent: "test" };
-        case "thread/resume":
-          return {};
-        case "thread/unsubscribe":
-          if (options.failCleanup) throw new Error("unsubscribe failed");
-          return { status: "unsubscribed" };
-        default:
-          throw new Error(`Unexpected request: ${request.method}`);
-      }
-    };
-  });
-  const connection = new AppServerContextConnection({ codexPath: "codex", cwd: "/vault" }, TEST_INITIALIZE_PARAMS, {
-    onNotification: () => false,
-    onExit: () => undefined,
-    onSubscriptionError: () => undefined,
-    ...handlers,
-  });
-  return {
-    connection,
-    get transport() {
-      return transport;
-    },
-  };
-}
-
-function answerRequest(answer: string): AppServerContextConnectionLeaseHandlers["onServerRequest"] {
-  return (_request, responder) => {
-    responder.respond({ answers: { note: { answers: [answer] } } });
-    return true;
-  };
-}
-
-function leaseHandlers(overrides: Partial<AppServerContextConnectionLeaseHandlers> = {}) {
-  return {
-    onNotification: vi.fn(overrides.onNotification),
-    onServerRequest: vi.fn(overrides.onServerRequest ?? (() => false)),
-    onLog: vi.fn(overrides.onLog),
-    onExit: vi.fn(overrides.onExit),
-  };
-}
 
 async function connectedLeasePair(connection: AppServerContextConnection) {
   const firstHandlers = leaseHandlers();

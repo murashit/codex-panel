@@ -1,30 +1,10 @@
-import * as fc from "fast-check";
-import { describe, expect, it } from "vitest";
+import { differs, oracleProperty, pass } from "@tanstack/oracles";
 import type { AppServerClient } from "../../../src/app-server/connection/client";
 import { StaleConnectionError } from "../../../src/app-server/connection/connection-manager";
 import { ThreadSubscriptions } from "../../../src/app-server/connection/thread-subscriptions";
-import { type Deferred, deferred, eventOrders } from "../../support/async";
+import { type Deferred, deferred } from "../../support/async";
 
-const thread = fc.constantFrom("a", "b");
-const events = fc.array(
-  fc.oneof(
-    fc.record({
-      kind: fc.constant("interest"),
-      panel: fc.integer({ min: 0, max: 1 }),
-      thread,
-      mode: fc.constantFrom("none", "upstream", "resume"),
-    }),
-    fc.record({ kind: fc.constant("complete"), slot: fc.nat(9), success: fc.boolean() }),
-    fc.record({ kind: fc.constant("activate"), thread: fc.option(thread, { nil: null }) }),
-    fc.record({ kind: fc.constant("finish"), slot: fc.nat(9) }),
-    fc.record({ kind: fc.constant("record"), thread, retired: fc.boolean() }),
-    fc.record({ kind: fc.constant("reset") }),
-    fc.record({ kind: fc.constant("reconcile") }),
-  ),
-  { maxLength: 60, size: "max" },
-);
-
-type Event = (typeof events extends fc.Arbitrary<infer Sequence> ? Sequence : never)[number];
+import { type Event, events, type History, handoffs, owedSubscriptions } from "./thread-subscriptions.model";
 
 interface PendingUpdate {
   epoch: number;
@@ -44,45 +24,74 @@ interface Activation {
   done: Promise<void>;
 }
 
-describe("sampled thread subscription interleavings", () => {
-  it.each(eventOrders("release-first", "claim-second", "resume-reply"))(
-    "converges when two panels hand off demand around a pending resume for $order",
-    async ({ order }) => {
-      const fixture = subscriptionInterleavings();
-      try {
-        await fixture.apply({ kind: "interest", panel: 0, thread: "a", mode: "resume" });
-        for (const event of order) {
-          if (event === "release-first") await fixture.apply({ kind: "interest", panel: 0, thread: "a", mode: "none" });
-          if (event === "claim-second") await fixture.apply({ kind: "interest", panel: 1, thread: "a", mode: "resume" });
-          if (event === "resume-reply") await fixture.apply({ kind: "complete", slot: 0, success: true });
-        }
-        await fixture.converge();
-        const droppedBetweenOwners = order.at(-1) === "claim-second";
-        expect(fixture.methods()).toEqual(
-          droppedBetweenOwners ? ["thread/resume", "thread/unsubscribe", "thread/resume"] : ["thread/resume"],
-        );
-      } finally {
-        await fixture.dispose();
-      }
+oracleProperty({
+  id: "subscriptions.convergence",
+  owns: ["src/app-server/connection/thread-subscriptions.ts"],
+  law: {
+    statement:
+      "Serialize subscription updates across activation and reset. Successful replies converge to current panel demand without extra RPCs.",
+    authority: "Thread subscription interleavings and six two-panel handoffs in the merged subscription contract.",
+    limits: "Two panels, two thread IDs, at most 60 generated events, upstream-only interest permits either attachment state.",
+  },
+  histories: {
+    arbitrary: events,
+    runs: 200,
+    fixedSeeds: [20261206],
+    fixed: [...handoffs, { name: "single resumable owner", history: [{ kind: "interest", panel: 0, thread: "b", mode: "resume" }] }],
+  },
+  model: owedSubscriptions,
+  async driver(history: History, observe) {
+    const fixture = subscriptionInterleavings();
+    try {
+      for (const event of history) await fixture.apply(event);
+      await fixture.converge();
+      observe("transport", fixture.observation());
+    } finally {
+      await fixture.dispose();
+    }
+  },
+  check: (_history, trace, expected) => {
+    const result = trace[0]?.value as ReturnType<ReturnType<typeof subscriptionInterleavings>["observation"]> | undefined;
+    return (
+      differs(
+        "trace",
+        "transport",
+        trace.map((entry) => entry.checkpoint),
+        ["transport"],
+      ) ??
+      differs("protocol", "transport", result?.violations, []) ??
+      differs(
+        "attachment",
+        "demand",
+        result?.attached.map((actual, index) => (expected.required[index] === null ? null : actual)),
+        expected.required,
+      ) ??
+      (expected.methods && differs("handoff", "handoff", result?.methods, expected.methods)) ??
+      pass
+    );
+  },
+  calibrations: [
+    {
+      name: "one owner causes two sequential resume requests",
+      law: "handoff",
+      history: { fixed: "single resumable owner" },
+      corrupt: () => [
+        { checkpoint: "transport", value: { violations: [], attached: [false, true], methods: ["thread/resume", "thread/resume"] } },
+      ],
     },
-  );
-
-  it("preserves update exclusion, activation barriers and connection isolation, then converges after successful replies", async () => {
-    await expect(
-      fc.assert(
-        fc.asyncProperty(events, async (sequence) => {
-          const fixture = subscriptionInterleavings();
-          try {
-            for (const event of sequence) await fixture.apply(event);
-            await fixture.converge();
-          } finally {
-            await fixture.dispose();
-          }
-        }),
-        { numRuns: 200 },
-      ),
-    ).resolves.toBeUndefined();
-  });
+    {
+      name: "resumable owner lost its subscription",
+      law: "demand",
+      history: { fixed: "release-first / claim-second / resume-reply" },
+      corrupt: () => [{ checkpoint: "transport", value: { violations: [], attached: [false, false], methods: [] } }],
+    },
+    {
+      name: "handoff lost the release between panel owners",
+      law: "handoff",
+      history: { fixed: "release-first / resume-reply / claim-second" },
+      corrupt: () => [{ checkpoint: "transport", value: { violations: [], attached: [true, false], methods: ["thread/resume"] } }],
+    },
+  ],
 });
 
 function subscriptionInterleavings() {
@@ -132,7 +141,6 @@ function subscriptionInterleavings() {
     (message) => failures.push(message),
   );
   const waitForNextEventLoopTurn = () => new Promise<void>((resolve) => setImmediate(resolve));
-  const check = () => expect(violations).toEqual([]);
 
   async function complete(update: PendingUpdate, success: boolean): Promise<void> {
     update.settled = true;
@@ -143,8 +151,8 @@ function subscriptionInterleavings() {
       update.reply.resolve({});
     } else update.reply.reject(new Error("generated transport failure"));
     await waitForNextEventLoopTurn();
-    expect(failures).toHaveLength(failuresBefore + (!success && update.epoch === epoch ? 1 : 0));
-    check();
+    if (failures.length - failuresBefore !== Number(!success && update.epoch === epoch))
+      violations.push("incorrect transport failure count");
   }
 
   function beginActivation(threadId: string | null): void {
@@ -177,7 +185,11 @@ function subscriptionInterleavings() {
   }
 
   return {
-    methods: () => updates.map(({ method }) => method),
+    observation: () => ({
+      methods: updates.map(({ method }) => method),
+      attached: ["a", "b"].map((thread) => attached.has(thread)),
+      violations,
+    }),
     async apply(event: Event): Promise<void> {
       switch (event.kind) {
         case "interest": {
@@ -213,7 +225,7 @@ function subscriptionInterleavings() {
             if (source === client) attached.add(event.thread);
             subscriptions.record(event.thread, source);
             subscriptions.reconcile();
-            if (source !== client) expect(updates).toHaveLength(count);
+            if (source !== client && updates.length !== count) violations.push("retired attachment issued an update");
           }
           break;
         }
@@ -229,7 +241,6 @@ function subscriptionInterleavings() {
           break;
       }
       await waitForNextEventLoopTurn();
-      check();
     },
     async converge(): Promise<void> {
       for (const activation of activations) finish(activation);
@@ -242,18 +253,15 @@ function subscriptionInterleavings() {
         if (!pending) break;
         await complete(pending, true);
       }
-      expect(updates.every((update) => update.settled)).toBe(true);
-      await Promise.all(activations.map((activation) => activation.done));
-      for (const threadId of ["a", "b"]) {
-        const interests = required().filter((interest) => interest.threadId === threadId);
-        if (interests.some((interest) => interest.canResume)) expect(attached.has(threadId)).toBe(true);
-        if (interests.length === 0) expect(attached.has(threadId)).toBe(false);
+      if (updates.some((update) => !update.settled)) {
+        violations.push("updates did not settle");
+        return;
       }
+      await Promise.all(activations.map((activation) => activation.done));
       const count = updates.length;
       subscriptions.reconcile();
       await waitForNextEventLoopTurn();
-      expect(updates).toHaveLength(count);
-      check();
+      if (updates.length !== count) violations.push("settled reconciliation issued another update");
     },
     async dispose(): Promise<void> {
       subscriptions.reset();

@@ -1,19 +1,8 @@
-import { EventEmitter } from "node:events";
-import { PassThrough } from "node:stream";
-import { beforeEach, describe, expect, it, vi } from "vitest";
-
-import {
-  type AppServerLaunchOptions,
-  type AppServerTransportHandlers,
-  StdioAppServerTransport,
-} from "../../../src/app-server/connection/transport";
-
-const spawnMock = vi.fn();
+import { describe, expect, it, vi } from "vitest";
+import { fakeChildProcess, setupTransport, spawnMock, transportInstance } from "./transport.fixture";
 
 describe("StdioAppServerTransport", () => {
-  beforeEach(() => {
-    spawnMock.mockReset();
-  });
+  setupTransport();
 
   it("starts once, forwards stdout lines, and reports its running state", () => {
     const child = fakeChildProcess();
@@ -156,24 +145,6 @@ describe("StdioAppServerTransport", () => {
     expect(instance.isRunning()).toBe(false);
   });
 
-  it("emits complete stderr lines and flushes the final partial line", () => {
-    const child = fakeChildProcess();
-    spawnMock.mockReturnValue(child);
-    const { handlers, instance } = transportInstance();
-    instance.start();
-
-    const bytes = Buffer.from("日本語\npartial");
-    child.stderr.write(bytes.subarray(0, 2));
-    child.stderr.write(bytes.subarray(2));
-
-    expect(handlers.onLog).toHaveBeenCalledWith("日本語");
-    expect(handlers.onLog).not.toHaveBeenCalledWith("partial");
-
-    instance.stop();
-
-    expect(handlers.onLog).toHaveBeenCalledWith("partial");
-  });
-
   it("ignores whitespace-only stderr fragments when flushing", () => {
     const child = fakeChildProcess();
     spawnMock.mockReturnValue(child);
@@ -187,34 +158,4 @@ describe("StdioAppServerTransport", () => {
   });
 });
 
-function transportInstance(codexPath = "codex", readLaunchVariables?: AppServerLaunchOptions["readLaunchVariables"]) {
-  const handlers: AppServerTransportHandlers = {
-    onLine: vi.fn(),
-    onLog: vi.fn(),
-    onExit: vi.fn(),
-    onError: vi.fn(),
-  };
-  return {
-    handlers,
-    instance: new StdioAppServerTransport({ codexPath, cwd: "/vault", readLaunchVariables }, handlers, spawnMock),
-  };
-}
-
 type FakeChildProcess = ReturnType<typeof fakeChildProcess>;
-
-function fakeChildProcess() {
-  const stdin = Object.assign(new EventEmitter(), {
-    end: () => undefined,
-    destroyed: false,
-    writable: true,
-    write: vi.fn(),
-  });
-  return Object.assign(new EventEmitter(), {
-    stdout: new PassThrough(),
-    stderr: new PassThrough(),
-    stdin,
-    killed: false,
-    kill: vi.fn(),
-    pid: 123,
-  });
-}

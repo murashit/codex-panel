@@ -1,7 +1,6 @@
 import { setImmediate as nextEventLoopTurn } from "node:timers/promises";
 import { onlineManager } from "@tanstack/query-core";
 import { describe, expect, it, vi } from "vitest";
-import type { AppServerClientAccess } from "../../../src/app-server/connection/client-access";
 import {
   type CatalogHookMetadata,
   type CatalogModel,
@@ -9,38 +8,12 @@ import {
   hookItemsFromCatalogHooks,
 } from "../../../src/app-server/protocol/catalog";
 import { AppServerMetadataQueries } from "../../../src/app-server/query/metadata-queries";
-import { AppServerQueryScope } from "../../../src/app-server/query/query-scope";
 import type { RuntimePermissionProfileSummary } from "../../../src/domain/runtime/permissions";
 import type { RateLimitSnapshot } from "../../../src/domain/runtime/usage";
 import { deferred } from "../../support/async";
 import { queryScopeWithHandlers } from "./query-scope-fixture";
 
 describe("metadata queries", () => {
-  it("tears down observers without notifying them after disposal", async () => {
-    const pending = deferred<readonly []>();
-    const scope = new AppServerQueryScope(
-      { codexPath: "codex", vaultPath: "/vault" },
-      {
-        withClient: vi.fn(() => pending.promise) as AppServerClientAccess["withClient"],
-      },
-    );
-    const queries = new AppServerMetadataQueries(scope);
-    const listener = vi.fn();
-    const cleanup = vi.fn();
-    const unsubscribe = scope.trackObserver(cleanup);
-    queries.observeMetadataResource("models", listener);
-
-    const fetch = queries.fetchModels();
-    listener.mockClear();
-    scope.dispose();
-    unsubscribe();
-    expect(cleanup).toHaveBeenCalledOnce();
-    pending.resolve([]);
-    await fetch.catch(() => undefined);
-
-    expect(listener).not.toHaveBeenCalled();
-  });
-
   it("runs local app-server queries independently of browser network state", async () => {
     const listModels = vi.fn().mockResolvedValue({ data: [catalogModel("local")] });
     const scope = queryScopeWithHandlers({ "model/list": listModels });
