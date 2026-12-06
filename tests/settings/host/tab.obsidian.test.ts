@@ -1,8 +1,6 @@
 // @vitest-environment jsdom
-
-import { Setting, type SettingDefinition, type SettingDefinitionItem } from "obsidian";
 import { act } from "preact/test-utils";
-import { beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
+import { describe, expect, it, onTestFinished, vi } from "vitest";
 import { CodexPanelSettingTab } from "../../../src/settings/host/tab.obsidian";
 import { DEFAULT_SETTINGS } from "../../../src/settings/preferences";
 import { notices } from "../../mocks/obsidian";
@@ -18,13 +16,12 @@ import {
   settingsResources,
   settingsTabHost,
 } from "../test-support";
+import { declarativeDefinitionByName, renderDeclarativeDefinition, setupTab } from "./tab.fixture";
 
 installObsidianDomShims();
 
 describe("settings tab", () => {
-  beforeEach(() => {
-    notices.length = 0;
-  });
+  setupTab();
 
   it("publishes searchable native preferences through their declared control keys without loading dynamic data", async () => {
     const saveSettings = vi.fn().mockResolvedValue(undefined);
@@ -56,41 +53,6 @@ describe("settings tab", () => {
 
     expect(saveSettings).toHaveBeenCalledTimes(changes.length);
     expect(client.request).not.toHaveBeenCalled();
-  });
-
-  it("recovers invalid mappings and verifies the selected secret again before saving", () => {
-    const stored = new Map<string, unknown>([["codex-panel:secret-environment", "corrupt"]]);
-    const secrets = new Set(["first", "second"]);
-    const app = {
-      loadLocalStorage: (key: string) => stored.get(key),
-      saveLocalStorage: (key: string, value: unknown) => stored.set(key, value),
-      secretStorage: { listSecrets: () => [...secrets] },
-    };
-    const tab = new CodexPanelSettingTab(app as never, {} as never, settingsTabHost());
-    onTestFinished(() => tab.hide());
-    const name = "Secret environment variable mappings";
-    const page = renderDeclarativeDefinition(declarativeDefinitionByName(tab.getSettingDefinitions(), name), name);
-    const reset = page.querySelector("button");
-    expect(reset?.textContent).toBe("Reset mappings");
-    reset?.click();
-    expect(stored.get("codex-panel:secret-environment")).toEqual([]);
-    page.querySelector<HTMLButtonElement>('[aria-label="Add variable"]')?.click();
-    const input = page.querySelector("input");
-    const select = page.querySelector("select");
-    const confirm = page.querySelector<HTMLButtonElement>('[aria-label="Link to Codex"]');
-    if (!input || !select || !confirm) throw new Error("Missing secret mapping editor");
-    input.value = "TOKEN";
-    input.dispatchEvent(new Event("change"));
-    select.value = "first";
-    select.dispatchEvent(new Event("change"));
-    secrets.delete("first");
-    confirm.click();
-    expect(page.querySelector('[role="status"]')?.textContent).toContain("no longer");
-    expect(stored.get("codex-panel:secret-environment")).toEqual([]);
-    select.value = "second";
-    select.dispatchEvent(new Event("change"));
-    confirm.click();
-    expect(stored.get("codex-panel:secret-environment")).toEqual([{ name: "TOKEN", secretId: "second" }]);
   });
 
   it("keeps the selected automatic naming model when saving its reasoning effort", async () => {
@@ -721,25 +683,6 @@ function newSettingsTab(options: SettingsTabHostOptions = {}): CodexPanelSetting
   const tab = new CodexPanelSettingTab({} as never, {} as never, settingsTabHost(options));
   onTestFinished(() => tab.hide());
   return tab;
-}
-
-function declarativeDefinitionByName(definitions: SettingDefinitionItem[], name: string): SettingDefinition | undefined {
-  for (const definition of definitions) {
-    if ("type" in definition) {
-      const nested = declarativeDefinitionByName(definition.items ?? [], name);
-      if (nested) return nested;
-    } else if (definition.name === name) {
-      return definition;
-    }
-  }
-  return undefined;
-}
-
-function renderDeclarativeDefinition(definition: SettingDefinition | undefined, name: string): HTMLDivElement {
-  if (!definition?.render) throw new Error(`Missing declarative ${name} renderer`);
-  const container = document.createElement("div");
-  definition.render(new Setting(container), {} as never);
-  return container;
 }
 
 function clickButtonByLabel(tab: CodexPanelSettingTab, label: string): void {

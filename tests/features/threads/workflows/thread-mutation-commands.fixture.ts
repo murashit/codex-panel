@@ -1,0 +1,83 @@
+import { vi } from "vitest";
+import type { AppServerClient } from "../../../../src/app-server/connection/client";
+import type { AppServerClientAccess } from "../../../../src/app-server/connection/client-access";
+import { createThreadMutationAdapter } from "../../../../src/features/threads/app-server/workflow-adapters";
+import type { ArchiveExportDestination } from "../../../../src/features/threads/workflows/archive-export";
+import {
+  createThreadMutationCommands,
+  type ThreadMutationCommandsHost,
+} from "../../../../src/features/threads/workflows/thread-mutation-commands";
+import { DEFAULT_SETTINGS } from "../../../../src/settings/preferences";
+import { threadListRecord } from "../../../support/thread-catalog";
+
+export const threadId = "abcdef12-9999";
+
+export function operationsFixture(
+  options: {
+    clientAccess?: AppServerClientAccess;
+    client?: MockClient;
+    threadIsBusy?: (threadId: string) => boolean;
+    archiveActivityChanged?: () => void;
+  } = {},
+) {
+  const client = options.client ?? clientMock();
+  const archiveDestination = archiveDestinationMock();
+  const archiveDestinationFactory = vi.fn(() => archiveDestination);
+  const host: ThreadMutationCommandsHost = {
+    port: createThreadMutationAdapter(
+      options.clientAccess ?? {
+        withClient: async (operation) => {
+          return operation(client as unknown as AppServerClient);
+        },
+      },
+    ),
+    archiveExport: {
+      settings: () => ({
+        archiveExportEnabled: false,
+        archiveExportFolderTemplate: "Archive",
+        archiveExportFilenameTemplate: "{{title}} {{shortId}}",
+        archiveExportTags: DEFAULT_SETTINGS.archiveExportTags,
+      }),
+      vaultPath: "/vault",
+      vaultConfigDir: "vault-config",
+    },
+    archiveDestination: archiveDestinationFactory,
+    archiveActivityChanged: options.archiveActivityChanged ?? (() => undefined),
+    threadIsBusy: options.threadIsBusy ?? (() => false),
+  };
+  return {
+    mutations: createThreadMutationCommands(host),
+    client,
+    archiveDestination,
+    archiveDestinationFactory,
+  };
+}
+
+type MockClient = ReturnType<typeof clientMock>;
+
+export function clientMock() {
+  return {
+    request: vi.fn((method: string, _params: { threadId?: string; name?: string }) => {
+      if (method === "thread/name/set") return Promise.resolve({});
+      if (method === "thread/section/move") return Promise.resolve({});
+      if (method === "thread/read") return Promise.resolve({ thread: archivedThread() });
+      if (method === "thread/archive") return Promise.resolve({});
+      throw new Error(`Unexpected app-server request: ${method}`);
+    }),
+  };
+}
+
+function archiveDestinationMock(): ArchiveExportDestination & {
+  createMarkdownFile: ReturnType<typeof vi.fn<ArchiveExportDestination["createMarkdownFile"]>>;
+} {
+  return {
+    normalizePath: (path) => path,
+    exists: vi.fn().mockResolvedValue(false),
+    createFolder: vi.fn().mockResolvedValue(undefined),
+    createMarkdownFile: vi.fn<ArchiveExportDestination["createMarkdownFile"]>().mockResolvedValue(undefined),
+  };
+}
+
+export function archivedThread() {
+  return threadListRecord({ id: threadId, name: "Archived Thread", historyMode: "legacy" });
+}

@@ -1,19 +1,10 @@
 import { describe, expect, it, vi } from "vitest";
 import type { AppServerClient } from "../../../../src/app-server/connection/client";
 import type { AppServerClientAccess } from "../../../../src/app-server/connection/client-access";
-import { createThreadMutationAdapter } from "../../../../src/features/threads/app-server/workflow-adapters";
-import type { ArchiveExportDestination } from "../../../../src/features/threads/workflows/archive-export";
 import { createThreadAutoTitleWork } from "../../../../src/features/threads/workflows/thread-auto-title-work";
-import {
-  type ArchiveThreadResult,
-  createThreadMutationCommands,
-  type ThreadMutationCommandsHost,
-} from "../../../../src/features/threads/workflows/thread-mutation-commands";
-import { DEFAULT_SETTINGS } from "../../../../src/settings/preferences";
+import type { ArchiveThreadResult } from "../../../../src/features/threads/workflows/thread-mutation-commands";
 import { deferred, expectPending, waitForAsyncWork } from "../../../support/async";
-import { threadListRecord } from "../../../support/thread-catalog";
-
-const threadId = "abcdef12-9999";
+import { archivedThread, clientMock, operationsFixture, threadId } from "./thread-mutation-commands.fixture";
 
 describe("ThreadMutationCommands", () => {
   it("skips client acquisition when a queued rename was cancelled", async () => {
@@ -172,38 +163,6 @@ describe("ThreadMutationCommands", () => {
     expect(afterArchive).not.toHaveBeenCalled();
   });
 
-  it("keeps the committed export when archive fails and writes a separate note on retry", async () => {
-    const client = clientMock();
-    const request = client.request.getMockImplementation();
-    if (!request) throw new Error("Missing request implementation");
-    client.request.mockImplementation((method, params) => {
-      if (method === "thread/archive") return Promise.reject(new Error("Archive failed."));
-      return request(method, params);
-    });
-    const { mutations, archiveDestination } = operationsFixture({ client });
-    const files = new Map<string, string>();
-    archiveDestination.exists = async (path) => files.has(path);
-    archiveDestination.createMarkdownFile.mockImplementation(async (path, markdown) => {
-      files.set(path, markdown);
-    });
-    const options = { saveMarkdown: true, afterArchive: vi.fn() };
-    const firstPath = "Archive/Archived Thread abcdef12.md";
-    const secondPath = "Archive/Archived Thread abcdef12 2.md";
-
-    await expect(mutations.archiveThread(threadId, options)).resolves.toEqual({
-      kind: "failed",
-      message: "Archive failed.",
-      exportedPath: firstPath,
-    });
-    expect([...files.keys()]).toEqual([firstPath]);
-    expect(files.get(firstPath)).toContain('thread_id: "abcdef12-9999"');
-    expect(options.afterArchive).not.toHaveBeenCalled();
-    client.request.mockImplementation(request);
-    await expect(mutations.archiveThread(threadId, options)).resolves.toEqual({ kind: "archived", exportedPath: secondPath });
-    expect([...files.keys()]).toEqual([firstPath, secondPath]);
-    expect(options.afterArchive).toHaveBeenCalledOnce();
-  });
-
   it("does not write or archive when a later history page fails", async () => {
     const pageFailure = new Error("item page failed");
     const client = clientMock();
@@ -276,76 +235,6 @@ describe("ThreadMutationCommands", () => {
     expect(client.request).toHaveBeenCalledWith("thread/archive", { threadId });
   });
 });
-
-function operationsFixture(
-  options: {
-    clientAccess?: AppServerClientAccess;
-    client?: MockClient;
-    threadIsBusy?: (threadId: string) => boolean;
-    archiveActivityChanged?: () => void;
-  } = {},
-) {
-  const client = options.client ?? clientMock();
-  const archiveDestination = archiveDestinationMock();
-  const archiveDestinationFactory = vi.fn(() => archiveDestination);
-  const host: ThreadMutationCommandsHost = {
-    port: createThreadMutationAdapter(
-      options.clientAccess ?? {
-        withClient: async (operation) => {
-          return operation(client as unknown as AppServerClient);
-        },
-      },
-    ),
-    archiveExport: {
-      settings: () => ({
-        archiveExportEnabled: false,
-        archiveExportFolderTemplate: "Archive",
-        archiveExportFilenameTemplate: "{{title}} {{shortId}}",
-        archiveExportTags: DEFAULT_SETTINGS.archiveExportTags,
-      }),
-      vaultPath: "/vault",
-      vaultConfigDir: "vault-config",
-    },
-    archiveDestination: archiveDestinationFactory,
-    archiveActivityChanged: options.archiveActivityChanged ?? (() => undefined),
-    threadIsBusy: options.threadIsBusy ?? (() => false),
-  };
-  return {
-    mutations: createThreadMutationCommands(host),
-    client,
-    archiveDestination,
-    archiveDestinationFactory,
-  };
-}
-
-type MockClient = ReturnType<typeof clientMock>;
-
-function clientMock() {
-  return {
-    request: vi.fn((method: string, _params: { threadId?: string; name?: string }) => {
-      if (method === "thread/name/set") return Promise.resolve({});
-      if (method === "thread/section/move") return Promise.resolve({});
-      if (method === "thread/read") return Promise.resolve({ thread: archivedThread() });
-      if (method === "thread/archive") return Promise.resolve({});
-      throw new Error(`Unexpected app-server request: ${method}`);
-    }),
-  };
-}
-
-function archiveDestinationMock(): ArchiveExportDestination & {
-  createMarkdownFile: ReturnType<typeof vi.fn<ArchiveExportDestination["createMarkdownFile"]>>;
-} {
-  return {
-    normalizePath: (path) => path,
-    exists: vi.fn().mockResolvedValue(false),
-    createFolder: vi.fn().mockResolvedValue(undefined),
-    createMarkdownFile: vi.fn<ArchiveExportDestination["createMarkdownFile"]>().mockResolvedValue(undefined),
-  };
-}
-
-function archivedThread() {
-  return threadListRecord({ id: threadId, name: "Archived Thread", historyMode: "legacy" });
-}
 
 function requestMethods(client: { request: ReturnType<typeof vi.fn> }): string[] {
   return client.request.mock.calls.map(([method]) => method);

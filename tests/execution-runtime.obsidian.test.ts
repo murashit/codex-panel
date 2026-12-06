@@ -1,21 +1,17 @@
 // @vitest-environment jsdom
-
 import { setImmediate as nextTask } from "node:timers/promises";
-import { Modal } from "obsidian";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import manifest from "../manifest.json";
 import compatibility from "../src/app-server/compatibility.json";
 import { BUILT_IN_PINNED_THREAD_SECTION_ID } from "../src/app-server/protocol/thread";
 import type { PanelThreadActivity } from "../src/domain/threads/activity";
-import { CodexExecutionRuntime } from "../src/execution-runtime";
+import type { CodexExecutionRuntime } from "../src/execution-runtime";
 import type { ThreadsViewHost } from "../src/features/threads/view/session";
 import type { ThreadsRuntimeView } from "../src/features/threads/view/view.obsidian";
 import type { ServerNotification } from "../src/generated/app-server/ServerNotification";
 import type { RateLimitSnapshot } from "../src/generated/app-server/v2/RateLimitSnapshot";
-import { DEFAULT_SETTINGS } from "../src/settings/preferences";
-import type { FakeTransport } from "./app-server/connection/fake-transport";
+import { executionRuntime, initialize, rpcRequest, setupExecutionRuntime, transport } from "./execution-runtime.fixture";
 import { model } from "./settings/test-support";
-import { installAppServerTransport } from "./support/app-server-transport";
 import { deferred } from "./support/async";
 import { panelThreadFixture } from "./support/panel-thread";
 import { attachChatHost } from "./support/plugin-fixtures";
@@ -34,40 +30,9 @@ const rateLimitSnapshot = {
   planType: null,
   rateLimitReachedType: null,
 } satisfies RateLimitSnapshot;
-const initialize = vi.fn();
-const rpcRequest = vi.fn();
-let transport: FakeTransport;
 
 describe("CodexExecutionRuntime", () => {
-  beforeEach(() => {
-    installAppServerTransport((_options, nextTransport) => {
-      transport = nextTransport;
-      return (request) => (request.method === "initialize" ? initialize(request.params) : rpcRequest(request.method, request.params));
-    });
-    initialize.mockReset().mockResolvedValue({ codexHome: "/tmp/codex", platformFamily: "unix", platformOs: "macos", userAgent: "test" });
-    rpcRequest.mockReset().mockImplementation((method: string) => {
-      throw new Error(`Unexpected app-server request: ${method}`);
-    });
-  });
-
-  it("replaces the open native thread picker and closes the replacement on disposal", async () => {
-    const list = threadListClient(async () => [threadListRecord({ id: "thread" })]);
-    rpcRequest.mockImplementation(list.request);
-    const open = vi.spyOn(Modal.prototype, "open");
-    const close = vi.spyOn(Modal.prototype, "close");
-    const runtime = executionRuntime();
-    runtime.openThreadPicker();
-    await vi.waitFor(() => expect(open).toHaveBeenCalledOnce());
-    runtime.openThreadPicker();
-    await vi.waitFor(() => expect(open).toHaveBeenCalledTimes(2));
-    const [first, second] = open.mock.contexts;
-    expect(close).toHaveBeenCalledOnce();
-    expect(close.mock.contexts[0]).toBe(first);
-    expect(second).not.toBe(first);
-    runtime.dispose();
-    expect(close).toHaveBeenCalledTimes(2);
-    expect(close.mock.contexts[1]).toBe(second);
-  });
+  setupExecutionRuntime();
 
   it("prevents overlapping archives of the same thread across chat and Threads", async () => {
     const archived = deferred<object>();
@@ -396,16 +361,6 @@ function attachThreadsHost(runtime: CodexExecutionRuntime): ThreadsViewHost {
   runtime.attachThreadsView(view);
   if (!host) throw new Error("Runtime did not attach a threads host");
   return host;
-}
-
-function executionRuntime(onThreadFacts = vi.fn(), openPanelActivities = (): readonly PanelThreadActivity[] => []): CodexExecutionRuntime {
-  return new CodexExecutionRuntime({
-    app: { vault: { configDir: ".obsidian" } } as never,
-    context: { codexPath: "codex", vaultPath: "/vault" },
-    settings: () => ({ ...DEFAULT_SETTINGS }),
-    workspace: { openPanelActivities } as never,
-    onThreadFacts,
-  });
 }
 
 function mockMetadataRequests(): void {

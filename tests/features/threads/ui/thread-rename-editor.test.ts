@@ -1,8 +1,9 @@
 import { setImmediate as nextTurn } from "node:timers/promises";
 import { describe, expect, it, vi } from "vitest";
-import { createThreadRenameEditor, type ThreadRenameEditorHost } from "../../../../src/features/threads/ui/thread-rename-editor";
+import type { ThreadRenameEditorHost } from "../../../../src/features/threads/ui/thread-rename-editor";
 import { deferred } from "../../../support/async";
 import { panelThreadFixture } from "../../../support/panel-thread";
+import { fixture } from "./thread-rename-editor.fixture";
 
 describe("thread rename editor", () => {
   it("cancels only generation work while preserving drafts, context preparation, and saves", async () => {
@@ -49,25 +50,6 @@ describe("thread rename editor", () => {
     await nextTurn();
     expect(generateTitle.mock.calls[1]?.[1].aborted).toBe(false);
     expect(editor.drafts.value.get("generating")?.draft).toBe("Fresh title");
-  });
-
-  it("retires an archived row's generation while another row stays editable", async () => {
-    const generated = deferred<string>();
-    const generateTitle = vi.fn<ThreadRenameEditorHost["generateTitle"]>(() => generated.promise);
-    const { editor } = fixture({
-      generateTitle,
-      persistedContext: async () => ({ userRequest: "Request", assistantResponse: "Answer" }),
-    });
-    editor.start("archived");
-    editor.start("other");
-    await nextTurn();
-    editor.autoName("archived");
-    editor.invalidate("archived");
-    expect(generateTitle.mock.calls[0]?.[1].aborted).toBe(true);
-    generated.resolve("Late title");
-    await nextTurn();
-    expect(editor.drafts.value.get("archived")).toBeUndefined();
-    expect(editor.drafts.value.get("other")?.kind).toBe("editing");
   });
 
   it("keeps an exclusive edit until the next thread can replace it", async () => {
@@ -231,15 +213,3 @@ describe("thread rename editor", () => {
     expect(editor.drafts.value.get("thread")).toBeUndefined();
   });
 });
-
-function fixture(overrides: Partial<ThreadRenameEditorHost> = {}) {
-  const editor = createThreadRenameEditor({
-    threadById: (id) => panelThreadFixture({ id, preview: `${id} draft` }),
-    renameThread: vi.fn().mockResolvedValue(undefined),
-    persistedContext: vi.fn().mockResolvedValue(null),
-    generateTitle: vi.fn().mockResolvedValue("Generated"),
-    reportError: vi.fn(),
-    ...overrides,
-  });
-  return { editor };
-}

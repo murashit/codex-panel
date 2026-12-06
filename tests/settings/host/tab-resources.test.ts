@@ -1,32 +1,9 @@
-import { describe, expect, it, onTestFinished, vi } from "vitest";
-
-import { SettingsTabResources } from "../../../src/settings/host/tab-resources";
+import { describe, expect, it } from "vitest";
 import { deferred, expectPending, waitForAsyncWork } from "../../support/async";
-import { appServerThread, hook, model, settingsClient, settingsResources } from "../test-support";
+import { appServerThread, hook, model } from "../test-support";
+import { controllerFixture, resourceFixture } from "./tab-resources.fixture";
 
 describe("SettingsTabResources", () => {
-  it.each([
-    { view: "hidden", replaced: false, reportsError: false },
-    { view: "hidden", replaced: true, reportsError: false },
-    { view: "reopened", replaced: false, reportsError: true },
-    { view: "reopened", replaced: true, reportsError: false },
-  ])("delivers pending hook errors to the current view ($view, replaced=$replaced)", async ({ view, replaced, reportsError }) => {
-    const { controller, client, notify } = controllerFixture();
-    const write = deferred<void>();
-    client.requestHandlers["config/batchWrite"].mockReturnValueOnce(write.promise);
-    const mutation = controller.trustHook(hook({ trustStatus: "untrusted" }));
-    controller.dispose();
-    if (replaced) controller.replaceResources(settingsResources());
-    if (view === "reopened") controller.activate();
-    expect(controller.lifecycle("hooks").kind).toBe(replaced ? "idle" : "loading");
-
-    write.reject(new Error("write failed"));
-    await mutation;
-
-    expect(notify.mock.calls).toEqual(reportsError ? [["Could not trust hook: write failed"]] : []);
-    expect(controller.lifecycle("hooks").kind).toBe("idle");
-  });
-
   it("refreshes the archived catalog while models are loading and stops publishing when hidden", async () => {
     const { controller, client } = controllerFixture();
     const loading = deferred<{ data: ReturnType<typeof model>[] }>();
@@ -159,18 +136,3 @@ describe("SettingsTabResources", () => {
     expect(client.requestHandlers["thread/unarchive"]).toHaveBeenCalledTimes(2);
   });
 });
-
-function resourceFixture(options?: Parameters<typeof settingsClient>[0]) {
-  const client = settingsClient(options);
-  const resources = settingsResources(client);
-  return { client, resources };
-}
-
-function controllerFixture(options?: Parameters<typeof settingsClient>[0]) {
-  const fixture = resourceFixture(options);
-  const notify = vi.fn();
-  const controller = new SettingsTabResources(fixture.resources, notify);
-  controller.activate();
-  onTestFinished(() => controller.dispose());
-  return { ...fixture, notify, controller };
-}

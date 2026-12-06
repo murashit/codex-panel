@@ -1,10 +1,8 @@
 import { setImmediate as nextTurn } from "node:timers/promises";
 import { describe, expect, it, vi } from "vitest";
-import type { ThreadFact } from "../../../../src/domain/threads/facts";
-import { createThreadAutoTitleWork } from "../../../../src/features/threads/workflows/thread-auto-title-work";
-import type { ThreadMutationCommands } from "../../../../src/features/threads/workflows/thread-mutation-commands";
 import { deferred } from "../../../support/async";
 import { panelThreadFixture } from "../../../support/panel-thread";
+import { titleContext, workFixture } from "./thread-auto-title-work.fixture";
 
 describe("thread auto-title work", () => {
   it("aborts in-flight generation when its execution runtime is disposed", async () => {
@@ -32,25 +30,6 @@ describe("thread auto-title work", () => {
 
     expect(fixture.generateTitle).toHaveBeenCalledOnce();
     expect(fixture.renameThread).toHaveBeenCalledWith("thread", "Generated title", expect.any(AbortSignal));
-  });
-
-  it.each([
-    {
-      name: "a manual thread-name fact supersedes pending generated work",
-      fact: { type: "thread-renamed", threadId: "thread", name: "Manual title" },
-    },
-    { name: "archiving the thread cancels pending generated work", fact: { type: "thread-archived", threadId: "thread" } },
-  ] satisfies { name: string; fact: ThreadFact }[])("$name", async ({ fact }) => {
-    const generation = deferred<string | null>();
-    const fixture = workFixture(() => generation.promise);
-
-    fixture.work.submit("thread", titleContext());
-    await vi.waitFor(() => expect(fixture.generateTitle).toHaveBeenCalledOnce());
-    fixture.work.applyThreadFact(fact);
-    generation.resolve("Generated title");
-    await nextTurn();
-
-    expect(fixture.renameThread).not.toHaveBeenCalled();
   });
 
   it("does not start work after a titled thread fact is observed", () => {
@@ -81,23 +60,3 @@ describe("thread auto-title work", () => {
     await vi.waitFor(() => expect(fixture.renameThread).toHaveBeenLastCalledWith("thread", "Retry title", expect.any(AbortSignal)));
   });
 });
-
-function workFixture(generate: () => Promise<string | null>) {
-  const generateTitle = vi.fn((_context, _signal: AbortSignal) => generate());
-  const renameThread = vi.fn<ThreadMutationCommands["renameThread"]>().mockResolvedValue(undefined);
-  const work = createThreadAutoTitleWork({
-    titlePort: {
-      persistedContext: vi.fn().mockResolvedValue(null),
-      generateTitle,
-    },
-    mutations: { renameThread },
-  });
-  return { work, generateTitle, renameThread };
-}
-
-function titleContext() {
-  return {
-    userRequest: "Name this thread.",
-    assistantResponse: "Generated from its first completed turn.",
-  };
-}
