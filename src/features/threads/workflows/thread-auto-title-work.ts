@@ -30,15 +30,14 @@ export function createThreadAutoTitleWork(host: ThreadAutoTitleWorkHost): Thread
   const titled = new Set<string>();
   const unavailable = new Set<string>();
   let disposed = false;
+  const eligible = (id: string) => !titled.has(id) && !unavailable.has(id);
   function recordName(id: string, name: string | null | undefined) {
-    if (name?.trim()) {
-      titled.add(id);
-      work.get(id)?.stop();
-    } else titled.delete(id);
+    if (name?.trim()) titled.add(id);
+    else titled.delete(id);
   }
   return {
     submit(threadId, context) {
-      if (disposed || work.has(threadId) || titled.has(threadId) || unavailable.has(threadId)) return;
+      if (disposed || work.has(threadId) || !eligible(threadId)) return;
       const actor = createActor(generateTitle, { input: { host, threadId, context } });
       work.set(threadId, actor);
       const release = () => {
@@ -49,25 +48,26 @@ export function createThreadAutoTitleWork(host: ThreadAutoTitleWorkHost): Thread
     },
     applyThreadFact(fact) {
       if (disposed) return;
+      const id = fact.type === "thread-upserted" ? fact.thread.id : fact.threadId;
       switch (fact.type) {
         case "thread-upserted":
-          unavailable.delete(fact.thread.id);
-          recordName(fact.thread.id, fact.thread.name);
+          unavailable.delete(id);
+          recordName(id, fact.thread.name);
           break;
         case "thread-renamed":
-          recordName(fact.threadId, fact.name);
+          recordName(id, fact.name);
           break;
         case "thread-deleted":
         case "thread-archived":
-          unavailable.add(fact.threadId);
-          work.get(fact.threadId)?.stop();
+          unavailable.add(id);
           break;
         case "thread-unarchived":
-          unavailable.delete(fact.threadId);
+          unavailable.delete(id);
           break;
         case "thread-pinned":
-          break;
+          return;
       }
+      if (!eligible(id)) work.get(id)?.stop();
     },
     dispose() {
       disposed = true;
