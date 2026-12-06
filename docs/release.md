@@ -16,7 +16,7 @@ Audit the entire previous-tag-to-head range against implementation, tests and ca
 | Minor | New capabilities, non-disruptive changes/removals, higher Obsidian floor |
 | Major | Disrupted workflows, settings, stored data or support policy |
 
-Review tagpr's version. Labels tagpr:minor and tagpr:major apply on the next main push. Wait and verify, or edit package.json and manifest.json on the PR branch and run `node scripts/release/sync-lock.mjs`. For floor changes see [compatibility](development.md#obsidian). Preserve generated commit subjects until finalization so tagpr recognizes them.
+Review tagpr's version. Labels tagpr:minor and tagpr:major apply on the next main push. Wait and verify, or set the version on the PR branch with `npm version X.Y.Z --no-git-tag-version --ignore-scripts` and update manifest.json to match. For floor changes see [compatibility](development.md#obsidian). Preserve generated commit subjects until finalization so tagpr recognizes them.
 
 ### Write the public notes
 
