@@ -45,7 +45,7 @@
     "@biomejs/biome": "^2.6.9",
     "@codemirror/state": "6.7.6",
     "@codemirror/view": "6.43.13",
-    "@commitlint/cli": "^21.2.4",
+    "@commitlint/cli": "^21.3.0",
     "@commitlint/config-conventional": "^21.2.0",
     "@eslint-community/eslint-plugin-eslint-comments": "^4.8.1",
     "@stryker-mutator/core": "^10.1.1",
