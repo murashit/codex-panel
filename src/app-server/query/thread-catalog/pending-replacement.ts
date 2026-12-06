@@ -4,8 +4,7 @@ import type { AppServerQueryScope } from "../query-scope";
 
 export class PendingReplacement {
   private attachedId: string | null = null;
-  private closed = false;
-  private readonly facts: ThreadFact[] = [];
+  private facts: ThreadFact[] | undefined = [];
   identifying?: Promise<void>;
   private identified?: () => void;
 
@@ -29,17 +28,17 @@ export class PendingReplacement {
     return this.attachedId;
   }
   get finished() {
-    return this.closed;
+    return this.facts === undefined;
   }
 
   defer(fact: ThreadFact) {
-    if (this.finished) return false;
+    if (!this.facts) return false;
     this.facts.push(fact);
     return true;
   }
 
   attach(thread: Thread, alreadyReserved: boolean) {
-    if (this.finished) throw new Error("The replacement publication has already finished.");
+    if (!this.facts) throw new Error("The replacement publication has already finished.");
     if (this.attachedId !== null) throw new Error("A replacement thread is already attached.");
     if (alreadyReserved) throw new Error("A replacement publication is already in progress for this thread.");
     this.attachedId = thread.id;
@@ -48,15 +47,16 @@ export class PendingReplacement {
   }
 
   get sourceRemovalRecorded() {
-    return this.facts.some(
+    return this.facts?.some(
       (fact) => (fact.type === "thread-archived" || fact.type === "thread-deleted") && fact.threadId === this.sourceThreadId,
     );
   }
 
   finish() {
     // Observers can reenter while the catalog publishes this batch.
-    this.closed = true;
+    const facts = this.facts ?? [];
+    this.facts = undefined;
     this.identified?.();
-    return this.facts;
+    return facts;
   }
 }
