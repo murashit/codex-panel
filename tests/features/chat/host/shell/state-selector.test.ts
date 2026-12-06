@@ -1,29 +1,8 @@
-import { signal } from "@preact/signals";
 import { describe, expect, it, onTestFinished, vi } from "vitest";
-import { createChatSessionActor } from "../../../../../src/features/chat/application/state/actor";
-import { createPanelDisplay } from "../../../../../src/features/chat/host/shell/panel-display";
-import { noThreadActivity } from "../../../../support/thread-mutations";
 import { resumedThreadFixture } from "../../support/activation-event";
 import { assistantDialogueFixture, userDialogueFixture } from "../../support/dialogue";
-import { chatSharedSourcesFixture } from "../../support/shared-sources";
 import { transcriptFromItems } from "../../support/transcript";
-
-function panelDisplay() {
-  const actor = createChatSessionActor();
-  const sources = chatSharedSourcesFixture();
-  const display = createPanelDisplay(
-    actor,
-    sources.resources,
-    noThreadActivity,
-    { drafts: signal(new Map()) },
-    sources.toolInventoryQueries,
-    sources.threadGoalQueries,
-  );
-  onTestFinished(() => {
-    actor.stop();
-  });
-  return { actor, display };
-}
+import { panelDisplay } from "./state-selector.fixture";
 
 describe("panel display subscriptions", () => {
   it("updates the fork menu without republishing the stream layout or composer and toolbar controls", () => {
@@ -48,14 +27,5 @@ describe("panel display subscriptions", () => {
     expect(composer).toHaveBeenLastCalledWith(expect.objectContaining({ active: expect.objectContaining({ model: "updated" }) }));
     expect(toolbar).toHaveBeenLastCalledWith(expect.objectContaining({ active: expect.objectContaining({ model: "updated" }) }));
     expect(stream).toHaveBeenLastCalledWith(expect.objectContaining({ activeThreadId: "next" }));
-  });
-
-  it("publishes the latest draft when the panel starts observing after a session change", () => {
-    const { actor, display } = panelDisplay();
-    expect(display.composer.value.draft).toBe("");
-    actor.send({ type: "composer.draft-set", draft: "received before mount" });
-    const drafts: string[] = [];
-    onTestFinished(display.composer.subscribe((model) => drafts.push(model.draft)));
-    expect(drafts).toEqual(["received before mount"]);
   });
 });

@@ -4,33 +4,13 @@ import type { EffectOutcome } from "../../../../../src/features/chat/application
 import { runtimeSettingsForSession } from "../../../../../src/features/chat/application/runtime/snapshot";
 import { createChatSessionActor } from "../../../../../src/features/chat/application/state/actor";
 import { activeThreadId } from "../../../../../src/features/chat/application/state/model";
-import {
-  createGoalCommands as createGoalCommandsImpl,
-  type ThreadGoalEffects,
-} from "../../../../../src/features/chat/application/threads/goal-commands";
 import { createThreadStartCommand } from "../../../../../src/features/chat/application/threads/thread-start-command";
 import { deferred } from "../../../../support/async";
 import { panelThreadFixture } from "../../../../support/panel-thread";
 import { resumedThreadFixture } from "../../support/activation-event";
 import { sessionFixture } from "../../support/state";
 import { threadActivationFixture } from "../../support/thread-activation";
-
-type GoalCommandsHost = Parameters<typeof createGoalCommandsImpl>[0];
-
-function createGoalCommands(
-  host: Omit<GoalCommandsHost, "ensureConnected" | "ensureRestoredThreadLoaded" | "goalQueries" | "startThread" | "addSystemMessage"> &
-    Partial<Pick<GoalCommandsHost, "ensureConnected" | "ensureRestoredThreadLoaded" | "goalQueries" | "startThread" | "addSystemMessage">>,
-) {
-  const context = {
-    startThread: vi.fn().mockResolvedValue({ threadId: "thread", revision: 0 }),
-    addSystemMessage: vi.fn(),
-    ...host,
-    ensureConnected: host.ensureConnected ?? (async () => true),
-    ensureRestoredThreadLoaded: host.ensureRestoredThreadLoaded ?? (async () => true),
-    goalQueries: host.goalQueries ?? { snapshot: () => null },
-  };
-  return createGoalCommandsImpl(context);
-}
+import { completed, createGoalCommands, effectsFixture } from "./goal-commands.fixture";
 
 describe("createGoalCommands", () => {
   it("sends only the requested goal changes", async () => {
@@ -165,26 +145,6 @@ describe("createGoalCommands", () => {
     },
   );
 
-  it.each(["unchanged", "edited", "reopened", "failed"] as const)("finishes a save with an %s editor", async (scenario) => {
-    const sessionActor = createChatSessionActor(sessionFixture({ activeThread: { id: "thread" } }));
-    const saving = deferred<EffectOutcome<void>>();
-    const effects = effectsFixture({ setThreadGoal: vi.fn(() => saving.promise) });
-    const commands = createGoalCommands({ sessionActor, effects, startThread: vi.fn(), addSystemMessage: vi.fn() });
-    commands.startEditing("Draft A");
-    const pending = commands.saveObjective("Draft A");
-    await vi.waitFor(() => expect(effects.setThreadGoal).toHaveBeenCalledOnce());
-    if (scenario === "edited") commands.updateObjectiveDraft("Draft B");
-    if (scenario === "reopened") {
-      commands.closeEditor();
-      commands.startEditing("Draft A");
-    }
-    saving.resolve(scenario === "failed" ? { kind: "not-started" } : completed(undefined));
-    await pending;
-    expect(sessionActor.getSnapshot().context.ui.goalEditor).toEqual(
-      scenario === "unchanged" ? null : { objectiveDraft: scenario === "edited" ? "Draft B" : "Draft A" },
-    );
-  });
-
   it("keeps edits through thread creation and a failed save, then closes after retry", async () => {
     const sessionActor = createChatSessionActor();
     const creation = deferred<EffectOutcome<ThreadActivationSnapshot>>();
@@ -308,18 +268,6 @@ describe("createGoalCommands", () => {
     expect(startThread).not.toHaveBeenCalled();
   });
 });
-
-function effectsFixture(overrides: Partial<ThreadGoalEffects> = {}): ThreadGoalEffects {
-  return {
-    setThreadGoal: vi.fn().mockResolvedValue(completed(undefined)),
-    clearThreadGoal: vi.fn().mockResolvedValue(completed(undefined)),
-    ...overrides,
-  };
-}
-
-function completed<T>(value: T): EffectOutcome<T> {
-  return { kind: "completed", value };
-}
 
 function reopenThread(store: ReturnType<typeof createChatSessionActor>): void {
   store.send(

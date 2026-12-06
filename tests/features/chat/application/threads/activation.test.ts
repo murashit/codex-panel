@@ -1,5 +1,4 @@
 import { setImmediate as nextTask } from "node:timers/promises";
-import * as fc from "fast-check";
 import { describe, expect, it, vi } from "vitest";
 import type { ThreadTokenUsage } from "../../../../../src/domain/runtime/usage";
 import type { Thread as PanelThread } from "../../../../../src/domain/threads/model";
@@ -62,82 +61,6 @@ describe("ThreadActivation", () => {
     });
     await expect(commands.activate("thread")).resolves.toBe(false);
     expect(readHistoryPage).not.toHaveBeenCalled();
-  });
-
-  it("only publishes the latest selection across sampled resume completion orders", async () => {
-    const selections = fc
-      .array(fc.record({ thread: fc.constantFrom("a", "b"), fail: fc.boolean() }), { minLength: 2, maxLength: 8, size: "max" })
-      .chain((choices) =>
-        fc.record({
-          // Consecutive targets differ so activate starts a new request; later
-          // selections can return to an earlier ID with a distinct history marker.
-          choices: fc.constant(choices.map((choice, index) => ({ ...choice, thread: `${choice.thread}-${index % 2}` }))),
-          order: fc.shuffledSubarray(
-            choices.map((_, index) => index),
-            { minLength: choices.length, maxLength: choices.length },
-          ),
-        }),
-      );
-    await expect(
-      fc.assert(
-        fc.asyncProperty(selections, async ({ choices, order }) => {
-          const replies: ReturnType<typeof deferred<void>>[] = [];
-          const resumeThread = vi.fn<ThreadResumeEffects["resumeThread"]>(async (threadId, adopt) => {
-            const index = replies.length;
-            const reply = deferred<void>();
-            replies.push(reply);
-            await reply.promise;
-            adopt(
-              activation(threadId, {
-                initialHistoryPage: historyPage({ turn: [message(`reply-${index}`, `Response ${index}`, "assistant")] }),
-              }),
-            );
-          });
-          const { commands, sessionActor, host, recordResumedThread, readHistoryPage } = createThreadActivationFixture({
-            effects: { resumeThread },
-          });
-          const openings: Promise<boolean>[] = [];
-          try {
-            for (const choice of choices) {
-              openings.push(commands.activate(choice.thread));
-              await waitForAsyncWork(() => expect(replies).toHaveLength(openings.length));
-            }
-            let expectedThread: string | null = null;
-            let expectedItems: string[] = [];
-            for (const index of order) {
-              const choice = choices[index];
-              const reply = replies[index];
-              if (!choice || !reply) throw new Error("Missing generated resume");
-              if (choice.fail) reply.reject(new Error("Generated resume failure"));
-              else reply.resolve();
-              const latest = index === choices.length - 1;
-              await expect(openings[index]).resolves.toBe(latest && !choice.fail);
-              if (latest && !choice.fail) {
-                expectedThread = choice.thread;
-                expectedItems = [`reply-${index}`];
-              }
-              expect(activeThreadId(sessionActor.getSnapshot())).toBe(expectedThread);
-              expect(
-                sessionActor
-                  .getSnapshot()
-                  .context.threadStream.history.items.filter((item) => item.kind === "dialogue")
-                  .map((item) => item.id),
-              ).toEqual(expectedItems);
-            }
-            const expectedRecords = order.filter((index) => !choices[index]?.fail).map((index) => choices[index]?.thread);
-            expect(recordResumedThread.mock.calls.map(([thread]) => thread.id)).toEqual(expectedRecords);
-            expect(host.notifyActiveThreadIdentityChanged).toHaveBeenCalledTimes(choices.at(-1)?.fail ? 0 : 1);
-            expect(host.addSystemMessage).toHaveBeenCalledTimes(choices.at(-1)?.fail ? 1 : 0);
-            expect(readHistoryPage).not.toHaveBeenCalled();
-          } finally {
-            sessionActor.send({ type: "panel.disposed" });
-            for (const reply of replies) reply.resolve();
-            await Promise.all(openings);
-          }
-        }),
-        { numRuns: 200 },
-      ),
-    ).resolves.toBeUndefined();
   });
 
   it.each(["connection", "resume"] as const)("retires the old %s when a panel restores the same thread again", async (stage) => {

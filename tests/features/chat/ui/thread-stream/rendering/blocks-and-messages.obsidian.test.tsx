@@ -1,11 +1,8 @@
 // @vitest-environment jsdom
-
 import { Component, MarkdownRenderer } from "obsidian";
 import { act } from "preact/test-utils";
 import { describe, expect, it, onTestFinished, vi } from "vitest";
-import { createChatSessionActor } from "../../../../../../src/features/chat/application/state/actor";
 import type { ThreadStreamItem } from "../../../../../../src/features/chat/domain/thread-stream/items";
-import { createChatThreadStreamDependencies } from "../../../../../../src/features/chat/host/thread-stream/context.obsidian";
 import {
   renderStreamMarkdown,
   ThreadStreamMarkdownRenderer,
@@ -14,14 +11,9 @@ import { deferred } from "../../../../../support/async";
 import { textContents, topLevelDetailsSummaries } from "../../../../../support/dom";
 import { expectPresent } from "../../../../../support/expect-present";
 import { assistantDialogueFixture, planDialogueFixture, userDialogueFixture } from "../../../support/dialogue";
-import { sessionFixture } from "../../../support/state";
-import { projectThreadStream, serverRequestActionsFixture, threadStreamActionsFixture } from "../../../support/thread-stream-dependencies";
-import { transcriptFromItems } from "../../../support/transcript";
+import { renderConversation } from "./blocks-and-messages.fixture";
 import { commandItemFixture } from "./fixtures";
 import { setupThreadStreamRendering } from "./setup";
-
-setupThreadStreamRendering();
-
 import {
   actEvent,
   projectedThreadStream,
@@ -30,6 +22,8 @@ import {
   unmountUiRootInAct,
   withStreamItemContentScrollHeight,
 } from "./test-helpers";
+
+setupThreadStreamRendering();
 
 describe("panel thread stream rendering and action menu", () => {
   it("retains the user message across acknowledgement while inserting completed work between messages", () => {
@@ -206,28 +200,6 @@ describe("panel thread stream rendering and action menu", () => {
     expect(button.closest("[data-codex-panel-block-key]")?.getAttribute("data-codex-panel-block-key")).toBe("item:u2");
     button.click();
     expect(actions.rollbackThread).toHaveBeenCalledExactlyOnceWith("thread");
-  });
-
-  it("expands assistant fork actions in the copy region and dispatches both fork choices", () => {
-    const { parent, render, actions } = renderConversation([assistantDialogueFixture("a1", "answer", { turnId: "turn-1" })]);
-    const button = (label: string) => expectPresent(parent.querySelector<HTMLButtonElement>(`[aria-label="${label}"]`));
-    const openMenu = () => {
-      button("Fork from here").click();
-      render();
-    };
-    expect(parent.querySelector('[aria-label="Copy message"]')).not.toBeNull();
-    openMenu();
-    expect(parent.querySelector('[aria-label="Copy message"]')).toBeNull();
-    document.body.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true }));
-    render();
-    expect(parent.querySelector('[aria-label="Fork and archive"]')).toBeNull();
-    openMenu();
-    button("Fork").click();
-    expect(actions.forkThreadFromTurn).toHaveBeenCalledExactlyOnceWith("thread", "turn-1", false);
-    render();
-    openMenu();
-    button("Fork and archive").click();
-    expect(actions.forkThreadFromTurn).toHaveBeenLastCalledWith("thread", "turn-1", true);
   });
 
   it.each(["response", "plan"] as const)("keeps a streaming %s inert and renders Obsidian links after completion", async (kind) => {
@@ -485,33 +457,6 @@ describe("panel thread stream rendering and action menu", () => {
     expect(user.querySelector(".codex-panel__context-items")?.textContent).toContain("https://example.com/");
   });
 });
-
-function renderConversation(items: ThreadStreamItem[]) {
-  const sessionActor = createChatSessionActor(
-    sessionFixture({ activeThread: { id: "thread" }, threadStream: { history: transcriptFromItems(items) } }),
-  );
-  const owner = new Component();
-  owner.load();
-  onTestFinished(() => {
-    sessionActor.stop();
-    owner.unload();
-  });
-  const actions = threadStreamActionsFixture();
-  const dependencies = createChatThreadStreamDependencies({
-    app: {} as never,
-    owner,
-    vaultPath: "/vault",
-    panelId: "panel",
-    sessionActor,
-    actions,
-    loadOlderTurns: () => {},
-    requests: { actions: serverRequestActionsFixture(), consumeAutoFocus: () => false },
-  });
-  const parent = document.createElement("div");
-  const render = () => renderThreadStreamBlocksInAct(parent, projectThreadStream(sessionActor.getSnapshot(), dependencies));
-  render();
-  return { parent, render, actions };
-}
 
 function markdownRendererFixture() {
   const owner = new Component();

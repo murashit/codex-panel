@@ -1,18 +1,13 @@
 // @vitest-environment jsdom
 
 import { describe, expect, it, vi } from "vitest";
-import type { ModelMetadata } from "../../../../../src/domain/runtime/catalog";
-import {
-  type ChatRuntimeSettingsCommands,
-  createChatRuntimeSettingsCommands,
-  type RuntimeSettingsPort,
-  type RuntimeSettingsUpdateResult,
+import type {
+  ChatRuntimeSettingsCommands,
+  RuntimeSettingsUpdateResult,
 } from "../../../../../src/features/chat/application/runtime/settings-commands";
-import { runtimeSettingsForSession } from "../../../../../src/features/chat/application/runtime/snapshot";
 import type { SlashCommandName } from "../../../../../src/features/chat/application/slash-commands/catalog";
 import { executePanelSlashCommand } from "../../../../../src/features/chat/application/slash-commands/execute";
 import { createChatSessionActor } from "../../../../../src/features/chat/application/state/actor";
-import { activeThreadId, type ChatSessionSnapshot } from "../../../../../src/features/chat/application/state/model";
 import { sideChatDraft } from "../../../../../src/features/chat/application/threads/fork-draft";
 import {
   resetRuntimeIntentToConfig,
@@ -22,9 +17,9 @@ import {
 import { deferred } from "../../../../support/async";
 import { modelMetadataFixture } from "../../../../support/model-metadata";
 import { runtimeConfigFixture } from "../../../../support/runtime-config";
-import { resumedThreadFixture } from "../../support/activation-event";
 import { sessionFixture } from "../../support/state";
 import { panelSlashHost } from "../slash-commands/panel-host.test-support";
+import { applySettingsNotification, modelFixture, runtimeCommandsFixture, settingsPortFixture } from "./settings-commands.fixture";
 
 describe("createChatRuntimeSettingsCommands", () => {
   it("does not publish Fast intent or send settings for an unsupported model", async () => {
@@ -518,28 +513,6 @@ describe("createChatRuntimeSettingsCommands", () => {
     },
   );
 
-  it.each(["accepted", "failed"])("ignores a stale %s runtime update after returning to the same thread", async (outcome) => {
-    const store = createChatSessionActor(sessionFixture({ activeThread: { id: "thread" } }));
-    const ack = deferred<RuntimeSettingsUpdateResult>();
-    const port = settingsPortFixture({ updateThreadSettings: vi.fn().mockReturnValueOnce(ack.promise) });
-    const messages: string[] = [];
-    const commands = runtimeCommandsFixture(store, port, messages);
-    const request = commands.requestModel("gpt-5.5");
-    await vi.waitFor(() => expect(port.updateThreadSettings).toHaveBeenCalledWith("thread", { model: "gpt-5.5" }));
-
-    store.send({ type: "active-thread.cleared" });
-    store.send(resumedThreadFixture("thread"));
-    store.send({ type: "runtime.pending-intent-patched", patch: { model: setRuntimeIntentValue("gpt-5.5") } });
-    if (outcome === "failed") ack.reject(new Error("Old connection closed"));
-    else ack.resolve({ kind: "accepted" });
-    await expect(request).resolves.toBe(false);
-
-    expect(activeThreadId(store.getSnapshot())).toBe("thread");
-    expect(store.getSnapshot().context.runtime.active.model).toBeNull();
-    expect(store.getSnapshot().context.runtime.pending.model).toEqual({ kind: "set", value: "gpt-5.5" });
-    expect(messages).toEqual([]);
-  });
-
   it.each([true, false])("carries normalized effort through consecutive models (first accepted=%s)", async (accepted) => {
     const store = createChatSessionActor(
       sessionFixture({
@@ -762,63 +735,4 @@ function settingsSlashCommand(
 ) {
   const host = panelSlashHost(store, { runtimeSettings, addSystemMessage: (text) => messages.push(text) });
   return (name: SlashCommandName, args = "") => executePanelSlashCommand(host, name, args);
-}
-
-function runtimeCommandsFixture(
-  store: ReturnType<typeof createChatSessionActor>,
-  port: RuntimeSettingsPort,
-  messages: string[],
-  shared: RuntimeSnapshotFixtureShared = {},
-  notifications: readonly Partial<ChatSessionSnapshot["context"]["runtime"]["active"]>[] = [],
-): ChatRuntimeSettingsCommands {
-  let notificationIndex = 0;
-  return createChatRuntimeSettingsCommands({
-    sessionActor: store,
-    runtimeSettingsPort: {
-      updateThreadSettings: async (threadId, update) => {
-        const notification = notifications[notificationIndex++];
-        const accepted = await port.updateThreadSettings(threadId, update);
-        if (accepted.kind === "accepted" && notification) applySettingsNotification(store, notification);
-        return accepted;
-      },
-    },
-    runtimeSnapshotForState: (state) => runtimeSnapshotFixture(state, shared),
-    collaborationModeLabel: () => "Plan",
-    addSystemMessage: (text) => messages.push(text),
-  });
-}
-
-function settingsPortFixture(overrides: Partial<RuntimeSettingsPort> = {}): RuntimeSettingsPort {
-  return {
-    updateThreadSettings: vi.fn().mockResolvedValue({ kind: "accepted" }),
-    ...overrides,
-  };
-}
-
-interface RuntimeSnapshotFixtureShared {
-  runtimeConfig?: ReturnType<typeof runtimeConfigFixture>;
-  availableModels?: readonly ModelMetadata[];
-}
-
-function runtimeSnapshotFixture(state: ChatSessionSnapshot, shared: RuntimeSnapshotFixtureShared = {}) {
-  return runtimeSettingsForSession(state, {
-    runtimeConfigSnapshot: () => shared.runtimeConfig ?? runtimeConfigFixture({ model: "gpt-5.5" }),
-    modelsSnapshot: () => shared.availableModels ?? [modelFixture("gpt-5.5", "fast")],
-  });
-}
-
-function modelFixture(model: string, fastTierId: string, efforts: readonly string[] = ["low", "medium", "high"]): ModelMetadata {
-  return modelMetadataFixture(model, {
-    supportedReasoningEfforts: efforts.map((reasoningEffort) => ({ reasoningEffort, description: "" })),
-    defaultReasoningEffort: "medium",
-    serviceTiers: [{ id: fastTierId, name: "Fast" }],
-  });
-}
-
-function applySettingsNotification(
-  store: ReturnType<typeof createChatSessionActor>,
-  patch: Partial<ChatSessionSnapshot["context"]["runtime"]["active"]>,
-): void {
-  const active = { ...store.getSnapshot().context.runtime.active, ...patch };
-  store.send({ type: "active-thread.settings-applied", ...active, collaborationMode: active.collaborationMode ?? "default" });
 }

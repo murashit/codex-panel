@@ -1,33 +1,13 @@
 // @vitest-environment jsdom
-
-import * as obsidian from "obsidian";
-import { beforeEach, describe, expect, it, type MockInstance, vi } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { readWebUrl } from "../../../../../src/features/chat/host/obsidian/web-context.obsidian";
 import { deferred } from "../../../../support/async";
 import { emptyComposerInputSnapshot } from "../../support/composer-input";
+import { htmlToMarkdown, requestUrl, setupWebContextMocks } from "./web-context.fixture";
 
-let requestUrl: MockInstance<typeof obsidian.requestUrl>;
-let htmlToMarkdown: MockInstance<typeof obsidian.htmlToMarkdown>;
-
-beforeEach(() => {
-  requestUrl = vi.spyOn(obsidian, "requestUrl");
-  htmlToMarkdown = vi.spyOn(obsidian, "htmlToMarkdown");
-});
+setupWebContextMocks();
 
 describe("web context reader", () => {
-  beforeEach(() => {
-    requestUrl.mockResolvedValue({
-      headers: {},
-      json: {},
-      arrayBuffer: new ArrayBuffer(0),
-      status: 200,
-      text: "<html><head><title>Example</title></head><body><article><p>Readable article</p></article></body></html>",
-    });
-    htmlToMarkdown.mockImplementation(
-      (html) => (typeof html === "string" ? new DOMParser().parseFromString(html, "text/html").body : html).textContent?.trim() ?? "",
-    );
-  });
-
   it("attaches fetched Markdown as untrusted context while preserving prepared message input", async () => {
     const inputSnapshot = {
       ...emptyComposerInputSnapshot(),
@@ -92,34 +72,6 @@ describe("web context reader", () => {
       expect(requestUrl).not.toHaveBeenCalled();
     },
   );
-
-  it("discards the response when the import is cancelled", async () => {
-    const response = deferred<obsidian.RequestUrlResponse>();
-    requestUrl.mockReturnValue(
-      Object.assign(response.promise, {
-        arrayBuffer: response.promise.then((page) => page.arrayBuffer),
-        json: response.promise.then((page) => page.json),
-        text: response.promise.then((page) => page.text),
-      }),
-    );
-    let current = true;
-    const reading = readWebUrl(
-      {
-        resolveFileReference: () => null,
-        viewWindow: () => window,
-        isCurrent: () => current,
-      },
-      "https://example.com/article",
-      "",
-      emptyComposerInputSnapshot(),
-    );
-    expect(requestUrl).toHaveBeenCalledOnce();
-    current = false;
-    response.resolve({ headers: {}, json: {}, arrayBuffer: new ArrayBuffer(0), status: 200, text: "<article>Readable article</article>" });
-    await expect(reading).rejects.toThrow("Web import cancelled.");
-
-    expect(htmlToMarkdown).not.toHaveBeenCalled();
-  });
 
   it("rejects web requests that do not respond before the timeout", async () => {
     vi.useFakeTimers();

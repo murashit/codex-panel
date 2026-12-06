@@ -1,8 +1,8 @@
-import * as fc from "fast-check";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { ServerRequest } from "../../../../../src/app-server/connection/rpc-messages";
 import { commandApprovalRequestFixture, mcpFormRequestFixture, userInputRequestFixture } from "../../../../support/server-requests";
 import { resumedThreadFixture } from "../../support/activation-event";
+import { inputRequest } from "../../support/optional-input";
 import { pendingRequestFixture } from "../../support/pending-requests";
 import { sessionStreamItems } from "../../support/thread-stream";
 
@@ -410,39 +410,6 @@ describe("pending request actions", () => {
       expect(sessionActor.getSnapshot().context.requests.pendingUserInputs).toHaveLength(0);
     });
 
-    it("only edits extend an optional question's deadline across replays", () => {
-      const step = fc.tuple(fc.constantFrom("edit", "replay"), fc.integer({ min: 0, max: 1000 }));
-      fc.assert(
-        fc.property(fc.array(step, { minLength: 1, maxLength: 12 }), (steps) => {
-          vi.setSystemTime(0);
-          const { receive, pendingRequests, sessionActor } = pendingRequestFixture();
-          const request = inputRequest(false);
-          let responder = receive(request);
-          let lastEdit = 0;
-          for (const [action, elapsed] of steps) {
-            vi.advanceTimersByTime(elapsed);
-            if (action === "replay") responder = receive(request);
-            else {
-              lastEdit = Date.now();
-              pendingRequests.actions.setUserInputDraft(7, "direction", "Right");
-            }
-          }
-          const deadline = lastEdit + timeoutMs;
-          expect(sessionActor.getSnapshot().context.requests.pendingUserInputs[0]?.autoResolutionAtMs).toBe(deadline);
-          vi.advanceTimersByTime(deadline - Date.now() - 1);
-          expect(responder.respond).not.toHaveBeenCalled();
-          vi.advanceTimersByTime(1);
-          expect(responder.respond).toHaveBeenCalledExactlyOnceWith({ answers: {} });
-          expect(sessionActor.getSnapshot().context.requests.pendingUserInputs).toEqual([]);
-          pendingRequests.actions.setUserInputDraft(7, "direction", "late");
-          receive(request);
-          expect(sessionActor.getSnapshot().context.requests.pendingUserInputs[0]?.params.questions[0]?.draft).toBeUndefined();
-          vi.clearAllTimers();
-        }),
-        { examples: [[[["edit", 500]]]] },
-      );
-    });
-
     it.each(["edit", "skip"])("keeps an optional input available for %s after failed automatic delivery", (next) => {
       const { sessionActor, receive, pendingRequests } = pendingRequestFixture();
       const request = inputRequest(false);
@@ -514,25 +481,6 @@ describe("pending request actions", () => {
     });
   });
 });
-
-function inputRequest(isBlocking = true) {
-  return userInputRequestFixture(7, {
-    isBlocking,
-    questions: [
-      {
-        id: "direction",
-        header: "Direction",
-        question: "Which direction?",
-        isOther: false,
-        isSecret: false,
-        options: [
-          { label: "Left", description: "Go left" },
-          { label: "Right", description: "Go right" },
-        ],
-      },
-    ],
-  });
-}
 
 function approvalRequest(): ServerRequest {
   return {

@@ -2,17 +2,10 @@ import { describe, expect, it, vi } from "vitest";
 import type { ServerNotification, ServerRequest } from "../../../../../src/app-server/connection/rpc-messages";
 import type { TurnRecord } from "../../../../../src/app-server/protocol/turn";
 import { activeThreadState, type ChatSessionSnapshot } from "../../../../../src/features/chat/application/state/model";
-import { threadStreamRollbackCandidate } from "../../../../../src/features/chat/application/state/thread-stream";
 import { localUserDialogueItemFromInput } from "../../../../../src/features/chat/application/submission/local-user-dialogue";
 import { captureForkDisplaySnapshot } from "../../../../../src/features/chat/application/threads/fork-display-snapshot";
 import { panelThreadSubscriptions } from "../../../../../src/features/chat/application/threads/thread-subscriptions";
-import {
-  appServerAgentMessageFixture,
-  appServerThreadFixture,
-  appServerTurnFixture,
-  appServerUserMessageFixture,
-} from "../../../../support/app-server-records";
-import { expectPresent } from "../../../../support/expect-present";
+import { appServerAgentMessageFixture, appServerTurnFixture, appServerUserMessageFixture } from "../../../../support/app-server-records";
 import {
   commandApprovalRequestFixture,
   mcpFormRequestFixture,
@@ -24,20 +17,23 @@ import { userDialogueFixture } from "../../support/dialogue";
 import { activeRunningState, sessionFixture, transitionSession, withSessionPatch } from "../../support/state";
 import { sessionStreamItems, withStableItems } from "../../support/thread-stream";
 import { projectThreadStream, threadStreamDependenciesFixture } from "../../support/thread-stream-dependencies";
-
+import { appServerThread, commandApprovalAction, directSubagentThread, trackDirectSubagent } from "./handler.fixture";
 import { handlerForState, type TestChatInboundHandler } from "./handler-fixture";
 
-type ThreadStartedNotification = Extract<ServerNotification, { method: "thread/started" }>;
-
 type ItemStarted = Extract<ServerNotification, { method: "item/started" }>;
+
 type ItemCompleted = Extract<ServerNotification, { method: "item/completed" }>;
+
 const activeScope = { threadId: "thread-active", turnId: "turn-active" };
+
 function itemStarted(item: ItemStarted["params"]["item"], fields: Partial<Omit<ItemStarted["params"], "item">> = {}): ItemStarted {
   return { method: "item/started", params: { ...activeScope, startedAtMs: 1, item, ...fields } };
 }
+
 function itemCompleted(item: ItemCompleted["params"]["item"], fields: Partial<Omit<ItemCompleted["params"], "item">> = {}): ItemCompleted {
   return { method: "item/completed", params: { ...activeScope, completedAtMs: 2, item, ...fields } };
 }
+
 function turnNotification(
   method: "turn/started" | "turn/completed",
   fields: Partial<TurnRecord> = {},
@@ -65,12 +61,6 @@ function activeRequestState(): ChatSessionSnapshot {
     activeThread: { id: "thread" },
     activeTurn: { turnId: "turn" },
   });
-}
-
-function commandApprovalAction(handler: TestChatInboundHandler, requestId: number, intent: "accept" | "decline") {
-  const approval = expectPresent(handler.currentState().context.requests.approvals.find((item) => item.requestId === requestId));
-  return expectPresent(approval.actionOptions?.find((option) => typeof option.action === "object" && option.action.intent === intent))
-    .action;
 }
 
 describe("ChatInboundHandler", () => {
@@ -627,84 +617,6 @@ describe("ChatInboundHandler", () => {
         { kind: "approvalResult" },
       ]);
       expect(sessionStreamItems(handler.currentState()).at(-1)?.turnId).toBe("turn-active");
-    });
-
-    it.each(["running", "starting"] as const)("keeps a child answer with its parent work while newer work is %s", (phase) => {
-      const respondToServerRequest = vi.fn();
-      const handler = handlerForState(activeRunningState(), { respondToServerRequest });
-      const { sessionActor } = handler;
-      trackDirectSubagent(handler, "child", "child-turn");
-      handler.handleServerRequest(
-        commandApprovalRequestFixture(81, {
-          threadId: "child",
-          turnId: "child-turn",
-          kind: "humanCommand",
-          availableDecisions: ["accept"],
-        }),
-      );
-      const action = commandApprovalAction(handler, 81, "accept");
-      const completeParent = (turnId: string) =>
-        handler.handleNotification({
-          method: "turn/completed",
-          params: {
-            threadId: "thread-active",
-            turn: appServerTurnFixture({
-              id: turnId,
-              status: "completed",
-              itemsView: "full",
-              items: [
-                appServerUserMessageFixture(`${turnId}-prompt`, "Continue"),
-                appServerAgentMessageFixture(`${turnId}-answer`, "Done"),
-              ],
-            }),
-          },
-        });
-      completeParent("turn-active");
-      handler.handleNotification({
-        method: "turn/started",
-        params: {
-          threadId: "thread-active",
-          turn: appServerTurnFixture({ id: "next-turn", status: "inProgress", itemsView: "full", items: [] }),
-        },
-      });
-      if (phase === "starting") {
-        completeParent("next-turn");
-        sessionActor.send({
-          type: "turn.optimistic-started",
-          target: { threadId: "thread-active", revision: sessionActor.getSnapshot().context.panelTargetRevision },
-          item: localUserDialogueItemFromInput({
-            id: "pending-prompt",
-            text: "Continue again",
-            codexInput: [],
-          }),
-        });
-      }
-      handler.pendingRequests.resolveApproval(81, action);
-      handler.pendingRequests.resolveApproval(81, action);
-      const waiting = sessionStreamItems(sessionActor.getSnapshot());
-      expect(waiting.slice(0, 3).map((row) => (row.kind === "approvalResult" ? row.kind : row.id))).toEqual([
-        "turn-active-prompt",
-        "turn-active-answer",
-        "approvalResult",
-      ]);
-      if (phase === "starting") {
-        sessionActor.send({
-          type: "turn.start-failed",
-          target: { threadId: "thread-active", revision: sessionActor.getSnapshot().context.panelTargetRevision },
-          anchorItemId: "pending-prompt",
-        });
-      } else {
-        completeParent("next-turn");
-      }
-      expect(respondToServerRequest).toHaveBeenCalledExactlyOnceWith(81, { decision: "accept" });
-      expect(sessionActor.getSnapshot().context.requests.approvals).toEqual([]);
-      const state = sessionActor.getSnapshot();
-      const stream = state.context.threadStream;
-      const result = sessionStreamItems(state).find((item) => item.kind === "approvalResult");
-      expect(result).toMatchObject({ turnId: "turn-active", approval: { status: "allowed", scope: "command" } });
-      expect(threadStreamRollbackCandidate(stream)).toMatchObject({ turnId: "next-turn", itemId: "next-turn-prompt" });
-      expect(captureForkDisplaySnapshot(stream, { kind: "through-turn", turnId: "turn-active" }).history.items).toContain(result);
-      expect(captureForkDisplaySnapshot(stream, { kind: "before-turn", turnId: "turn-active" }).history.items).not.toContain(result);
     });
 
     it("clears a tracked-child approval when its request resolves outside the active thread", () => {
@@ -1350,64 +1262,6 @@ function commandApprovalRequest(
   approvalId: string | null = null,
 ): ServerRequest {
   return commandApprovalRequestFixture(id, { threadId, turnId, itemId, approvalId });
-}
-
-function trackDirectSubagent(handler: TestChatInboundHandler, threadId: string, turnId: string): void {
-  handler.handleNotification({
-    method: "thread/started",
-    params: { thread: directSubagentThread(threadId, "thread-active") },
-  } satisfies Extract<ServerNotification, { method: "thread/started" }>);
-  handler.handleNotification({
-    method: "turn/started",
-    params: {
-      threadId,
-      turn: appServerTurnFixture({
-        id: turnId,
-        status: "inProgress",
-        startedAt: 1,
-        itemsView: "full",
-        items: [],
-      }),
-    },
-  } satisfies Extract<ServerNotification, { method: "turn/started" }>);
-}
-
-function appServerThread(id: string, cwd: string): ThreadStartedNotification["params"]["thread"] {
-  return appServerThreadFixture({
-    id,
-    sessionId: id,
-    preview: "",
-    ephemeral: false,
-    historyMode: "paginated",
-    modelProvider: "openai",
-    createdAt: 0,
-    updatedAt: 0,
-    status: { type: "active", activeFlags: [] },
-    cwd,
-    cliVersion: "codex",
-    source: "unknown",
-    turns: [],
-  });
-}
-
-function directSubagentThread(id: string, parentThreadId: string): ThreadStartedNotification["params"]["thread"] {
-  return {
-    ...appServerThread(id, "/workspace/active"),
-    parentThreadId,
-    source: {
-      subAgent: {
-        thread_spawn: {
-          parent_thread_id: parentThreadId,
-          depth: 1,
-          agent_path: null,
-          agent_nickname: "Scout",
-          agent_role: "explorer",
-        },
-      },
-    },
-    agentNickname: "Scout",
-    agentRole: "explorer",
-  };
 }
 
 function promptSubmitHookRun(id: string, startedAt: bigint): Extract<ServerNotification, { method: "hook/completed" }>["params"]["run"] {

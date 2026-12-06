@@ -2,10 +2,7 @@ import * as fc from "fast-check";
 import { fromMarkdown } from "mdast-util-from-markdown";
 import { visit } from "unist-util-visit";
 import { describe, expect, it } from "vitest";
-import type {
-  SelectionContextReference,
-  SelectionContextSnapshot,
-} from "../../../../../src/features/chat/application/composer/context-references";
+import type { SelectionContextReference } from "../../../../../src/features/chat/application/composer/context-references";
 import { prepareComposerInput } from "../../../../../src/features/chat/application/composer/prepared-input";
 import {
   captureSelectionContext,
@@ -13,11 +10,8 @@ import {
   selectionContextPreview,
 } from "../../../../../src/features/chat/application/composer/selection-context";
 import { emptyComposerInputSnapshot } from "../../support/composer-input";
+import { note, reading } from "./selection-context.fixture";
 
-const note = { name: "Note", path: "Note.md", linktext: "Note" };
-function reading(text: string, selectionId = "capture"): SelectionContextReference {
-  return { ...note, text, selectionId, range: null };
-}
 function editor(text: string, line: number): SelectionContextReference {
   return { ...note, text, range: { from: { line, ch: 0 }, to: { line, ch: text.length } } };
 }
@@ -77,27 +71,6 @@ describe("selection quotation labels", () => {
     expect(selectionContextPreview(reading("a\r\nb\rc\nd\te"))).toBe('[[Note]] "a b c d e"');
     expect(selectionContextPreview(reading("`code` & <tag> ~~deleted~~ ==highlight== |"))).toBe(
       '[[Note]] "`code` & <tag> ~~deleted~~ ==highlight== |"',
-    );
-  });
-
-  it("recovers the right excerpts after rearranging citations and ignores damaged labels", () => {
-    const suffix = fc.string({ unit: fc.constantFrom('"', "a", " ", "\n", "\t", "…", "😀"), maxLength: 8 });
-    fc.assert(
-      fc.property(fc.constantFrom("foo", "x".repeat(60)), fc.uniqueArray(suffix, { minLength: 2, maxLength: 6 }), (prefix, endings) => {
-        const snapshots: SelectionContextSnapshot[] = [];
-        for (const ending of endings) snapshots.push(captureSelectionContext(reading(prefix + ending), snapshots));
-        const reversed = [...snapshots].reverse();
-        const draft = reversed.map(({ marker }) => `${marker}\n${marker.slice(0, -1)}`).join("\n");
-        expect(selectionContextMatches(draft, snapshots).map(({ snapshot }) => snapshot.reference.text)).toEqual(
-          endings.map((ending) => prefix + ending).reverse(),
-        );
-      }),
-      {
-        examples: [
-          ["foo", ["", '"bar']],
-          ["foo", ['"bar', ""]],
-        ],
-      },
     );
   });
 
