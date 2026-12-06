@@ -5,8 +5,10 @@ import { readPersistedTitleContext } from "../../../../src/features/threads/app-
 import { appServerTurnFixture } from "../../../support/app-server-records";
 
 it("uses the earliest complete dialogue within the first five pages for a suggested title", async () => {
+  const maxPages = 5;
+  const lastPageAnswer = [...Array<boolean>(maxPages - 1).fill(false), true];
   await fc.assert(
-    fc.asyncProperty(fc.array(fc.boolean(), { minLength: 1, maxLength: 8 }), async (answers) => {
+    fc.asyncProperty(fc.array(fc.boolean(), { minLength: 1, maxLength: maxPages + 3 }), async (answers) => {
       const pages = new Map(
         answers.map((withAnswer, i) => [
           i === 0 ? null : `cursor-${i}`,
@@ -21,13 +23,13 @@ it("uses the earliest complete dialogue within the first five pages for a sugges
         pages.delete(params.cursor);
         return page;
       });
-      const first = answers.slice(0, 5).indexOf(true);
+      const first = answers.slice(0, maxPages).indexOf(true);
       await expect(readPersistedTitleContext({ request }, "thread")).resolves.toEqual(
         first < 0 ? null : { userRequest: `Request ${first}`, assistantResponse: `Answer ${first}` },
       );
-      expect(request).toHaveBeenCalledTimes(first < 0 ? Math.min(answers.length, 5) : first + 1);
+      expect(request).toHaveBeenCalledTimes(first < 0 ? Math.min(answers.length, maxPages) : first + 1);
     }),
-    { examples: [[[false]], [[false, false, false, false, true]], [[false, false, false, false, false, true]], [[true, true]]] },
+    { examples: [[[false]], [lastPageAnswer], [[false, ...lastPageAnswer]], [[true, true]]] },
   );
 });
 

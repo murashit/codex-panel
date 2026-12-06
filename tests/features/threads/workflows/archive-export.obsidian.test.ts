@@ -2,13 +2,12 @@ import { existsSync } from "node:fs";
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { setImmediate as nextTurn } from "node:timers/promises";
 import type { Vault } from "obsidian";
 import { describe, expect, it, onTestFinished } from "vitest";
 import type { ThreadTranscript } from "../../../../src/domain/threads/transcript";
 import { exportArchivedThreadMarkdown } from "../../../../src/features/threads/workflows/archive-export";
 import { createObsidianVaultMarkdownDestination } from "../../../../src/shared/vault/write-destination.obsidian";
-import { deferred } from "../../../support/async";
+import { deferred, expectPending } from "../../../support/async";
 import { panelThreadFixture } from "../../../support/panel-thread";
 
 describe("archive export workflow", () => {
@@ -39,7 +38,7 @@ describe("archive export workflow", () => {
     const first = save("First transcript");
     await writing.promise;
     const second = save("Second transcript");
-    await nextTurn();
+    await Promise.all([expectPending(first), expectPending(second)]);
     release.resolve();
     const paths = (await Promise.all([first, second])).map(({ path }) => path);
     const folder = "Codex Archives/Café/{{date}}";

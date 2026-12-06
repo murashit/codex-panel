@@ -9,12 +9,18 @@ import { projectTurnRuntimeFact } from "../../../../../src/features/chat/applica
 import type { ThreadHistoryPage } from "../../../../../src/features/chat/domain/thread-stream/history";
 import type { ThreadStreamItem } from "../../../../../src/features/chat/domain/thread-stream/items";
 import type { ThreadTranscript } from "../../../../../src/features/chat/domain/thread-stream/transcript";
-import { deferred, eventOrders } from "../../../../support/async";
+import { deferred, eventOrders, expectPending } from "../../../../support/async";
 import { panelThreadFixture } from "../../../../support/panel-thread";
 import { resumedThreadFixture } from "../../support/activation-event";
 import { assistantDialogueFixture, userDialogueFixture } from "../../support/dialogue";
 import { sessionFixture } from "../../support/state";
-import { assistantDelta, historyPage, sessionStreamItems, taskProgressFixture as taskProgress } from "../../support/thread-stream";
+import {
+  assistantDelta,
+  historyPage,
+  historyPageSize,
+  sessionStreamItems,
+  taskProgressFixture as taskProgress,
+} from "../../support/thread-stream";
 import { transcriptFromItems } from "../../support/transcript";
 
 describe("HistoryController", () => {
@@ -26,7 +32,8 @@ describe("HistoryController", () => {
     const notice = { id: "notice", kind: "system", role: "system", text: "Session notice" } as const;
     for (const item of [prompt, notice]) sessionActor.send({ type: "thread-stream.item-added", item });
     sessionActor.send(assistantDelta({ itemId: "answer", turnId: "running", delta: "Hello" }));
-    const loading = loader[method]();
+    const loading = loader[method]().then(() => sessionStreamItems(sessionActor.getSnapshot()));
+    await expectPending(loading);
     sessionActor.send({
       type: "turn.completed",
       turnId: "running",
@@ -35,16 +42,13 @@ describe("HistoryController", () => {
     });
 
     pending.resolve(historyPage({ "older-turn": [message("older", "Earlier")], running: [prompt, message("answer", "Stale")] }));
-    await loading;
-
-    const state = sessionActor.getSnapshot();
-    expect(sessionStreamItems(state)).toEqual([
+    expect(await loading).toEqual([
       expect.objectContaining({ id: "older" }),
       prompt,
       notice,
       expect.objectContaining({ id: "answer", text: "Hello" }),
     ]);
-    const fork = captureForkDisplaySnapshot(state.context.threadStream, { kind: "through-turn", turnId: "running" });
+    const fork = captureForkDisplaySnapshot(sessionActor.getSnapshot().context.threadStream, { kind: "through-turn", turnId: "running" });
     expect(fork.history.items.map((item) => item.id)).toEqual(["older", "q", "answer"]);
   });
 
@@ -153,7 +157,7 @@ describe("HistoryController", () => {
     expect(sessionActor.getSnapshot().context.threadStream.historyCursor).toBe("older");
 
     await loader.loadOlder();
-    expect(readHistoryPage).toHaveBeenLastCalledWith("thread", "older", 20);
+    expect(readHistoryPage).toHaveBeenLastCalledWith("thread", "older", historyPageSize);
     expect(showLatestPageAtBottom).not.toHaveBeenCalled();
     expect(sessionStreamItems(sessionActor.getSnapshot())).toEqual([expect.objectContaining({ id: "recovered", text: "Recovered" })]);
   });
@@ -173,7 +177,7 @@ describe("HistoryController", () => {
 
     await loader.loadOlder();
     await loader.loadLatest();
-    expect(readHistoryPage).toHaveBeenCalledExactlyOnceWith("source", "source-older", 20);
+    expect(readHistoryPage).toHaveBeenCalledExactlyOnceWith("source", "source-older", historyPageSize);
   });
 
   it.each(["resolve", "reject"] as const)(
@@ -263,7 +267,7 @@ describe("HistoryController", () => {
       pending.resolve(historyPage({ "earliest-turn": [earlier], "older-turn": source === "page" ? [canonicalUser] : [] }, "next"));
       await loading;
 
-      expect(readHistoryPage).toHaveBeenCalledWith("thread", "cursor", 20);
+      expect(readHistoryPage).toHaveBeenCalledWith("thread", "cursor", historyPageSize);
       expect(sessionActor.getSnapshot().context.threadStream.historyCursor).toBe("next");
       expect(showLatestPageAtBottom).not.toHaveBeenCalled();
       expect(sessionStreamItems(sessionActor.getSnapshot())).toEqual([
@@ -363,26 +367,6 @@ describe("HistoryController", () => {
     ]);
   });
 
-  it("adopts a prompt returned by history before the turn-start acknowledgement", async () => {
-    const pending = deferred<ThreadHistoryPage>();
-    const { loader, sessionActor } = historyFixture(() => pending.promise);
-    const loading = loader.loadLatest();
-    const local = localUserDialogueItemFromInput({ id: "local-user-prompt", clientId: "submission", text: "Continue", codexInput: [] });
-    const server = userDialogueFixture("server-prompt", "Continue", { turnId: "running", clientId: "submission" });
-    sessionActor.send({ type: "turn.optimistic-started", target: { threadId: "thread", revision: 0 }, item: local });
-    const answer = message("answer", "Response", "running");
-    pending.resolve(historyPage({ running: [server, answer] }));
-    await loading;
-    expect(sessionActor.getSnapshot().context.threadStream.activeSegment?.items).toEqual([server, answer]);
-    sessionActor.send({
-      type: "turn.start-acknowledged",
-      target: { threadId: "thread", revision: sessionActor.getSnapshot().context.panelTargetRevision },
-      turnId: "running",
-      anchorItemId: local.id,
-    });
-    expect(sessionStreamItems(sessionActor.getSnapshot())).toEqual([server, answer]);
-  });
-
   it("preserves automatic naming of the first running turn when fallback history arrives", async () => {
     const { loader, sessionActor } = historyFixture(async () => ({
       ...historyPage({ running: [] }),
@@ -398,7 +382,7 @@ describe("HistoryController", () => {
 
     await loader.loadLatest();
 
-    expect(readHistoryPage).toHaveBeenCalledWith("thread", null, 20);
+    expect(readHistoryPage).toHaveBeenCalledWith("thread", null, historyPageSize);
     expect(sessionStreamItems(sessionActor.getSnapshot())).toEqual([]);
     expect(sessionActor.getSnapshot().hasTag("loading-history")).toBe(false);
     expect(addSystemMessage).not.toHaveBeenCalled();

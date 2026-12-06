@@ -13,6 +13,7 @@ import { appServerTurnFixture } from "../../../support/app-server-records";
 import { deferred, waitForAsyncWork } from "../../../support/async";
 import { commandApprovalRequestFixture } from "../../../support/server-requests";
 import { sessionFixture } from "../support/state";
+import { historyPageSize } from "../support/thread-stream";
 import {
   chatHost,
   chatView,
@@ -483,7 +484,7 @@ describe("CodexChatView thread state", () => {
     await waitForAsyncWork(() => {
       expect(client.request).toHaveBeenCalledWith(
         "thread/turns/list",
-        expect.objectContaining({ threadId: "thread-1", cursor: null, limit: 20 }),
+        expect.objectContaining({ threadId: "thread-1", cursor: null, limit: historyPageSize }),
       );
     });
 
@@ -557,7 +558,7 @@ describe("CodexChatView thread state", () => {
     expectRequestTimes(client, "thread/turns/list", 1);
     expect(client.request).toHaveBeenCalledWith(
       "thread/turns/list",
-      expect.objectContaining({ threadId: "thread-2", cursor: null, limit: 20 }),
+      expect.objectContaining({ threadId: "thread-2", cursor: null, limit: historyPageSize }),
     );
     await view.onClose();
     shared.connection.dispose();
@@ -580,14 +581,14 @@ describe("CodexChatView thread state", () => {
     await waitForAsyncWork(() => {
       expect(client.request).toHaveBeenCalledWith(
         "thread/turns/list",
-        expect.objectContaining({ threadId: "thread-1", cursor: null, limit: 20 }),
+        expect.objectContaining({ threadId: "thread-1", cursor: null, limit: historyPageSize }),
       );
     });
     const secondOpen = view.surface.activateThread("thread-2");
     await waitForAsyncWork(() => {
       expect(client.request).toHaveBeenCalledWith(
         "thread/turns/list",
-        expect.objectContaining({ threadId: "thread-2", cursor: null, limit: 20 }),
+        expect.objectContaining({ threadId: "thread-2", cursor: null, limit: historyPageSize }),
       );
     });
 

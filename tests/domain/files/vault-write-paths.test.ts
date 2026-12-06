@@ -3,6 +3,9 @@ import { describe, expect, it } from "vitest";
 import { sanitizeVaultFilename, sanitizeVaultPathSegment, vaultRelativeFolderPath } from "../../../src/domain/files/vault-write-paths";
 
 describe("vault write paths", () => {
+  const maxSegmentLength = 120;
+  const maxSegmentBytes = 255;
+
   it("sanitizes Obsidian path and subpath marker characters", () => {
     expect(sanitizeVaultPathSegment("Topic/[draft]#section^block?")).toBe("Topic--draft--section-block-");
   });
@@ -22,31 +25,33 @@ describe("vault write paths", () => {
         const result = sanitizeVaultPathSegment(value);
 
         expect(sanitizeVaultPathSegment(result)).toBe(result);
-        expect(result.length).toBeLessThanOrEqual(120);
-        expect(Buffer.byteLength(result)).toBeLessThanOrEqual(255);
+        expect(result.length).toBeLessThanOrEqual(maxSegmentLength);
+        expect(Buffer.byteLength(result)).toBeLessThanOrEqual(maxSegmentBytes);
         expect(result).toBe(result.trim());
         expect([...result].every((char) => char.charCodeAt(0) >= 32 && !reservedChars.has(char))).toBe(true);
         expect(result).not.toMatch(/^\.+$/u);
         expect(result).not.toMatch(/\s{2,}/u);
         expect(Buffer.from(result).toString()).toBe(result);
       }),
-      { examples: [["a".repeat(121)], ["界".repeat(90)], ["....."], ["a \t b"], ["x\udc00"]] },
+      { examples: [["a".repeat(maxSegmentLength + 1)], ["界".repeat(90)], ["....."], ["a \t b"], ["x\udc00"]] },
     );
   });
 
   it("does not split Unicode characters or leave a dot-only segment at the length boundary", () => {
-    expect(sanitizeVaultPathSegment(`${"a".repeat(119)} b`)).toBe("a".repeat(119));
+    expect(sanitizeVaultPathSegment(`${"a".repeat(maxSegmentLength - 1)} b`)).toBe("a".repeat(maxSegmentLength - 1));
     expect(sanitizeVaultPathSegment(".private")).toBe(".private");
-    expect(sanitizeVaultPathSegment("界".repeat(120))).toBe("界".repeat(85));
-    expect(sanitizeVaultPathSegment(`${"a".repeat(119)}😀`)).toBe("a".repeat(119));
-    expect(sanitizeVaultPathSegment(`${".".repeat(120)}a`)).toBe("");
+    expect(sanitizeVaultPathSegment("界".repeat(maxSegmentLength))).toBe(
+      "界".repeat(Math.floor(maxSegmentBytes / Buffer.byteLength("界"))),
+    );
+    expect(sanitizeVaultPathSegment(`${"a".repeat(maxSegmentLength - 1)}😀`)).toBe("a".repeat(maxSegmentLength - 1));
+    expect(sanitizeVaultPathSegment(`${".".repeat(maxSegmentLength)}a`)).toBe("");
     expect(sanitizeVaultPathSegment(`a\ud800b\udc00`)).toBe("a-b-");
   });
 
-  it.each([
-    ["潮".repeat(110), ".png", "潮".repeat(83)],
-    ["潮".repeat(110), ".元-資料", "潮".repeat(81)],
-  ])("preserves the extension when truncating a filename", (stem, extension, expectedStem) => {
+  it.each([".png", ".元-資料"])("preserves the extension %s while fitting as many complete characters as possible", (extension) => {
+    const stem = "潮".repeat(maxSegmentLength);
+    const availableBytes = maxSegmentBytes - Buffer.byteLength(extension);
+    const expectedStem = "潮".repeat(Math.floor(availableBytes / Buffer.byteLength("潮")));
     expect(sanitizeVaultFilename(stem + extension)).toBe(expectedStem + extension);
   });
 

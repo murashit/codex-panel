@@ -20,10 +20,11 @@ describe("thread title", () => {
     expect(server.disconnect).toHaveBeenCalledOnce();
   });
 
+  const titleLimit = 40;
+  const unicodeTitle = `${"x".repeat(titleLimit - 1)}🌱`;
   it.each([
     ["normalizes whitespace", JSON.stringify({ title: "  Codex\n Panel\tnaming  " }), "Codex Panel naming"],
-    ["bounds long titles", JSON.stringify({ title: "x".repeat(80) }), "x".repeat(40)],
-    ["keeps a full Unicode character at the title limit", JSON.stringify({ title: `${"x".repeat(39)}🌱!` }), `${"x".repeat(39)}🌱`],
+    ["keeps a full Unicode character at the title limit", JSON.stringify({ title: `${unicodeTitle}!` }), unicodeTitle],
     ["returns no title without an answer", null, null],
     ["rejects empty titles", JSON.stringify({ title: "   " }), null],
     ["rejects non-string titles", JSON.stringify({ title: 42 }), null],

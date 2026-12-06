@@ -41,10 +41,15 @@ describe("thread reference context", () => {
     expect(context).toContain("Omitted fetched turns due to size: 0");
   });
 
+  const dialogueBudgetBytes = 18_000;
+
   it("keeps the newest complete turns within the reference budget", () => {
     // Either long turn fits with the latest turn. Including both exceeds the 18 KB dialogue budget.
     const longText = fc
-      .tuple(fc.constantFrom("a", "é", "日", "😀"), fc.integer({ min: 9_100, max: 14_000 }))
+      .tuple(
+        fc.constantFrom("a", "é", "日", "😀"),
+        fc.integer({ min: Math.floor(dialogueBudgetBytes / 2) + 1, max: Math.floor(dialogueBudgetBytes * 0.8) }),
+      )
       .map(([unit, bytes]) => unit.repeat(Math.ceil(bytes / Buffer.byteLength(unit))));
     fc.assert(
       fc.property(longText, longText, (oldText, middleText) => {
@@ -63,6 +68,19 @@ describe("thread reference context", () => {
       }),
       { examples: [["日".repeat(4_000), "😀".repeat(3_000)]] },
     );
+  });
+
+  it("keeps a complete turn at the UTF-8 limit and truncates it one byte over", () => {
+    const framing = "Included turn 1:\nUser:\n\n\n";
+    const textBytes = dialogueBudgetBytes - Buffer.byteLength(framing);
+    const text = "é".repeat(Math.floor(textBytes / 2)) + "a".repeat(textBytes % 2);
+    const render = (value: string) =>
+      referencedThreadContext(thread(), {
+        turns: [{ messages: [{ kind: "user", text: value }] }],
+        earlierTurnsAvailable: false,
+      });
+    expect(render(text)).toContain(`User:\n${text}\n\n`);
+    expect(render(`${text}a`)).toContain("[Turn dialogue truncated]");
   });
 
   it("keeps all dialogue roles when the newest turn itself exceeds the budget", () => {
@@ -101,7 +119,10 @@ describe("thread reference context", () => {
     });
 
     const retainedDialogue = [...context.matchAll(/Dialogue \[(\d+)\]:/g)].map((match) => Number(match[1]));
-    expect(Buffer.byteLength(context, "utf8")).toBeLessThanOrEqual(18_500);
+    const dialogueStart = context.indexOf("Included turn 1:");
+    expect(dialogueStart).toBeGreaterThanOrEqual(0);
+    const dialogue = context.slice(dialogueStart);
+    expect(Buffer.byteLength(dialogue, "utf8")).toBeLessThanOrEqual(dialogueBudgetBytes);
     expect(context).toContain(`Dialogue [0000]: ${firstRequest}`);
     expect(context).toContain(`Dialogue [1199]: ${latestAnswer}`);
     expect(retainedDialogue).toEqual([...new Set(retainedDialogue)].sort((left, right) => left - right));

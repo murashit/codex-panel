@@ -10,7 +10,7 @@ import { CodexChatView } from "../../src/features/chat/host/view.obsidian";
 import type CodexPanelPlugin from "../../src/main";
 import { WorkspacePanelCoordinator } from "../../src/workspace/panel-coordinator";
 import { sessionFixture } from "../features/chat/support/state";
-import { deferred, eventOrders } from "../support/async";
+import { deferred, eventOrders, expectPending } from "../support/async";
 import { installObsidianDomShims } from "../support/dom";
 import { chatView, leaf, pluginWithLeaves } from "../support/plugin-fixtures";
 
@@ -89,6 +89,7 @@ describe("WorkspacePanelCoordinator", () => {
     });
     await coordinator.openThreadInAvailableView("two");
     expect(secondActivation).toHaveBeenCalledWith("two", { focus: false });
+    await expectPending(one);
     pending.resolve();
     await one;
     expect(firstActivation).toHaveBeenCalledTimes(1);

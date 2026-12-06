@@ -260,17 +260,19 @@ describe("panel pending request rendering", () => {
     };
     const actions = pendingRequestActions();
     try {
-      for (const autoResolutionAtMs of [121_000, 211_000]) {
+      const countdownSeconds = 30;
+      for (const remainingMs of [120_000, 75_000]) {
+        const autoResolutionAtMs = Date.now() + remainingMs;
         renderPendingRequestNode(parent, [], [{ ...input, autoResolutionAtMs }], new Set(), actions);
         expect(parent.querySelector(".codex-panel__pending-request-body")?.textContent).toBe(
           "Optional — Codex will continue automatically.",
         );
         expect(textContents(parent, ".codex-panel__pending-request-button")).toEqual(["Submit", "Skip"]);
         actEvent(() => {
-          vi.advanceTimersByTime(90_000);
+          vi.advanceTimersByTime(remainingMs - countdownSeconds * 1000);
         });
         expect(parent.querySelector(".codex-panel__pending-request-body")?.textContent).toBe(
-          "Optional — Codex will continue without an answer in 30 seconds.",
+          `Optional — Codex will continue without an answer in ${countdownSeconds} seconds.`,
         );
       }
 

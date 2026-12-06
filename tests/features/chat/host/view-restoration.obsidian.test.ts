@@ -9,6 +9,7 @@ import { waitForAsyncWork } from "../../../support/async";
 import { userInputRequestFixture } from "../../../support/server-requests";
 import { assistantDialogueFixture } from "../support/dialogue";
 import { sessionFixture } from "../support/state";
+import { historyPageSize } from "../support/thread-stream";
 import { transcriptFromItems } from "../support/transcript";
 import {
   chatHost,
@@ -459,6 +460,6 @@ function expectRestoredThreadHydration(client: ReturnType<typeof connectedClient
   });
   expect(client.request).toHaveBeenCalledWith(
     "thread/turns/list",
-    expect.objectContaining({ threadId: "thread-1", cursor: null, limit: 20 }),
+    expect.objectContaining({ threadId: "thread-1", cursor: null, limit: historyPageSize }),
   );
 }
