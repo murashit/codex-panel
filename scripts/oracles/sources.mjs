@@ -3,7 +3,7 @@ import { relative, resolve, sep } from "node:path";
 import ts from "typescript";
 
 export const repoPath = (path) => relative(".", resolve(path)).split(sep).join("/");
-const parseSource = (file) => ts.createSourceFile(file, readFileSync(file, "utf8"), ts.ScriptTarget.Latest, true);
+export const parseSource = (file) => ts.createSourceFile(file, readFileSync(file, "utf8"), ts.ScriptTarget.Latest, true);
 export function oracleProject(oracleFiles) {
   const { config, error } = ts.readConfigFile("tsconfig.json", ts.sys.readFile);
   if (error) throw new Error(ts.flattenDiagnosticMessageText(error.messageText, "\n"));

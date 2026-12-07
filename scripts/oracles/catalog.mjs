@@ -1,68 +1,109 @@
-import { spawnSync } from "node:child_process";
-import { createHash } from "node:crypto";
 import { existsSync, globSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, resolve, sep } from "node:path";
+import { pathToFileURL } from "node:url";
+import { inspect } from "node:util";
 import { build } from "esbuild";
+import { lawDefinitions } from "./independence.mjs";
+import { parseSource } from "./sources.mjs";
+
+function reviewCases({ id, histories, label, calibrations }) {
+  const enumerated = Array.isArray(histories) ? histories : histories.enumerated;
+  const fixed = histories.fixed ?? [];
+  const indices = new Set();
+  for (const { history } of calibrations ?? []) {
+    if (enumerated && Number.isInteger(history?.enumerated)) {
+      if (history.enumerated < 0 || history.enumerated >= enumerated.length) throw new Error(`Unknown calibration index in ${id}`);
+      indices.add(history.enumerated);
+    }
+    if (enumerated && label && typeof history?.enumerated === "string") {
+      const index = enumerated.findIndex((item) => label(item) === history.enumerated);
+      if (index >= 0) indices.add(index);
+    }
+    if (history?.fixed !== undefined) {
+      const index = fixed.findIndex((item) => item.name === history.fixed);
+      if (index < 0) throw new Error(`Unknown fixed calibration history in ${id}: ${history.fixed}`);
+      indices.add(index);
+    }
+  }
+  if (!indices.size && (enumerated ?? fixed).length) indices.add(0);
+  return [...indices].map((index) =>
+    enumerated ? { name: label?.(enumerated[index]) ?? `Case ${index + 1}`, history: enumerated[index] } : fixed[index],
+  );
+}
+
+// A model may use a default or rest parameter for observations.
+// Reading the unavailable trace must never yield a fabricated prediction.
+const unavailable = Symbol("observation-dependent");
+function unavailableObservation() {
+  throw unavailable;
+}
+const trace = new Proxy([], {
+  get: unavailableObservation,
+  has: unavailableObservation,
+  ownKeys: unavailableObservation,
+  getOwnPropertyDescriptor: unavailableObservation,
+});
+const format = (value) =>
+  inspect(value, {
+    depth: null,
+    sorted: true,
+    compact: true,
+    breakLength: 100,
+    maxArrayLength: null,
+    maxStringLength: null,
+    customInspect: false,
+  });
+
+function predictExample({ name, history }, { resolve, model }) {
+  const plan = resolve ? resolve(history) : history;
+  let expected;
+  try {
+    expected = model(plan, trace);
+  } catch (error) {
+    if (error !== unavailable) throw error;
+    return { name, history: format(history), expected: "Depends on the observed trace.", checkpoints: [] };
+  }
+  const checkpoints =
+    Array.isArray(expected) && expected.every((step) => typeof step?.checkpoint === "string")
+      ? expected.map((step) => step.checkpoint)
+      : [];
+  return {
+    name,
+    history: format(history),
+    expected: format(expected),
+    checkpoints,
+  };
+}
 
 const output = "docs/oracle-laws.md";
-// Resolve local inputs without importing suites. Package inputs are pinned by the lockfile.
-const suites = globSync("tests/**/*.oracle{,.obsidian}.test.{ts,tsx}");
+const suites = globSync("tests/**/*.oracle{,.obsidian}.test.{ts,tsx}").map((file) => file.split(sep).join("/"));
 if (!suites.length) throw new Error("No oracle declarations found");
-const graph = await build({
-  entryPoints: [...suites, "tests/mocks/obsidian.ts", "scripts/oracles/catalog.collect.mjs", "scripts/oracles/catalog.config.mjs"],
-  bundle: true,
-  packages: "external",
-  platform: "node",
-  format: "esm",
-  outdir: "out",
-  write: false,
-  metafile: true,
-});
-const inputs = new Set([
-  ...Object.keys(graph.metafile.inputs),
-  "scripts/oracles/catalog.mjs",
-  "tsconfig.json",
-  "package.json",
-  "package-lock.json",
-  ".node-version",
-]);
-const digest = (value) => createHash("sha256").update(value).digest("hex");
-const hash = createHash("sha256");
-for (const file of [...inputs].sort()) {
-  let content = readFileSync(file, "utf8").replaceAll("\r\n", "\n");
-  // Publishing versions identify builds. Preserve dependency versions and protocol settings.
-  if (["package.json", "manifest.json", "package-lock.json", "src/app-server/compatibility.json"].includes(file)) {
-    const metadata = JSON.parse(content);
-    if (file === "src/app-server/compatibility.json") delete metadata.codexAppServer.testedCliVersion;
-    else delete metadata.version;
-    if (file === "package-lock.json") delete metadata.packages[""].version;
-    content = JSON.stringify(metadata);
-  }
-  hash.update(JSON.stringify([file, digest(content)]));
-}
-const inputHash = hash.digest("hex");
-const stamp = (body) => `<!-- oracle-catalog ${inputHash} ${digest(body)} -->`;
-if (existsSync(output)) {
-  const saved = readFileSync(output, "utf8").replaceAll("\r\n", "\n");
-  const end = saved.indexOf("\n");
-  if (saved.slice(0, end) === stamp(saved.slice(end + 1))) process.exit(0);
-}
-if (process.argv.includes("--check")) throw new Error(`Stale or missing ${output}. Run npm run docs:laws`);
-
-const directory = mkdtempSync(join(tmpdir(), "panel-law-catalog-"));
-const records = join(directory, "catalog.json");
+const modelPath = (file) => file.replace(/\.oracle(?:\.obsidian)?\.test\.tsx?$/, ".model");
+const directory = mkdtempSync(resolve("node_modules/.panel-law-catalog-"));
 try {
-  const result = spawnSync(
-    process.execPath,
-    ["node_modules/vitest/vitest.mjs", "list", "--no-staticParse", "--config", "scripts/oracles/catalog.config.mjs"],
-    {
-      env: { ...process.env, PANEL_CATALOG: records },
-      stdio: "inherit",
-    },
-  );
-  if (result.status !== 0) throw new Error("Could not collect oracle declarations");
-  const laws = JSON.parse(readFileSync(records, "utf8"));
+  await build({
+    entryPoints: suites.map((file) => `${modelPath(file)}.ts`),
+    outbase: ".",
+    outdir: directory,
+    outExtension: { ".js": ".mjs" },
+    platform: "node",
+    bundle: true,
+    splitting: true,
+    format: "esm",
+    packages: "external",
+  });
+  const laws = [];
+  for (const file of suites) {
+    const model = modelPath(file);
+    const module = await import(pathToFileURL(join(directory, `${model}.mjs`)).href);
+    const definitions = Array.from(lawDefinitions(parseSource(`${model}.ts`)), ({ name }) => module[name.text]);
+    if (!definitions.length) throw new Error(`No law definition for ${file}`);
+    for (const options of definitions) {
+      const { id, law, calibrations = [] } = options;
+      const examples = reviewCases(options).map((item) => predictExample(item, options));
+      laws.push({ id, file, law, examples, calibrations: calibrations.map((c) => c.name) });
+    }
+  }
   laws.sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
   const lines = [
     "# Oracle laws",
@@ -99,11 +140,15 @@ try {
       }
     }
     if (calibrations.length) lines.push("", "**Faults used for calibration**", "", ...calibrations.map((name) => `- ${name}`));
-    lines.push("", `[Oracle declaration](../${file})`);
+    lines.push("", `[Law and model](../${modelPath(file)}.ts) · [Oracle test](../${file})`);
   }
   const document = `${lines.join("\n")}\n`;
-  writeFileSync(output, `${stamp(document)}\n${document}`);
-  console.log(`Updated ${output} (${laws.length} laws)`);
+  const saved = existsSync(output) ? readFileSync(output, "utf8").replaceAll("\r\n", "\n") : undefined;
+  if (saved !== document) {
+    if (process.argv.includes("--check")) throw new Error(`Stale or missing ${output}. Run npm run docs:laws`);
+    writeFileSync(output, document);
+    console.log(`Updated ${output} (${laws.length} laws)`);
+  }
 } finally {
   rmSync(directory, { recursive: true, force: true });
 }
