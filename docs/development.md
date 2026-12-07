@@ -44,13 +44,13 @@ Support findings with a reachable contract violation, a concrete maintenance cos
 
 ### Investigate duplication
 
-After structural changes run `npm run review:duplication`. Inspect both sites and callers for pairs touching changed lines in `reports/duplication/changed.json`. The default base is the merge base with origin/main. Use `-- --base HEAD` to review local edits. For whole-repository review run `npm run review:duplication:all` and read `reports/duplication/jscpd-report.json`. Share a rule with one owner. Preserve independent expectations and readable test sequences.
+After structural changes, run `npm run review:duplication`. Review pairs marked `isNew: true` in `reports/duplication/jscpd-report.json` and inspect their callers. Share a rule with one owner. Preserve independent expectations and readable test sequences.
 
 ### Evaluate what the tests protect
 
 For each case, identify the defect its failure would reveal. If a valid refactor would fail an assertion, replace it with a check on the result or remove it. Compare the input history and the outcome with existing cases and oracle laws. Retire a duplicate or a test double when the remaining tests catch the same regression. Keep cases that expose a distinct failure, such as a stale reply arriving after a thread switch.
 
-For a regression fix, show that the same expectation fails on the affected revision and passes with the fix. Use `npm run review:mutation` to investigate surviving and uncovered mutations against origin/main. Pass `-- --since HEAD` for uncommitted changes or `-- --include "src/path/to/module.ts"` for one module. Add coverage when a mutation exposes a missing behavioral guarantee. Simplify equivalent branches where appropriate. There is no score target.
+For a regression fix, show that the same expectation fails on the affected revision and passes with the fix. Use `npm run review:mutation` to investigate surviving and uncovered mutations. Add coverage when a mutation exposes a missing behavioral guarantee. Simplify equivalent branches where appropriate. There is no score target.
 
 For Linux coverage, set `PANEL_CODEX_BINARY` to the supported native executable and run `npm run test:coverage` with the desktop smoke prerequisites below. The command combines Vitest, native CLI contracts and the pinned Obsidian desktop smoke, including restart. For a fast local Vitest measurement, use `npm run test:coverage:unit`. `reports/coverage-lines.json` lists uncovered Panel source lines using the Vitest executable-line denominator. The command prints the report path. Vitest alone writes `coverage/coverage-final.json`.
 
