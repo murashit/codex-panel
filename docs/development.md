@@ -24,11 +24,11 @@ Workers share modules. Restore DOM overrides and dispose fixture-owned resources
 
 ### Stateful behavior and oracles
 
-Before implementing a stateful change, review its public behavior and commit the oracle separately. Define the expected trace in a sibling `*.model.ts`. Drive the public API from a `*.oracle.test.ts[x]` or `*.oracle.obsidian.test.ts[x]` file. Register the contract with `oracleProperty`, declare its production files in `owns`, and calibrate the checker against a plausible wrong trace.
+Use a dedicated commit when adding or retiring an oracle, or changing which histories or outcomes it accepts. This applies to test-only PRs too. Include the model, driver, calibrations, supporting fixtures and catalog update needed to review that guarantee together. Explain the expected verdict for a representative history and, for an existing oracle, how that verdict changes. For a stateful product change, place the oracle commit before the implementation. Define the expected trace in a sibling `*.model.ts`. Drive the public API from a `*.oracle.test.ts[x]` or `*.oracle.obsidian.test.ts[x]` file. Register the contract with `oracleProperty`, declare its production files in `owns`, and calibrate the checker against a plausible wrong trace.
 
 Use the [law catalog](oracle-laws.md) to review guarantees alongside model predictions. Refresh it with `npm run docs:laws` or `npm run fix` and commit the updated Markdown. `npm run check:laws` (included in `npm run check`) compares fingerprints of the catalog and its inputs without running the models. Panel release numbers and the tested CLI version are excluded from the fingerprint. Changes to protocol settings and locked dependencies still require a refresh.
 
-Run the focused test while implementing. Use the seed and path printed on failure to replay a history. A full run checks direct ownership of changed executable modules against the merge base with origin/main when available. PR validation checks commit order. It reruns the oracles against the merged product when the pre-implementation test or tooling files differ.
+Run the focused test while implementing. Use the seed and path printed on failure to replay a history. A full run checks direct ownership of changed executable modules against the merge base with origin/main when available. PR validation checks commit order and rejects commits that mix oracle files with product implementation. Reviewers check whether accompanying tests or fixtures belong to the same guarantee. CI reruns the oracles against the merged product when the pre-implementation test or tooling files differ.
 
 ### Focused test runs
 
