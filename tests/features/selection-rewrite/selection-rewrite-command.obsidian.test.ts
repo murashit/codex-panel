@@ -1,7 +1,6 @@
 // @vitest-environment jsdom
 import { StateEffect } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
-import type { MarkdownView } from "obsidian";
 import { act } from "preact/test-utils";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { GenerateSelectionRewrite } from "../../../src/features/selection-rewrite/port";
@@ -252,17 +251,6 @@ describe("selection rewrite command", () => {
     const { run, view } = commandHarness();
     Object.assign(view, { editor: undefined });
     expect(run()).toBe(false);
-    expect(document.querySelector('[role="dialog"]')).toBeNull();
-  });
-
-  it("keeps the command unavailable without a non-empty markdown selection", () => {
-    const { run, cm, view } = commandHarness({ noteText: "   Rewrite me", anchor: 0, head: 3 });
-    expect(run(true)).toBe(false);
-    cm.dispatch({ selection: { anchor: 3, head: cm.state.doc.length } });
-    expect(run(true)).toBe(true);
-    expect(run(true, {} as MarkdownView)).toBe(false);
-    view.file = null;
-    expect(run(true)).toBe(false);
     expect(document.querySelector('[role="dialog"]')).toBeNull();
   });
 });

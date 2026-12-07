@@ -254,6 +254,7 @@ describe("chat app-server adapters", () => {
 
   it("rejects an unanswered file read at its requested deadline", async () => {
     vi.useFakeTimers();
+    vi.stubGlobal("window", globalThis);
     const { gateway } = await connectedGateway();
     const reading = Promise.allSettled([gateway.readFileBase64("/tmp/rollout.jsonl", { timeoutMs: 20 })]);
     await vi.advanceTimersByTimeAsync(19);
