@@ -1,32 +1,18 @@
 // @vitest-environment jsdom
-import { differs, oracleProperty, pass } from "@tanstack/oracles";
+import { oracleProperty } from "@tanstack/oracles";
 import { expect, vi } from "vitest";
 import { CodexChatView } from "../../src/features/chat/host/view.obsidian";
 import { deferred } from "../support/async";
 import { installObsidianDomShims } from "../support/dom";
-import { eventOrders } from "../support/event-orders";
 import { chatView, leaf, pluginWithLeaves } from "../support/plugin-fixtures";
 import { panels } from "./panel-coordinator.fixture";
-import { expectedHistory, type History } from "./panel-coordinator.model";
+import { definition } from "./panel-coordinator.model";
 
 installObsidianDomShims();
 
-const schedules: History[] = [
-  ...eventOrders("first", "second", "repair").map(({ order }) => ({ kind: "repair" as const, order })),
-  ...eventOrders("activate", "reveal", "replace").map(({ order }) => ({ kind: "focus" as const, order })),
-];
-
 oracleProperty({
-  id: "workspace.panel-lifetime",
+  ...definition,
   owns: ["src/workspace/panel-coordinator.ts"],
-  law: {
-    statement:
-      "Workspace repair retains exactly one persistent owner. Focus is delivered only to the original panel after activation and reveal.",
-    authority: "docs/design.md — independent working surfaces",
-    limits: "All six orders of materialization and repair and all six orders of activation, reveal and replacement.",
-  },
-  histories: schedules,
-  model: expectedHistory,
   async driver(history, observe) {
     if (history.kind === "repair") {
       const { order } = history;
@@ -91,13 +77,4 @@ oracleProperty({
 
     observe("focused", [oldFocus.mock.calls.length, newFocus.mock.calls.length]);
   },
-  check: (_, trace, expected) => differs("trace", "workspace.panel-lifetime", trace, expected) ?? pass,
-  calibrations: [
-    {
-      name: "second repair changes ownership",
-      law: "workspace.panel-lifetime",
-      history: { enumerated: 0 },
-      corrupt: (t) => t.slice(0, -1),
-    },
-  ],
 });

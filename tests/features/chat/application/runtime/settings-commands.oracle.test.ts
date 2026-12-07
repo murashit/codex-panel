@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 
-import { differs, oracleProperty, pass } from "@tanstack/oracles";
+import { oracleProperty } from "@tanstack/oracles";
 import { expect, vi } from "vitest";
 import type { RuntimeSettingsUpdateResult } from "../../../../../src/features/chat/application/runtime/settings-commands";
 import { createChatSessionActor } from "../../../../../src/features/chat/application/state/actor";
@@ -10,18 +10,11 @@ import { deferred } from "../../../../support/async";
 import { resumedThreadFixture } from "../../support/activation-event";
 import { sessionFixture } from "../../support/state";
 import { runtimeCommandsFixture, settingsPortFixture } from "./settings-commands.fixture";
-import { expectedHistory } from "./settings-commands.model";
+import { definition } from "./settings-commands.model";
 
 oracleProperty({
-  id: "runtime.intent-ownership",
+  ...definition,
   owns: ["src/features/chat/application/runtime/settings-commands.ts"],
-  law: {
-    statement: "A reply for a retired incarnation cannot settle a newer settings intent, even after returning to the same thread.",
-    authority: "docs/design.md — runtime context ownership",
-    limits: "Late success and rejection after returning to the same ID.",
-  },
-  histories: ["accepted", "failed"],
-  model: expectedHistory,
   async driver(outcome, observe) {
     const store = createChatSessionActor(sessionFixture({ activeThread: { id: "thread" } }));
     const ack = deferred<RuntimeSettingsUpdateResult>();
@@ -48,13 +41,4 @@ oracleProperty({
     ]);
     store.stop();
   },
-  check: (_, trace, expected) => differs("late response", "intent", trace, [{ checkpoint: "late response", value: expected }]) ?? pass,
-  calibrations: [
-    {
-      name: "older reply clears the new intent",
-      law: "intent",
-      history: { enumerated: 0 },
-      corrupt: () => [{ checkpoint: "late response", value: [false, "thread", null, { kind: "unchanged" }, []] }],
-    },
-  ],
 });

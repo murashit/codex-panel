@@ -1,20 +1,11 @@
-import { differs, oracleProperty, pass } from "@tanstack/oracles";
+import { oracleProperty } from "@tanstack/oracles";
 import { vi } from "vitest";
-import { eventOrders } from "../../support/event-orders";
 import { connectedClient } from "./fake-transport";
-import { expectedRpc } from "./rpc-deadline.model";
+import { definition } from "./rpc-deadline.model";
 
 oracleProperty({
-  id: "rpc.request-settlement",
+  ...definition,
   owns: ["src/app-server/connection/json-rpc-client.ts"],
-  law: {
-    statement:
-      "The first reply, deadline, or disconnect settles the caller. Only repeated replies on a live transport are reported as orphans.",
-    authority: "JSON-RPC client response and transport lifetime contract",
-    limits: "One request with a repeated reply and all six orderings.",
-  },
-  histories: eventOrders("reply", "deadline", "disconnect"),
-  model: expectedRpc,
   async driver({ order }, observe) {
     vi.useFakeTimers();
     vi.stubGlobal("window", globalThis);
@@ -46,13 +37,4 @@ oracleProperty({
       vi.unstubAllGlobals();
     }
   },
-  check: (_, trace, expected) => differs("settled", "rpc", trace, [{ checkpoint: "settled", value: expected }]) ?? pass,
-  calibrations: [
-    {
-      name: "late reply wins after settlement",
-      law: "rpc",
-      history: { enumerated: 0 },
-      corrupt: () => [{ checkpoint: "settled", value: [["rejected", "late"], [], 0] }],
-    },
-  ],
 });

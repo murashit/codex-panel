@@ -1,4 +1,7 @@
 import type { Observation } from "@tanstack/oracles";
+import { differs, pass } from "@tanstack/oracles";
+import type { OracleDefinition } from "../../../../support/oracle-definition";
+
 export type History = { firstReceipt: "history" | "ack"; firstSettlement: "refresh" | "completion" };
 
 export function expectedTrace({ firstReceipt, firstSettlement }: History): Observation[] {
@@ -28,3 +31,32 @@ export function expectedTrace({ firstReceipt, firstSettlement }: History): Obser
     { checkpoint: "settled", value: { rows: streamed("AB"), active: null } },
   ];
 }
+
+export const definition = {
+  id: "conversation.reconnect",
+  law: {
+    statement: "A reconnect preserves distinct submissions, canonical identities and streamed text through late history and completion.",
+    authority: "docs/design.md: keep conversation items recognizable as they move from a live response into history; PRs #386 and #387.",
+    limits: "One reconnect, two equal-text submissions, both receipt orders and both settlement orders.",
+  },
+  histories: [
+    { firstReceipt: "history", firstSettlement: "refresh" },
+    { firstReceipt: "history", firstSettlement: "completion" },
+    { firstReceipt: "ack", firstSettlement: "refresh" },
+    { firstReceipt: "ack", firstSettlement: "completion" },
+  ],
+  label: ({ firstReceipt, firstSettlement }: History) => `${firstReceipt} then ${firstSettlement}`,
+  model: expectedTrace,
+  check: (_history, observed, expected) => differs("reconnect trace", "continuity", observed, expected) ?? pass,
+  calibrations: [
+    {
+      name: "equal-text submissions incorrectly coalesced",
+      law: "continuity",
+      history: { enumerated: 0 },
+      corrupt: (trace) =>
+        trace.map((entry) =>
+          entry.checkpoint === "both receipts" && Array.isArray(entry.value) ? { ...entry, value: entry.value.slice(1) } : entry,
+        ),
+    },
+  ],
+} satisfies OracleDefinition<History>;

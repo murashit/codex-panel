@@ -1,3 +1,7 @@
+import { differs, pass } from "@tanstack/oracles";
+import { eventOrders } from "../support/event-orders";
+import type { OracleDefinition } from "../support/oracle-definition";
+
 export type History =
   | { kind: "repair"; order: readonly ("first" | "second" | "repair")[] }
   | { kind: "focus"; order: readonly ("activate" | "reveal" | "replace")[] };
@@ -10,3 +14,29 @@ export function expectedHistory(history: History) {
     { checkpoint: "repair again", value: [[owner], 1] },
   ];
 }
+
+const schedules: History[] = [
+  ...eventOrders("first", "second", "repair").map(({ order }) => ({ kind: "repair" as const, order })),
+  ...eventOrders("activate", "reveal", "replace").map(({ order }) => ({ kind: "focus" as const, order })),
+];
+
+export const definition = {
+  id: "workspace.panel-lifetime",
+  law: {
+    statement:
+      "Workspace repair retains exactly one persistent owner. Focus is delivered only to the original panel after activation and reveal.",
+    authority: "docs/design.md — independent working surfaces",
+    limits: "All six orders of materialization and repair and all six orders of activation, reveal and replacement.",
+  },
+  histories: schedules,
+  model: expectedHistory,
+  check: (_, trace, expected) => differs("trace", "workspace.panel-lifetime", trace, expected) ?? pass,
+  calibrations: [
+    {
+      name: "second repair changes ownership",
+      law: "workspace.panel-lifetime",
+      history: { enumerated: 0 },
+      corrupt: (t) => t.slice(0, -1),
+    },
+  ],
+} satisfies OracleDefinition<History>;

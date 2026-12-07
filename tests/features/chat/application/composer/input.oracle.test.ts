@@ -1,17 +1,10 @@
-import { differs, oracleProperty, pass } from "@tanstack/oracles";
+import { oracleProperty } from "@tanstack/oracles";
 import { createInput } from "../../support/composer-input-fixture";
-import { expectedHistory } from "./input.model";
+import { definition } from "./input.model";
 
 oracleProperty({
-  id: "composer.draft-claim",
+  ...definition,
   owns: ["src/features/chat/application/submission/input-claim.ts"],
-  law: {
-    statement: "Only the current claim may restore text. Failed current submissions restore the claimed text ahead of subsequent typing.",
-    authority: "Composer draft ownership and recovery contract",
-    limits: "Two claims and a stale settle between them.",
-  },
-  histories: ["accepted", "failed"] as const,
-  model: expectedHistory,
   async driver(history, observe) {
     const { input, sessionActor } = createInput();
     input.setDraft("first message");
@@ -29,13 +22,4 @@ oracleProperty({
     nextClaim?.settle(history);
     observe("settled", input.draft);
   },
-  check: (_, trace, expected) => differs("trace", "composer.draft-claim", trace, expected) ?? pass,
-  calibrations: [
-    {
-      name: "old claim clears newer draft",
-      law: "composer.draft-claim",
-      history: { enumerated: 0 },
-      corrupt: (t) => [...t.slice(0, -1), { checkpoint: "settled", value: "first message" }],
-    },
-  ],
 });

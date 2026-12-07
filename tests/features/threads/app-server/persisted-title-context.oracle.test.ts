@@ -1,30 +1,13 @@
-import { differs, oracleProperty, pass } from "@tanstack/oracles";
+import { oracleProperty } from "@tanstack/oracles";
 import { vi } from "vitest";
 import type { TurnRecord } from "../../../../src/app-server/protocol/turn";
 import { readPersistedTitleContext } from "../../../../src/features/threads/app-server/workflow-adapters";
 import { appServerTurnFixture } from "../../../support/app-server-records";
-
-import { expectedPages, maxPages } from "./persisted-title-context.model";
-
-const histories: boolean[][] = [];
-for (let page = 1; page <= maxPages; page++) {
-  const unanswered = Array<boolean>(page).fill(false);
-  const answered = [...unanswered.slice(1), true];
-  histories.push(unanswered, answered, [...answered, false]);
-}
-histories.push(Array<boolean>(maxPages + 1).fill(false));
+import { definition } from "./persisted-title-context.model";
 
 oracleProperty({
-  id: "title.persisted-context",
+  ...definition,
   owns: ["src/features/threads/app-server/workflow-adapters.ts#readPersistedTitleContext"],
-  law: {
-    statement: "Read full turns oldest first, stopping at the first usable dialogue, the end of history, or the five-page limit.",
-    authority: "Title selection and pagination contract established in fd9ffaee7e03 and retained in PR #387.",
-    limits: "One completed turn per page, with or without an answer.",
-  },
-  histories,
-  label: (answers) => answers.map((value) => (value ? "Y" : "N")).join(""),
-  model: expectedPages,
   async driver(answers, observe) {
     const pages = new Map(
       answers.map((withAnswer, index) => [
@@ -45,15 +28,6 @@ oracleProperty({
       observe("read failed", error instanceof Error ? error.message : String(error));
     }
   },
-  check: (_history, trace, expected) => differs("pagination", "bounded search", trace, expected) ?? pass,
-  calibrations: [
-    {
-      name: "read past the first complete dialogue",
-      history: { enumerated: "Y" },
-      law: "bounded search",
-      corrupt: (trace) => [...trace.slice(0, 1), ...trace],
-    },
-  ],
 });
 
 function turn(index: number, withAnswer: boolean): TurnRecord {

@@ -1,10 +1,9 @@
-import { differs, oracleProperty, pass } from "@tanstack/oracles";
+import { oracleProperty } from "@tanstack/oracles";
 import type { AppServerClient } from "../../../src/app-server/connection/client";
 import { StaleConnectionError } from "../../../src/app-server/connection/connection-manager";
 import { ThreadSubscriptions } from "../../../src/app-server/connection/thread-subscriptions";
 import { type Deferred, deferred } from "../../support/async";
-
-import { type Event, events, type History, handoffs, owedSubscriptions } from "./thread-subscriptions.model";
+import { definition, type Event, type History, type SubscriptionObservation } from "./thread-subscriptions.model";
 
 interface PendingUpdate {
   epoch: number;
@@ -25,28 +24,8 @@ interface Activation {
 }
 
 oracleProperty({
-  id: "subscriptions.convergence",
+  ...definition,
   owns: ["src/app-server/connection/thread-subscriptions.ts"],
-  law: {
-    statement:
-      "Serialize subscription updates across activation and reset. Successful replies converge to current panel demand without extra RPCs.",
-    authority: "Thread subscription interleavings and six two-panel handoffs in the merged subscription contract.",
-    limits: "Two panels, two thread IDs, at most 60 generated events, upstream-only interest permits either attachment state.",
-  },
-  histories: {
-    arbitrary: events,
-    runs: 200,
-    fixedSeeds: [20261206],
-    fixed: [
-      ...handoffs,
-      ...handoffs.map(({ name, history }) => ({
-        name: `${name} with reconciliation`,
-        history: history.flatMap((event): Event[] => [event, { kind: "reconcile" }]),
-      })),
-      { name: "single resumable owner", history: [{ kind: "interest", panel: 0, thread: "b", mode: "resume" }] },
-    ],
-  },
-  model: owedSubscriptions,
   async driver(history: History, observe) {
     const fixture = subscriptionInterleavings();
     try {
@@ -57,48 +36,6 @@ oracleProperty({
       await fixture.dispose();
     }
   },
-  check: (_history, trace, expected) => {
-    const result = trace[0]?.value as ReturnType<ReturnType<typeof subscriptionInterleavings>["observation"]> | undefined;
-    return (
-      differs(
-        "trace",
-        "transport",
-        trace.map((entry) => entry.checkpoint),
-        ["transport"],
-      ) ??
-      differs("protocol", "transport", result?.violations, []) ??
-      differs(
-        "attachment",
-        "demand",
-        result?.attached.map((actual, index) => (expected.required[index] === null ? null : actual)),
-        expected.required,
-      ) ??
-      (expected.methods && differs("handoff", "handoff", result?.methods, expected.methods)) ??
-      pass
-    );
-  },
-  calibrations: [
-    {
-      name: "one owner causes two sequential resume requests",
-      law: "handoff",
-      history: { fixed: "single resumable owner" },
-      corrupt: () => [
-        { checkpoint: "transport", value: { violations: [], attached: [false, true], methods: [[], ["thread/resume", "thread/resume"]] } },
-      ],
-    },
-    {
-      name: "resumable owner lost its subscription",
-      law: "demand",
-      history: { fixed: "release-first / claim-second / resume-reply" },
-      corrupt: () => [{ checkpoint: "transport", value: { violations: [], attached: [false, false], methods: [] } }],
-    },
-    {
-      name: "handoff lost the release between panel owners",
-      law: "handoff",
-      history: { fixed: "release-first / resume-reply / claim-second with reconciliation" },
-      corrupt: () => [{ checkpoint: "transport", value: { violations: [], attached: [true, false], methods: [["thread/resume"], []] } }],
-    },
-  ],
 });
 
 function subscriptionInterleavings() {
@@ -192,7 +129,7 @@ function subscriptionInterleavings() {
   }
 
   return {
-    observation: () => ({
+    observation: (): SubscriptionObservation => ({
       methods: ["a", "b"].map((id) => updates.filter((update) => update.threadId === id).map((update) => update.method)),
       attached: ["a", "b"].map((thread) => attached.has(thread)),
       violations,

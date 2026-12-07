@@ -1,23 +1,16 @@
 // @vitest-environment jsdom
-import { differs, oracleProperty, pass } from "@tanstack/oracles";
+import { oracleProperty } from "@tanstack/oracles";
 import { Modal } from "obsidian";
 import { expect, vi } from "vitest";
 import { executionRuntime, rpcRequest, setupExecutionRuntime } from "./execution-runtime.fixture";
-import { expectedHistory } from "./execution-runtime.model";
+import { definition } from "./execution-runtime.model";
 import { threadListClient, threadListRecord } from "./support/thread-catalog";
 
 setupExecutionRuntime();
 
 oracleProperty({
-  id: "runtime.picker-lifetime",
+  ...definition,
   owns: ["src/execution-runtime.ts"],
-  law: {
-    statement: "Opening a native picker replaces the previous instance. Runtime disposal closes exactly the current picker.",
-    authority: "Execution runtime ownership",
-    limits: "One to three consecutive opens followed by disposal.",
-  },
-  histories: [1, 2, 3],
-  model: expectedHistory,
   async driver(history, observe) {
     const list = threadListClient(async () => [threadListRecord({ id: "thread" })]);
     rpcRequest.mockImplementation(list.request);
@@ -38,13 +31,4 @@ oracleProperty({
       close.mock.contexts.map((x) => open.mock.contexts.indexOf(x)),
     );
   },
-  check: (_, trace, expected) => differs("trace", "runtime.picker-lifetime", trace, expected) ?? pass,
-  calibrations: [
-    {
-      name: "disposal leaves current picker open",
-      law: "runtime.picker-lifetime",
-      history: { enumerated: 0 },
-      corrupt: (t) => [...t.slice(0, -1), { checkpoint: "disposed", value: [] }],
-    },
-  ],
 });

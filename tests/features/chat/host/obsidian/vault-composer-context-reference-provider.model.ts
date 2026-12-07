@@ -1,3 +1,6 @@
+import { differs, pass } from "@tanstack/oracles";
+import type { OracleDefinition } from "../../../../support/oracle-definition";
+
 export function expectedHistory(refocus: boolean) {
   return [
     { checkpoint: "captured", value: [true, true] },
@@ -9,3 +12,23 @@ export function expectedHistory(refocus: boolean) {
     { checkpoint: "closed", value: [] },
   ];
 }
+
+export const definition = {
+  id: "selection.editor-ownership",
+  law: {
+    statement: "Only the foreground panel paints its retained editor selection. Closing a panel releases its own highlight.",
+    authority: "Panel ownership and Obsidian editor selection contract",
+    limits: "Two retained selections, foreground switches and both owner lifetimes.",
+  },
+  histories: [true, false],
+  model: expectedHistory,
+  check: (_, trace, expected) => differs("trace", "selection.editor-ownership", trace, expected) ?? pass,
+  calibrations: [
+    {
+      name: "first owner disposal removes both highlights",
+      law: "selection.editor-ownership",
+      history: { enumerated: 0 },
+      corrupt: (t) => t.map((v) => (v.checkpoint === "surviving" ? { ...v, value: [] } : v)),
+    },
+  ],
+} satisfies OracleDefinition<boolean>;
