@@ -1,26 +1,30 @@
 import { differs, pass } from "@tanstack/oracles";
 import type { OracleDefinition } from "../../support/oracle-definition";
 
-export function expectedHistory(last: string) {
-  return [{ checkpoint: "reads", value: [1, Array.from(new Set(["thread-a", last]))] }];
+export function expectedHistory(first: string) {
+  const other = first === "writing" ? "research" : "writing";
+  return [
+    { checkpoint: "first result", value: [first] },
+    { checkpoint: "second result", value: [other] },
+    { checkpoint: "both panels", value: [["writing"], ["research"]] },
+  ];
 }
-
 export const definition = {
   id: "inventory.thread-scope",
   law: {
-    statement: "Plugin inventory is shared and MCP status reads coalesce per thread.",
-    authority: "Tool inventory query cache scope",
-    limits: "Overlapping reads of one thread and a later read of the same or another thread.",
+    statement: "Each thread receives its own MCP registrations, including when another panel's overlapping read completes first.",
+    authority: "Thread-scoped MCP status and independent panel diagnostics",
+    limits: "Two threads with different servers, both completion orders.",
   },
-  histories: ["thread-a", "thread-b"],
+  histories: ["writing", "research"],
   model: expectedHistory,
-  check: (_, trace, expected) => differs("trace", "inventory.thread-scope", trace, expected) ?? pass,
+  check: (_, trace, expected) => differs("inventory", "scope", trace, expected) ?? pass,
   calibrations: [
     {
-      name: "duplicate read started",
-      law: "inventory.thread-scope",
+      name: "second caller receives the first panel's registrations",
+      law: "scope",
       history: { enumerated: 0 },
-      corrupt: () => [{ checkpoint: "reads", value: [2, ["thread-a", "thread-a"]] }],
+      corrupt: (trace) => trace.map((entry) => (entry.checkpoint === "second result" ? { ...entry, value: ["writing"] } : entry)),
     },
   ],
 } satisfies OracleDefinition<string>;
