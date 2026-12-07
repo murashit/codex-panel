@@ -16,8 +16,9 @@ oracleProperty({
       const sent = transport.sent.at(-1);
       if (!sent || !("id" in sent)) throw new Error("Expected a request id.");
       const response = { id: sent.id, result: { dataBase64: btoa("file") } };
+      await vi.advanceTimersByTimeAsync(9);
       for (const event of order) {
-        if (event === "deadline") await vi.advanceTimersByTimeAsync(10);
+        if (event === "deadline") await vi.advanceTimersByTimeAsync(1);
         if (event === "disconnect") client.disconnect();
         if (event === "reply") {
           transport.emitLine(response);
