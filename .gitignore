@@ -12,3 +12,4 @@ coverage/
 reports/
 tmp/
 .mutator/
+.oracle-gaps-*/

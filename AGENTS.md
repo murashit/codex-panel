@@ -25,7 +25,7 @@ When handing off a release, identify the prepared candidate or published version
 
 Before writing an oracle for a new law, get maintainer approval for the guarantee, its rationale, and one representative history with its expected outcome. If the maintainer already approved these in the request, proceed with that approval.
 
-Before changing or deleting an existing oracle, report the proposal to the maintainer and wait for approval. Name the law, say exactly what you would change, and explain why. If the guarantee changes, give one concrete history and the expected result before and after. If you would weaken or remove a check, identify what it currently catches and how that behavior will be covered. For a refactor that preserves the guarantee, explain the change to the model or test and its purpose.
+For an adopted law, strengthen its enforcement directly. Get maintainer approval before changing its guarantee, domain, observation points, allowed outcomes or limits, or deleting the law. Show a concrete history and its old and proposed outcomes. For a removal, identify the user behavior affected and its remaining coverage.
 
 ## Review and Completion
 

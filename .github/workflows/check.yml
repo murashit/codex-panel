@@ -152,6 +152,10 @@ jobs:
           echo "::error::npm run check did not complete the full Vitest suite and oracle verification"
           exit 1
 
+      - name: Check authored production regressions
+        if: github.event_name == 'pull_request'
+        run: npm run review:oracle-gaps -- --controls
+
       - name: Check API baseline metadata
         run: npm run api:baseline
 

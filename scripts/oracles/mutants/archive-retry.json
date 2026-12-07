@@ -1,0 +1,9 @@
+{
+  "id": "retry-reuses-edited-note",
+  "source": "src/features/threads/workflows/archive-export.ts",
+  "find": "await uniqueVaultPath(destination, folder, filename)",
+  "replace": "destination.normalizePath(`${folder}/${filename}`)",
+  "intent": "Saving again writes to the edited note's path instead of allocating another copy.",
+  "author": "Panel oracle review",
+  "oracle": "archive.export-retry"
+}

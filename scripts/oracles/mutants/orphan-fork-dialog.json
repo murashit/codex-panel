@@ -1,0 +1,9 @@
+{
+  "id": "orphan-fork-dialog",
+  "source": "src/features/chat/host/composer/confirm-fork-discard.obsidian.ts",
+  "find": "    lifetime.addEventListener(\"abort\", close, { once: true });",
+  "replace": "    /* user choice is the only way to close the dialog */",
+  "intent": "Leaves the fork discard dialog open after its panel closes or the execution environment changes.",
+  "author": "Panel oracle review",
+  "oracle": "runtime.pending-user-actions"
+}

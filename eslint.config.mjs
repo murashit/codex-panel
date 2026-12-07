@@ -1,5 +1,6 @@
 import comments from "@eslint-community/eslint-plugin-eslint-comments/configs";
 import signals from "@preact/eslint-plugin-signals";
+import oracles from "@tanstack/eslint-plugin-oracles";
 import query from "@tanstack/eslint-plugin-query";
 import vitest from "@vitest/eslint-plugin";
 import { defineConfig } from "eslint/config";
@@ -10,6 +11,36 @@ const sourceFiles = ["src/**/*.{ts,tsx}"];
 const testFiles = ["tests/**/*.{ts,tsx}", "scripts/smoke/**/*.{ts,mts}"];
 
 export default defineConfig([
+  { ...oracles.configs.recommended, files: [...oracles.configs.recommended.files, "tests/**/*.model.ts"] },
+  oracles.configs.production,
+  {
+    // The upstream pure-model rule follows functions in the registration file.
+    // Panel's independent predictions live in sibling modules.
+    files: ["tests/**/*.model.ts"],
+    rules: {
+      "no-restricted-properties": [
+        "error",
+        ...[
+          ["Date", "now"],
+          ["Math", "random"],
+          ["performance", "now"],
+          ["crypto", "getRandomValues"],
+          ["crypto", "randomUUID"],
+        ].map(([object, property]) => ({
+          object,
+          property,
+          message: "Predict from the supplied history so a saved seed reproduces the result.",
+        })),
+      ],
+      "no-restricted-globals": [
+        "error",
+        ...["setTimeout", "setInterval", "setImmediate", "queueMicrotask"].map((name) => ({
+          name,
+          message: "Model elapsed time as input so the prediction can be replayed.",
+        })),
+      ],
+    },
+  },
   {
     name: "panel/generated-and-dependencies",
     ignores: ["main.js", "node_modules/**", "src/generated/**"],

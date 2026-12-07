@@ -1,0 +1,9 @@
+{
+  "id": "server-resolved",
+  "source": "src/features/chat/app-server/inbound/handler.ts",
+  "find": "if (notification.method === \"serverRequest/resolved\" && requests.resolved(notification.params.requestId)) return;",
+  "replace": "/* resolution notification ignored */",
+  "intent": "Leaves a resolved child approval actionable, allowing the panel to answer it again.",
+  "author": "Panel oracle review",
+  "oracle": "inbound.child-answer"
+}

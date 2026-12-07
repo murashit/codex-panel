@@ -1,0 +1,9 @@
+{
+  "id": "skip-restore",
+  "source": "src/settings/host/tab-resources.ts",
+  "find": "(r) => r.threadMutations.restoreThread(threadId)",
+  "replace": "() => Promise.resolve()",
+  "intent": "Acknowledges the Restore action locally while leaving the conversation archived.",
+  "author": "Panel oracle review",
+  "oracle": "conversation.archive-and-resume"
+}

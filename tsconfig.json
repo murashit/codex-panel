@@ -30,6 +30,7 @@
     "tests/**/*.ts",
     "tests/**/*.tsx",
     "vitest.config.mts",
+    "vitest.oracle.config.mts",
     "scripts/smoke/**/*.ts",
     "scripts/smoke/**/*.mts"
   ]
