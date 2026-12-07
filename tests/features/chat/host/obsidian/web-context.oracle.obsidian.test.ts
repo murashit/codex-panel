@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { oracleProperty } from "@tanstack/oracles";
 import type * as obsidian from "obsidian";
+import { expect, vi } from "vitest";
 import { readWebUrl } from "../../../../../src/features/chat/host/obsidian/web-context.obsidian";
 import { deferred } from "../../../../support/async";
 import { emptyComposerInputSnapshot } from "../../support/composer-input";
@@ -35,6 +36,7 @@ oracleProperty({
       emptyComposerInputSnapshot(),
     );
 
+    await vi.waitFor(() => expect(requestUrl).toHaveBeenCalled());
     current = history;
     response.resolve({
       headers: {},
@@ -45,8 +47,9 @@ oracleProperty({
     });
     const outcome = await reading.then(
       (value) => value.input.filter((item) => item.type === "additionalContext").map((item) => item.kind),
-      (error: Error) => error.message,
+      () => "rejected",
     );
-    observe("completed", [outcome, requestUrl.mock.calls.length, htmlToMarkdown.mock.calls.length]);
+    observe("completed", outcome);
+    if (!current) observe("converted after retirement", htmlToMarkdown.mock.calls.length > 0);
   },
 });

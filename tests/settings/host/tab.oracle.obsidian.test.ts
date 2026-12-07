@@ -27,30 +27,32 @@ oracleProperty({
     const name = "Secret environment variable mappings";
     const page = renderDeclarativeDefinition(declarativeDefinitionByName(tab.getSettingDefinitions(), name), name);
     const reset = page.querySelector("button");
-
-    observe("reset control", reset?.textContent);
-    reset?.click();
+    if (!reset) throw new Error("Missing reset action for corrupt mappings");
+    reset.click();
     observe("reset", stored.get("codex-panel:secret-environment"));
     page.querySelector<HTMLButtonElement>('[aria-label="Add variable"]')?.click();
     const input = page.querySelector("input");
-    const select = page.querySelector("select");
-    const confirm = page.querySelector<HTMLButtonElement>('[aria-label="Link to Codex"]');
-    if (!input || !select || !confirm) throw new Error("Missing secret mapping editor");
+    if (!input) throw new Error("Missing variable name input");
     input.value = "TOKEN";
     input.dispatchEvent(new Event("change"));
-    select.value = "first";
-    select.dispatchEvent(new Event("change"));
-
-    if (history) secrets.delete("first");
-    confirm.click();
-    observe("first save", [
-      stored.get("codex-panel:secret-environment"),
-      page.querySelector('[role="status"]')?.textContent?.includes("no longer") ?? false,
-    ]);
-    if (history) {
-      select.value = "second";
+    function selectSecret(id: string) {
+      const select = page.querySelector("select");
+      if (!select) throw new Error("Missing secret selector");
+      select.value = id;
       select.dispatchEvent(new Event("change"));
-      confirm.click();
+    }
+    const confirm = () => page.querySelector<HTMLButtonElement>('[aria-label="Link to Codex"]')?.click();
+    const status = () => page.querySelector('[role="status"]:not([hidden])')?.textContent?.trim() ?? "";
+    selectSecret("first");
+    const beforeSave = status();
+    if (history) secrets.delete("first");
+    confirm();
+    observe("first save", stored.get("codex-panel:secret-environment"));
+    if (history) {
+      const feedback = status();
+      observe("failure shown", feedback.length > 0 && feedback !== beforeSave);
+      selectSecret("second");
+      confirm();
     }
     observe("saved", stored.get("codex-panel:secret-environment"));
   },

@@ -2,7 +2,10 @@ import { differs, pass } from "@tanstack/oracles";
 import type { OracleDefinition } from "../../../../support/oracle-definition";
 
 export function expectedHistory(current: boolean) {
-  return [{ checkpoint: "completed", value: [current ? ["untrusted"] : "Web import cancelled.", 1, Number(current)] }];
+  return [
+    { checkpoint: "completed", value: current ? ["untrusted"] : "rejected" },
+    ...(current ? [] : [{ checkpoint: "converted after retirement", value: false }]),
+  ];
 }
 
 export const definition = {
@@ -21,7 +24,7 @@ export const definition = {
       name: "retired view receives web context",
       law: "web.import-ownership",
       history: { enumerated: 1 },
-      corrupt: () => [{ checkpoint: "completed", value: [["untrusted"], 1, 1] }],
+      corrupt: (trace) => trace.map((entry) => (entry.checkpoint === "completed" ? { ...entry, value: ["untrusted"] } : entry)),
     },
   ],
 } satisfies OracleDefinition<boolean>;

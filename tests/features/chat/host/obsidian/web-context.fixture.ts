@@ -14,7 +14,7 @@ export function setupWebContextMocks() {
       json: {},
       arrayBuffer: new ArrayBuffer(0),
       status: 200,
-      text: "<html><head><title>Example</title></head><body><article><p>Readable article</p></article></body></html>",
+      text: "<html><head><title>Example</title></head><body><nav>Account and subscriptions</nav><article><p>Readable article</p></article></body></html>",
     });
     htmlToMarkdown.mockImplementation(
       (html) => (typeof html === "string" ? new DOMParser().parseFromString(html, "text/html").body : html).textContent?.trim() ?? "",

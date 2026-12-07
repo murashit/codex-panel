@@ -35,6 +35,7 @@ oracleProperty({
       observe("commit", [input.value, [...committed]]);
       await act(() => render(null, host));
       input.value = "retired";
+      input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter" }));
       input.dispatchEvent(new Event("blur"));
       observe("retired", committed);
     } finally {

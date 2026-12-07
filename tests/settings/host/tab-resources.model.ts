@@ -4,7 +4,7 @@ import type { OracleDefinition } from "../../support/oracle-definition";
 export function expectedHistory({ reopened, replaced }: { reopened: boolean; replaced: boolean }) {
   return [
     { checkpoint: "pending", value: replaced ? "idle" : "loading" },
-    { checkpoint: "settled", value: [reopened && !replaced ? [["Could not trust hook: write failed"]] : [], "idle"] },
+    { checkpoint: "settled", value: [reopened && !replaced ? [true] : [], "idle"] },
   ];
 }
 
@@ -23,7 +23,7 @@ export const definition = {
       name: "retired hook write notifies replacement",
       law: "settings.hook-view",
       history: { enumerated: 0 },
-      corrupt: (t) => [...t.slice(0, 1), { checkpoint: "settled", value: [[["Could not trust hook: write failed"]], "idle"] }],
+      corrupt: (t) => [...t.slice(0, 1), { checkpoint: "settled", value: [[true], "idle"] }],
     },
   ],
 } satisfies OracleDefinition<Parameters<typeof expectedHistory>[0]>;

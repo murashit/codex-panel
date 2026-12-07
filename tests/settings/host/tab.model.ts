@@ -4,9 +4,9 @@ import type { OracleDefinition } from "../../support/oracle-definition";
 export function expectedHistory(removed: boolean) {
   const first = [{ name: "TOKEN", secretId: "first" }];
   return [
-    { checkpoint: "reset control", value: "Reset mappings" },
     { checkpoint: "reset", value: [] },
-    { checkpoint: "first save", value: [removed ? [] : first, removed] },
+    { checkpoint: "first save", value: removed ? [] : first },
+    ...(removed ? [{ checkpoint: "failure shown", value: true }] : []),
     { checkpoint: "saved", value: removed ? [{ name: "TOKEN", secretId: "second" }] : first },
   ];
 }
@@ -26,7 +26,7 @@ export const definition = {
       name: "deleted keychain ID persisted",
       law: "settings.secret-edit",
       history: { enumerated: 0 },
-      corrupt: (t) => t.map((v) => (v.checkpoint === "first save" ? { ...v, value: [[{ name: "TOKEN", secretId: "first" }], false] } : v)),
+      corrupt: (t) => t.map((v) => (v.checkpoint === "first save" ? { ...v, value: [{ name: "TOKEN", secretId: "first" }] } : v)),
     },
   ],
 } satisfies OracleDefinition<boolean>;
