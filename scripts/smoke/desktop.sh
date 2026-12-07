@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 set -euo pipefail
+npm run build
 stage=$(mktemp -d)
 image=panel-smoke-$(basename "$stage" | tr '[:upper:]' '[:lower:]')
 screenshot=
@@ -29,7 +30,6 @@ chmod -R a+rX "$stage/squashfs-root"
 cp scripts/smoke/{Dockerfile,desktop.mjs,run-desktop.mjs} manifest.json "$stage/"
 coverage_mount=()
 if [[ -n "${PANEL_COVERAGE_BUILD:-}" ]]; then
-  node esbuild.config.mjs
   cp reports/desktop/{main.js,styles.css} "$stage/"
   for suffix in .json -restart.json; do install -m 666 /dev/null "reports/desktop/coverage$suffix"; done
   coverage_mount=(-e PANEL_COVERAGE_FILE=/tmp/coverage -v "$PWD/reports/desktop/coverage.json:/tmp/coverage.json" -v "$PWD/reports/desktop/coverage-restart.json:/tmp/coverage-restart.json")
