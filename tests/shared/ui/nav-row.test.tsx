@@ -31,11 +31,14 @@ function mountRow() {
   return { style, row, slot, input, button };
 }
 
-function expectExposed(slot: HTMLElement): void {
+function expectExposed(slot: HTMLElement, button: HTMLButtonElement): void {
   const slotStyle = getComputedStyle(slot);
   expect(slotStyle.overflow).toBe("visible");
   expect(slotStyle.opacity).not.toBe("0");
-  expect(slotStyle.pointerEvents).not.toBe("none");
+  const buttonStyle = getComputedStyle(button);
+  expect(buttonStyle.visibility).toBe("visible");
+  expect(buttonStyle.display).not.toBe("none");
+  expect(buttonStyle.pointerEvents).not.toBe("none");
 }
 
 describe("navigation row action availability", () => {
@@ -45,19 +48,19 @@ describe("navigation row action availability", () => {
     expect(getComputedStyle(slot).overflow).toBe("hidden");
 
     input.focus();
-    expectExposed(slot);
+    expectExposed(slot, button);
     button.focus();
-    expectExposed(slot);
+    expectExposed(slot, button);
     button.blur();
     expect(getComputedStyle(slot).overflow).toBe("hidden");
   });
 
   it("releases the clipped action slot while the pointer is over the row", () => {
-    const { style, row, slot } = mountRow();
+    const { style, row, slot, button } = mountRow();
     // jsdom has no pointer hit testing. Supply hover and exercise the authored cascade.
     style.textContent = style.textContent.replaceAll(":hover", "[data-test-hover]");
     row.setAttribute("data-test-hover", "");
-    expectExposed(slot);
+    expectExposed(slot, button);
     row.removeAttribute("data-test-hover");
     expect(getComputedStyle(slot).overflow).toBe("hidden");
   });

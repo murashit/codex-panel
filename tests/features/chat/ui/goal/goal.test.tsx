@@ -5,7 +5,7 @@ import type { SendShortcut } from "../../../../../src/domain/input/send-shortcut
 import type { ThreadGoal } from "../../../../../src/domain/threads/goal";
 import { GoalPanel, type GoalPanelActions, type GoalPanelEditorState } from "../../../../../src/features/chat/ui/goal/goal";
 import { renderUiRoot, unmountUiRoot } from "../../../../../src/shared/ui/preact-root.dom";
-import { installObsidianDomShims } from "../../../../support/dom";
+import { installObsidianDomShims, mockElementResize } from "../../../../support/dom";
 import { expectPresent } from "../../../../support/expect-present";
 import { threadGoalFixture as goal } from "../../../../support/thread-goal";
 import { actions } from "./goal.fixture";
@@ -43,7 +43,7 @@ describe("GoalPanel", () => {
     const currentGoal = goal({ objective: "line 1\nline 2\nline 3\nline 4" });
     const measurements = { scrollHeight: 80, clientHeight: 80 };
     mockGoalObjectiveMeasurements(measurements);
-    const notifyResize = mockResizeObserver();
+    const notifyResize = mockElementResize();
     await act(async () => renderGoal(parent, currentGoal, callbacks));
     const content = expectPresent(parent.querySelector<HTMLElement>(".codex-panel__goal-objective"));
     const details = expectPresent(parent.querySelector<HTMLDetailsElement>(".codex-panel__goal-objective-collapse-details"));
@@ -53,7 +53,7 @@ describe("GoalPanel", () => {
     // A narrower layout now clips the same objective; jsdom supplies no geometry.
     measurements.scrollHeight = 120;
     measurements.clientHeight = 90;
-    await act(async () => notifyResize());
+    await act(async () => notifyResize(content));
     expect(details.hidden).toBe(false);
     expect(content.classList.contains("codex-panel__goal-objective--collapsed")).toBe(true);
     expect(details.querySelector("summary")?.textContent).toBe("Show more");
@@ -73,7 +73,7 @@ describe("GoalPanel", () => {
     });
     expect(callbacks.onObjectiveExpandedChange).toHaveBeenCalledExactlyOnceWith(true);
     measurements.clientHeight = 120;
-    await act(async () => renderGoal(parent, currentGoal, callbacks, "enter", null, true));
+    await act(async () => renderGoal(parent, currentGoal, callbacks, "enter", null, { objectiveExpanded: true }));
     expect(details.hidden).toBe(true);
     expect(content.classList.contains("codex-panel__goal-objective--collapsed")).toBe(false);
 
@@ -85,16 +85,42 @@ describe("GoalPanel", () => {
     expect(content.classList.contains("codex-panel__goal-objective--collapsed")).toBe(true);
 
     measurements.clientHeight = 120;
-    await act(async () => renderGoal(parent, currentGoal, callbacks, "enter", null, true));
+    await act(async () => renderGoal(parent, currentGoal, callbacks, "enter", null, { objectiveExpanded: true }));
     measurements.scrollHeight = 80;
     measurements.clientHeight = 80;
-    await act(async () => notifyResize());
+    await act(async () => notifyResize(content));
     expect(details.hidden).toBe(true);
     await outsidePointerDown();
     await act(async () => renderGoal(parent, currentGoal, callbacks));
     expect(details.hidden).toBe(true);
     expect(content.classList.contains("codex-panel__goal-objective--collapsed")).toBe(false);
   });
+
+  it.each(["editing", "expanded read-only"] as const)(
+    "retires outside-pointer actions immediately when clearing the %s goal",
+    async (mode) => {
+      const parent = document.body.appendChild(document.createElement("div"));
+      const callbacks = actions();
+      const editing = mode === "editing";
+      await act(async () => {
+        renderGoal(parent, goal(), callbacks, "enter", editing ? { objectiveDraft: "Draft" } : null, {
+          objectiveExpanded: !editing,
+          readOnly: !editing,
+        });
+      });
+
+      await outsidePointerDown();
+      expect(callbacks.onCancelEditing).toHaveBeenCalledTimes(editing ? 1 : 0);
+      expect(callbacks.onObjectiveExpandedChange).toHaveBeenCalledTimes(editing ? 0 : 1);
+      vi.mocked(callbacks.onCancelEditing).mockClear();
+      vi.mocked(callbacks.onObjectiveExpandedChange).mockClear();
+
+      parent.replaceChildren();
+      document.body.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true }));
+      expect(callbacks.onCancelEditing).not.toHaveBeenCalled();
+      expect(callbacks.onObjectiveExpandedChange).not.toHaveBeenCalled();
+    },
+  );
 
   it("requests cancellation from Escape and an outside pointer", async () => {
     const parent = document.createElement("div");
@@ -180,7 +206,7 @@ function renderGoal(
   callbacks: GoalPanelActions = actions(),
   sendShortcut: SendShortcut = "enter",
   editor: GoalPanelEditorState | null = null,
-  objectiveExpanded = false,
+  { objectiveExpanded = false, readOnly = false }: { objectiveExpanded?: boolean; readOnly?: boolean } = {},
 ): void {
   onTestFinished(() => {
     unmountUiRoot(parent);
@@ -192,7 +218,7 @@ function renderGoal(
       goal={currentGoal}
       actions={callbacks}
       sendShortcut={() => sendShortcut}
-      readOnly={false}
+      readOnly={readOnly}
       editor={editor}
       objectiveExpanded={objectiveExpanded}
     />,
@@ -224,30 +250,6 @@ async function outsidePointerDown(): Promise<void> {
 function mockGoalObjectiveMeasurements(measurements: { scrollHeight: number; clientHeight: number }): void {
   vi.spyOn(HTMLElement.prototype, "scrollHeight", "get").mockImplementation(() => measurements.scrollHeight);
   vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockImplementation(() => measurements.clientHeight);
-}
-
-function mockResizeObserver(): () => void {
-  const callbacks = new Set<() => void>();
-  class TestResizeObserver implements ResizeObserver {
-    private readonly notify: () => void;
-    constructor(callback: ResizeObserverCallback) {
-      this.notify = () => callback([], this);
-    }
-
-    observe(): void {
-      callbacks.add(this.notify);
-    }
-    unobserve(): void {
-      callbacks.delete(this.notify);
-    }
-    disconnect(): void {
-      callbacks.delete(this.notify);
-    }
-  }
-  vi.stubGlobal("ResizeObserver", TestResizeObserver);
-  return () => {
-    for (const callback of callbacks) callback();
-  };
 }
 
 async function textareaKeydown(

@@ -35,24 +35,35 @@ export function changeInputValue(input: HTMLInputElement | HTMLTextAreaElement, 
   input.dispatchEvent(new Event("input", { bubbles: true }));
 }
 
-export function composerSuggestionScrollFixture(metrics: {
-  clientHeight: number;
-  optionHeight: number;
-  optionTop: number;
-  scrollTop: number;
-}): {
-  container: HTMLElement;
-  option: HTMLElement;
-} {
-  const container = document.createElement("div");
-  const option = container.createDiv();
+export function mockElementResize(): (target: Element) => void {
+  const resizeObservers = new Set<TestResizeObserver>();
+  class TestResizeObserver implements ResizeObserver {
+    private readonly targets = new Set<Element>();
 
-  Object.defineProperty(container, "clientHeight", { value: metrics.clientHeight, configurable: true });
-  Object.defineProperty(option, "offsetHeight", { value: metrics.optionHeight, configurable: true });
-  Object.defineProperty(option, "offsetTop", { value: metrics.optionTop, configurable: true });
-  container.scrollTop = metrics.scrollTop;
+    constructor(private readonly callback: ResizeObserverCallback) {}
 
-  return { container, option };
+    observe(target: Element): void {
+      this.targets.add(target);
+      resizeObservers.add(this);
+    }
+
+    unobserve(target: Element): void {
+      this.targets.delete(target);
+    }
+
+    disconnect(): void {
+      this.targets.clear();
+      resizeObservers.delete(this);
+    }
+
+    notify(target: Element): void {
+      if (this.targets.has(target)) this.callback([], this);
+    }
+  }
+  vi.stubGlobal("ResizeObserver", TestResizeObserver);
+  return (target) => {
+    for (const observer of resizeObservers) observer.notify(target);
+  };
 }
 
 export function popoutWindow(): Window {
