@@ -1,6 +1,6 @@
 # Oracle laws
 
-Start with the [guarantees by workflow](design.md#guarantees-by-workflow). The entries below give the individual predictions, their limits and the faults used to check them.
+For each law, compare the guarantee and its stated limits with the model’s prediction. The diagram shows the order of predicted checkpoints. The calibration list names faults the checker should catch.
 
 Examples come from the histories named or indexed by calibrations. When none can be resolved, the catalog shows the first available history.
 
