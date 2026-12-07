@@ -162,6 +162,28 @@ describe("ThreadMutationCommands", () => {
     expect(afterArchive).not.toHaveBeenCalled();
   });
 
+  it("keeps the conversation available when saving the note fails and allows a successful retry", async () => {
+    const { mutations, client, archiveDestination } = operationsFixture();
+    const notes = new Map<string, string>();
+    archiveDestination.createMarkdownFile
+      .mockRejectedValueOnce(new Error("Vault is read-only"))
+      .mockImplementation(async (path, markdown) => {
+        notes.set(path, markdown);
+      });
+    const afterArchive = vi.fn();
+    const saveAndArchive = () => mutations.archiveThread(threadId, { saveMarkdown: true, afterArchive });
+
+    await expect(saveAndArchive()).rejects.toThrow("Vault is read-only");
+    expect(requestMethods(client)).not.toContain("thread/archive");
+    expect(afterArchive).not.toHaveBeenCalled();
+
+    const result = await saveAndArchive();
+    expect(result.kind).toBe("archived");
+    expect(notes.get(result.exportedPath ?? "")).toContain("Archived Thread");
+    expect(client.request).toHaveBeenCalledWith("thread/archive", { threadId });
+    expect(afterArchive).toHaveBeenCalledOnce();
+  });
+
   it("does not write or archive when a later history page fails", async () => {
     const pageFailure = new Error("item page failed");
     const client = clientMock();

@@ -36,6 +36,26 @@ import {
 describe("CodexChatView connection lifecycle", () => {
   setupViewConnectionHarness();
 
+  it("opens an empty composer and lets the reader reopen the original conversation with its history", async () => {
+    const client = connectedClient({
+      "thread/turns/list": vi.fn().mockResolvedValue({ data: [completedTurn("old-turn")], nextCursor: null }),
+    });
+    const view = await openedChatView(client);
+    await view.surface.activateThread("thread-1");
+    await waitForAsyncWork(() => expect(view.containerEl.textContent).toContain("hello"));
+    view.surface.setComposerText("/clear");
+    await submitComposerByEnter(view);
+    await waitForAsyncWork(() => {
+      expect(view.containerEl.textContent).not.toContain("hello");
+      expect(composerElement(view).value).toBe("");
+    });
+    expectRequestTimes(client, "thread/start", 0);
+    expectRequestTimes(client, "thread/archive", 0);
+    expectRequestTimes(client, "thread/delete", 0);
+    await view.surface.activateThread("thread-1");
+    await waitForAsyncWork(() => expect(view.containerEl.textContent).toContain("hello"));
+  });
+
   it("applies reviewer constraints through both controls", async () => {
     const update = vi.fn();
     const view = await openedChatView(
@@ -241,17 +261,12 @@ describe("CodexChatView connection lifecycle", () => {
     await waitForAsyncWork(() =>
       expect(client.request).toHaveBeenCalledWith("turn/interrupt", { threadId: "thread-1", turnId: "running" }),
     );
-    connectionMockState().onNotification?.({
-      method: "turn/completed",
-      params: {
-        threadId: "thread-1",
-        turn: appServerTurnFixture({
-          ...turn,
-          status: "completed",
-          items: [appServerAgentMessageFixture("answer", "Final result")],
-        }),
-      },
+    const finishedTurn = appServerTurnFixture({
+      ...turn,
+      status: "completed",
+      items: [appServerAgentMessageFixture("answer", "Final result")],
     });
+    connectionMockState().onNotification?.({ method: "turn/completed", params: { threadId: "thread-1", turn: finishedTurn } });
     await waitForAsyncWork(() => {
       expect(view.surface.openPanelSnapshot().turnBusy).toBe(false);
       expect(view.containerEl.textContent).toContain("Final result");
@@ -262,6 +277,21 @@ describe("CodexChatView connection lifecycle", () => {
     submitComposerByEnter(view);
     await waitForAsyncWork(() => expectRequestTimes(client, "turn/start", 1));
     expect(requestMethods(client)).not.toContain("thread/settings/update");
+
+    const notify = connectionMockState().onNotification;
+    notify?.({
+      method: "turn/started",
+      params: { threadId: "thread-1", turn: appServerTurnFixture({ id: "turn-1", status: "inProgress", items: [], itemsView: "full" }) },
+    });
+    notify?.({ method: "turn/completed", params: { threadId: "thread-1", turn: finishedTurn } });
+    notify?.({
+      method: "item/agentMessage/delta",
+      params: { threadId: "thread-1", turnId: "turn-1", itemId: "next-answer", delta: "Continuing the plan" },
+    });
+    await waitForAsyncWork(() => {
+      expect(view.surface.openPanelSnapshot().turnBusy).toBe(true);
+      expect(view.containerEl.textContent).toContain("Continuing the plan");
+    });
   });
 
   it("shares post-initialize metadata loading across concurrent connect calls", async () => {
