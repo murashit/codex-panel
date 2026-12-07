@@ -4,7 +4,7 @@ import type { OracleDefinition } from "../../../support/oracle-definition";
 export function expectedHistory() {
   return [
     { checkpoint: "retired", value: true },
-    { checkpoint: "editors", value: [false, "editing"] },
+    { checkpoint: "editors", value: [false, "editing", "My unsaved title"] },
   ];
 }
 
@@ -23,7 +23,7 @@ export const definition = {
       name: "archived editor resurrected",
       law: "title.editor-generation",
       history: { enumerated: 0 },
-      corrupt: (t) => [...t.slice(0, 1), { checkpoint: "editors", value: [true, "editing"] }],
+      corrupt: (t) => [...t.slice(0, 1), { checkpoint: "editors", value: [true, "editing", "My unsaved title"] }],
     },
   ],
 } satisfies OracleDefinition;

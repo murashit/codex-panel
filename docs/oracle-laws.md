@@ -840,34 +840,6 @@ Model prediction
 
 [Law and model](../tests/features/chat/host/composer/fork-discard.model.ts) · [Oracle test](../tests/features/chat/host/composer/fork-discard.oracle.obsidian.test.ts)
 
-## goal.widget-lifetime
-
-Removing the host retires pointer actions before the next Preact effect flush.
-
-**Authority:** Goal editing and expansion widget lifetime
-
-**Limits:** Both editing and expanded read-only presentations.
-
-**Case 1**
-
-History
-
-````text
-true
-````
-
-Model prediction
-
-````text
-[ { checkpoint: 'retired', value: [ 0, 0 ] } ]
-````
-
-**Faults used for calibration**
-
-- retired callback dismissed draft
-
-[Law and model](../tests/features/chat/ui/goal/goal.model.ts) · [Oracle test](../tests/features/chat/ui/goal/goal.oracle.test.tsx)
-
 ## goals.cache-notification
 
 A goal notification is authoritative over an already pending read, including a rejected read.
@@ -1749,12 +1721,12 @@ Model prediction
     value:
      [ [ 'rendered-assistant', 'assistant', 'assistantResponse', 'turn', 'start<proposed_' ],
        [ 'plan', 'plan', 'proposedPlan', 'turn', '<proposed_' ],
-       [ 'turn', '<proposed_' ] ] },
+       [ 'tool', 'tool', 'turn', '<proposed_' ] ] },
   { checkpoint: 'chunk',
     value:
      [ [ 'rendered-assistant', 'assistant', 'assistantResponse', 'turn', 'start<proposed_plan>\nWork' ],
        [ 'plan', 'plan', 'proposedPlan', 'turn', '<proposed_plan>\nWork' ],
-       [ 'turn', '<proposed_plan>\nWork' ] ] },
+       [ 'tool', 'tool', 'turn', '<proposed_plan>\nWork' ] ] },
   { checkpoint: 'chunk',
     value:
      [ [ 'rendered-assistant',
@@ -1763,7 +1735,7 @@ Model prediction
          'turn',
          'start<proposed_plan>\nWork\n</proposed_plan>' ],
        [ 'plan', 'plan', 'proposedPlan', 'turn', '<proposed_plan>\nWork\n</proposed_plan>' ],
-       [ 'turn', '<proposed_plan>\nWork\n</proposed_plan>' ] ] } ]
+       [ 'tool', 'tool', 'turn', '<proposed_plan>\nWork\n</proposed_plan>' ] ] } ]
 ````
 
 ```mermaid
@@ -1779,11 +1751,11 @@ flowchart TD
 
 ## stream.fork-menu
 
-An open fork menu replaces copy. Outside dismissal sends nothing; each committed choice forks the selected turn exactly once.
+An outside click dismisses the fork menu without forking. Choosing a fork sends the selected turn and archive choice exactly once.
 
 **Authority:** Thread stream fork actions
 
-**Limits:** Open, dismiss and reopen with both fork choices in both orders.
+**Limits:** Two completed turns. Open, dismiss and choose a fork from each answer, with both archive choices in both orders.
 
 **Case 1**
 
@@ -1796,17 +1768,16 @@ true
 Model prediction
 
 ````text
-[ { checkpoint: 'initial', value: [ true, false, [] ] },
-  { checkpoint: 'open', value: [ false, true, [] ] },
-  { checkpoint: 'dismissed', value: [ true, false, [] ] },
-  { checkpoint: 'chosen', value: [ true, false, [ [ 'thread', 'turn-1', true ] ] ] },
+[ { checkpoint: 'open', value: [ true, [] ] },
+  { checkpoint: 'dismissed', value: [ false, [] ] },
+  { checkpoint: 'chosen', value: [ false, [ [ 'thread', 'turn-1', true ] ] ] },
   { checkpoint: 'chosen',
-    value: [ true, false, [ [ 'thread', 'turn-1', true ], [ 'thread', 'turn-1', false ] ] ] } ]
+    value: [ false, [ [ 'thread', 'turn-1', true ], [ 'thread', 'turn-2', false ] ] ] } ]
 ````
 
 ```mermaid
 flowchart TD
-    s0["initial"] --> s1["open"] --> s2["dismissed"] --> s3["chosen"] --> s4["chosen"]
+    s0["open"] --> s1["dismissed"] --> s2["chosen"] --> s3["chosen"]
 ```
 
 **Faults used for calibration**
@@ -2189,7 +2160,8 @@ true
 Model prediction
 
 ````text
-[ { checkpoint: 'retired', value: true }, { checkpoint: 'editors', value: [ false, 'editing' ] } ]
+[ { checkpoint: 'retired', value: true },
+  { checkpoint: 'editors', value: [ false, 'editing', 'My unsaved title' ] } ]
 ````
 
 ```mermaid
@@ -2439,7 +2411,7 @@ flowchart TD
 
 ## workspace.persistent-owner
 
-Drafts survive duplicate repair. Each persistent thread keeps its attached owner, preferring the active leaf among equals and then the first eligible leaf.
+Duplicate repair selects only panels that share a persistent thread. Prefer an attached owner, then the active leaf among equally eligible owners, then the first eligible leaf.
 
 **Authority:** docs/design.md — independent working surfaces and existing workspace repair contract.
 

@@ -18,6 +18,7 @@ oracleProperty({
     });
     editor.start("archived");
     editor.start("other");
+    editor.updateDraft("other", "My unsaved title");
     await nextTurn();
     editor.autoName("archived");
     editor.invalidate("archived");
@@ -26,6 +27,7 @@ oracleProperty({
     if (history) generated.resolve("Late title");
     else generated.reject(new Error("obsolete"));
     await nextTurn();
-    observe("editors", [editor.drafts.value.has("archived"), editor.drafts.value.get("other")?.kind]);
+    const other = editor.drafts.value.get("other");
+    observe("editors", [editor.drafts.value.has("archived"), other?.kind, other?.draft]);
   },
 });
