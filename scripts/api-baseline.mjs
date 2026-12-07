@@ -1,5 +1,7 @@
 import { readFile } from "node:fs/promises";
 import path from "node:path";
+import { isAppServerGenerationCommand } from "./app-server/compatibility.mjs";
+import { readmeVersions } from "./app-server/readme-versions.mjs";
 import { writeReport } from "./report.mjs";
 import { parseVersion } from "./version.mjs";
 
@@ -25,15 +27,15 @@ async function createApiBaselineReport() {
     failures.push(message);
   };
   const inputs = await readBaselineInputs(process.cwd());
-  const readmeBaselines = readCompatibilityBaselines(inputs.readme);
+  const readmeBaselines = readmeVersions(inputs.readme);
 
-  const codexReadmeVersion = readmeBaselines.codexTestedCliVersion;
+  const codexReadmeVersion = readmeBaselines.get("src/app-server/compatibility.json")?.value ?? null;
   const codexRecordedVersion = inputs.appServerCompatibilityJson.codexAppServer?.testedCliVersion ?? null;
   const codexReadmeSemver = parseVersion(codexReadmeVersion);
   const codexRecordedSemver = parseVersion(codexRecordedVersion);
 
   const obsidianMinVersion = inputs.manifestJson.minAppVersion;
-  const obsidianReadmeMinVersion = readmeBaselines.obsidianMinAppVersion;
+  const obsidianReadmeMinVersion = readmeBaselines.get("manifest.json")?.value ?? null;
   const obsidianSpec = inputs.packageJson.devDependencies?.obsidian ?? null;
   const obsidianLockPackage = inputs.packageLockJson.packages?.["node_modules/obsidian"];
   const obsidianLockVersion = obsidianLockPackage?.version ?? null;
@@ -43,17 +45,13 @@ async function createApiBaselineReport() {
   const obsidianMinSemver = parseVersion(obsidianMinVersion);
 
   const generationArguments = inputs.appServerCompatibilityJson.codexAppServer?.typeGeneration?.arguments ?? null;
-  const expectedGenerationArguments = ["app-server", "generate-ts", "--experimental"];
-  const appServerGenerationArgumentsDeclared =
-    Array.isArray(generationArguments) && generationArguments.every((argument) => typeof argument === "string");
-  const appServerGenerationArgumentsSupported =
-    appServerGenerationArgumentsDeclared && arraysEqual(generationArguments, expectedGenerationArguments);
+  const appServerGenerationArgumentsSupported = isAppServerGenerationCommand(generationArguments);
   const initializeCapabilities = inputs.appServerCompatibilityJson.codexAppServer?.initialize?.capabilities ?? {};
   const initializeExperimentalApi = initializeCapabilities.experimentalApi === true;
   const initializeRequestAttestationDisabled = initializeCapabilities.requestAttestation === false;
 
   if (!codexReadmeSemver) {
-    fail("README.md Compatibility table must define `codexAppServer.testedCliVersion` as X.Y.Z.");
+    fail("README.md must link the tested CLI version to src/app-server/compatibility.json.");
   }
   if (!codexRecordedSemver) {
     fail("src/app-server/compatibility.json must declare codexAppServer.testedCliVersion as X.Y.Z.");
@@ -61,11 +59,7 @@ async function createApiBaselineReport() {
   if (codexReadmeVersion && codexRecordedVersion && codexReadmeVersion !== codexRecordedVersion) {
     fail(`README Codex CLI ${codexReadmeVersion} does not match recorded tested CLI ${codexRecordedVersion}.`);
   }
-  if (!appServerGenerationArgumentsDeclared) {
-    fail("src/app-server/compatibility.json must declare codexAppServer.typeGeneration.arguments as a string array.");
-  } else if (!appServerGenerationArgumentsSupported) {
-    fail(`app-server type generation arguments must be ${expectedGenerationArguments.join(" ")}.`);
-  }
+  if (!appServerGenerationArgumentsSupported) fail("Expected app-server generate-ts --experimental with output managed by the generator.");
   if (!initializeExperimentalApi) {
     fail("src/app-server/compatibility.json must declare codexAppServer.initialize.capabilities.experimentalApi: true.");
   }
@@ -75,7 +69,7 @@ async function createApiBaselineReport() {
 
   if (!obsidianMinSemver) fail("manifest.json minAppVersion must be X.Y.Z.");
   if (!parseVersion(obsidianReadmeMinVersion)) {
-    fail("README.md Compatibility table must define `manifest.minAppVersion` as X.Y.Z.");
+    fail("README.md must link the minimum Obsidian version to manifest.json.");
   } else if (obsidianReadmeMinVersion !== obsidianMinVersion) {
     fail(`README Obsidian baseline ${displayValue(obsidianReadmeMinVersion)} does not match manifest ${obsidianMinVersion}.`);
   }
@@ -128,64 +122,6 @@ async function createApiBaselineReport() {
   };
 }
 
-function readCompatibilityBaselines(readme) {
-  const section = markdownSection(readme, "Compatibility");
-  const table = readMarkdownTableValues(section);
-  return {
-    codexTestedCliVersion: table.get("codexAppServer.testedCliVersion") ?? null,
-    obsidianMinAppVersion: table.get("manifest.minAppVersion") ?? null,
-  };
-}
-
-function markdownSection(markdown, heading) {
-  const lines = markdown.replace(/\r\n/g, "\n").split("\n");
-  const headingLine = `## ${heading}`;
-  const start = lines.findIndex((line) => line.trim() === headingLine);
-  if (start === -1) return "";
-  const end = lines.findIndex((line, index) => index > start && /^##\s+\S/.test(line));
-  return lines.slice(start + 1, end === -1 ? undefined : end).join("\n");
-}
-
-function readMarkdownTableValues(markdown) {
-  const values = new Map();
-  const lines = markdown.split("\n").map((line) => line.trim());
-  for (let index = 0; index < lines.length; index += 1) {
-    const header = splitMarkdownTableRow(lines[index]);
-    if (!header) continue;
-    const separator = splitMarkdownTableRow(lines[index + 1]);
-    if (!separator?.every((cell) => /^:?-{3,}:?$/.test(cell))) continue;
-
-    const keyColumn = header.findIndex((cell) => normalizeTableHeader(cell) === "key");
-    const versionColumn = header.findIndex((cell) => normalizeTableHeader(cell) === "version");
-    if (keyColumn === -1 || versionColumn === -1) continue;
-
-    for (index += 2; index < lines.length; index += 1) {
-      const row = splitMarkdownTableRow(lines[index]);
-      if (!row) break;
-      const key = inlineCodeValue(row[keyColumn]);
-      const version = inlineCodeValue(row[versionColumn]);
-      if (key && version) values.set(key, version);
-    }
-  }
-  return values;
-}
-
-function splitMarkdownTableRow(line) {
-  if (!line?.startsWith("|") || !line.endsWith("|")) return null;
-  return line
-    .slice(1, -1)
-    .split("|")
-    .map((cell) => cell.trim());
-}
-
-function normalizeTableHeader(value) {
-  return value.trim().toLowerCase();
-}
-
-function inlineCodeValue(value) {
-  return value?.match(/`([^`]+)`/)?.[1] ?? null;
-}
-
 function packageRangeKind(spec) {
   if (typeof spec !== "string") return "other";
   if (spec.startsWith("~")) return "patch";
@@ -196,10 +132,6 @@ function packageRangeKind(spec) {
 
 function displayValue(value) {
   return value ?? "(missing)";
-}
-
-function arraysEqual(left, right) {
-  return left.length === right.length && left.every((value, index) => value === right[index]);
 }
 
 async function readBaselineInputs(cwd) {

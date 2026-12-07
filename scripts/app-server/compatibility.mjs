@@ -29,16 +29,14 @@ export async function readAppServerGenerationPolicy(cwd) {
   if (!parseVersion(testedCliVersion)) {
     throw new Error(`${compatibilityRelativePath} must declare codexAppServer.testedCliVersion as X.Y.Z.`);
   }
-  if (!isStringArray(generationArguments) || generationArguments.length === 0) {
-    throw new Error(`${compatibilityRelativePath} must declare codexAppServer.typeGeneration.arguments as a non-empty string array.`);
-  }
-  if (generationArguments.includes("--out")) {
-    throw new Error(`${compatibilityRelativePath} must not include --out in codexAppServer.typeGeneration.arguments.`);
+  if (!isAppServerGenerationCommand(generationArguments)) {
+    throw new Error(`${compatibilityRelativePath} must configure app-server generate-ts --experimental.`);
   }
 
   return { generationArguments, testedCliVersion };
 }
 
-function isStringArray(value) {
-  return Array.isArray(value) && value.every((entry) => typeof entry === "string" && entry.length > 0);
+export function isAppServerGenerationCommand(args) {
+  const expected = ["app-server", "generate-ts", "--experimental"];
+  return Array.isArray(args) && args.length === expected.length && expected.every((arg, index) => args[index] === arg);
 }
