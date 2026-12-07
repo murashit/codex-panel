@@ -22,7 +22,11 @@ oracleProperty({
       tool = appendToolOutputStreamingDelta(tool, "tool", "turn", delta, "tool");
       const dialogue = (item: ThreadStreamItem | null) =>
         item?.kind === "dialogue" ? [item.id, item.sourceItemId, item.dialogueKind, item.turnId, item.text] : null;
-      observe("chunk", [dialogue(assistant), dialogue(plan), [tool?.turnId, tool?.kind === "tool" ? tool.output : null]]);
+      observe("chunk", [
+        dialogue(assistant),
+        dialogue(plan),
+        tool.kind === "tool" ? [tool.id, tool.sourceItemId, tool.turnId, tool.output] : null,
+      ]);
     }
   },
 });

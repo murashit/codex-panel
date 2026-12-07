@@ -33,7 +33,7 @@ export const definition = {
   id: "workspace.persistent-owner",
   law: {
     statement:
-      "Drafts survive duplicate repair. Each persistent thread keeps its attached owner, preferring the active leaf among equals and then the first eligible leaf.",
+      "Duplicate repair selects only panels that share a persistent thread. Prefer an attached owner, then the active leaf among equally eligible owners, then the first eligible leaf.",
     authority: "docs/design.md — independent working surfaces and existing workspace repair contract.",
     limits: "Layout of up to 30 panels, three persistent threads.",
   },

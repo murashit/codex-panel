@@ -11,7 +11,7 @@ export function expectedHistory(chunks: string[]) {
       value: [
         ["rendered-assistant", "assistant", "assistantResponse", "turn", `start${text}`],
         ["plan", "plan", "proposedPlan", "turn", text],
-        ["turn", text],
+        ["tool", "tool", "turn", text],
       ],
     };
   });

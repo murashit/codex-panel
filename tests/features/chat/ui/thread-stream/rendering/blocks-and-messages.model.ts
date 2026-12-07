@@ -3,13 +3,12 @@ import type { OracleDefinition } from "../../../../../support/oracle-definition"
 
 export function expectedHistory(first: boolean) {
   const calls: [string, string, boolean][] = [];
-  const row = (checkpoint: string, open: boolean) => ({ checkpoint, value: [!open, open, [...calls]] });
+  const row = (checkpoint: string, open: boolean) => ({ checkpoint, value: [open, [...calls]] });
   return [
-    row("initial", false),
     row("open", true),
     row("dismissed", false),
-    ...[first, !first].map((archive) => {
-      calls.push(["thread", "turn-1", archive]);
+    ...[first, !first].map((archive, index) => {
+      calls.push(["thread", `turn-${index + 1}`, archive]);
       return row("chosen", false);
     }),
   ];
@@ -19,9 +18,9 @@ export const definition = {
   id: "stream.fork-menu",
   law: {
     statement:
-      "An open fork menu replaces copy. Outside dismissal sends nothing; each committed choice forks the selected turn exactly once.",
+      "An outside click dismisses the fork menu without forking. Choosing a fork sends the selected turn and archive choice exactly once.",
     authority: "Thread stream fork actions",
-    limits: "Open, dismiss and reopen with both fork choices in both orders.",
+    limits: "Two completed turns. Open, dismiss and choose a fork from each answer, with both archive choices in both orders.",
   },
   histories: [true, false],
   model: expectedHistory,
@@ -32,7 +31,7 @@ export const definition = {
       law: "stream.fork-menu",
       history: { enumerated: 0 },
       corrupt: (t) =>
-        t.map((entry) => (entry.checkpoint === "dismissed" ? { ...entry, value: [true, false, [["thread", "turn-1", false]]] } : entry)),
+        t.map((entry) => (entry.checkpoint === "dismissed" ? { ...entry, value: [false, [["thread", "turn-1", false]]] } : entry)),
     },
   ],
 } satisfies OracleDefinition<boolean>;
