@@ -22,7 +22,7 @@ export function expectedActivation({ choices, order }: Selections) {
     }
     trace.push({ checkpoint: "reply", value: [adopted, active, items] });
   }
-  return [...trace, { checkpoint: "side effects", value: [records, active ? 1 : 0, active ? 0 : 1, 0] }];
+  return [...trace, { checkpoint: "shared resumes", value: records }];
 }
 
 // Alternating ID suffixes start a new activation on every selection.

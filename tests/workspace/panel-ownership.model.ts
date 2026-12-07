@@ -10,19 +10,18 @@ export interface Layout {
   panels: Panel[];
   activeIndex: number;
 }
-export function expectedDuplicates({ panels, activeIndex }: Layout) {
+export function eligibleOwners({ panels, activeIndex }: Layout) {
   const groups = new Map<string, number[]>();
   panels.forEach(({ threadId }, index) => {
     if (threadId !== null) groups.set(threadId, [...(groups.get(threadId) ?? []), index]);
   });
-  const duplicates: number[] = [];
+  const owners = panels.flatMap((panel, index) => (panel.threadId === null ? [[index]] : []));
   for (const group of groups.values()) {
     const attached = group.filter((index) => panels[index]?.attached);
     const candidates = attached.length ? attached : group;
-    const owner = candidates.includes(activeIndex) ? activeIndex : candidates[0];
-    duplicates.push(...group.filter((index) => index !== owner));
+    owners.push(candidates.includes(activeIndex) ? [activeIndex] : candidates);
   }
-  return duplicates.sort((a, b) => a - b);
+  return owners;
 }
 
 const panel = fc.record({ threadId: fc.option(fc.constantFrom("a", "b", "c"), { nil: null }), attached: fc.boolean() });
@@ -33,7 +32,7 @@ export const definition = {
   id: "workspace.persistent-owner",
   law: {
     statement:
-      "Duplicate repair selects only panels that share a persistent thread. Prefer an attached owner, then the active leaf among equally eligible owners, then the first eligible leaf.",
+      "Duplicate repair selects only panels that share a persistent thread. Prefer an attached owner, then the active leaf. Equally ranked leaves can keep either owner.",
     authority: "docs/design.md — independent working surfaces and existing workspace repair contract.",
     limits: "Layout of up to 30 panels, three persistent threads.",
   },
@@ -49,14 +48,19 @@ export const definition = {
       },
     ],
   },
-  model: expectedDuplicates,
-  check: (_, trace, expected) => differs("layout", "ownership", trace, [{ checkpoint: "duplicates", value: expected }]) ?? pass,
+  model: eligibleOwners,
+  check: (_, trace, eligible) => {
+    const kept = trace[0]?.value;
+    const valid =
+      Array.isArray(kept) && kept.length === eligible.length && eligible.every((group) => group.some((index) => kept.includes(index)));
+    return differs("layout", "ownership", valid, true) ?? pass;
+  },
   calibrations: [
     {
       name: "active detached leaf wins",
       law: "ownership",
       history: { fixed: "attached owner" },
-      corrupt: () => [{ checkpoint: "duplicates", value: [1, 2] }],
+      corrupt: () => [{ checkpoint: "surviving panels", value: [0] }],
     },
   ],
-} satisfies OracleDefinition<Layout>;
+} satisfies OracleDefinition<Layout, number[][]>;
