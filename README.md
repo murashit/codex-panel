@@ -43,12 +43,7 @@ Use `/doctor` for CLI and connection diagnostics, `/reconnect` to reconnect to C
 
 ## Compatibility
 
-| Key                               | Version   | Policy                                                                                           |
-| --------------------------------- | --------- | ------------------------------------------------------------------------------------------------ |
-| `manifest.minAppVersion`          | `1.14.4`  | Earliest Obsidian desktop version supported by the current source.                               |
-| `codexAppServer.testedCliVersion` | `0.174.0` | Exact CLI patch used to generate and verify bindings; compatibility is tracked by minor version. |
-
-Codex Panel depends on the experimental `codex app-server` API.
+Codex Panel supports Obsidian desktop [1.14.4](manifest.json) and later. It uses the experimental Codex app-server API and tracks CLI compatibility by minor version. The bindings are generated and verified with Codex CLI [0.174.0](src/app-server/compatibility.json).
 
 ## Privacy and security
 

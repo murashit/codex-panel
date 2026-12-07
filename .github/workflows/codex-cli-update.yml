@@ -27,16 +27,19 @@ jobs:
 
       - name: Find latest stable series
         id: candidate
+        shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh api graphql --paginate -f query='query($endCursor: String) { repository(owner: "openai", name: "codex") { releases(first: 100, after: $endCursor) { nodes { tagName isDraft isPrerelease } pageInfo { hasNextPage endCursor } } } }' | jq -s '[.[].data.repository.releases.nodes]' > "$RUNNER_TEMP/releases.json"
-          version=$(node scripts/app-server/update-candidate.mjs select "$RUNNER_TEMP/releases.json")
+          version=$(gh api graphql --paginate \
+            -f query='query($endCursor: String) { repository(owner: "openai", name: "codex") { releases(first: 100, after: $endCursor) { nodes { tagName isDraft isPrerelease } pageInfo { hasNextPage endCursor } } } }' \
+            --jq '.data.repository.releases.nodes[] | select(.isDraft == false and .isPrerelease == false) | .tagName' |
+            node scripts/app-server/update-candidate.mjs select)
           echo "version=$version" >> "$GITHUB_OUTPUT"
 
       - name: Check for existing work
         if: steps.candidate.outputs.version != ''
-        id: existing
+        id: pending
         env:
           GH_TOKEN: ${{ github.token }}
           VERSION: ${{ steps.candidate.outputs.version }}
@@ -51,44 +54,33 @@ jobs:
           done < <(jq -r '.[].number' "$RUNNER_TEMP/pulls.json")
           if [ "$count" != 0 ]; then
             echo "An open PR already covers $VERSION."
-            echo "found=true" >> "$GITHUB_OUTPUT"
           elif git ls-remote --exit-code --heads origin "refs/heads/$branch" >/dev/null; then
             echo "::error::Branch $branch already exists without an open PR; inspect it before retrying."
             exit 1
           else
             status=$?
             [ "$status" = 2 ] || exit "$status"
+            echo "version=$VERSION" >> "$GITHUB_OUTPUT"
           fi
 
       - name: Setup Node.js
-        if: steps.candidate.outputs.version != '' && steps.existing.outputs.found != 'true'
+        if: steps.pending.outputs.version != ''
         uses: actions/setup-node@v7.1.0
         with:
           node-version-file: .node-version
           cache: npm
 
       - name: Install dependencies and exact Codex CLI
-        if: steps.candidate.outputs.version != '' && steps.existing.outputs.found != 'true'
+        if: steps.pending.outputs.version != ''
         env:
-          VERSION: ${{ steps.candidate.outputs.version }}
+          VERSION: ${{ steps.pending.outputs.version }}
         run: |
           npm ci
           npm install --global "@openai/codex@$VERSION"
           bash scripts/app-server/update.sh "$VERSION"
 
-      - name: Check App configuration
-        if: steps.candidate.outputs.version != '' && steps.existing.outputs.found != 'true'
-        env:
-          APP_ID: ${{ secrets.CODEX_PANEL_APP_CLIENT_ID }}
-          APP_KEY: ${{ secrets.CODEX_PANEL_APP_PRIVATE_KEY }}
-        run: |
-          if [ -z "$APP_ID" ] || [ -z "$APP_KEY" ]; then
-            echo "::error::Configure CODEX_PANEL_APP_CLIENT_ID and CODEX_PANEL_APP_PRIVATE_KEY before creating update PRs."
-            exit 1
-          fi
-
       - name: Create App token
-        if: steps.candidate.outputs.version != '' && steps.existing.outputs.found != 'true'
+        if: steps.pending.outputs.version != ''
         id: app-token
         uses: actions/create-github-app-token@v3.4.0
         with:
@@ -101,10 +93,10 @@ jobs:
           permission-issues: read
 
       - name: Create update PR
-        if: steps.candidate.outputs.version != '' && steps.existing.outputs.found != 'true'
+        if: steps.pending.outputs.version != ''
         env:
           GH_TOKEN: ${{ steps.app-token.outputs.token }}
-          VERSION: ${{ steps.candidate.outputs.version }}
+          VERSION: ${{ steps.pending.outputs.version }}
         run: |
           series="${VERSION%.*}"
           branch="automation/codex-cli-$series"
