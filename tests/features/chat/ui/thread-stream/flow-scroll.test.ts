@@ -9,7 +9,6 @@ import {
   createTestMatchMedia,
   installScrollToCapture,
   renderFlowThreadStream,
-  resizeObserverCallbacks,
   setupFlowScroll,
 } from "./flow-scroll.fixture";
 
@@ -64,6 +63,21 @@ describe("thread stream flow scrolling", () => {
     expect(scrollViewport.scrollTop).toBe(360);
   });
 
+  it.each([
+    { position: "at the end", before: 200, after: 240 },
+    { position: "reading history", before: 80, after: 80 },
+  ])("keeps the reader's position when the viewport shrinks while $position", ({ before, after }) => {
+    const { scrollViewport, resizeViewport } = renderFlowThreadStream(["item"], { item: 300 });
+    flushAnimationFrame();
+    scrollViewport.scrollTop = before;
+    scrollViewport.dispatchEvent(new Event("scroll"));
+
+    resizeViewport({ width: 240, height: 60 });
+    flushAnimationFrame();
+
+    expect(scrollViewport.scrollTop).toBe(after);
+  });
+
   it("keeps hidden thread streams pinned when the viewport size returns", () => {
     const restoreInitialMetrics = installThreadStreamViewportPrototypeMetrics({ scrollHeight: 600, viewport: { width: 0, height: 0 } });
     const { scrollViewport, resizeViewport } = renderFlowThreadStream(
@@ -78,7 +92,6 @@ describe("thread stream flow scrolling", () => {
     expect(scrollViewport.scrollTop).toBe(600);
 
     resizeViewport({ width: 240, height: 100 });
-    triggerResizeObserver();
     flushAnimationFrame();
 
     expect(scrollViewport.scrollTop).toBe(500);
@@ -203,12 +216,6 @@ function composerScrollFixture() {
   scrollViewport.scrollTop = 240;
   scrollViewport.dispatchEvent(new Event("scroll"));
   return { controller, scrollViewport, scrollCalls };
-}
-
-function triggerResizeObserver(): void {
-  void act(() => {
-    for (const callback of resizeObserverCallbacks) callback([], {} as ResizeObserver);
-  });
 }
 
 function flushAnimationFrame(): void {

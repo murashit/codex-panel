@@ -276,52 +276,6 @@ describe("thread stream surface", () => {
     expect(context.app.workspace.getLeftLeaf).not.toHaveBeenCalled();
     cleanup();
   });
-
-  it("repins after composer growth has changed the scroll viewport height", async () => {
-    let state = sessionFixture({ activeThread: { id: "thread" } });
-    state = withStableItems(state, [assistantDialogueFixture("message", "Streaming message", { turnId: "turn" })]);
-    const parent = document.createElement("div");
-    const { context, scrollPortBinding } = threadStreamSurface(createChatSessionActor(state));
-    onTestFinished(() => {
-      unmountUiRoot(parent);
-      parent.remove();
-    });
-    renderThreadStreamSurface(parent, context, scrollPortBinding, state);
-    const viewport = threadStreamViewport(parent);
-    let scrollTop = 0;
-    let layoutSettled = false;
-    Object.defineProperties(viewport, {
-      scrollHeight: { value: 240, configurable: true },
-      clientHeight: {
-        get: () => (layoutSettled ? 100 : 160),
-        configurable: true,
-      },
-      offsetHeight: {
-        get: () => viewport.clientHeight,
-        configurable: true,
-      },
-      clientWidth: { value: 240, configurable: true },
-      offsetWidth: { value: 240, configurable: true },
-      scrollTop: {
-        get: () => scrollTop,
-        set: (value: number) => {
-          scrollTop = Math.min(value, Math.max(0, viewport.scrollHeight - viewport.clientHeight));
-        },
-        configurable: true,
-      },
-    });
-    viewport.scrollTop = 1000;
-    viewport.dispatchEvent(new Event("scroll"));
-    expect(viewport.scrollTop).toBe(80);
-
-    scrollPortBinding.showLatest();
-    expect(viewport.scrollTop).toBe(80);
-
-    layoutSettled = true;
-    await settleThreadStreamRender(viewport);
-
-    expect(viewport.scrollTop).toBe(140);
-  });
 });
 
 function markdownLinkContext(openLinkText = vi.fn(), vaultPath = "/vault", vaultFiles: string[] = []) {
@@ -409,21 +363,6 @@ function threadStreamSurface(sessionActor = createChatSessionActor(sessionFixtur
     },
   });
   return { context, openThreadInAvailableView, scrollPortBinding };
-}
-
-function threadStreamViewport(parent: HTMLElement): HTMLElement {
-  const viewport = parent.querySelector<HTMLElement>(":scope > .codex-panel__thread-stream");
-  if (!viewport) throw new Error("Expected thread stream viewport to be mounted.");
-  return viewport;
-}
-
-async function settleThreadStreamRender(element: HTMLElement): Promise<void> {
-  await Promise.resolve();
-  await new Promise<void>((resolve) => {
-    element.win.requestAnimationFrame(() => {
-      resolve();
-    });
-  });
 }
 
 function markdownOwner(): Component {
