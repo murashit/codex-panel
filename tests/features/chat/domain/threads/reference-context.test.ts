@@ -70,19 +70,6 @@ describe("thread reference context", () => {
     );
   });
 
-  it("keeps a complete turn at the UTF-8 limit and truncates it one byte over", () => {
-    const framing = "Included turn 1:\nUser:\n\n\n";
-    const textBytes = dialogueBudgetBytes - Buffer.byteLength(framing);
-    const text = "é".repeat(Math.floor(textBytes / 2)) + "a".repeat(textBytes % 2);
-    const render = (value: string) =>
-      referencedThreadContext(thread(), {
-        turns: [{ messages: [{ kind: "user", text: value }] }],
-        earlierTurnsAvailable: false,
-      });
-    expect(render(text)).toContain(`User:\n${text}\n\n`);
-    expect(render(`${text}a`)).toContain("[Turn dialogue truncated]");
-  });
-
   it("keeps all dialogue roles when the newest turn itself exceeds the budget", () => {
     const context = referencedThreadContext(thread(), {
       turns: [

@@ -20,7 +20,7 @@ export function referencedThreadContext(thread: Thread, transcript: ReferencedTh
   for (let index = rendered.length - 1; index >= 0; index -= 1) {
     const value = rendered[index];
     if (value === undefined) continue;
-    const nextBytes = utf8ByteLength(value);
+    const nextBytes = utf8ByteLength(value) + (included.length ? 1 : 0);
     if (bytes + nextBytes > REFERENCED_THREAD_CONTEXT_MAX_BYTES) {
       if (included.length === 0) {
         const turn = turns[index];
