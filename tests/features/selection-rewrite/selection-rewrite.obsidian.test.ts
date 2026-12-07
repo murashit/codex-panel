@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 
 import * as fc from "fast-check";
+import { fromMarkdown } from "mdast-util-from-markdown";
 import { act } from "preact/test-utils";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { EphemeralStructuredTurnRunner } from "../../../src/app-server/services/ephemeral-structured-turn";
@@ -36,18 +37,20 @@ beforeEach(() => {
 
 describe("selection rewrite prompt", () => {
   it("uses fences that cannot be closed by note code blocks", () => {
+    const selected = "```ts\nconst value = 1;\n```";
+    const note = ["````markdown", selected, "````"].join("\n");
     const prompt = buildSelectionRewritePrompt(
       rewriteInput({
-        originalText: "```ts\nconst value = 1;\n```",
-        noteText: "````markdown\n```ts\nconst value = 1;\n```\n````",
+        originalText: selected,
+        noteText: note,
         targetRange: { from: { line: 1, ch: 0 }, to: { line: 3, ch: 3 } },
         selectionOffsets: { from: 13, to: 39 },
       }),
       "Make it clearer.",
     );
 
-    expect(prompt).toContain("````text\n```ts");
-    expect(prompt).toContain("`````text\n````markdown");
+    const blocks = fromMarkdown(prompt).children.filter((node) => node.type === "code");
+    expect(blocks.map((block) => block.value)).toEqual([selected, note]);
   });
 
   it("retains the full rewrite target and bounds its surrounding note context", () => {

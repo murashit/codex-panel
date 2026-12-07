@@ -1,27 +1,31 @@
 import { describe, expect, it, vi } from "vitest";
 import { AppServerThreadGoalQueries } from "../../../src/app-server/query/thread-goal-queries";
-import type { ThreadGoal } from "../../../src/domain/threads/goal";
 import { threadGoalFixture } from "../../support/thread-goal";
 import { queryScopeWithHandlers } from "./query-scope-fixture";
 
 describe("thread goal queries", () => {
-  it("shares thread goal reads and scopes them by thread", async () => {
-    const reads = vi.fn().mockResolvedValue({ goal: null });
+  it("delivers each thread's saved goal and shares one read between its observers", async () => {
+    const first = threadGoalFixture({ threadId: "thread-a", objective: "Finish the first draft" });
+    const second = threadGoalFixture({ threadId: "thread-b", objective: "Review the release" });
+    const reads = vi.fn().mockImplementation(({ threadId }: { threadId: string }) => {
+      const goal = [first, second].find((candidate) => candidate.threadId === threadId);
+      return Promise.resolve({ goal: goal ? { ...goal, createdAt: 1, updatedAt: 1 } : null });
+    });
     const scope = queryScopeWithHandlers({ "thread/goal/get": reads });
     const queries = new AppServerThreadGoalQueries(scope);
-    const observed: (ThreadGoal | null)[] = [];
+    const firstPanel = vi.fn();
+    const otherFirstPanel = vi.fn();
+    const secondPanel = vi.fn();
+    queries.observe(first.threadId, firstPanel);
+    queries.observe(first.threadId, otherFirstPanel);
+    queries.observe(second.threadId, secondPanel);
 
-    const unsubscribeA = queries.observe("thread-a", (goal) => observed.push(goal));
-    const unsubscribeB = queries.observe("thread-a", (goal) => observed.push(goal));
-    queries.observe("thread-b", () => undefined)();
-
-    await vi.waitFor(() => expect(reads).toHaveBeenCalledTimes(2));
-    expect(reads).toHaveBeenCalledWith({ threadId: "thread-a" });
-    expect(reads).toHaveBeenCalledWith({ threadId: "thread-b" });
-    await vi.waitFor(() => expect(observed.length).toBeGreaterThanOrEqual(2));
-    expect(observed.every((goal) => goal === null)).toBe(true);
-    unsubscribeA();
-    unsubscribeB();
+    await vi.waitFor(() => {
+      expect(firstPanel).toHaveBeenLastCalledWith(first, null);
+      expect(otherFirstPanel).toHaveBeenLastCalledWith(first, null);
+      expect(secondPanel).toHaveBeenLastCalledWith(second, null);
+    });
+    expect(reads).toHaveBeenCalledTimes(2);
   });
 
   it("publishes exact goal notification transitions once", () => {

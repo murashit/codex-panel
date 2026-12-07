@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { deferred, waitForAsyncWork } from "../../../../support/async";
+import { deferred, expectPending, waitForAsyncWork } from "../../../../support/async";
 import { panelThreadFixture } from "../../../../support/panel-thread";
 import { resumedThreadFixture } from "../../support/activation-event";
 import { type ChatConnectionPort, createCoordinatorHarness } from "./connection-coordinator.fixture";
@@ -13,7 +13,7 @@ describe("ChatConnectionCoordinator", () => {
     expect(connect).not.toHaveBeenCalled();
   });
 
-  it("coalesces concurrent connection attempts inside the coordinator boundary", async () => {
+  it("keeps both connection callers waiting for the same handshake", async () => {
     const { coordinator, connect, setConnected } = createCoordinatorHarness();
     const pending = deferred<Awaited<ReturnType<ChatConnectionPort["connect"]>>>();
     connect.mockImplementationOnce(() => pending.promise);
@@ -21,6 +21,7 @@ describe("ChatConnectionCoordinator", () => {
     const first = coordinator.ensureConnected();
     const second = coordinator.ensureConnected();
 
+    await expectPending(Promise.race([first, second]));
     expect(connect).toHaveBeenCalledOnce();
     setConnected(true);
     pending.resolve({ codexHome: "/codex", platformFamily: "unix", platformOs: "macos", userAgent: "test" });

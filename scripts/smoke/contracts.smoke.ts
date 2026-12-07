@@ -303,6 +303,8 @@ test("pages chat history and forks the selected conversation prefix before archi
   await archiveThread(client, id);
   expect(await listThreads(client, cwd, { archived: true })).toContainEqual(expect.objectContaining({ id, archived: true }));
   expect((await restoreArchivedThread(client, id)).id).toBe(id);
+  expect(await listThreads(client, cwd)).toContainEqual(expect.objectContaining({ id, archived: false }));
+  expect((await listThreads(client, cwd, { archived: true })).map((t) => t.id)).not.toContain(id);
   await archiveThread(client, fork.id);
   await deleteThread(client, fork.id);
   expect((await listThreads(client, cwd, { archived: true })).map((t) => t.id)).not.toContain(fork.id);

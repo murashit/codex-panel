@@ -104,13 +104,22 @@ describe("Open thread picker", () => {
     const { modal, shows, openThreadInCurrentView, openThreadInAvailableView } = picker();
     await shows(["recent"]);
     const viewWindow = target === "popout" ? popoutWindow() : window;
-    const Key = (viewWindow as Window & { KeyboardEvent: typeof KeyboardEvent }).KeyboardEvent;
-    modal.onChooseSuggestion(thread({ id: recent.id }), new MouseEvent("click", { ctrlKey: true }));
-    modal.onChooseSuggestion(thread({ id: recent.id }), new Key("keydown", { key: "Enter" }));
-    modal.inputEl.dispatchEvent(new Key("keydown", { key: "Enter", ctrlKey: true }));
-    modal.inputEl.dispatchEvent(new Key("keydown", { key: "Enter", metaKey: true }));
-    expect(openThreadInCurrentView.mock.calls).toEqual([["recent"], ["recent"]]);
-    expect(openThreadInAvailableView.mock.calls).toEqual([["recent"], ["recent"]]);
+    viewWindow.document.body.append(modal.inputEl);
+    onTestFinished(() => modal.inputEl.remove());
+    const { KeyboardEvent: Key, MouseEvent: Mouse } = viewWindow as Window & typeof globalThis;
+
+    for (const event of [new Mouse("click", { ctrlKey: true }), new Key("keydown", { key: "Enter" })]) {
+      modal.onChooseSuggestion(thread({ id: recent.id }), event);
+      expect(openThreadInCurrentView).toHaveBeenCalledExactlyOnceWith(recent.id);
+      expect(openThreadInAvailableView).not.toHaveBeenCalled();
+      openThreadInCurrentView.mockClear();
+    }
+    for (const modifier of [{ ctrlKey: true }, { metaKey: true }]) {
+      modal.inputEl.dispatchEvent(new Key("keydown", { key: "Enter", ...modifier }));
+      expect(openThreadInAvailableView).toHaveBeenCalledExactlyOnceWith(recent.id);
+      expect(openThreadInCurrentView).not.toHaveBeenCalled();
+      openThreadInAvailableView.mockClear();
+    }
   });
 
   it.each([
