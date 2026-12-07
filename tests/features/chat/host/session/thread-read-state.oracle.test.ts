@@ -6,7 +6,7 @@ import { definition } from "./thread-read-state.model";
 oracleProperty({
   ...definition,
   owns: ["src/features/chat/host/session/thread-read-state.ts"],
-  async driver(history, observe) {
+  async driver(unread, observe) {
     const f = await fixture();
     const refresh = deferred<unknown>();
     f.setClient(null);
@@ -23,9 +23,13 @@ oracleProperty({
     f.owner.activate();
 
     observe("updates", f.request.mock.calls.length);
-    f.notify(history, false);
+    const latestAck = deferred<unknown>();
+    f.request.mockReturnValueOnce(latestAck.promise);
+    f.notify("newest", unread);
     ack.resolve({ readState: receipt("old-ack", false) });
     await flush();
     observe("ack", f.sessionActor.getSnapshot().context.threadReadReceipt);
+    latestAck.resolve({ readState: receipt("newest", false) });
+    await flush();
   },
 });

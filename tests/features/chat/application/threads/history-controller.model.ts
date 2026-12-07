@@ -4,19 +4,19 @@ import type { OracleDefinition } from "../../../../support/oracle-definition";
 
 export function expectedHistory({ order }: { order: readonly ("first" | "latest" | "live")[] }) {
   let published = false;
-  return [
-    ...order.map((checkpoint) => {
-      published ||= checkpoint === "latest";
-      return { checkpoint, value: [published ? "latest" : null, !published] };
-    }),
-    {
-      checkpoint: "rows",
-      value: [
-        ["page", "latest"],
-        ["answer", "Hello"],
-      ],
-    },
-  ];
+  let completed = false;
+  return order.map((checkpoint) => {
+    published ||= checkpoint === "latest";
+    completed ||= checkpoint === "live";
+    return {
+      checkpoint,
+      value: {
+        cursor: published ? "latest" : null,
+        loading: !published,
+        rows: [...(published ? [["page", "latest"]] : []), ...(completed ? [["answer", "Hello"]] : [])],
+      },
+    };
+  });
 }
 
 export const definition = {
@@ -31,10 +31,17 @@ export const definition = {
   check: (_, trace, expected) => differs("trace", "history.refresh", trace, expected) ?? pass,
   calibrations: [
     {
+      name: "obsolete page temporarily removes the live answer",
+      law: "history.refresh",
+      history: { enumerated: 4 },
+      corrupt: (trace) =>
+        trace.map((entry) => (entry.checkpoint === "first" ? { ...entry, value: { cursor: null, loading: true, rows: [] } } : entry)),
+    },
+    {
       name: "stale refresh publishes an old cursor",
       law: "history.refresh",
       history: { enumerated: 0 },
-      corrupt: (t) => t.map((e) => (e.checkpoint === "first" ? { ...e, value: ["first", false] } : e)),
+      corrupt: (t) => t.map((e) => (e.checkpoint === "first" ? { ...e, value: { cursor: "first", loading: false, rows: [] } } : e)),
     },
   ],
 } satisfies OracleDefinition<Parameters<typeof expectedHistory>[0]>;

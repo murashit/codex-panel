@@ -185,6 +185,7 @@ Model prediction
 
 ````text
 [ { checkpoint: 'old transfer', value: [ [], true ] },
+  { checkpoint: 'draft before current save', value: [ true, [] ] },
   { checkpoint: 'current transfer',
     value:
      [ [ { kind: 'image',
@@ -198,11 +199,12 @@ Model prediction
 
 ```mermaid
 flowchart TD
-    s0["old transfer"] --> s1["current transfer"]
+    s0["old transfer"] --> s1["draft before current save"] --> s2["current transfer"]
 ```
 
 **Faults used for calibration**
 
+- old save changes the pending draft text
 - late transfer clears pending
 
 [Law and model](../tests/features/chat/application/composer/input-attachments.model.ts) · [Oracle test](../tests/features/chat/application/composer/input-attachments.oracle.test.ts)
@@ -256,7 +258,7 @@ Model prediction
 ````text
 [ { checkpoint: 'claim', value: [ 'first message', '' ] },
   { checkpoint: 'next', value: 'next message' },
-  { checkpoint: 'owner', value: [ true, true ] },
+  { checkpoint: 'owner', value: [ true, true, '' ] },
   { checkpoint: 'settled', value: 'later message' } ]
 ````
 
@@ -268,6 +270,7 @@ flowchart TD
 **Faults used for calibration**
 
 - old claim clears newer draft
+- old claim restores text while the newer claim still owns the draft
 
 [Law and model](../tests/features/chat/application/composer/input.model.ts) · [Oracle test](../tests/features/chat/application/composer/input.oracle.test.ts)
 
@@ -421,7 +424,7 @@ flowchart TD
 
 ## conversation.activation
 
-Only the latest successful open adopts a conversation and its history; every successful resume records its shared thread fact.
+Only the most recently requested open may adopt a conversation and its history. If it fails, earlier replies still cannot take its place. Every successful resume records its shared thread fact.
 
 **Authority:** docs/design.md — Which state wins
 
@@ -943,6 +946,28 @@ A stale history page cannot publish its cursor or displace a live completion.
 
 **Limits:** All orders of two replies and one live completion.
 
+**Case 5**
+
+History
+
+````text
+{ order: [ 'live', 'first', 'latest' ] }
+````
+
+Model prediction
+
+````text
+[ { checkpoint: 'live', value: { cursor: null, loading: true, rows: [ [ 'answer', 'Hello' ] ] } },
+  { checkpoint: 'first', value: { cursor: null, loading: true, rows: [ [ 'answer', 'Hello' ] ] } },
+  { checkpoint: 'latest',
+    value: { cursor: 'latest', loading: false, rows: [ [ 'page', 'latest' ], [ 'answer', 'Hello' ] ] } } ]
+````
+
+```mermaid
+flowchart TD
+    s0["live"] --> s1["first"] --> s2["latest"]
+```
+
 **Case 1**
 
 History
@@ -954,19 +979,20 @@ History
 Model prediction
 
 ````text
-[ { checkpoint: 'first', value: [ null, true ] },
-  { checkpoint: 'latest', value: [ 'latest', false ] },
-  { checkpoint: 'live', value: [ 'latest', false ] },
-  { checkpoint: 'rows', value: [ [ 'page', 'latest' ], [ 'answer', 'Hello' ] ] } ]
+[ { checkpoint: 'first', value: { cursor: null, loading: true, rows: [] } },
+  { checkpoint: 'latest', value: { cursor: 'latest', loading: false, rows: [ [ 'page', 'latest' ] ] } },
+  { checkpoint: 'live',
+    value: { cursor: 'latest', loading: false, rows: [ [ 'page', 'latest' ], [ 'answer', 'Hello' ] ] } } ]
 ````
 
 ```mermaid
 flowchart TD
-    s0["first"] --> s1["latest"] --> s2["live"] --> s3["rows"]
+    s0["first"] --> s1["latest"] --> s2["live"]
 ```
 
 **Faults used for calibration**
 
+- obsolete page temporarily removes the live answer
 - stale refresh publishes an old cursor
 
 [Law and model](../tests/features/chat/application/threads/history-controller.model.ts) · [Oracle test](../tests/features/chat/application/threads/history-controller.oracle.test.ts)
@@ -990,27 +1016,27 @@ History
 Model prediction
 
 ````text
-[ { checkpoint: 'waiting', value: [ 'turn-active-prompt', 'turn-active-answer', 'approvalResult' ] },
+[ { checkpoint: 'visible result turns', value: [ 'turn-active' ] },
+  { checkpoint: 'waiting', value: [ 'turn-active-prompt', 'turn-active-answer', 'approvalResult' ] },
   { checkpoint: 'settled',
     value:
      [ [ [ 81, { decision: 'accept' } ] ],
        0,
-       'turn-active',
-       'allowed',
-       'command',
+       [ [ 'turn-active', 'allowed', 'command' ] ],
        'next-turn',
        'next-turn-prompt',
-       true,
-       false ] } ]
+       1,
+       0 ] } ]
 ````
 
 ```mermaid
 flowchart TD
-    s0["waiting"] --> s1["settled"]
+    s0["visible result turns"] --> s1["waiting"] --> s2["settled"]
 ```
 
 **Faults used for calibration**
 
+- a second answer is visible under the newer turn
 - answer moves into newer turn
 
 [Law and model](../tests/features/chat/app-server/inbound/handler.model.ts) · [Oracle test](../tests/features/chat/app-server/inbound/handler.oracle.test.ts)
@@ -1125,7 +1151,7 @@ A newer receipt wins over captured metadata reads and read acknowledgements.
 History
 
 ````text
-'newest'
+false
 ````
 
 Model prediction
@@ -1143,7 +1169,7 @@ flowchart TD
 
 **Faults used for calibration**
 
-- stale receipt restores unread state
+- stale acknowledgement replaces the newer receipt
 
 [Law and model](../tests/features/chat/host/session/thread-read-state.model.ts) · [Oracle test](../tests/features/chat/host/session/thread-read-state.oracle.test.ts)
 
@@ -1985,6 +2011,7 @@ Model prediction
 ````text
 [ { checkpoint: 'retry', value: [ 'forked', null, [], [ false ] ] },
   { checkpoint: 'retry', value: [ 'forked', null, [], [ false ] ] },
+  { checkpoint: 'awaiting acceptance', value: 0 },
   { checkpoint: 'accepted',
     value:
      [ true,
@@ -1996,11 +2023,12 @@ Model prediction
 
 ```mermaid
 flowchart TD
-    s0["retry"] --> s1["retry"] --> s2["accepted"]
+    s0["retry"] --> s1["retry"] --> s2["awaiting acceptance"] --> s3["accepted"]
 ```
 
 **Faults used for calibration**
 
+- retry archives the source before acknowledgement
 - rejected turn archives the source
 
 [Law and model](../tests/features/chat/application/submission/submission-workflow.model.ts) · [Oracle test](../tests/features/chat/application/submission/submission-workflow.oracle.test.ts)

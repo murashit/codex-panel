@@ -5,6 +5,7 @@ export function expectedTransfers() {
   const file = { kind: "image", name: "current", path: "Codex Attachments/current.png", marker: "![[Codex Attachments/current.png]]" };
   return [
     { checkpoint: "old transfer", value: [[], true] },
+    { checkpoint: "draft before current save", value: [true, []] },
     { checkpoint: "current transfer", value: [[file], `Current draft\n${file.marker}`, false, []] },
   ];
 }
@@ -25,6 +26,13 @@ export const definition = {
   model: expectedTransfers,
   check: (_, trace, expected) => differs("draft", "ownership", trace, expected) ?? pass,
   calibrations: [
+    {
+      name: "old save changes the pending draft text",
+      law: "ownership",
+      history: { enumerated: 0 },
+      corrupt: (trace) =>
+        trace.map((entry) => (entry.checkpoint === "draft before current save" ? { ...entry, value: [false, []] } : entry)),
+    },
     {
       name: "late transfer clears pending",
       law: "ownership",

@@ -6,6 +6,7 @@ export function expectedHistory(failures: { web: boolean; rejected: boolean }[])
   const attempts = failures.length + 1;
   return [
     ...failures.map(() => ({ checkpoint: "retry", value: ["forked", null, [], [false]] })),
+    { checkpoint: "awaiting acceptance", value: 0 },
     {
       checkpoint: "accepted",
       value: [
@@ -44,6 +45,12 @@ export const definition = {
   model: expectedHistory,
   check: (_, trace, expected) => differs("fork", "retry", trace, expected) ?? pass,
   calibrations: [
+    {
+      name: "retry archives the source before acknowledgement",
+      law: "retry",
+      history: { fixed: "rejected web then direct retry" },
+      corrupt: (trace) => trace.map((entry) => (entry.checkpoint === "awaiting acceptance" ? { ...entry, value: 1 } : entry)),
+    },
     {
       name: "rejected turn archives the source",
       law: "retry",
