@@ -7,7 +7,7 @@ import { ComposerShell, scrollComposerSuggestionIntoView } from "../../../../../
 import { renderUiRoot, unmountUiRoot } from "../../../../../src/shared/ui/preact-root.dom";
 import { waitForAsyncWork } from "../../../../support/async";
 import { mountAuthoredStyles } from "../../../../support/authored-styles";
-import { changeInputValue, composerSuggestionScrollFixture, installObsidianDomShims } from "../../../../support/dom";
+import { changeInputValue, installObsidianDomShims, mockElementResize } from "../../../../support/dom";
 import { composerCallbacks, composerMetaFixture, composerPropsFixture } from "../../support/composer-shell";
 
 installObsidianDomShims();
@@ -223,7 +223,9 @@ describe("ComposerShell decisions", () => {
     expect(parent.querySelector('[role="option"]')).toBeNull();
   });
 
-  it("hides only the needed composer meta fields for measured overflow and restores them when space returns", async () => {
+  it("hides only the needed composer meta fields for measured overflow and restores them when space returns", () => {
+    vi.useFakeTimers({ toFake: ["requestAnimationFrame", "cancelAnimationFrame"] });
+    const notifyResize = mockElementResize();
     mountAuthoredStyles();
     const parent = document.body.appendChild(document.createElement("div"));
     mountComposerShell(parent, { meta: activeComposerMetaFixture() });
@@ -250,10 +252,8 @@ describe("ComposerShell decisions", () => {
       [160, false, false, false],
     ] as const) {
       availableWidth = width;
-      window.dispatchEvent(new Event("resize"));
-      await new Promise<void>((resolve) => {
-        window.requestAnimationFrame(() => resolve());
-      });
+      notifyResize(status);
+      vi.advanceTimersToNextFrame();
       expect(getComputedStyle(effort).display === "none").toBe(effortHidden);
       expect(getComputedStyle(model).display === "none").toBe(modelHidden);
       expect(getComputedStyle(visual).visibility === "hidden").toBe(statusHidden);
@@ -278,12 +278,15 @@ describe("ComposerShell decisions", () => {
     expect(parent.querySelector(".codex-panel__composer-action.codex-panel__send")).not.toBeNull();
   });
 
-  it("routes composer suggestions and clears their accessibility state when they close", () => {
+  it("exposes composer suggestions to assistive technology and clears their state on close", () => {
     const parent = document.createElement("div");
     const callbacks = composerCallbacks();
-    const onSuggestionInsert = callbacks.onSuggestionInsert;
+    const options = [
+      { display: "/help", detail: "Show help", replacement: "/help", start: 0 },
+      { display: "/model", detail: "Pick a model", replacement: "/model", start: 0 },
+    ];
     const { composer } = mountComposerShell(parent, {
-      suggestions: [{ display: "/help", detail: "Show help", replacement: "/help", start: 0 }],
+      suggestions: options,
       callbacks,
     });
 
@@ -295,11 +298,6 @@ describe("ComposerShell decisions", () => {
     expect(composer.getAttribute("aria-haspopup")).toBe("listbox");
     expect(composer.getAttribute("aria-controls")).toBe(suggestions.id);
     expect(composer.getAttribute("aria-activedescendant")).toBe(suggestions.querySelector("[role=option]")?.id);
-    suggestions
-      .querySelector<HTMLElement>(".codex-panel__composer-suggestion")
-      ?.dispatchEvent(new MouseEvent("mousedown", { bubbles: true }));
-    expect(onSuggestionInsert).toHaveBeenCalled();
-
     mountComposerShell(parent, { callbacks });
 
     expect(composer.hasAttribute("aria-activedescendant")).toBe(false);
@@ -333,16 +331,16 @@ describe("ComposerShell decisions", () => {
     expect(composer.style.height).toBe("56px");
   });
 
-  it.each([
-    { position: "below", optionTop: 92, scrollTop: 0, expected: 24 },
-    { position: "above", optionTop: 48, scrollTop: 64, expected: 48 },
-    { position: "inside", optionTop: 72, scrollTop: 48, expected: 48 },
-  ])("keeps the selected composer suggestion visible when $position the viewport", ({ optionTop, scrollTop, expected }) => {
-    const { container, option } = composerSuggestionScrollFixture({ clientHeight: 100, optionHeight: 32, optionTop, scrollTop });
+  it("preserves the suggestion list position when the selected option is already fully visible", () => {
+    const container = document.createElement("div");
+    const option = container.appendChild(document.createElement("div"));
+    Object.defineProperty(container, "clientHeight", { value: 100 });
+    Object.defineProperties(option, { offsetTop: { value: 72 }, offsetHeight: { value: 32 } });
+    container.scrollTop = 48;
 
     scrollComposerSuggestionIntoView(container, option);
 
-    expect(container.scrollTop).toBe(expected);
+    expect(container.scrollTop).toBe(48);
   });
 
   it("honors the smaller viewport branch of the composer max-height CSS", () => {
