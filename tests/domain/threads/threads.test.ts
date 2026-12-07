@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Thread } from "../../../src/domain/threads/model";
-import { threadDisplayTitle, threadMeaningfulTitle, threadRenameDraftTitle, threadWindowTitle } from "../../../src/domain/threads/title";
+import { threadDisplayTitle, threadMeaningfulTitle, threadRenameDraftTitle } from "../../../src/domain/threads/title";
 import { panelThreadFixture } from "../../support/panel-thread";
 
 describe("thread helpers", () => {
@@ -26,11 +26,6 @@ describe("thread helpers", () => {
 
     expect(threadDisplayTitle(uuidNamed)).toBe("Useful preview");
     expect(threadRenameDraftTitle(uuidNamed)).toBe("Useful preview");
-  });
-
-  it("formats window titles and falls back to the short id", () => {
-    expect(threadWindowTitle("thread", "  Restored   title  ")).toBe("Codex: Restored title");
-    expect(threadWindowTitle("019e0182-cb70-7a72-ab48-8bc9d0b0d781", null)).toBe("Codex: 019e0182");
   });
 });
 

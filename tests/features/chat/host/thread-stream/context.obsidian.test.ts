@@ -247,7 +247,6 @@ describe("thread stream surface", () => {
     const link = parent.querySelector<HTMLAnchorElement>("a");
     link?.click();
 
-    expect(link?.classList.contains("codex-panel__thread-link")).toBe(true);
     expect(openThreadInAvailableView).toHaveBeenCalledWith("thread-1");
     parent.remove();
   });

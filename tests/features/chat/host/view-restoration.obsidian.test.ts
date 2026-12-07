@@ -255,7 +255,7 @@ describe("CodexChatView workspace restoration", () => {
     await view.setState({ threadId: "thread-named" }, {} as never);
     await view.onOpen();
     const unrelated = panelThread({ id: "other", name: "Unrelated" });
-    host.receiveActiveThreads([unrelated, panelThread({ id: "thread-named", name: "Work notes" })]);
+    host.receiveActiveThreads([unrelated, panelThread({ id: "thread-named", name: "  Work   notes  " })]);
     expect(view.getDisplayText()).toBe("Codex: Work notes");
     await waitForAsyncWork(() => {
       expect(view.contentEl.querySelector(".codex-panel__conversation-title")?.textContent).toBe("Work notes");

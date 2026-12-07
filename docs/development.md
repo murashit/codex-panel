@@ -16,9 +16,19 @@ Apply [interaction principles](design.md#interaction-principles). Trace placemen
 
 ### Tests
 
-Exercise production paths through observable results. Cross actual waits and state captures. Double only impractical external effects, failure or timing boundaries and explain coverage. Retire doubles when real tests catch the regression. Verify protocol semantics against the supported producer.
+Identify the action, the result a user or caller relies on, and what would go wrong if that result changed. Exercise the production path and assert that result. A correct implementation of the same contract must pass. For example, clear a thread, advance past the input deadline, and verify that no answer was sent. Counting timers cannot establish that outcome.
 
-Workers share modules. Restore DOM overrides and dispose fixture-owned resources. Exercise development scripts on representative inputs and policies through their enforcing lint checks.
+Cross the actual wait or state capture when timing matters. Double an external effect, failure or timing boundary only when exercising it directly is impractical, and explain what the test covers. Check protocol semantics against the supported producer. Exercise development scripts with representative inputs and source policies through their enforcing lint checks.
+
+Workers share modules. Restore DOM overrides and dispose fixture-owned resources.
+
+### Stateful behavior and oracles
+
+Before implementing a stateful change, review its public behavior and commit the oracle separately. Define the expected trace in a sibling `*.model.ts`. Drive the public API from a `*.oracle.test.ts[x]` or `*.oracle.obsidian.test.ts[x]` file. Register the contract with `oracleProperty`, declare its production files in `owns`, and calibrate the checker against a plausible wrong trace.
+
+Use the [law catalog](oracle-laws.md) to review guarantees alongside model predictions. Refresh it with `npm run docs:laws` or `npm run fix` and commit the updated Markdown. `npm run check:laws` (included in `npm run check`) compares fingerprints of the catalog and its inputs without running the models. Panel release numbers and the tested CLI version are excluded from the fingerprint. Changes to protocol settings and locked dependencies still require a refresh.
+
+Run the focused test while implementing. Use the seed and path printed on failure to replay a history. A full run checks direct ownership of changed executable modules against the merge base with origin/main when available. PR validation checks commit order. It reruns the oracles against the merged product when the pre-implementation test or tooling files differ.
 
 ### Focused test runs
 
@@ -38,17 +48,11 @@ After structural changes run `npm run review:duplication`. Inspect both sites an
 
 ### Evaluate what the tests protect
 
-Before implementing a stateful change, review its public behavior and commit the oracle separately. Define the expected trace in a sibling `*.model.ts`. Drive the public API from a `*.oracle.test.ts[x]` or `*.oracle.obsidian.test.ts[x]` file. Register the contract with `oracleProperty`, declare its production files in `owns`, and calibrate the checker against a plausible wrong trace. Keep ordinary tests for distinct observables.
+For each case, identify the defect its failure would reveal. If a valid refactor would fail an assertion, replace it with a check on the result or remove it. Compare the input history and the outcome with existing cases and oracle laws. Retire a duplicate or a test double when the remaining tests catch the same regression. Keep cases that expose a distinct failure, such as a stale reply arriving after a thread switch.
 
-Use the [law catalog](oracle-laws.md) to review guarantees alongside model predictions. Refresh it with `npm run docs:laws` or `npm run fix` and commit the updated Markdown. `npm run check:laws` (included in `npm run check`) compares fingerprints of the catalog and its inputs without running the models. Panel release numbers and the tested CLI version are excluded from the fingerprint. Changes to protocol settings and locked dependencies still require a refresh.
+For a regression fix, show that the same expectation fails on the affected revision and passes with the fix. Use `npm run review:mutation` to investigate surviving and uncovered mutations against origin/main. Pass `-- --since HEAD` for uncommitted changes or `-- --include "src/path/to/module.ts"` for one module. Add coverage when a mutation exposes a missing behavioral guarantee. Simplify equivalent branches where appropriate. There is no score target.
 
-Run the focused test while implementing. Use the seed and path printed on failure to replay a history. A full run checks direct ownership of changed executable modules against the merge base with origin/main when available. PR validation checks commit order. It reruns the oracles against the merged product when the pre-implementation test or tooling files differ.
-
-For review, run `npm run review:mutation` to inspect surviving and uncovered mutations in the diff against origin/main. Pass `-- --since HEAD` for uncommitted changes or `-- --include "src/path/to/module.ts"` to focus on one module.
-
-For a regression, demonstrate that the same expectation fails on the affected revision and passes with the fix.
-
-Assert the caller's result. Remove assertions blocking valid refactors and cases duplicating protection. Simplify equivalent branches and cover distinct regressions. No score target. For Linux coverage, set `PANEL_CODEX_BINARY` to the supported native executable and run `npm run test:coverage` with the desktop smoke prerequisites below. The command combines Vitest, native CLI contracts and the pinned Obsidian desktop smoke, including restart. For a fast local Vitest measurement, use `npm run test:coverage:unit`. `reports/coverage-lines.json` lists uncovered Panel source lines using the Vitest executable-line denominator. The command prints the report path. Vitest alone writes `coverage/coverage-final.json`.
+For Linux coverage, set `PANEL_CODEX_BINARY` to the supported native executable and run `npm run test:coverage` with the desktop smoke prerequisites below. The command combines Vitest, native CLI contracts and the pinned Obsidian desktop smoke, including restart. For a fast local Vitest measurement, use `npm run test:coverage:unit`. `reports/coverage-lines.json` lists uncovered Panel source lines using the Vitest executable-line denominator. The command prints the report path. Vitest alone writes `coverage/coverage-final.json`.
 
 ## Validate a change
 

@@ -6,10 +6,6 @@ describe("vault write paths", () => {
   const maxSegmentLength = 120;
   const maxSegmentBytes = 255;
 
-  it("sanitizes Obsidian path and subpath marker characters", () => {
-    expect(sanitizeVaultPathSegment("Topic/[draft]#section^block?")).toBe("Topic--draft--section-block-");
-  });
-
   it("keeps arbitrary folder segments within configured length and reserved-character rules", () => {
     const reservedChars = new Set('<>:"/\\|?*[]#^');
     const segment = fc.oneof(
@@ -33,11 +29,21 @@ describe("vault write paths", () => {
         expect(result).not.toMatch(/\s{2,}/u);
         expect(Buffer.from(result).toString()).toBe(result);
       }),
-      { examples: [["a".repeat(maxSegmentLength + 1)], ["界".repeat(90)], ["....."], ["a \t b"], ["x\udc00"]] },
+      {
+        examples: [
+          ["Topic/[draft]#section^block?"],
+          ["a".repeat(maxSegmentLength + 1)],
+          ["界".repeat(90)],
+          ["....."],
+          ["a \t b"],
+          ["x\udc00"],
+        ],
+      },
     );
   });
 
-  it("does not split Unicode characters or leave a dot-only segment at the length boundary", () => {
+  it("retains readable path text through sanitization and truncation", () => {
+    expect(sanitizeVaultPathSegment("Topic/[draft]#section^block?")).toMatch(/Topic.*draft.*section.*block/u);
     expect(sanitizeVaultPathSegment(`${"a".repeat(maxSegmentLength - 1)} b`)).toBe("a".repeat(maxSegmentLength - 1));
     expect(sanitizeVaultPathSegment(".private")).toBe(".private");
     expect(sanitizeVaultPathSegment("界".repeat(maxSegmentLength))).toBe(

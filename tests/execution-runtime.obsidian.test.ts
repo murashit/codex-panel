@@ -43,7 +43,7 @@ describe("CodexExecutionRuntime", () => {
     const changed = vi.fn();
     const unsubscribe = threads.threadActivity.subscribe(changed);
 
-    const first = chat.threadMutations.archiveThread("thread", { saveMarkdown: false });
+    const first = chat.threadMutations.archiveThread("thread");
     await vi.waitFor(() => expect(rpcRequest).toHaveBeenCalledOnce());
     expect(changed).toHaveBeenLastCalledWith(expect.objectContaining({ archiveBlockedThreadIds: new Set(["thread"]) }));
     await expect(threads.threadMutations.archiveThread("thread", { saveMarkdown: false })).rejects.toThrow(

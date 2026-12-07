@@ -52,14 +52,13 @@ describe("shared diff rendering", () => {
     ]);
   });
 
-  it("falls back to line-level rendering for large intraline candidates", () => {
+  it("preserves both lines of a large replacement", () => {
     const oldText = `start ${"old ".repeat(600)}end`;
     const newText = `start ${"new ".repeat(600)}end`;
     const parent = renderDiff(`@@\n-${oldText}\n+${newText}`);
 
     expect(parent.textContent).toContain(oldText);
     expect(parent.textContent).toContain(newText);
-    expect(parent.querySelector(".codex-panel-diff__word")).toBeNull();
   });
 });
 

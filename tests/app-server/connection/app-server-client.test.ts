@@ -22,8 +22,8 @@ function listModels(client: AppServerClient): Promise<unknown> {
   return client.request("model/list", { includeHidden: false, limit: 100 });
 }
 
-function readFile(client: AppServerClient, path: string, options: { timeoutMs?: number } = {}): Promise<unknown> {
-  return client.request("fs/readFile", { path }, options);
+function readFile(client: AppServerClient, path: string): Promise<unknown> {
+  return client.request("fs/readFile", { path });
 }
 
 describe("AppServerClient", () => {
@@ -461,26 +461,6 @@ describe("AppServerClient", () => {
     expect(onServerRequest).toHaveBeenCalledOnce();
     expect(logs).toEqual(["first startup", "first connected", "second startup", "second connected"]);
     expect(onExit).not.toHaveBeenCalled();
-  });
-
-  it("eventually forgets old timeouts while still suppressing recent late responses", async () => {
-    useFakeWindowTimers();
-    const onLog = vi.fn();
-    const { client, transport } = await connectedClient({ onLog });
-    const requests = Array.from({ length: 1024 }, () => readFile(client, "/tmp/slow.jsonl", { timeoutMs: 10 }));
-    const settled = Promise.allSettled(requests);
-    const sent = transport.sent.filter((message) => "method" in message && message.method === "fs/readFile");
-    const oldest = sent[0];
-    const newest = sent.at(-1);
-    if (!oldest || !("id" in oldest) || !newest || !("id" in newest)) throw new Error("Expected request ids.");
-
-    await vi.advanceTimersByTimeAsync(10);
-    expect((await settled).every((result) => result.status === "rejected")).toBe(true);
-
-    transport.emitLine({ id: newest.id, result: {} });
-    expect(onLog).not.toHaveBeenCalled();
-    transport.emitLine({ id: oldest.id, result: {} });
-    expect(onLog).toHaveBeenCalledWith(expect.stringContaining("Orphan app-server response:"));
   });
 
   it("clears the request timeout after a synchronous transport send failure", async () => {

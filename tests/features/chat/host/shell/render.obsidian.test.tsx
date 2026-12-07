@@ -231,7 +231,6 @@ describe("ChatPanelShell", () => {
 
     expect(container.querySelector(".codex-panel__toolbar")).toBeNull();
     expect(container.querySelector(".codex-panel__conversation-title")?.textContent).toBe("New chat");
-    const initialHeader = container.querySelector(".codex-panel__conversation-header");
     expect(container.querySelector(".codex-panel__region--thread-stream")).not.toBeNull();
     expect(container.querySelector(".codex-panel__region--composer")).not.toBeNull();
     const initialComposer = composer(container);
@@ -247,7 +246,7 @@ describe("ChatPanelShell", () => {
         await settleShellEffects();
       });
       expect(!!container.querySelector(".codex-panel__toolbar")).toBe(visible);
-      expect(container.querySelector(".codex-panel__conversation-header")).toBe(initialHeader);
+      expect(container.querySelector(".codex-panel__conversation-title")?.textContent).toBe("New chat");
       expect(document.activeElement).toBe(composer(container));
       expect(composer(container).selectionStart).toBe(2);
       expect(composer(container).selectionEnd).toBe(9);
@@ -263,9 +262,8 @@ describe("ChatPanelShell", () => {
     const heading = container.querySelector(".codex-panel__region--heading");
     const goal = container.querySelector(".codex-panel__goal");
     expect(toolbar?.querySelector('[data-codex-panel-toolbar-panel="history"]')).not.toBeNull();
-    expect(heading?.firstElementChild).toBe(initialHeader);
+    expect(heading?.querySelector(".codex-panel__conversation-title")?.textContent).toBe("New chat");
     expect(heading?.contains(goal)).toBe(true);
-    expect(toolbar?.contains(initialHeader)).toBe(false);
     await act(async () => {
       unmountChatPanelShell(container);
     });

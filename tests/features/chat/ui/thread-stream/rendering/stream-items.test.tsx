@@ -236,7 +236,6 @@ describe("panel thread stream item rendering", () => {
     const element = renderThreadStreamBlockElement(expectPresent(blocks[0]), context);
 
     expect(element.classList.contains("codex-panel__status-stream-item")).toBe(true);
-    expect(element.classList.contains("codex-panel__task-progress")).toBe(true);
     expect(element.querySelector(".codex-panel__stream-item-role")?.textContent).toBe("tasks");
     expect(element.textContent).toContain("[x]Inspect code");
     expect(element.textContent).toContain("[>]Patch UI");
@@ -262,7 +261,6 @@ describe("panel thread stream item rendering", () => {
     const element = renderThreadStreamBlockElement(expectPresent(blocks[0]), context);
 
     expect(element.classList.contains("codex-panel__detail")).toBe(true);
-    expect(element.classList.contains("codex-panel__agent-activity")).toBe(true);
     expect(element.querySelector(".codex-panel__stream-item-role")?.textContent).toBe("agent");
     const summary = expectPresent(element.querySelector<HTMLElement>(".codex-panel__stream-summary"));
     expect(summary.textContent).toBe("spawn child: Inspect the renderer. (completed)");
@@ -297,7 +295,6 @@ describe("panel thread stream item rendering", () => {
     });
 
     const detail = renderThreadStreamBlockElement(expectPresent(blocks.find((block) => block.key === "item:v2-started")), context);
-    expect(detail.classList.contains("codex-panel__agent-activity")).toBe(true);
     expect(detail.querySelector(".codex-panel__stream-summary")?.textContent).toBe("spawn /root/scout (started)");
     expect(detail.textContent).toContain("toolspawn");
     expect(detail.textContent).toContain("statusstarted");
@@ -415,7 +412,6 @@ describe("panel thread stream item rendering", () => {
     const summary = renderThreadStreamBlockElement(expectPresent(blocks.at(-1)), context);
 
     expect(summary.classList.contains("codex-panel__status-stream-item")).toBe(true);
-    expect(summary.classList.contains("codex-panel__agent-summary")).toBe(true);
     expect(summary.textContent).toContain("agents");
     expect(summary.textContent).toContain("Agents 1 running, 1 done");
     expect(summary.textContent).not.toContain("donecompleted");

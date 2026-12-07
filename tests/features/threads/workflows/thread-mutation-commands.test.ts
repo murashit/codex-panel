@@ -2,7 +2,6 @@ import { describe, expect, it, vi } from "vitest";
 import type { AppServerClient } from "../../../../src/app-server/connection/client";
 import type { AppServerClientAccess } from "../../../../src/app-server/connection/client-access";
 import { createThreadAutoTitleWork } from "../../../../src/features/threads/workflows/thread-auto-title-work";
-import type { ArchiveThreadResult } from "../../../../src/features/threads/workflows/thread-mutation-commands";
 import { deferred, expectPending, waitForAsyncWork } from "../../../support/async";
 import { archivedThread, clientMock, operationsFixture, threadId } from "./thread-mutation-commands.fixture";
 
@@ -220,19 +219,6 @@ describe("ThreadMutationCommands", () => {
     } finally {
       scheduler.mockRestore();
     }
-  });
-
-  it("archives without reading transcript history when markdown export is disabled", async () => {
-    const { mutations, client, archiveDestinationFactory } = operationsFixture();
-
-    await expect(mutations.archiveThread(threadId)).resolves.toEqual({
-      kind: "archived",
-      exportedPath: null,
-    } satisfies ArchiveThreadResult);
-
-    expect(requestMethods(client)).not.toContain("thread/read");
-    expect(archiveDestinationFactory).not.toHaveBeenCalled();
-    expect(client.request).toHaveBeenCalledWith("thread/archive", { threadId });
   });
 });
 

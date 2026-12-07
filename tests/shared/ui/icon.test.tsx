@@ -22,7 +22,6 @@ describe("UI icons", () => {
     );
 
     const button = parent.querySelector('[aria-label="Copy"]');
-    expect(button?.firstElementChild?.tagName).toBe("IMG");
     expect(button?.querySelector("img")?.alt).toBe("copy");
   });
 

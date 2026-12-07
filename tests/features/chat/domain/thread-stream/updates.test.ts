@@ -20,16 +20,14 @@ describe("thread stream item updates", () => {
     });
   });
 
-  it("completes reasoning only for the selected turn while preserving unrelated item references", () => {
+  it("completes reasoning only for the selected turn and leaves other items unchanged", () => {
     const selected = reasoningItem("selected", "turn");
     const otherTurn = reasoningItem("other", "other-turn");
     const command = { ...commandItem("command", "Running"), turnId: "turn" } satisfies ThreadStreamItem;
 
     const result = completeReasoningItems([selected, otherTurn, command], "turn");
 
-    expect(result[0]).toEqual({ ...selected, statusLabel: "Completed", executionState: "completed" });
-    expect(result[1]).toBe(otherTurn);
-    expect(result[2]).toBe(command);
+    expect(result).toEqual([{ ...selected, statusLabel: "Completed", executionState: "completed" }, otherTurn, command]);
   });
 });
 

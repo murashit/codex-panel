@@ -119,14 +119,12 @@ describe("active turn aggregate", () => {
     store.send({ type: "thread-stream.deduped-log-added", text: item.text, item });
     expect(listener).toHaveBeenCalledOnce();
     listener.mockClear();
-    const current = store.getSnapshot();
 
     store.send({ type: "thread-stream.deduped-log-added", text: item.text, item });
     store.send({ type: "thread-stream.pending-steer-removed", clientId: "unknown" });
     store.send({ type: "history.invalidated" });
 
-    expect(store.getSnapshot()).toBe(current);
-    expect(threadStreamItems(current.context.threadStream)).toEqual([item]);
+    expect(threadStreamItems(store.getSnapshot().context.threadStream)).toEqual([item]);
     expect(listener).not.toHaveBeenCalled();
   });
 

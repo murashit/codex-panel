@@ -211,7 +211,7 @@ describe("Toolbar decisions", () => {
     renameButton.click();
     expect(actions.threads.rename.start).toHaveBeenCalledWith("thread");
     const threadRow = parent.querySelector(".codex-panel__thread-row");
-    expect(threadRow?.classList.contains("codex-panel__thread-row--selected")).toBe(true);
+    expect(threadRow?.classList.contains("is-selected")).toBe(true);
 
     const input = parent.querySelector<HTMLInputElement>(".codex-panel__thread-rename-input");
     if (!input) throw new Error("Missing thread rename input");
@@ -370,7 +370,6 @@ describe("Toolbar decisions", () => {
     const status = expectPresent(parent.querySelector<HTMLElement>(".codex-panel__thread-list-status"));
     expect(status.textContent).toBe("Could not load threads.");
     expect(status.getAttribute("role")).toBe("status");
-    expect(status.classList.contains("codex-panel-ui__nav-item")).toBe(false);
   });
 });
 

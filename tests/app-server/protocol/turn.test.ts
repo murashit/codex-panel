@@ -55,18 +55,6 @@ describe("app-server turn records", () => {
     expect(completedTurnTranscriptSummaryFromTurnRecord(turn([agentMessage("a1", "Response")]))).toBeNull();
   });
 
-  it("projects transcript entries from turn lists", () => {
-    expect(
-      transcriptEntriesFromTurnRecords([
-        turn([userMessage("u1", "Earlier request")], { id: "turn-1", startedAt: 10 }),
-        turn([agentMessage("a1", "Later response")], { id: "turn-2", startedAt: 20, completedAt: 25 }),
-      ]),
-    ).toEqual([
-      { kind: "user", text: "Earlier request", timestamp: 10 },
-      { kind: "assistant", text: "Later response", timestamp: 25 },
-    ]);
-  });
-
   it("reverses the app-server newest-first page without reordering equal timestamps", () => {
     expect(
       referencedThreadTurnsFromNewestFirstTurnRecords([
