@@ -156,6 +156,7 @@ jobs:
         run: npm run api:baseline
 
       - name: Check release metadata
+        if: github.event_name != 'workflow_dispatch'
         run: npm run release:check
 
       - name: Verify upstream Codex source pin

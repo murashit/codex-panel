@@ -1,4 +1,4 @@
-import { spawnSync } from "node:child_process";
+import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import path from "node:path";
@@ -7,10 +7,7 @@ import { parseVersion } from "../version.mjs";
 import { validateNotes } from "./notes.mjs";
 
 function run(command, args, input) {
-  const result = spawnSync(command, args, { encoding: "utf8", shell: false, input });
-  if (result.error) throw result.error;
-  if (result.status !== 0) throw new Error(`${command} ${args.join(" ")} failed: ${result.stderr}`);
-  return result.stdout;
+  return execFileSync(command, args, { encoding: "utf8", input });
 }
 
 const tag = process.env.TAG?.trim();
@@ -26,19 +23,23 @@ const verifyTag = () => {
 verifyTag();
 
 // Normal publication and recovery obtain notes from the same merged source PR.
-const pullRequests = run("gh", ["api", `repos/${repository}/commits/${sha}/pulls`, "--paginate", "--jq", ".[].number"])
+const pullRequests = run("gh", [
+  "api",
+  `repos/${repository}/commits/${sha}/pulls`,
+  "--paginate",
+  "--jq",
+  '.[] | select(.merged_at and (.head.ref | startswith("tagpr-from-"))) | @json',
+])
   .trim()
   .split("\n")
   .filter(Boolean)
-  .map((number) => api(`pulls/${number}`))
+  .map((record) => JSON.parse(record))
   .filter(
     (pr) =>
-      pr.merged_at &&
       pr.merge_commit_sha === sha &&
       pr.base?.ref === "main" &&
       pr.base?.repo?.full_name === repository &&
       pr.head?.repo?.full_name === repository &&
-      pr.head?.ref?.startsWith("tagpr-from-") &&
       pr.labels?.some((label) => label.name === "tagpr"),
   );
 if (pullRequests.length !== 1) throw new Error("Expected one tagpr PR merged at the checked SHA");
