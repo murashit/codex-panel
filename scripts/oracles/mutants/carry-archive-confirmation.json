@@ -1,0 +1,9 @@
+{
+  "id": "carry-archive-confirmation",
+  "source": "src/settings/host/tab-resources.ts",
+  "find": "    this.dispose();\n    const replacement = new SettingsTabResources(next, this.notify);",
+  "replace": "    const previousConfirmation = this.deleteConfirmation.peek();\n    this.dispose();\n    const replacement = new SettingsTabResources(next, this.notify);\n    replacement.deleteConfirmation.value = previousConfirmation;",
+  "intent": "Reuses the old environment’s pending deletion for a different archived conversation with the same ID.",
+  "author": "Panel oracle review",
+  "oracle": "settings.environment-actions"
+}

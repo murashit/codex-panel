@@ -5,7 +5,7 @@ description: Design or review a Codex Panel oracle around a user-visible or prot
 
 # Oracle design
 
-A useful law lets a maintainer predict the outcome of a short history and recognize a false alarm. Before adding a law or editing or deleting an existing oracle, get [maintainer approval](../../../AGENTS.md#oracle-changes). For registration, calibration and replay, see [Development](../../../docs/development.md#stateful-behavior-and-oracles).
+A useful law lets a maintainer predict the outcome of a short history and recognize a false alarm. Follow the [maintainer approval boundary](../../../AGENTS.md#oracle-changes). After npm ci, read the relevant installed skill in `node_modules/@tanstack/oracles/skills/<name>/SKILL.md`. Use `oracles-explore` to find potential laws, `oracles-design` to implement them, `oracles-review` to challenge them, `oracles-evaluate-review` to verify findings, and `oracles-setup` when changing the integration. For registration, calibration and replay, see [Development](../../../docs/development.md#stateful-behavior-and-oracles).
 
 Start with the outcome of a user workflow or a contract another component relies on. Use one law when different histories change the expected result. A single UI interaction with one expected outcome can usually stay an ordinary test. Use the desktop smoke when Obsidian itself decides the result, such as focus or layout.
 

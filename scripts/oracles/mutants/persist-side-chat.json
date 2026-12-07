@@ -1,0 +1,9 @@
+{
+  "id": "persist-side-chat",
+  "source": "src/features/chat/app-server/adapters/side-chat.ts",
+  "find": "    ephemeral: true,",
+  "replace": "    ephemeral: false,",
+  "intent": "Creates a saved conversation for a temporary side question.",
+  "author": "Panel oracle review",
+  "oracle": "conversation.side-chat"
+}

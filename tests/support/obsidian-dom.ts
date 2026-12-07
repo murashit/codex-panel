@@ -80,6 +80,9 @@ export function installObsidianElementHelpers(): void {
   HTMLElement.prototype.setAttr = function setAttr(name: string, value: string): void {
     this.setAttribute(name, value);
   };
+  HTMLElement.prototype.setCssStyles = function setCssStyles(styles): void {
+    Object.assign(this.style, styles);
+  };
   HTMLElement.prototype.setCssProps = function setCssProps(props: Record<string, string>): void {
     for (const [key, value] of Object.entries(props)) {
       this.style.setProperty(key, value);
