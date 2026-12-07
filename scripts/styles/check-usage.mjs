@@ -14,12 +14,13 @@ const testFiles = await Array.fromAsync(glob("tests/**/*.{ts,tsx}"));
 
 const cssTexts = await readTexts(cssFiles);
 for (const source of cssTexts) source.text = stripCssComments(source.text);
-const cssClasses = collectCssClasses(cssTexts);
-const cssCustomProperties = collectCssCustomProperties(cssTexts);
+const cssClasses = collectLocations(cssTexts, /(?<!\\)\.(codex-panel[\w-]*)/g);
+const cssCustomProperties = collectLocations(cssTexts, /(--codex-panel-[\w-]+)\s*:/g);
 const referencedCssCustomProperties = collectReferencedCssCustomProperties(cssTexts);
 const sourceTexts = await readTexts(sourceFiles);
 const testTexts = await readTexts(testFiles);
 const sourceText = sourceTexts.map((item) => item.text).join("\n");
+const sourceIdentifiers = new Set(sourceText.match(/[\w-]+/g));
 const dynamicPrefixes = collectDynamicClassPrefixes(sourceText);
 
 const testOnlyCandidates = [];
@@ -27,8 +28,7 @@ const candidates = [];
 const unusedCustomProperties = [];
 
 for (const [className, locations] of cssClasses) {
-  const sourceMatches = locationsInTexts(sourceTexts, className);
-  if (sourceMatches.length > 0) continue;
+  if (sourceIdentifiers.has(className)) continue;
 
   const testMatches = locationsInTexts(testTexts, className);
   if (testMatches.length > 0) {
@@ -40,7 +40,7 @@ for (const [className, locations] of cssClasses) {
 }
 
 for (const [propertyName, locations] of cssCustomProperties) {
-  if (referencedCssCustomProperties.has(propertyName) || locationsInTexts(sourceTexts, propertyName).length > 0) continue;
+  if (referencedCssCustomProperties.has(propertyName) || sourceIdentifiers.has(propertyName)) continue;
   unusedCustomProperties.push({ propertyName, locations });
 }
 
@@ -49,38 +49,18 @@ if (candidates.length + testOnlyCandidates.length + unusedCustomProperties.lengt
   process.exit(1);
 }
 
-function collectCssClasses(texts) {
+function collectLocations(texts, pattern) {
   const result = new Map();
   for (const { file, text } of texts) {
-    const lines = text.split("\n");
-    for (const [index, line] of lines.entries()) {
-      const classPattern = /(^|[^\\])\.([_a-zA-Z][\w-]*)/g;
-      for (const match of line.matchAll(classPattern)) {
-        const className = match[2];
-        if (!className.startsWith("codex-panel")) continue;
-        const locations = result.get(className) ?? [];
+    for (const [index, line] of text.split("\n").entries()) {
+      for (const [, name] of line.matchAll(pattern)) {
+        const locations = result.get(name) ?? [];
         locations.push(`${relative(file)}:${index + 1}`);
-        result.set(className, locations);
+        result.set(name, locations);
       }
     }
   }
-  return new Map([...result.entries()].sort(([left], [right]) => left.localeCompare(right)));
-}
-
-function collectCssCustomProperties(texts) {
-  const result = new Map();
-  for (const { file, text } of texts) {
-    const lines = text.split("\n");
-    for (const [index, line] of lines.entries()) {
-      for (const match of line.matchAll(/(--codex-panel-[\w-]+)\s*:/g)) {
-        const propertyName = match[1];
-        const locations = result.get(propertyName) ?? [];
-        locations.push(`${relative(file)}:${index + 1}`);
-        result.set(propertyName, locations);
-      }
-    }
-  }
-  return new Map([...result.entries()].sort(([left], [right]) => left.localeCompare(right)));
+  return new Map([...result].sort(([left], [right]) => left.localeCompare(right)));
 }
 
 function collectReferencedCssCustomProperties(texts) {
