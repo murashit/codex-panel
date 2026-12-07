@@ -4,7 +4,11 @@ import { FileView } from "obsidian";
 import { describe, expect, it, vi } from "vitest";
 import type { TurnStartParams } from "../../../../../src/generated/app-server/v2/TurnStartParams";
 import { notices } from "../../../../mocks/obsidian";
-import { appServerCompletedTurnFixture } from "../../../../support/app-server-records";
+import {
+  appServerAgentMessageFixture,
+  appServerCompletedTurnFixture,
+  appServerUserMessageFixture,
+} from "../../../../support/app-server-records";
 import { deferred, waitForAsyncWork } from "../../../../support/async";
 import { changeInputValue } from "../../../../support/dom";
 import { markdownFileFixture } from "../../../../support/vault-file";
@@ -150,8 +154,16 @@ describe("chat submissions", () => {
     expect(composerElement(view).value).toBe("Revised draft");
   });
 
-  it("submits wikilinks relative to the vault even with another note active", async () => {
-    const client = connectedClient();
+  it("sends the vault-relative reference and keeps it on the same prompt when the panel reconnects", async () => {
+    const listTurns = vi.fn().mockResolvedValue({ data: [], nextCursor: null });
+    const client = connectedClient({
+      "thread/turns/list": listTurns,
+      "thread/resume": vi
+        .fn()
+        .mockResolvedValueOnce(resumedThread("thread-1"))
+        .mockResolvedValueOnce(resumedThread("thread-1"))
+        .mockResolvedValue(resumedThread("another-thread")),
+    });
     const view = await openedChatView(client);
     const active = markdownFileFixture("topics/Source.md");
     const rootTarget = markdownFileFixture("Target.md");
@@ -161,6 +173,7 @@ describe("chat submissions", () => {
       if (target !== "Target") return null;
       return source === "" ? rootTarget : nearbyTarget;
     });
+    await view.surface.activateThread("thread-1");
     view.surface.setComposerText("Inspect [[Target]]");
     await submitComposerByEnter(view);
     await waitForAsyncWork(() => expectRequestTimes(client, "turn/start", 1));
@@ -169,6 +182,35 @@ describe("chat submissions", () => {
     expect(Object.values(params.additionalContext ?? {})).toContainEqual(
       expect.objectContaining({ value: expect.stringContaining("[[Target]] -> Target.md") }),
     );
+    const details = () => view.containerEl.querySelector(".codex-panel__context-items");
+    await waitForAsyncWork(() => expect(details()?.textContent).toContain("Target.md"));
+    const completed = appServerCompletedTurnFixture(
+      [appServerUserMessageFixture("saved-prompt", "Inspect [[Target]]", { clientId: params.clientUserMessageId ?? null })],
+      { id: "turn-1" },
+    );
+    connectionMockState().onNotification?.({ method: "turn/completed", params: { threadId: "thread-1", turn: completed } });
+    const newest = appServerCompletedTurnFixture(
+      [appServerUserMessageFixture("plain-prompt", "Inspect [[Target]]"), appServerAgentMessageFixture("answer", "Server history loaded")],
+      { id: "turn-2" },
+    );
+    listTurns
+      .mockResolvedValueOnce({ data: [newest], nextCursor: "older" })
+      .mockResolvedValueOnce({ data: [completed], nextCursor: null })
+      .mockResolvedValue({ data: [newest, completed], nextCursor: null });
+    view.surface.setComposerText("/reconnect");
+    await submitComposerByEnter(view);
+    await waitForAsyncWork(() => expect(view.containerEl.textContent).toContain("Server history loaded"));
+    expect(details()).toBeNull();
+    requiredButton(view.containerEl, ".codex-panel__history-bar button").click();
+    const promptRows = () => [...view.containerEl.querySelectorAll(".codex-panel__stream-item--user")];
+    await waitForAsyncWork(() => expect(promptRows()).toHaveLength(2));
+    expect(promptRows().map((row) => row.querySelector(".codex-panel__context-items")?.textContent)).toEqual([
+      expect.stringContaining("Target.md"),
+      undefined,
+    ]);
+    await view.surface.activateThread("another-thread");
+    await waitForAsyncWork(() => expect(promptRows()).toHaveLength(2));
+    expect(details()).toBeNull();
   });
 
   it("shows a referenced thread's history error without starting a turn", async () => {

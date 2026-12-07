@@ -1,5 +1,10 @@
 import { threadStreamUserRoles } from "../../domain/thread-stream/conversation";
-import { type HistoryReadMode, historyHasPriorTurns, reconcileHistory, type ThreadHistoryPage } from "../../domain/thread-stream/history";
+import {
+  type HistoryReadMode,
+  historyHasPriorTurns,
+  readHistoryWithContext,
+  type ThreadHistoryPage,
+} from "../../domain/thread-stream/history";
 import type { ThreadStreamItem, UserThreadStreamDialogueItem } from "../../domain/thread-stream/items";
 import { matchesOptimisticUserDialogue } from "../../domain/thread-stream/local-dialogue-ids";
 import {
@@ -24,6 +29,7 @@ export interface ChatThreadStreamState {
   readonly activeSegment: ChatThreadStreamActiveSegment | null;
   readonly pendingSteers: readonly UserThreadStreamDialogueItem[];
   readonly history: ThreadTranscript;
+  readonly offPageContext: readonly UserThreadStreamDialogueItem[];
   readonly historyCursor: string | null;
   readonly hasPriorTurns: boolean;
   readonly reportedLogs: ReadonlySet<string>;
@@ -56,11 +62,12 @@ export function initialChatThreadStreamState(
   history = new ThreadTranscript(),
   page?: ThreadHistoryPage | null,
   hadPriorTurns = false,
+  offPageContext: readonly UserThreadStreamDialogueItem[] = [],
 ): ChatThreadStreamState {
   return {
     activeSegment: null,
     pendingSteers: [],
-    history: page ? reconcileHistory(history, page.turns) : history,
+    ...(page ? readHistoryWithContext(history, page, history, "restore", offPageContext) : { history, offPageContext }),
     historyCursor: page?.nextCursor ?? null,
     hasPriorTurns: page ? historyHasPriorTurns(page) : hadPriorTurns,
     reportedLogs: new Set(),
@@ -113,9 +120,16 @@ export function acknowledgeThreadStreamPrompt(segment: ChatThreadStreamActiveSeg
 }
 
 export function mergeHistoryPage(state: ChatThreadStreamState, action: LoadedHistoryPage) {
-  const history = reconcileHistory(threadTranscript(state), action.page.turns, action.historyAtStart, action.mode);
+  const { history, offPageContext } = readHistoryWithContext(
+    threadTranscript(state),
+    action.page,
+    action.historyAtStart,
+    action.mode,
+    state.offPageContext,
+  );
   return patchObject(state, {
     ...replaceThreadStreamContent(state, history),
+    offPageContext,
     historyCursor: action.page.nextCursor,
     hasPriorTurns: state.hasPriorTurns || (action.mode !== "older" && historyHasPriorTurns(action.page)),
   });
