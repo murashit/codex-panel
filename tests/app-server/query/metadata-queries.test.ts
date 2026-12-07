@@ -14,6 +14,28 @@ import { deferred } from "../../support/async";
 import { queryScopeWithHandlers } from "./query-scope-fixture";
 
 describe("metadata queries", () => {
+  it.each(["success", "failure"])("releases the models observer before a late %s", async (outcome) => {
+    const pending = deferred<{ data: []; nextCursor: null }>();
+    const scope = queryScopeWithHandlers({ "model/list": () => pending.promise });
+    const queries = new AppServerMetadataQueries(scope);
+    const listener = vi.fn();
+    const unsubscribe = queries.observeMetadataResource("models", listener);
+    const reading = queries.fetchModels();
+    const observed = scope.client
+      .getQueryCache()
+      .getAll()
+      .filter((query) => query.getObserversCount() > 0);
+    expect(observed.length).toBeGreaterThan(0);
+    scope.dispose();
+    for (const query of observed) expect(query.getObserversCount()).toBe(0);
+    unsubscribe();
+    listener.mockClear();
+    if (outcome === "success") pending.resolve({ data: [], nextCursor: null });
+    else pending.reject(new Error("late"));
+    await reading.catch(() => undefined);
+    expect(listener).not.toHaveBeenCalled();
+  });
+
   it("runs local app-server queries independently of browser network state", async () => {
     const listModels = vi.fn().mockResolvedValue({ data: [catalogModel("local")] });
     const scope = queryScopeWithHandlers({ "model/list": listModels });

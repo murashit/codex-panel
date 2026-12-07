@@ -4,6 +4,23 @@ import { fakeChildProcess, setupTransport, spawnMock, transportInstance } from "
 describe("StdioAppServerTransport", () => {
   setupTransport();
 
+  const stderr = Buffer.from("日本語\nsecond line\npartial");
+  it.each(Array.from({ length: stderr.length + 1 }, (_, offset) => offset))(
+    "preserves diagnostic lines split at byte %i and flushes the final line once",
+    (offset) => {
+      const child = fakeChildProcess();
+      spawnMock.mockReturnValue(child);
+      const { instance, handlers } = transportInstance();
+      instance.start();
+      child.stderr.write(stderr.subarray(0, offset));
+      child.stderr.write(stderr.subarray(offset));
+      expect(vi.mocked(handlers.onLog).mock.calls).toEqual([["日本語"], ["second line"]]);
+      instance.stop();
+      instance.stop();
+      expect(vi.mocked(handlers.onLog).mock.calls).toEqual([["日本語"], ["second line"], ["partial"]]);
+    },
+  );
+
   it("starts once, forwards stdout lines, and reports its running state", () => {
     const child = fakeChildProcess();
     spawnMock.mockReturnValue(child);

@@ -1,5 +1,7 @@
 // @vitest-environment jsdom
+
 import { setImmediate as nextTask } from "node:timers/promises";
+import { Modal } from "obsidian";
 import { describe, expect, it, vi } from "vitest";
 import manifest from "../manifest.json";
 import compatibility from "../src/app-server/compatibility.json";
@@ -33,6 +35,27 @@ const rateLimitSnapshot = {
 
 describe("CodexExecutionRuntime", () => {
   setupExecutionRuntime();
+
+  it("replaces an open picker and closes its replacement on disposal", async () => {
+    const list = threadListClient(async () => [threadListRecord({ id: "thread" })]);
+    rpcRequest.mockImplementation(list.request);
+    const open = vi.spyOn(Modal.prototype, "open");
+    const close = vi.spyOn(Modal.prototype, "close");
+    const runtime = executionRuntime();
+
+    open.mockClear();
+    close.mockClear();
+    runtime.openThreadPicker();
+    await vi.waitFor(() => expect(open).toHaveBeenCalledOnce());
+    const [first] = open.mock.contexts;
+    runtime.openThreadPicker();
+    await vi.waitFor(() => expect(open).toHaveBeenCalledTimes(2));
+    const second = open.mock.contexts[1];
+    expect(second).not.toBe(first);
+    expect(close.mock.contexts).toEqual([first]);
+    runtime.dispose();
+    expect(close.mock.contexts).toEqual([first, second]);
+  });
 
   it("prevents overlapping archives of the same thread across chat and Threads", async () => {
     const archived = deferred<object>();

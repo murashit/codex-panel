@@ -5,6 +5,19 @@ import { transcriptFromItems } from "../../support/transcript";
 import { panelDisplay } from "./state-selector.fixture";
 
 describe("panel display subscriptions", () => {
+  it("delivers the current draft to a late subscriber and stops after unsubscribe", () => {
+    const { actor, display } = panelDisplay();
+    actor.send({ type: "composer.draft-set", draft: "already editing" });
+    const drafts: string[] = [];
+    const unsubscribe = display.composer.subscribe((view) => drafts.push(view.draft));
+    expect(drafts.at(-1)).toBe("already editing");
+    actor.send({ type: "composer.draft-set", draft: "still editing" });
+    expect(drafts.at(-1)).toBe("still editing");
+    unsubscribe();
+    actor.send({ type: "composer.draft-set", draft: "after close" });
+    expect(drafts.at(-1)).toBe("still editing");
+  });
+
   it("updates the fork menu without republishing the stream layout or composer and toolbar controls", () => {
     const { actor, display } = panelDisplay();
     const answer = assistantDialogueFixture("answer", "Done", { turnId: "turn" });

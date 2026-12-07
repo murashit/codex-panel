@@ -23,6 +23,24 @@ installObsidianDomShims();
 describe("CodexThreadsView", () => {
   setupView();
 
+  it.each(["thread", "new-panel"])("reports %s navigation failure only while the view is open", async (target) => {
+    const pending = deferred<void>();
+    const navigate = vi.fn().mockRejectedValueOnce(new Error("Could not open panel")).mockReturnValueOnce(pending.promise);
+    const host = threadsHost(target === "thread" ? { openThreadInAvailableView: navigate } : { openNewPanel: navigate });
+    const view = await threadsView(host);
+    await view.refresh();
+    const selector = target === "thread" ? ".codex-panel-threads__row-main" : '[aria-label="Open new panel"]';
+    view.containerEl.querySelector<HTMLElement>(selector)?.click();
+    await waitForAsyncWork(() => {
+      expect(notices).toEqual(["Could not open panel"]);
+    });
+    view.containerEl.querySelector<HTMLElement>(selector)?.click();
+    await waitForAsyncWork(() => expect(navigate).toHaveBeenCalledTimes(2));
+    await view.onClose();
+    await act(async () => pending.reject(new Error("Closed view navigation failed")));
+    expect(notices).toEqual(["Could not open panel"]);
+  });
+
   it("keeps the view closed when an outstanding refresh delivers a late thread", async () => {
     const pending = deferred<ReturnType<typeof threadListRecord>[]>();
     const { catalog } = threadCatalogFixture(() => pending.promise);
