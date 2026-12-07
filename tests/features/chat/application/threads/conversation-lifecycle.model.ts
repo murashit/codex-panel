@@ -12,7 +12,7 @@ export function expectedTrace({ firstReceipt, firstSettlement }: History): Obser
     client,
     role: client ? "user" : "assistant",
     copy: client ? text : null,
-    files: [],
+    files: client === "send" ? [{ name: "Design", path: "Projects/Design.md" }] : [],
     attachments: [],
   });
   const local = row("local-user-1", "Repeat", null, "send");
@@ -35,7 +35,8 @@ export function expectedTrace({ firstReceipt, firstSettlement }: History): Obser
 export const definition = {
   id: "conversation.reconnect",
   law: {
-    statement: "A reconnect preserves distinct submissions, canonical identities and streamed text through late history and completion.",
+    statement:
+      "A reconnect preserves distinct submissions, their note references, canonical identities and streamed text through late history and completion.",
     authority: "docs/design.md: keep conversation items recognizable as they move from a live response into history; PRs #386 and #387.",
     limits: "One reconnect, two equal-text submissions, both receipt orders and both settlement orders.",
   },
@@ -56,6 +57,17 @@ export const definition = {
       corrupt: (trace) =>
         trace.map((entry) =>
           entry.checkpoint === "both receipts" && Array.isArray(entry.value) ? { ...entry, value: entry.value.slice(1) } : entry,
+        ),
+    },
+    {
+      name: "submitted prompt loses its note reference on canonical acknowledgement",
+      law: "continuity",
+      history: { enumerated: 0 },
+      corrupt: (trace) =>
+        trace.map((entry) =>
+          entry.checkpoint === "both receipts" && Array.isArray(entry.value)
+            ? { ...entry, value: entry.value.map((row) => (row.client === "send" ? { ...row, files: [] } : row)) }
+            : entry,
         ),
     },
   ],
