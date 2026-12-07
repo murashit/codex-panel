@@ -121,10 +121,10 @@ function setInputValue(evaluate, target, value, event = "input") {
   })()`);
 }
 
-async function verifyVaultComposer(evaluate) {
+async function verifyVaultComposer({ evaluate, call, click }) {
   await evaluate(`(async () => {
     await app.vault.create("Tag sample.md", "---\\ntags: [panel-front]\\n---\\n#panel-project/codex");
-    await app.vault.create("Tag variant.md", "#PANEL-PROJECT/codex");
+    await app.vault.create("Tag variant.md", "#PANEL-PROJECT/codex " + Array.from({length: 8}, (_, i) => "#scroll-" + i).join(" "));
   })()`);
   await until(() =>
     evaluate(`["Tag sample.md", "Tag variant.md"].every(path =>
@@ -140,6 +140,33 @@ async function verifyVaultComposer(evaluate) {
   })()`),
   );
   assert.deepEqual(tags, ["#panel-front", "#panel-project/codex"]);
+  await setInputValue(evaluate, composer, "#scroll-");
+  const list = 'document.querySelector(".codex-panel__composer-suggestions")';
+  const rows = `${list}.querySelectorAll('[role="option"]')`;
+  await until(() => evaluate(`${rows}.length === 8 && ${rows}[7].getBoundingClientRect().bottom > ${list}.getBoundingClientRect().bottom`));
+  for (const [key, indices] of [
+    ["ArrowDown", [1, 2, 3, 4, 5, 6, 7]],
+    ["ArrowUp", [6, 5, 4, 3, 2, 1, 0]],
+  ]) {
+    for (const index of indices) {
+      await call("Input.dispatchKeyEvent", { type: "keyDown", key, code: key });
+      await call("Input.dispatchKeyEvent", { type: "keyUp", key, code: key });
+      await until(() => evaluate(`${rows}[${index}].ariaSelected === "true"`));
+    }
+    const index = indices.at(-1);
+    await until(() =>
+      evaluate(`(() => {
+      const row = ${rows}[${index}].getBoundingClientRect(), bounds = ${list}.getBoundingClientRect();
+      return row.top >= bounds.top - 1 && row.bottom <= bounds.bottom + 1;
+    })()`),
+    );
+  }
+  const option = await evaluate(`(() => {
+    const row = ${rows}[1], rect = row.getBoundingClientRect();
+    return { label: row.querySelector(".codex-panel__suggestion-label").textContent, center: [rect.x + rect.width / 2, rect.y + rect.height / 2] };
+  })()`);
+  await click(option.center);
+  await until(async () => (await evaluate(`${composer}.value`)) === `${option.label} `);
   const selectedText = await evaluate(`(async () => {
     const leaf = app.workspace.getLeaf("tab");
     await leaf.openFile(app.vault.getFileByPath("Tag sample.md"));
@@ -342,7 +369,36 @@ async function runProbe() {
       return false;
     });
     console.log("Codex Panel connected in the test vault.");
-    await verifyVaultComposer(evaluate);
+    await verifyVaultComposer(source);
+    const input = 'document.querySelector(".codex-panel__composer-input")';
+    const stream = 'document.querySelector(".codex-panel__thread-stream")';
+    await evaluate("const originalPanel = app.workspace.getLeavesOfType('codex-panel-view')[0]");
+    await setInputValue(evaluate, input, "Desktop smoke conversation");
+    await evaluate('document.querySelector(".codex-panel__send").click()');
+    const originalThread = await until(() => evaluate("originalPanel.getViewState().state.threadId"));
+    await evaluate(`document.querySelector('.codex-panel__send[aria-label="Interrupt"]')?.click()`);
+    await until(() => evaluate(`!document.querySelector('.codex-panel__send[aria-label="Interrupt"]')`));
+    await setInputValue(evaluate, input, "/help");
+    await until(() => evaluate(`!!document.querySelector('.codex-panel__send[aria-label="Send"]:enabled')`));
+    await evaluate('document.querySelector(".codex-panel__send").click()');
+    await until(() => evaluate(`${stream}.textContent.includes("Available slash commands")`));
+    assert.equal(await evaluate("app.commands.executeCommandById('codex-panel:open-new-panel')"), true);
+    await until(() =>
+      evaluate(`(() => {
+        const leaves = app.workspace.getLeavesOfType("codex-panel-view");
+        return leaves.length === 2 && leaves.find(leaf => leaf !== originalPanel).view.containerEl.contains(document.activeElement);
+      })()`),
+    );
+    await evaluate("app.workspace.getLeavesOfType('codex-panel-view').find(leaf => leaf !== originalPanel).detach()");
+    await evaluate("app.workspace.setActiveLeaf(originalPanel, {focus: true})");
+    assert.equal(await evaluate("originalPanel.getViewState().state.threadId"), originalThread);
+    await evaluate(`for (const detail of ${stream}.querySelectorAll("details")) detail.open = true`);
+    await until(() => evaluate(`${stream}.scrollHeight > ${stream}.clientHeight + 50`));
+    await evaluate(`${input}.focus(); ${stream}.scrollTop = ${stream}.scrollHeight`);
+    const previousTop = await evaluate(`${stream}.scrollTop`);
+    await source.call("Input.dispatchKeyEvent", { type: "keyDown", key: "ArrowUp", code: "ArrowUp" });
+    await source.call("Input.dispatchKeyEvent", { type: "keyUp", key: "ArrowUp", code: "ArrowUp" });
+    await until(() => evaluate(`${stream}.scrollTop < ${previousTop}`));
     const mirror = ".codex-panel-textarea-height-mirror";
     await until(() => evaluate(`!!document.querySelector("${mirror}")`));
     await evaluate("const popout = app.workspace.moveLeafToPopout(app.workspace.getLeavesOfType('codex-panel-view')[0])");
@@ -371,6 +427,7 @@ async function runProbe() {
       const size = await composerSize();
       return size.height > expanded.height && size.height < size.scrollHeight && size.overflow === "auto";
     });
+    const transcript = 'popout.doc.querySelector(".codex-panel__thread-stream")';
     const handledKeys = await evaluate(`(() => {
       const composer = popout.doc.querySelector(".codex-panel__composer-input");
       composer.focus();
@@ -391,14 +448,25 @@ async function runProbe() {
         [false, false],
         [false, true],
       ],
-      "Only outward arrows on the first and last visual rows scroll chat",
+      "The composer consumes only outward arrows on the first and last visual rows",
     );
     await setDraft("");
     await until(async () => {
       const size = await composerSize();
       return size.height > 0 && size.height < expanded.height && size.overflow === "hidden";
     });
+    await evaluate(
+      "const popoutPanel = app.workspace.getLeavesOfType('codex-panel-view').find(leaf => leaf.view.containerEl.ownerDocument === popout.doc)",
+    );
+    assert.equal(await evaluate("popoutPanel.getViewState().state.threadId"), originalThread);
+    assert.equal(await evaluate("app.commands.executeCommandById('codex-panel:new-chat')"), true);
+    await until(() =>
+      evaluate(
+        `app.workspace.getLeavesOfType('codex-panel-view').length === 1 && !popoutPanel.getViewState().state.threadId && !${transcript}.textContent.includes("Available slash commands")`,
+      ),
+    );
     assert.equal(await evaluate(`!!popout.doc.querySelector("${mirror}")`), true, "Popout composer created its mirror");
+    await evaluate("const closingWindow = popout.win");
     assert.equal(
       await evaluate(`new Promise(resolve => {
       const doc = popout.doc;
@@ -412,6 +480,7 @@ async function runProbe() {
       true,
       "Closed popout released its mirror",
     );
+    await until(() => evaluate("closingWindow.closed"));
     assert.equal(await evaluate(`!!document.querySelector("${mirror}")`), true, "Main window retained its mirror");
     await evaluate("app.plugins.disablePlugin('codex-panel')");
     assert.equal(await evaluate(`!!document.querySelector("${mirror}")`), false);
