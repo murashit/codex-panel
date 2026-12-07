@@ -1,5 +1,5 @@
 import { setImmediate as nextTask } from "node:timers/promises";
-import { differs, oracleProperty, pass } from "@tanstack/oracles";
+import { oracleProperty } from "@tanstack/oracles";
 import { chatThreadHistoryPageFromNewestFirstTurnsPage } from "../../../../../src/features/chat/app-server/mappers/thread-stream/turn-items";
 import { localUserDialogueItemFromInput } from "../../../../../src/features/chat/application/submission/local-user-dialogue";
 import type { ThreadHistoryPage } from "../../../../../src/features/chat/domain/thread-stream/history";
@@ -13,37 +13,11 @@ import { createThreadActivationFixture, resumeSnapshot } from "../../support/act
 import { resumedThreadFixture } from "../../support/activation-event";
 import { assistantDialogueFixture, userDialogueFixture } from "../../support/dialogue";
 import { assistantDelta, historyPage, sessionStreamItems } from "../../support/thread-stream";
-
-import { expectedTrace, type History } from "./conversation-lifecycle.model";
+import { definition } from "./conversation-lifecycle.model";
 
 oracleProperty({
-  id: "conversation.reconnect",
+  ...definition,
   owns: ["src/features/chat/domain/thread-stream/local-dialogue-ids.ts#matchesOptimisticUserDialogue"],
-  law: {
-    statement: "A reconnect preserves distinct submissions, canonical identities and streamed text through late history and completion.",
-    authority: "docs/design.md: keep conversation items recognizable as they move from a live response into history; PRs #386 and #387.",
-    limits: "One reconnect, two equal-text submissions, both receipt orders and both settlement orders.",
-  },
-  histories: [
-    { firstReceipt: "history", firstSettlement: "refresh" },
-    { firstReceipt: "history", firstSettlement: "completion" },
-    { firstReceipt: "ack", firstSettlement: "refresh" },
-    { firstReceipt: "ack", firstSettlement: "completion" },
-  ],
-  label: ({ firstReceipt, firstSettlement }: History) => `${firstReceipt} then ${firstSettlement}`,
-  model: expectedTrace,
-  check: (_history, observed, expected) => differs("reconnect trace", "continuity", observed, expected) ?? pass,
-  calibrations: [
-    {
-      name: "equal-text submissions incorrectly coalesced",
-      law: "continuity",
-      history: { enumerated: 0 },
-      corrupt: (trace) =>
-        trace.map((entry) =>
-          entry.checkpoint === "both receipts" && Array.isArray(entry.value) ? { ...entry, value: entry.value.slice(1) } : entry,
-        ),
-    },
-  ],
   driver: async ({ firstReceipt, firstSettlement }, observe) => {
     const page = chatThreadHistoryPageFromNewestFirstTurnsPage({
       data: [

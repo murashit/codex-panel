@@ -1,29 +1,18 @@
 // @vitest-environment jsdom
+
+import { oracleProperty } from "@tanstack/oracles";
 import { vi } from "vitest";
 import { CodexPanelSettingTab } from "../../src/settings/host/tab.obsidian";
 import { deferred } from "../support/async";
 import { installObsidianDomShims } from "../support/dom";
 import { pluginWithLeaves } from "../support/plugin-fixtures";
+import { definition } from "./external-reload.model";
 
 installObsidianDomShims();
 
-import { differs, oracleProperty, pass } from "@tanstack/oracles";
-import { expectedPreferences, type Key } from "./external-reload.model";
-
-const orders: Key[][] = [
-  ["showToolbar", "newConversationsEphemeral"],
-  ["newConversationsEphemeral", "showToolbar"],
-];
 oracleProperty({
-  id: "settings.concurrent-edits",
+  ...definition,
   owns: ["src/settings/host/tab.obsidian.tsx", "src/main.ts#onExternalSettingsChange"],
-  law: {
-    statement: "Concurrent external reload and local edits to distinct preferences preserve every confirmed field in memory and storage.",
-    authority: "af7a667e, external settings update contract",
-    limits: "Two disjoint UI edits and one external read in all six orders.",
-  },
-  histories: orders.flatMap((keys) => [0, 1, 2].map((before) => ({ keys, before }))),
-  model: expectedPreferences,
   async driver({ keys, before }, observe) {
     const plugin = await pluginWithLeaves([]);
     const initial = { ...plugin.preferences.peek(), showToolbar: true, newConversationsEphemeral: false };
@@ -60,21 +49,4 @@ oracleProperty({
       plugin.onunload();
     }
   },
-  check: (_, trace, expected) => differs("completed", "merged", trace, [{ checkpoint: "completed", value: expected }]) ?? pass,
-  calibrations: [
-    {
-      name: "stale storage overwrites UI edit",
-      law: "merged",
-      history: { enumerated: 0 },
-      corrupt: () => [
-        {
-          checkpoint: "completed",
-          value: [
-            { codexPath: "external-codex", newConversationsEphemeral: true, showToolbar: true },
-            { codexPath: "external-codex", newConversationsEphemeral: true, showToolbar: false },
-          ],
-        },
-      ],
-    },
-  ],
 });

@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { differs, oracleProperty, pass } from "@tanstack/oracles";
+import { oracleProperty } from "@tanstack/oracles";
 import { act } from "preact/test-utils";
 import { vi } from "vitest";
 import { GoalPanel } from "../../../../../src/features/chat/ui/goal/goal";
@@ -7,20 +7,13 @@ import { renderUiRoot, unmountUiRoot } from "../../../../../src/shared/ui/preact
 import { installObsidianDomShims } from "../../../../support/dom";
 import { threadGoalFixture as goal } from "../../../../support/thread-goal";
 import { actions } from "./goal.fixture";
-import { expectedHistory } from "./goal.model";
+import { definition } from "./goal.model";
 
 installObsidianDomShims();
 
 oracleProperty({
-  id: "goal.widget-lifetime",
+  ...definition,
   owns: ["src/features/chat/ui/goal/goal.tsx"],
-  law: {
-    statement: "Removing the host retires pointer actions before the next Preact effect flush.",
-    authority: "Goal editing and expansion widget lifetime",
-    limits: "Both editing and expanded read-only presentations.",
-  },
-  histories: [true, false],
-  model: expectedHistory,
   async driver(history, observe) {
     const editing = history;
     const parent = document.createElement("div");
@@ -52,13 +45,4 @@ oracleProperty({
       parent.remove();
     }
   },
-  check: (_, trace, expected) => differs("trace", "goal.widget-lifetime", trace, expected) ?? pass,
-  calibrations: [
-    {
-      name: "retired callback dismissed draft",
-      law: "goal.widget-lifetime",
-      history: { enumerated: 0 },
-      corrupt: () => [{ checkpoint: "retired", value: [1, 0] }],
-    },
-  ],
 });

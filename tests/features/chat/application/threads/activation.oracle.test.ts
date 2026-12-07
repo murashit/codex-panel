@@ -1,55 +1,15 @@
-import { differs, oracleProperty, pass } from "@tanstack/oracles";
-import * as fc from "fast-check";
+import { oracleProperty } from "@tanstack/oracles";
 import { expect, vi } from "vitest";
 import { activeThreadId } from "../../../../../src/features/chat/application/state/model";
 import type { ThreadResumeEffects } from "../../../../../src/features/chat/application/threads/activation";
 import { deferred, waitForAsyncWork } from "../../../../support/async";
 import { resumeSnapshot as activation, createThreadActivationFixture } from "../../support/activation";
 import { historyPage } from "../../support/thread-stream";
-import { expectedActivation } from "./activation.model";
+import { definition } from "./activation.model";
 
-// Alternating ID suffixes start a new activation on every selection.
-const selections = fc.oneof(
-  ...Array.from({ length: 7 }, (_, i) => {
-    const indices = Array.from({ length: i + 2 }, (_, index) => index);
-    return fc.record({
-      choices: fc.tuple(
-        ...indices.map((index) =>
-          fc.record({
-            thread: fc.constantFrom(`a-${index % 2}`, `b-${index % 2}`),
-            fail: fc.boolean(),
-          }),
-        ),
-      ),
-      order: fc.shuffledSubarray(indices, { minLength: indices.length, maxLength: indices.length }),
-    });
-  }),
-);
-
-const returning = {
-  choices: [
-    { thread: "a-0", fail: false },
-    { thread: "b-1", fail: true },
-    { thread: "a-0", fail: false },
-  ],
-  order: [2, 1, 0],
-};
 oracleProperty({
-  id: "conversation.activation",
+  ...definition,
   owns: ["src/features/chat/application/threads/activation.ts"],
-  law: {
-    statement:
-      "Only the latest successful open adopts a conversation and its history; every successful resume records its shared thread fact.",
-    authority: "docs/design.md — Which state wins",
-    limits: "Two to eight overlapping selections with reordered successes and failures.",
-  },
-  histories: {
-    arbitrary: selections,
-    runs: 200,
-    fixedSeeds: [20261206],
-    fixed: [{ name: "return to A with an earlier A outstanding", history: returning }],
-  },
-  model: expectedActivation,
   async driver({ choices, order }, observe) {
     const replies: ReturnType<typeof deferred<void>>[] = [];
     const resumeThread = vi.fn<ThreadResumeEffects["resumeThread"]>(async (threadId, adopt) => {
@@ -113,13 +73,4 @@ oracleProperty({
       await Promise.all(openings);
     }
   },
-  check: (_, trace, expected) => differs("selection", "adoption", trace, expected) ?? pass,
-  calibrations: [
-    {
-      name: "older selection overwrites the newer history",
-      law: "adoption",
-      history: { fixed: "return to A with an earlier A outstanding" },
-      corrupt: (t) => t.map((entry, index) => (index === 2 ? { ...entry, value: [true, "a-0", ["reply-0"]] } : entry)),
-    },
-  ],
 });

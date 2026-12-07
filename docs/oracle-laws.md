@@ -1,4 +1,3 @@
-<!-- oracle-catalog 072656fb8843bd028d814deae708ebfe3ad7c0a862a3673d4519b81be7a36e25 48e065e330a79a2c461a0720b527be93d7d0621921f135b39d96f95f3f6cb655 -->
 # Oracle laws
 
 For each law, compare the guarantee and its stated limits with the model’s prediction. The diagram shows the order of predicted checkpoints. The calibration list names faults the checker should catch.
@@ -45,7 +44,7 @@ flowchart TD
 
 - archive failure rolls back the exported note
 
-[Oracle declaration](../tests/features/threads/workflows/thread-mutation-commands.oracle.test.ts)
+[Law and model](../tests/features/threads/workflows/thread-mutation-commands.model.ts) · [Oracle test](../tests/features/threads/workflows/thread-mutation-commands.oracle.test.ts)
 
 ## catalog.outstanding-resumes
 
@@ -129,7 +128,7 @@ flowchart TD
 - caller receives the previous pin while the catalog is correct
 - archived row resurrected
 
-[Oracle declaration](../tests/app-server/query/thread-catalog/outstanding-resumes.oracle.test.ts)
+[Law and model](../tests/app-server/query/thread-catalog/outstanding-resumes.model.ts) · [Oracle test](../tests/app-server/query/thread-catalog/outstanding-resumes.oracle.test.ts)
 
 ## catalog.replace
 
@@ -164,7 +163,7 @@ flowchart TD
 
 - rename emitted twice
 
-[Oracle declaration](../tests/app-server/query/thread-catalog/replacement.oracle.test.ts)
+[Law and model](../tests/app-server/query/thread-catalog/replacement.model.ts) · [Oracle test](../tests/app-server/query/thread-catalog/replacement.oracle.test.ts)
 
 ## composer.attachment-ownership
 
@@ -206,7 +205,7 @@ flowchart TD
 
 - late transfer clears pending
 
-[Oracle declaration](../tests/features/chat/application/composer/input-attachments.oracle.test.ts)
+[Law and model](../tests/features/chat/application/composer/input-attachments.model.ts) · [Oracle test](../tests/features/chat/application/composer/input-attachments.oracle.test.ts)
 
 ## composer.citation-identity
 
@@ -234,7 +233,7 @@ Model prediction
 
 - earlier excerpt mistaken for later capture
 
-[Oracle declaration](../tests/features/chat/application/composer/selection-context.oracle.test.ts)
+[Law and model](../tests/features/chat/application/composer/selection-context.model.ts) · [Oracle test](../tests/features/chat/application/composer/selection-context.oracle.test.ts)
 
 ## composer.draft-claim
 
@@ -270,7 +269,7 @@ flowchart TD
 
 - old claim clears newer draft
 
-[Oracle declaration](../tests/features/chat/application/composer/input.oracle.test.ts)
+[Law and model](../tests/features/chat/application/composer/input.model.ts) · [Oracle test](../tests/features/chat/application/composer/input.oracle.test.ts)
 
 ## connection.context-generation
 
@@ -304,7 +303,7 @@ flowchart TD
 
 - retired context replaces metadata
 
-[Oracle declaration](../tests/features/chat/application/connection/connection-coordinator.oracle.test.ts)
+[Law and model](../tests/features/chat/application/connection/connection-coordinator.model.ts) · [Oracle test](../tests/features/chat/application/connection/connection-coordinator.oracle.test.ts)
 
 ## connection.request-routing
 
@@ -339,7 +338,7 @@ flowchart TD
 
 - both claimants answer
 
-[Oracle declaration](../tests/app-server/connection/context-connection.oracle.test.ts)
+[Law and model](../tests/app-server/connection/context-connection.model.ts) · [Oracle test](../tests/app-server/connection/context-connection.oracle.test.ts)
 
 ## connection.transport-generation
 
@@ -418,7 +417,7 @@ flowchart TD
 - only the first caller receives the successful initialization
 - obsolete initialization accepted
 
-[Oracle declaration](../tests/app-server/connection/connection-manager.oracle.test.ts)
+[Law and model](../tests/app-server/connection/connection-manager.model.ts) · [Oracle test](../tests/app-server/connection/connection-manager.oracle.test.ts)
 
 ## conversation.activation
 
@@ -455,7 +454,7 @@ flowchart TD
 
 - older selection overwrites the newer history
 
-[Oracle declaration](../tests/features/chat/application/threads/activation.oracle.test.ts)
+[Law and model](../tests/features/chat/application/threads/activation.model.ts) · [Oracle test](../tests/features/chat/application/threads/activation.oracle.test.ts)
 
 ## conversation.reconnect
 
@@ -726,7 +725,7 @@ flowchart TD
 
 - equal-text submissions incorrectly coalesced
 
-[Oracle declaration](../tests/features/chat/application/threads/conversation-lifecycle.oracle.test.ts)
+[Law and model](../tests/features/chat/application/threads/conversation-lifecycle.model.ts) · [Oracle test](../tests/features/chat/application/threads/conversation-lifecycle.oracle.test.ts)
 
 ## conversation.turn-isolation
 
@@ -774,7 +773,7 @@ flowchart TD
 
 - stale completion closes the current turn
 
-[Oracle declaration](../tests/features/chat/application/state/turn-scope.oracle.test.ts)
+[Law and model](../tests/features/chat/application/state/turn-scope.model.ts) · [Oracle test](../tests/features/chat/application/state/turn-scope.oracle.test.ts)
 
 ## display.observer-lifetime
 
@@ -808,7 +807,7 @@ flowchart TD
 
 - detached subscriber received update
 
-[Oracle declaration](../tests/features/chat/host/shell/state-selector.oracle.test.ts)
+[Law and model](../tests/features/chat/host/shell/state-selector.model.ts) · [Oracle test](../tests/features/chat/host/shell/state-selector.oracle.test.ts)
 
 ## fork.discard-consent
 
@@ -836,7 +835,7 @@ Model prediction
 
 - dismissal discarded draft
 
-[Oracle declaration](../tests/features/chat/host/composer/fork-discard.oracle.obsidian.test.ts)
+[Law and model](../tests/features/chat/host/composer/fork-discard.model.ts) · [Oracle test](../tests/features/chat/host/composer/fork-discard.oracle.obsidian.test.ts)
 
 ## goal.widget-lifetime
 
@@ -864,7 +863,7 @@ Model prediction
 
 - retired callback dismissed draft
 
-[Oracle declaration](../tests/features/chat/ui/goal/goal.oracle.test.tsx)
+[Law and model](../tests/features/chat/ui/goal/goal.model.ts) · [Oracle test](../tests/features/chat/ui/goal/goal.oracle.test.tsx)
 
 ## goals.cache-notification
 
@@ -906,7 +905,7 @@ Model prediction
 
 - late read resurrects prior goal
 
-[Oracle declaration](../tests/app-server/query/thread-goal-queries.oracle.test.ts)
+[Law and model](../tests/app-server/query/thread-goal-queries.model.ts) · [Oracle test](../tests/app-server/query/thread-goal-queries.oracle.test.ts)
 
 ## goals.pending-save
 
@@ -934,7 +933,7 @@ Model prediction
 
 - save closes a newer editor
 
-[Oracle declaration](../tests/features/chat/application/threads/goal-commands.oracle.test.ts)
+[Law and model](../tests/features/chat/application/threads/goal-commands.model.ts) · [Oracle test](../tests/features/chat/application/threads/goal-commands.oracle.test.ts)
 
 ## history.refresh
 
@@ -970,7 +969,7 @@ flowchart TD
 
 - stale refresh publishes an old cursor
 
-[Oracle declaration](../tests/features/chat/application/threads/history-controller.oracle.test.ts)
+[Law and model](../tests/features/chat/application/threads/history-controller.model.ts) · [Oracle test](../tests/features/chat/application/threads/history-controller.oracle.test.ts)
 
 ## inbound.child-answer
 
@@ -1014,7 +1013,7 @@ flowchart TD
 
 - answer moves into newer turn
 
-[Oracle declaration](../tests/features/chat/app-server/inbound/handler.oracle.test.ts)
+[Law and model](../tests/features/chat/app-server/inbound/handler.model.ts) · [Oracle test](../tests/features/chat/app-server/inbound/handler.oracle.test.ts)
 
 ## inventory.thread-scope
 
@@ -1042,7 +1041,7 @@ Model prediction
 
 - duplicate read started
 
-[Oracle declaration](../tests/app-server/query/tool-inventory-queries.oracle.test.ts)
+[Law and model](../tests/app-server/query/tool-inventory-queries.model.ts) · [Oracle test](../tests/app-server/query/tool-inventory-queries.oracle.test.ts)
 
 ## lifetime.retirement
 
@@ -1077,7 +1076,7 @@ flowchart TD
 
 - retired signal reactivated
 
-[Oracle declaration](../tests/shared/async/owner-lifetime.oracle.test.ts)
+[Law and model](../tests/shared/async/owner-lifetime.model.ts) · [Oracle test](../tests/shared/async/owner-lifetime.oracle.test.ts)
 
 ## metadata.observer-lifetime
 
@@ -1111,7 +1110,7 @@ flowchart TD
 - late metadata published
 - disposal returns before releasing the observer
 
-[Oracle declaration](../tests/app-server/query/metadata-queries.oracle.test.ts)
+[Law and model](../tests/app-server/query/metadata-queries.model.ts) · [Oracle test](../tests/app-server/query/metadata-queries.oracle.test.ts)
 
 ## receipts.revision-ownership
 
@@ -1146,7 +1145,7 @@ flowchart TD
 
 - stale receipt restores unread state
 
-[Oracle declaration](../tests/features/chat/host/session/thread-read-state.oracle.test.ts)
+[Law and model](../tests/features/chat/host/session/thread-read-state.model.ts) · [Oracle test](../tests/features/chat/host/session/thread-read-state.oracle.test.ts)
 
 ## requests.optional-deadline
 
@@ -1184,7 +1183,7 @@ flowchart TD
 - expired replay also answers the retired responder
 - replay extends deadline
 
-[Oracle declaration](../tests/features/chat/host/thread-stream/optional-deadline.oracle.test.ts)
+[Law and model](../tests/features/chat/host/thread-stream/optional-deadline.model.ts) · [Oracle test](../tests/features/chat/host/thread-stream/optional-deadline.oracle.test.ts)
 
 ## rewrite.editor-target
 
@@ -1219,7 +1218,7 @@ flowchart TD
 
 - stale proposal edits a restored selection
 
-[Oracle declaration](../tests/features/selection-rewrite/selection-rewrite-command.oracle.obsidian.test.ts)
+[Law and model](../tests/features/selection-rewrite/selection-rewrite-command.model.ts) · [Oracle test](../tests/features/selection-rewrite/selection-rewrite-command.oracle.obsidian.test.ts)
 
 ## rewrite.generation
 
@@ -1255,7 +1254,7 @@ flowchart TD
 
 - retired generation overwrites preview
 
-[Oracle declaration](../tests/features/selection-rewrite/rewrite-session.oracle.test.ts)
+[Law and model](../tests/features/selection-rewrite/rewrite-session.model.ts) · [Oracle test](../tests/features/selection-rewrite/rewrite-session.oracle.test.ts)
 
 ## rpc.request-settlement
 
@@ -1283,7 +1282,7 @@ Model prediction
 
 - late reply wins after settlement
 
-[Oracle declaration](../tests/app-server/connection/rpc-deadline.oracle.test.ts)
+[Law and model](../tests/app-server/connection/rpc-deadline.model.ts) · [Oracle test](../tests/app-server/connection/rpc-deadline.oracle.test.ts)
 
 ## rpc.structured-result
 
@@ -1318,7 +1317,7 @@ flowchart TD
 
 - blank or plan replaces the answer
 
-[Oracle declaration](../tests/app-server/services/structured-output.oracle.test.ts)
+[Law and model](../tests/app-server/services/structured-output.model.ts) · [Oracle test](../tests/app-server/services/structured-output.oracle.test.ts)
 
 ## rpc.structured-turn-settlement
 
@@ -1346,7 +1345,7 @@ Model prediction
 
 - double disconnect
 
-[Oracle declaration](../tests/app-server/services/ephemeral-structured-turn.oracle.test.ts)
+[Law and model](../tests/app-server/services/ephemeral-structured-turn.model.ts) · [Oracle test](../tests/app-server/services/ephemeral-structured-turn.oracle.test.ts)
 
 ## runtime.confirmed-rename
 
@@ -1380,7 +1379,7 @@ flowchart TD
 
 - stale resume rolls back visible name
 
-[Oracle declaration](../tests/plugin-runtime.integration.oracle.obsidian.test.ts)
+[Law and model](../tests/plugin-runtime.integration.model.ts) · [Oracle test](../tests/plugin-runtime.integration.oracle.obsidian.test.ts)
 
 ## runtime.intent-ownership
 
@@ -1408,7 +1407,7 @@ Model prediction
 
 - older reply clears the new intent
 
-[Oracle declaration](../tests/features/chat/application/runtime/settings-commands.oracle.test.ts)
+[Law and model](../tests/features/chat/application/runtime/settings-commands.model.ts) · [Oracle test](../tests/features/chat/application/runtime/settings-commands.oracle.test.ts)
 
 ## runtime.picker-lifetime
 
@@ -1441,7 +1440,7 @@ flowchart TD
 
 - disposal leaves current picker open
 
-[Oracle declaration](../tests/execution-runtime.oracle.obsidian.test.ts)
+[Law and model](../tests/execution-runtime.model.ts) · [Oracle test](../tests/execution-runtime.oracle.obsidian.test.ts)
 
 ## runtime.settings-confirmation
 
@@ -1469,7 +1468,7 @@ Model prediction
 
 - transient match clears intent after ACK
 
-[Oracle declaration](../tests/features/chat/application/runtime/settings-confirmation.oracle.test.ts)
+[Law and model](../tests/features/chat/application/runtime/settings-confirmation.model.ts) · [Oracle test](../tests/features/chat/application/runtime/settings-confirmation.oracle.test.ts)
 
 ## selection.editor-ownership
 
@@ -1508,7 +1507,7 @@ flowchart TD
 
 - first owner disposal removes both highlights
 
-[Oracle declaration](../tests/features/chat/host/obsidian/vault-composer-context-reference-provider.oracle.obsidian.test.ts)
+[Law and model](../tests/features/chat/host/obsidian/vault-composer-context-reference-provider.model.ts) · [Oracle test](../tests/features/chat/host/obsidian/vault-composer-context-reference-provider.oracle.obsidian.test.ts)
 
 ## settings.concurrent-edits
 
@@ -1537,7 +1536,7 @@ Model prediction
 
 - stale storage overwrites UI edit
 
-[Oracle declaration](../tests/settings/external-reload.oracle.obsidian.test.ts)
+[Law and model](../tests/settings/external-reload.model.ts) · [Oracle test](../tests/settings/external-reload.oracle.obsidian.test.ts)
 
 ## settings.focused-input
 
@@ -1572,7 +1571,7 @@ flowchart TD
 
 - external update replaces focused draft
 
-[Oracle declaration](../tests/settings/controls.oracle.obsidian.test.tsx)
+[Law and model](../tests/settings/controls.model.ts) · [Oracle test](../tests/settings/controls.oracle.obsidian.test.tsx)
 
 ## settings.hook-view
 
@@ -1605,7 +1604,7 @@ flowchart TD
 
 - retired hook write notifies replacement
 
-[Oracle declaration](../tests/settings/host/tab-resources.oracle.test.ts)
+[Law and model](../tests/settings/host/tab-resources.model.ts) · [Oracle test](../tests/settings/host/tab-resources.oracle.test.ts)
 
 ## settings.secret-edit
 
@@ -1641,7 +1640,7 @@ flowchart TD
 
 - deleted keychain ID persisted
 
-[Oracle declaration](../tests/settings/host/tab.oracle.obsidian.test.ts)
+[Law and model](../tests/settings/host/tab.model.ts) · [Oracle test](../tests/settings/host/tab.oracle.obsidian.test.ts)
 
 ## settings.storage
 
@@ -1684,7 +1683,7 @@ Model prediction
 
 - legacy fields accepted
 
-[Oracle declaration](../tests/settings/preferences-storage.oracle.test.ts)
+[Law and model](../tests/settings/preferences-storage.model.ts) · [Oracle test](../tests/settings/preferences-storage.oracle.test.ts)
 
 ## stream.chunk-boundaries
 
@@ -1735,7 +1734,7 @@ flowchart TD
 
 - final chunk lost
 
-[Oracle declaration](../tests/features/chat/domain/thread-stream/streaming-items.oracle.test.ts)
+[Law and model](../tests/features/chat/domain/thread-stream/streaming-items.model.ts) · [Oracle test](../tests/features/chat/domain/thread-stream/streaming-items.oracle.test.ts)
 
 ## stream.fork-menu
 
@@ -1773,7 +1772,7 @@ flowchart TD
 
 - dismissal dispatches a fork
 
-[Oracle declaration](../tests/features/chat/ui/thread-stream/rendering/blocks-and-messages.oracle.obsidian.test.tsx)
+[Law and model](../tests/features/chat/ui/thread-stream/rendering/blocks-and-messages.model.ts) · [Oracle test](../tests/features/chat/ui/thread-stream/rendering/blocks-and-messages.oracle.obsidian.test.tsx)
 
 ## stream.snapshot-identity
 
@@ -1887,7 +1886,7 @@ flowchart TD
 
 - identical sends coalesced
 
-[Oracle declaration](../tests/features/chat/domain/thread-stream/turn-snapshot.oracle.test.ts)
+[Law and model](../tests/features/chat/domain/thread-stream/turn-snapshot.model.ts) · [Oracle test](../tests/features/chat/domain/thread-stream/turn-snapshot.oracle.test.ts)
 
 ## stream.upsert
 
@@ -1915,7 +1914,7 @@ Model prediction
 
 - empty completion erases partial text
 
-[Oracle declaration](../tests/features/chat/domain/thread-stream/updates.oracle.test.ts)
+[Law and model](../tests/features/chat/domain/thread-stream/updates.model.ts) · [Oracle test](../tests/features/chat/domain/thread-stream/updates.oracle.test.ts)
 
 ## stream.viewport
 
@@ -1948,7 +1947,7 @@ flowchart TD
 
 - unpinned reader forced to bottom
 
-[Oracle declaration](../tests/features/chat/ui/thread-stream/flow-scroll.oracle.test.ts)
+[Law and model](../tests/features/chat/ui/thread-stream/flow-scroll.model.ts) · [Oracle test](../tests/features/chat/ui/thread-stream/flow-scroll.oracle.test.ts)
 
 ## submission.fork-retry
 
@@ -1989,7 +1988,7 @@ flowchart TD
 
 - rejected turn archives the source
 
-[Oracle declaration](../tests/features/chat/application/submission/submission-workflow.oracle.test.ts)
+[Law and model](../tests/features/chat/application/submission/submission-workflow.model.ts) · [Oracle test](../tests/features/chat/application/submission/submission-workflow.oracle.test.ts)
 
 ## subscriptions.convergence
 
@@ -2058,7 +2057,7 @@ Model prediction
 - resumable owner lost its subscription
 - handoff lost the release between panel owners
 
-[Oracle declaration](../tests/app-server/connection/thread-subscriptions.oracle.test.ts)
+[Law and model](../tests/app-server/connection/thread-subscriptions.model.ts) · [Oracle test](../tests/app-server/connection/thread-subscriptions.oracle.test.ts)
 
 ## threads.view-notification
 
@@ -2086,7 +2085,7 @@ Model prediction
 
 - late view error displayed
 
-[Oracle declaration](../tests/features/threads/view/view.oracle.obsidian.test.ts)
+[Law and model](../tests/features/threads/view/view.model.ts) · [Oracle test](../tests/features/threads/view/view.oracle.obsidian.test.ts)
 
 ## threads.visible-pagination
 
@@ -2126,7 +2125,7 @@ flowchart TD
 
 - sparse page terminates scan
 
-[Oracle declaration](../tests/app-server/services/thread-pagination.oracle.test.ts)
+[Law and model](../tests/app-server/services/thread-pagination.model.ts) · [Oracle test](../tests/app-server/services/thread-pagination.oracle.test.ts)
 
 ## title.editor-generation
 
@@ -2159,7 +2158,7 @@ flowchart TD
 
 - archived editor resurrected
 
-[Oracle declaration](../tests/features/threads/ui/thread-rename-editor.oracle.test.ts)
+[Law and model](../tests/features/threads/ui/thread-rename-editor.model.ts) · [Oracle test](../tests/features/threads/ui/thread-rename-editor.oracle.test.ts)
 
 ## title.generation-ownership
 
@@ -2187,7 +2186,7 @@ Model prediction
 
 - generated title overwrites a manual rename
 
-[Oracle declaration](../tests/features/threads/workflows/thread-auto-title-work.oracle.test.ts)
+[Law and model](../tests/features/threads/workflows/thread-auto-title-work.model.ts) · [Oracle test](../tests/features/threads/workflows/thread-auto-title-work.oracle.test.ts)
 
 ## title.persisted-context
 
@@ -2221,7 +2220,7 @@ flowchart TD
 
 - read past the first complete dialogue
 
-[Oracle declaration](../tests/features/threads/app-server/persisted-title-context.oracle.test.ts)
+[Law and model](../tests/features/threads/app-server/persisted-title-context.model.ts) · [Oracle test](../tests/features/threads/app-server/persisted-title-context.oracle.test.ts)
 
 ## title.restored-eligibility
 
@@ -2256,7 +2255,7 @@ flowchart TD
 
 - restoration overwrites a manual title
 
-[Oracle declaration](../tests/features/threads/workflows/restored-title.oracle.test.ts)
+[Law and model](../tests/features/threads/workflows/restored-title.model.ts) · [Oracle test](../tests/features/threads/workflows/restored-title.oracle.test.ts)
 
 ## transport.stderr
 
@@ -2290,7 +2289,7 @@ flowchart TD
 
 - partial stderr delivered before stop
 
-[Oracle declaration](../tests/app-server/connection/transport.oracle.test.ts)
+[Law and model](../tests/app-server/connection/transport.model.ts) · [Oracle test](../tests/app-server/connection/transport.oracle.test.ts)
 
 ## vault.write-lock
 
@@ -2324,7 +2323,7 @@ flowchart TD
 
 - queued writer starts early
 
-[Oracle declaration](../tests/shared/vault/write-lock.oracle.test.ts)
+[Law and model](../tests/shared/vault/write-lock.model.ts) · [Oracle test](../tests/shared/vault/write-lock.oracle.test.ts)
 
 ## web.import-ownership
 
@@ -2352,7 +2351,7 @@ Model prediction
 
 - retired view receives web context
 
-[Oracle declaration](../tests/features/chat/host/obsidian/web-context.oracle.obsidian.test.ts)
+[Law and model](../tests/features/chat/host/obsidian/web-context.model.ts) · [Oracle test](../tests/features/chat/host/obsidian/web-context.oracle.obsidian.test.ts)
 
 ## workspace.panel-lifetime
 
@@ -2386,7 +2385,7 @@ flowchart TD
 
 - second repair changes ownership
 
-[Oracle declaration](../tests/workspace/panel-coordinator.oracle.obsidian.test.ts)
+[Law and model](../tests/workspace/panel-coordinator.model.ts) · [Oracle test](../tests/workspace/panel-coordinator.oracle.obsidian.test.ts)
 
 ## workspace.persistent-owner
 
@@ -2418,4 +2417,4 @@ Model prediction
 
 - active detached leaf wins
 
-[Oracle declaration](../tests/workspace/panel-ownership.oracle.test.ts)
+[Law and model](../tests/workspace/panel-ownership.model.ts) · [Oracle test](../tests/workspace/panel-ownership.oracle.test.ts)

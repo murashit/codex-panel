@@ -1,24 +1,18 @@
 // @vitest-environment jsdom
 
-import { differs, oracleProperty, pass } from "@tanstack/oracles";
+import { oracleProperty } from "@tanstack/oracles";
 import { render } from "preact";
 import { act } from "preact/test-utils";
 import { ObsidianCommitTextInput } from "../../src/settings/ui/controls.obsidian";
 import { installObsidianDomShims } from "../support/dom";
 import { expectPresent } from "../support/expect-present";
-import { expectedHistory } from "./controls.model";
+import { definition } from "./controls.model";
 
 installObsidianDomShims();
+
 oracleProperty({
-  id: "settings.focused-input",
+  ...definition,
   owns: ["src/settings/ui/controls.obsidian.tsx"],
-  law: {
-    statement: "A focused native input preserves the unsaved draft across external changes; unmount releases its commit listeners.",
-    authority: "Settings editing contract",
-    limits: "Both blur and Enter commit; IME composition and stale events after unmount.",
-  },
-  histories: ["blur", "enter"],
-  model: expectedHistory,
   async driver(history, observe) {
     const host = document.body.appendChild(document.createElement("div"));
     const committed: string[] = [];
@@ -48,13 +42,4 @@ oracleProperty({
       host.remove();
     }
   },
-  check: (_, trace, expected) => differs("trace", "settings.focused-input", trace, expected) ?? pass,
-  calibrations: [
-    {
-      name: "external update replaces focused draft",
-      law: "settings.focused-input",
-      history: { enumerated: 0 },
-      corrupt: (t) => t.map((v) => (v.checkpoint === "editing" ? { ...v, value: ["external", []] } : v)),
-    },
-  ],
 });

@@ -1,5 +1,5 @@
 import { setImmediate as settle } from "node:timers/promises";
-import { differs, oracleProperty, pass } from "@tanstack/oracles";
+import { oracleProperty } from "@tanstack/oracles";
 import { vi } from "vitest";
 import type {
   ComposerAttachmentHandler,
@@ -9,23 +9,11 @@ import { createChatSessionActor } from "../../../../../src/features/chat/applica
 import { deferred } from "../../../../support/async";
 import { attachmentFixture, attachmentSaveResult, createInput, resumeComposerThread } from "../../support/composer-input-fixture";
 import { sessionFixture } from "../../support/state";
-import { expectedTransfers } from "./input-attachments.model";
+import { definition } from "./input-attachments.model";
 
 oracleProperty({
-  id: "composer.attachment-ownership",
+  ...definition,
   owns: ["src/features/chat/application/composer/attachment-transfers.ts"],
-  law: {
-    statement: "After navigation only the current draft's attachment may populate the draft, settle its pending flag or notify an error.",
-    authority: "docs/design.md — composer ownership",
-    limits: "One transfer either side of navigation, including return to the same thread.",
-  },
-  histories: [
-    { threadId: "another-thread", outcome: "resolved" },
-    { threadId: "original-thread", outcome: "resolved" },
-    { threadId: "another-thread", outcome: "rejected" },
-    { threadId: "original-thread", outcome: "rejected" },
-  ],
-  model: expectedTransfers,
   driver: async ({ threadId, outcome }, observe) => {
     const earlier = deferred<ComposerAttachmentSaveResult>();
     const current = deferred<ComposerAttachmentSaveResult>();
@@ -62,13 +50,4 @@ oracleProperty({
       onAttachmentError.mock.calls,
     ]);
   },
-  check: (_, trace, expected) => differs("draft", "ownership", trace, expected) ?? pass,
-  calibrations: [
-    {
-      name: "late transfer clears pending",
-      law: "ownership",
-      history: { enumerated: 0 },
-      corrupt: (t) => [{ checkpoint: "old transfer", value: [[], false] }, ...t.slice(1)],
-    },
-  ],
 });

@@ -1,21 +1,14 @@
 // @vitest-environment jsdom
 
-import { differs, oracleProperty, pass } from "@tanstack/oracles";
+import { oracleProperty } from "@tanstack/oracles";
 import { type App, Modal } from "obsidian";
 import { vi } from "vitest";
 import { confirmForkDiscard } from "../../../../../src/features/chat/host/composer/confirm-fork-discard.obsidian";
-import { expectedHistory } from "./fork-discard.model";
+import { definition } from "./fork-discard.model";
 
 oracleProperty({
-  id: "fork.discard-consent",
+  ...definition,
   owns: ["src/features/chat/host/composer/confirm-fork-discard.obsidian.ts"],
-  law: {
-    statement: "Only the explicit discard action authorizes loss of the draft. Closing always releases the dialog contents.",
-    authority: "Draft preservation when returning to the source thread",
-    limits: "Dismissal and both dialog buttons.",
-  },
-  histories: ["close", "keep", "discard"],
-  model: expectedHistory,
   async driver(history, observe) {
     const open = vi.spyOn(Modal.prototype, "open");
     try {
@@ -35,13 +28,4 @@ oracleProperty({
       open.mockRestore();
     }
   },
-  check: (_, trace, expected) => differs("trace", "fork.discard-consent", trace, expected) ?? pass,
-  calibrations: [
-    {
-      name: "dismissal discarded draft",
-      law: "fork.discard-consent",
-      history: { enumerated: 0 },
-      corrupt: () => [{ checkpoint: "closed", value: [true, 0] }],
-    },
-  ],
 });

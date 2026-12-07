@@ -1,33 +1,12 @@
 import { isDeepStrictEqual } from "node:util";
-import { differs, oracleProperty, pass } from "@tanstack/oracles";
-import * as fc from "fast-check";
+import { oracleProperty } from "@tanstack/oracles";
 import { transcriptFromItems } from "../../support/transcript";
 import { commandItem } from "./updates.fixture";
-import { expectedHistory } from "./updates.model";
+import { definition } from "./updates.model";
 
 oracleProperty({
-  id: "stream.upsert",
+  ...definition,
   owns: ["src/features/chat/domain/thread-stream/transcript.ts", "src/features/chat/domain/thread-stream/updates.ts"],
-  law: {
-    statement: "An upsert preserves row order and unrelated item values and retains partial output when completion omits it.",
-    authority: "Conversation item update contract",
-    limits: "Up to twelve existing distinct IDs and one completion.",
-  },
-  histories: {
-    arbitrary: fc.record({
-      ids: fc.uniqueArray(fc.integer({ min: 0, max: 20 }), { maxLength: 12 }),
-      targetId: fc.integer({ min: 0, max: 20 }),
-      previousOutput: fc.string({ maxLength: 20 }),
-      nextOutput: fc.string({ maxLength: 20 }),
-    }),
-    runs: 100,
-    fixedSeeds: [390],
-    fixed: [
-      { name: "completion omits output", history: { ids: [1], targetId: 1, previousOutput: "partial", nextOutput: "" } },
-      { name: "completion replaces output", history: { ids: [2, 1], targetId: 1, previousOutput: "partial", nextOutput: "complete" } },
-    ],
-  },
-  model: expectedHistory,
   driver({ ids, targetId, previousOutput, nextOutput }, observe) {
     const items = ids.map((id) => ({ ...commandItem(String(id), "Running"), output: id === targetId ? previousOutput : `running ${id}` }));
     const originals = structuredClone(items.filter((row) => row.id !== String(targetId)));
@@ -41,13 +20,4 @@ oracleProperty({
       ),
     });
   },
-  check: (_, trace, expected) => differs("upsert", "upsert", trace, [{ checkpoint: "upsert", value: expected }]) ?? pass,
-  calibrations: [
-    {
-      name: "empty completion erases partial text",
-      law: "upsert",
-      history: { fixed: "completion omits output" },
-      corrupt: () => [{ checkpoint: "upsert", value: { rows: [["1", "Completed", "completed", ""]], unchanged: true } }],
-    },
-  ],
 });

@@ -1,26 +1,19 @@
 // @vitest-environment jsdom
-import { differs, oracleProperty, pass } from "@tanstack/oracles";
+import { oracleProperty } from "@tanstack/oracles";
 import { onTestFinished } from "vitest";
 import { CodexPanelSettingTab } from "../../../src/settings/host/tab.obsidian";
 import { installObsidianDomShims } from "../../support/dom";
 import { settingsTabHost } from "../test-support";
 import { declarativeDefinitionByName, renderDeclarativeDefinition, setupTab } from "./tab.fixture";
-import { expectedHistory } from "./tab.model";
+import { definition } from "./tab.model";
 
 installObsidianDomShims();
 
 setupTab();
 
 oracleProperty({
-  id: "settings.secret-edit",
+  ...definition,
   owns: ["src/settings/ui/secret-environment.obsidian.ts"],
-  law: {
-    statement: "A corrupt mapping is recoverable. Linking validates the selected secret again at commit time and saves only its ID.",
-    authority: "Obsidian keychain mapping editor contract",
-    limits: "Secret stays available or disappears and is replaced while the editor is open.",
-  },
-  histories: [true, false],
-  model: expectedHistory,
   async driver(history, observe) {
     const stored = new Map<string, unknown>([["codex-panel:secret-environment", "corrupt"]]);
     const secrets = new Set(["first", "second"]);
@@ -61,13 +54,4 @@ oracleProperty({
     }
     observe("saved", stored.get("codex-panel:secret-environment"));
   },
-  check: (_, trace, expected) => differs("trace", "settings.secret-edit", trace, expected) ?? pass,
-  calibrations: [
-    {
-      name: "deleted keychain ID persisted",
-      law: "settings.secret-edit",
-      history: { enumerated: 0 },
-      corrupt: (t) => t.map((v) => (v.checkpoint === "first save" ? { ...v, value: [[{ name: "TOKEN", secretId: "first" }], false] } : v)),
-    },
-  ],
 });

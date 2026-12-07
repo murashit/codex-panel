@@ -1,19 +1,12 @@
-import { differs, oracleProperty, pass } from "@tanstack/oracles";
+import { oracleProperty } from "@tanstack/oracles";
 import { vi } from "vitest";
 import { userInputRequestFixture } from "../../support/server-requests";
 import { answerRequest, contextFixture, leaseHandlers } from "./context-connection.fixture";
-import { expectedHistory } from "./context-connection.model";
+import { definition } from "./context-connection.model";
 
 oracleProperty({
-  id: "connection.request-routing",
+  ...definition,
   owns: ["src/app-server/connection/context-connection.ts"],
-  law: {
-    statement: "Exactly the first claiming live panel answers an inbound request, and the context rejects unclaimed requests.",
-    authority: "App-server connection lease contract",
-    limits: "Two claimants, both connection orders and disconnect orders.",
-  },
-  histories: [true, false].flatMap((reverse) => [true, false].map((lastFirst) => ({ reverse, lastFirst }))),
-  model: expectedHistory,
   async driver({ reverse, lastFirst }, observe) {
     const server = contextFixture();
     const passive = server.connection.createLease();
@@ -48,16 +41,4 @@ oracleProperty({
       vi.restoreAllMocks();
     }
   },
-  check: (_, trace, expected) => differs("response", "routing", trace, expected) ?? pass,
-  calibrations: [
-    {
-      name: "both claimants answer",
-      law: "routing",
-      history: { enumerated: 0 },
-      corrupt: (t) =>
-        t.map((item, index) =>
-          index === 0 ? { ...item, value: [{ answers: { note: { answers: ["b"] } } }, { answers: { note: { answers: ["a"] } } }] } : item,
-        ),
-    },
-  ],
 });

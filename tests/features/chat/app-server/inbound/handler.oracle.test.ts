@@ -1,4 +1,4 @@
-import { differs, oracleProperty, pass } from "@tanstack/oracles";
+import { oracleProperty } from "@tanstack/oracles";
 import { vi } from "vitest";
 import { threadStreamRollbackCandidate } from "../../../../../src/features/chat/application/state/thread-stream";
 import { localUserDialogueItemFromInput } from "../../../../../src/features/chat/application/submission/local-user-dialogue";
@@ -8,20 +8,12 @@ import { commandApprovalRequestFixture } from "../../../../support/server-reques
 import { activeRunningState } from "../../support/state";
 import { sessionStreamItems } from "../../support/thread-stream";
 import { commandApprovalAction, trackDirectSubagent } from "./handler.fixture";
-import { expectedHistory } from "./handler.model";
+import { definition } from "./handler.model";
 import { handlerForState } from "./handler-fixture";
 
 oracleProperty({
-  id: "inbound.child-answer",
+  ...definition,
   owns: ["src/features/chat/app-server/inbound/handler.ts"],
-  law: {
-    statement:
-      "Respond once to the original child request and attach the visible result to its original parent turn, including when newer work starts.",
-    authority: "Conversation turn and subagent request ownership",
-    limits: "An old answer delivered during the next running turn or a subsequent optimistic start.",
-  },
-  histories: ["running", "starting"],
-  model: expectedHistory,
   driver(phase, observe) {
     const respondToServerRequest = vi.fn();
     const handler = handlerForState(activeRunningState(), { respondToServerRequest });
@@ -105,18 +97,4 @@ oracleProperty({
         captureForkDisplaySnapshot(stream, { kind: "before-turn", turnId: "turn-active" }).history.items.includes(result),
     ]);
   },
-  check: (_, trace, expected) => differs("answer", "parent", trace, expected) ?? pass,
-  calibrations: [
-    {
-      name: "answer moves into newer turn",
-      law: "parent",
-      history: { enumerated: 0 },
-      corrupt: (trace) =>
-        trace.map((entry) =>
-          entry.checkpoint === "settled" && Array.isArray(entry.value)
-            ? { ...entry, value: entry.value.map((field, i) => (i === 2 ? "next-turn" : field)) }
-            : entry,
-        ),
-    },
-  ],
 });

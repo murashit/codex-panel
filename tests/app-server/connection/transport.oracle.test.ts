@@ -1,20 +1,13 @@
-import { differs, oracleProperty, pass } from "@tanstack/oracles";
+import { oracleProperty } from "@tanstack/oracles";
 import { vi } from "vitest";
 import { fakeChildProcess, setupTransport, spawnMock, transportInstance } from "./transport.fixture";
-import { expectedHistory } from "./transport.model";
+import { definition } from "./transport.model";
 
 setupTransport();
 
 oracleProperty({
-  id: "transport.stderr",
+  ...definition,
   owns: ["src/app-server/connection/transport.ts"],
-  law: {
-    statement: "Each complete stderr line is emitted once across byte boundaries. Stopping flushes a nonempty trailing line exactly once.",
-    authority: "Stdio transport log delivery contract",
-    limits: "Every split of a multibyte line and one partial trailing line.",
-  },
-  histories: Array.from({ length: 18 }, (_, index) => index),
-  model: expectedHistory,
   async driver(history, observe) {
     spawnMock.mockClear();
     const child = fakeChildProcess();
@@ -30,13 +23,4 @@ oracleProperty({
     instance.stop();
     observe("stopped", [instance.isRunning(), vi.mocked(handlers.onLog).mock.calls, child.kill.mock.calls.length]);
   },
-  check: (_, trace, expected) => differs("trace", "transport.stderr", trace, expected) ?? pass,
-  calibrations: [
-    {
-      name: "partial stderr delivered before stop",
-      law: "transport.stderr",
-      history: { enumerated: 0 },
-      corrupt: (t) => [{ checkpoint: "running", value: [true, [["日本語"], ["partial"]]] }, ...t.slice(1)],
-    },
-  ],
 });

@@ -1,5 +1,7 @@
+import { differs, pass } from "@tanstack/oracles";
 import * as fc from "fast-check";
 import { eventOrders } from "../../support/event-orders";
+import type { OracleDefinition } from "../../support/oracle-definition";
 
 const thread = fc.constantFrom("a", "b");
 export const events = fc.array(
@@ -93,3 +95,75 @@ function expectedMethods(events: History) {
     return methods;
   });
 }
+
+export interface SubscriptionObservation {
+  methods: string[][];
+  attached: boolean[];
+  violations: string[];
+}
+
+export const definition = {
+  id: "subscriptions.convergence",
+  law: {
+    statement:
+      "Serialize subscription updates across activation and reset. Successful replies converge to current panel demand without extra RPCs.",
+    authority: "Thread subscription interleavings and six two-panel handoffs in the merged subscription contract.",
+    limits: "Two panels, two thread IDs, at most 60 generated events, upstream-only interest permits either attachment state.",
+  },
+  histories: {
+    arbitrary: events,
+    runs: 200,
+    fixedSeeds: [20261206],
+    fixed: [
+      ...handoffs,
+      ...handoffs.map(({ name, history }) => ({
+        name: `${name} with reconciliation`,
+        history: history.flatMap((event): Event[] => [event, { kind: "reconcile" }]),
+      })),
+      { name: "single resumable owner", history: [{ kind: "interest", panel: 0, thread: "b", mode: "resume" }] },
+    ],
+  },
+  model: owedSubscriptions,
+  check: (_history, trace, expected) => {
+    const result = trace[0]?.value as SubscriptionObservation | undefined;
+    return (
+      differs(
+        "trace",
+        "transport",
+        trace.map((entry) => entry.checkpoint),
+        ["transport"],
+      ) ??
+      differs("protocol", "transport", result?.violations, []) ??
+      differs(
+        "attachment",
+        "demand",
+        result?.attached.map((actual, index) => (expected.required[index] === null ? null : actual)),
+        expected.required,
+      ) ??
+      (expected.methods && differs("handoff", "handoff", result?.methods, expected.methods)) ??
+      pass
+    );
+  },
+  calibrations: [
+    {
+      name: "one owner causes two sequential resume requests",
+      law: "handoff",
+      history: { fixed: "single resumable owner" },
+      corrupt: () => [
+        { checkpoint: "transport", value: { violations: [], attached: [false, true], methods: [[], ["thread/resume", "thread/resume"]] } },
+      ],
+    },
+    {
+      name: "resumable owner lost its subscription",
+      law: "demand",
+      history: { fixed: "release-first / claim-second / resume-reply" },
+      corrupt: () => [{ checkpoint: "transport", value: { violations: [], attached: [false, false], methods: [] } }],
+    },
+    {
+      name: "handoff lost the release between panel owners",
+      law: "handoff",
+      history: { fixed: "release-first / resume-reply / claim-second with reconciliation" },
+      corrupt: () => [{ checkpoint: "transport", value: { violations: [], attached: [true, false], methods: [["thread/resume"], []] } }],
+    },
+  ],
+} satisfies OracleDefinition<History, ReturnType<typeof owedSubscriptions>>;

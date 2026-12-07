@@ -1,24 +1,17 @@
 // @vitest-environment jsdom
-import { differs, oracleProperty, pass } from "@tanstack/oracles";
+import { oracleProperty } from "@tanstack/oracles";
 import { VaultComposerContextReferenceProvider } from "../../../../../src/features/chat/host/obsidian/vault-composer-context-reference-provider.obsidian";
 import { installObsidianDomShims } from "../../../../support/dom";
 import { cleanups, editorFixture, setupVaultComposerContextReferenceProvider } from "./vault-composer-context-reference-provider.fixture";
-import { expectedHistory } from "./vault-composer-context-reference-provider.model";
+import { definition } from "./vault-composer-context-reference-provider.model";
 
 installObsidianDomShims();
 
 setupVaultComposerContextReferenceProvider();
 
 oracleProperty({
-  id: "selection.editor-ownership",
+  ...definition,
   owns: ["src/features/chat/host/obsidian/selection-binding.obsidian.ts"],
-  law: {
-    statement: "Only the foreground panel paints its retained editor selection. Closing a panel releases its own highlight.",
-    authority: "Panel ownership and Obsidian editor selection contract",
-    limits: "Two retained selections, foreground switches and both owner lifetimes.",
-  },
-  histories: [true, false],
-  model: expectedHistory,
   async driver(history, observe) {
     const fixture = editorFixture();
     let secondForeground = false;
@@ -51,13 +44,4 @@ oracleProperty({
     second.dispose();
     observe("closed", painting());
   },
-  check: (_, trace, expected) => differs("trace", "selection.editor-ownership", trace, expected) ?? pass,
-  calibrations: [
-    {
-      name: "first owner disposal removes both highlights",
-      law: "selection.editor-ownership",
-      history: { enumerated: 0 },
-      corrupt: (t) => t.map((v) => (v.checkpoint === "surviving" ? { ...v, value: [] } : v)),
-    },
-  ],
 });

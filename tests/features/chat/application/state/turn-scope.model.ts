@@ -1,3 +1,7 @@
+import { differs, pass } from "@tanstack/oracles";
+import * as fc from "fast-check";
+import type { OracleDefinition } from "../../../../support/oracle-definition";
+
 export interface Visit {
   thread: string;
   deliveries: { age: number; kind: string }[];
@@ -20,3 +24,55 @@ export function expectedTurns(visits: Visit[]) {
     ];
   });
 }
+
+const visit = fc.record({
+  thread: fc.constantFrom("a", "b"),
+  deliveries: fc.array(
+    fc.record({
+      age: fc.nat(3),
+      kind: fc.constantFrom("delta", "complete"),
+    }),
+    { maxLength: 10, size: "max" },
+  ),
+});
+
+export const definition = {
+  id: "conversation.turn-isolation",
+  law: {
+    statement: "Each resumed conversation accepts only its current turn's deltas and terminal event.",
+    authority: "docs/design.md — conversation ownership and turn scope",
+    limits: "Two thread IDs, at most eight resumes and ten deliveries per visit.",
+  },
+  histories: {
+    arbitrary: fc.array(visit, { minLength: 2, maxLength: 8 }),
+    runs: 100,
+    fixedSeeds: [3257],
+    fixed: [
+      {
+        name: "late completion after switching",
+        history: [
+          { thread: "a", deliveries: [] },
+          {
+            thread: "b",
+            deliveries: [
+              { age: 0, kind: "delta" },
+              { age: 1, kind: "delta" },
+              { age: 1, kind: "complete" },
+              { age: 0, kind: "complete" },
+            ],
+          },
+        ],
+      },
+    ],
+  },
+  model: expectedTurns,
+  check: (_, trace, expected) => differs("active turn", "isolation", trace, expected) ?? pass,
+  calibrations: [
+    {
+      name: "stale completion closes the current turn",
+      law: "isolation",
+      history: { fixed: "late completion after switching" },
+      corrupt: (t) => t.map((e, i) => (i === 4 ? { ...e, value: { ...(e.value as object), running: false, turn: null } } : e)),
+    },
+  ],
+} satisfies OracleDefinition<Visit[]>;

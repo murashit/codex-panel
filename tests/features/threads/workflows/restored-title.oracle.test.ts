@@ -1,19 +1,12 @@
 import { setImmediate as nextTurn } from "node:timers/promises";
-import { differs, oracleProperty, pass } from "@tanstack/oracles";
+import { oracleProperty } from "@tanstack/oracles";
 import { panelThreadFixture } from "../../../support/panel-thread";
-import { expectedRenames, type TitleHistory } from "./restored-title.model";
+import { definition } from "./restored-title.model";
 import { titleContext, workFixture } from "./thread-auto-title-work.fixture";
 
 oracleProperty({
-  id: "title.restored-eligibility",
+  ...definition,
   owns: ["src/features/threads/workflows/thread-auto-title-work.ts"],
-  law: {
-    statement: "Restoring a thread permits automatic naming only when it has no confirmed title.",
-    authority: "Manual titles survive archival and restoration.",
-    limits: "One thread, a confirmed name or cleared name, with naming requested before and after restoration.",
-  },
-  histories: ["keep manual", "clear by rename", "clear by upsert"] satisfies TitleHistory[],
-  model: expectedRenames,
   async driver(history, observe) {
     const { work, generateTitle, renameThread } = workFixture(async () => "Generated");
     const thread = panelThreadFixture({ id: "thread", name: "Manual" });
@@ -46,13 +39,4 @@ oracleProperty({
       work.dispose();
     }
   },
-  check: (_, trace, expected) => differs("writes", "eligibility", trace, expected) ?? pass,
-  calibrations: [
-    {
-      name: "restoration overwrites a manual title",
-      history: { enumerated: 0 },
-      law: "eligibility",
-      corrupt: (trace) => [...trace.slice(0, -1), { checkpoint: "restored", value: { generations: 1, writes: [["thread", "Generated"]] } }],
-    },
-  ],
 });

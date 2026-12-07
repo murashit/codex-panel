@@ -1,23 +1,16 @@
 import { setImmediate as nextEventLoopTurn } from "node:timers/promises";
-import { differs, oracleProperty, pass } from "@tanstack/oracles";
+import { oracleProperty } from "@tanstack/oracles";
 import { expect, vi } from "vitest";
 import { AppServerThreadGoalQueries } from "../../../src/app-server/query/thread-goal-queries";
 import type { ThreadGoal } from "../../../src/domain/threads/goal";
 import { deferred } from "../../support/async";
 import { threadGoalFixture } from "../../support/thread-goal";
 import { queryScopeWithHandlers } from "./query-scope-fixture";
-import { expectedHistory } from "./thread-goal-queries.model";
+import { definition } from "./thread-goal-queries.model";
 
 oracleProperty({
-  id: "goals.cache-notification",
+  ...definition,
   owns: ["src/app-server/query/thread-goal-queries.ts"],
-  law: {
-    statement: "A goal notification is authoritative over an already pending read, including a rejected read.",
-    authority: "Thread goal query public subscription contract",
-    limits: "Update or clear, then late success or failure.",
-  },
-  histories: ["updated", "cleared"].flatMap((notification) => ["resolves", "rejects"].map((staleRead) => ({ notification, staleRead }))),
-  model: expectedHistory,
   async driver(history, observe) {
     const { notification, staleRead } = history;
     const pending = deferred<{ goal: ThreadGoal | null }>();
@@ -44,13 +37,4 @@ oracleProperty({
     unsubscribe();
     scope.dispose();
   },
-  check: (_, trace, expected) => differs("trace", "goals.cache-notification", trace, expected) ?? pass,
-  calibrations: [
-    {
-      name: "late read resurrects prior goal",
-      law: "goals.cache-notification",
-      history: { enumerated: 0 },
-      corrupt: () => [{ checkpoint: "settled", value: ["obsolete", null] }],
-    },
-  ],
 });
