@@ -9,7 +9,7 @@ import { projectTurnRuntimeFact } from "../../../../../src/features/chat/applica
 import type { ThreadHistoryPage } from "../../../../../src/features/chat/domain/thread-stream/history";
 import type { ThreadStreamItem } from "../../../../../src/features/chat/domain/thread-stream/items";
 import { appServerTurnFixture } from "../../../../support/app-server-records";
-import { deferred, waitForAsyncWork } from "../../../../support/async";
+import { deferred, expectPending, waitForAsyncWork } from "../../../../support/async";
 import { panelThreadFixture } from "../../../../support/panel-thread";
 import { resumeSnapshot as activation, createThreadActivationFixture } from "../../support/activation";
 import { applyPersistentForkFixture, resumedThreadFixture } from "../../support/activation-event";
@@ -137,20 +137,14 @@ describe("ThreadActivation", () => {
       const opening = commands.activate("thread");
       connecting.resolve(true);
       await waitForAsyncWork(() => expect(readHistoryPage).toHaveBeenCalledOnce());
-      let selected = false;
-      const reselecting = commands.activate("thread").then((result) => {
-        selected = result;
-      });
-      await Promise.resolve();
-      expect(selected).toBe(false);
+      const reselecting = commands.activate("thread");
       await expect(commands.ensureRestoredThreadLoaded()).resolves.toBe(true);
-      expect(selected).toBe(false);
+      await expectPending(reselecting);
       history.resolve(historyPage({ turn: [message("answer", "Restored answer", "assistant")] }, "older"));
 
       await expect(restoring).resolves.toBe(true);
       await expect(opening).resolves.toBe(true);
-      await reselecting;
-      expect(selected).toBe(true);
+      await expect(reselecting).resolves.toBe(true);
       expect(resumeThread).toHaveBeenCalledOnce();
       expect(readHistoryPage).toHaveBeenCalledOnce();
       expect(sessionActor.getSnapshot().context.threadStream).toMatchObject({

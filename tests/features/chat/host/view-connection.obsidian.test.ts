@@ -6,7 +6,7 @@ import { sideChatDraft } from "../../../../src/features/chat/application/threads
 import type { ThreadGoal } from "../../../../src/generated/app-server/v2/ThreadGoal";
 import { notices } from "../../../mocks/obsidian";
 import { appServerAgentMessageFixture, appServerTurnFixture } from "../../../support/app-server-records";
-import { deferred, waitForAsyncWork } from "../../../support/async";
+import { deferred, expectPending, waitForAsyncWork } from "../../../support/async";
 import { changeInputValue, popoutWindow } from "../../../support/dom";
 import { modelMetadataFixture } from "../../../support/model-metadata";
 import { commandApprovalRequestFixture, userInputRequestFixture } from "../../../support/server-requests";
@@ -313,10 +313,7 @@ describe("CodexChatView connection lifecycle", () => {
     });
     const view = await chatViewForClient(client);
     await view.onOpen();
-    let connected = false;
-    const fullyConnected = view.surface.connect().then(() => {
-      connected = true;
-    });
+    const fullyConnected = view.surface.connect();
     requiredButton(view.containerEl, ".codex-panel__history-toggle").click();
     await waitForAsyncWork(() => {
       expectRequestTimes(client, "config/read", 1);
@@ -331,11 +328,10 @@ describe("CodexChatView connection lifecycle", () => {
       });
     });
     await opening;
-    await Promise.resolve();
 
     expect(connectionMockState().connected).toBe(true);
     expect(connectionMockState().connectCalls).toBe(1);
-    expect(connected).toBe(false);
+    await expectPending(fullyConnected);
     expect(view.getState()).toMatchObject({ threadId: "thread-1" });
 
     config.resolve({});

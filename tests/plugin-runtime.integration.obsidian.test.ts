@@ -30,7 +30,7 @@ import {
   threadCatalog,
   transport,
 } from "./plugin-runtime.integration.fixture";
-import { deferred, waitForAsyncWork } from "./support/async";
+import { deferred, expectPending, waitForAsyncWork } from "./support/async";
 import { installObsidianDomShims, textContents } from "./support/dom";
 import { chatView, leaf, pluginWithLeaves, publishCodexPath, type TestLeaf } from "./support/plugin-fixtures";
 import { threadListClient, threadListRecord } from "./support/thread-catalog";
@@ -381,16 +381,13 @@ describe("CodexPanelPlugin runtime integration", () => {
     const activation = deferred<TestLeaf>();
     const ensureSideLeaf = vi.fn(() => activation.promise);
     Object.assign(plugin.app.workspace, { ensureSideLeaf });
-    const activated = vi.fn();
 
-    const opening = plugin.runtime.activateThreadsView().then(activated);
+    const opening = plugin.runtime.activateThreadsView();
 
     expect(ensureSideLeaf).toHaveBeenCalledWith(VIEW_TYPE_CODEX_THREADS, "left", { active: true, reveal: true });
-    await nextTask();
-    expect(activated).not.toHaveBeenCalled();
+    await expectPending(opening);
     activation.resolve(leaf());
     await opening;
-    expect(activated).toHaveBeenCalledOnce();
     plugin.runtime.reset();
   });
 
