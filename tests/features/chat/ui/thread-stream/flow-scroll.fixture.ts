@@ -8,11 +8,12 @@ import {
 import { ThreadStreamFlowFrame } from "../../../../../src/features/chat/ui/thread-stream/flow-scroll";
 import { renderUiRoot, unmountUiRoot } from "../../../../../src/shared/ui/preact-root.dom";
 
+import { mockElementResize } from "../../../../support/dom";
+
 export function setupFlowScroll() {
   beforeEach(() => {
-    resizeObservers.clear();
+    notifyResize = mockElementResize();
     animationFrameCallbacks = [];
-    vi.stubGlobal("ResizeObserver", TestResizeObserver);
     vi.stubGlobal("requestAnimationFrame", (callback: FrameRequestCallback) => {
       animationFrameCallbacks.push(callback);
       return animationFrameCallbacks.length;
@@ -90,7 +91,7 @@ export function renderFlowThreadStream(
     },
     resizeViewport(nextViewport) {
       viewport = nextViewport;
-      for (const observer of resizeObservers) observer.notify(scrollViewport);
+      notifyResize(scrollViewport);
     },
     blockElement(key) {
       const element = parent.querySelector<HTMLElement>(`[data-codex-panel-block-key="${key}"]`);
@@ -153,7 +154,7 @@ export function installScrollToCapture(scrollViewport: HTMLElement): CapturedScr
 
 const viewportScrollTop = new WeakMap<HTMLElement, number>();
 
-const resizeObservers = new Set<TestResizeObserver>();
+let notifyResize: (target: Element) => void;
 
 export let animationFrameCallbacks: FrameRequestCallback[] = [];
 
@@ -168,30 +169,6 @@ export function createTestMatchMedia(matches: boolean): typeof window.matchMedia
     removeListener: () => undefined,
     dispatchEvent: () => false,
   })) as typeof window.matchMedia;
-}
-
-class TestResizeObserver implements ResizeObserver {
-  private readonly targets = new Set<Element>();
-
-  constructor(private readonly callback: ResizeObserverCallback) {}
-
-  observe(target: Element): void {
-    this.targets.add(target);
-    resizeObservers.add(this);
-  }
-
-  unobserve(target: Element): void {
-    this.targets.delete(target);
-  }
-
-  disconnect(): void {
-    this.targets.clear();
-    resizeObservers.delete(this);
-  }
-
-  notify(target: Element): void {
-    if (this.targets.has(target)) this.callback([], this);
-  }
 }
 
 function installBlockRect(element: HTMLElement, scrollViewport: HTMLElement, heights: () => Record<string, number>): void {

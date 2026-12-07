@@ -549,11 +549,18 @@ describe("ChatPanelShell", () => {
     });
     expect(container.style.getPropertyValue("--codex-panel-status-bar-clearance")).toBe("26px");
 
-    await act(async () => {
-      statusBar.style.position = "static";
-      await settleShellEffects();
-    });
-    expect(container.style.getPropertyValue("--codex-panel-status-bar-clearance")).toBe("0px");
+    for (const [visibility, position, clearance] of [
+      ["hidden", "fixed", "0px"],
+      ["visible", "fixed", "26px"],
+      ["visible", "static", "0px"],
+    ] as const) {
+      await act(async () => {
+        statusBar.style.visibility = visibility;
+        statusBar.style.position = position;
+        await settleShellEffects();
+      });
+      expect(container.style.getPropertyValue("--codex-panel-status-bar-clearance")).toBe(clearance);
+    }
 
     await act(async () => {
       unmountChatPanelShell(container);
