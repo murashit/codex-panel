@@ -1,7 +1,8 @@
-import type { ThreadStreamItem } from "./items";
+import type { ThreadStreamItem, UserThreadStreamDialogueItem } from "./items";
 import { isOptimisticUserDialogue, matchesOptimisticUserDialogue } from "./local-dialogue-ids";
 import { ThreadTranscript, type TranscriptEntry, type TranscriptTurn } from "./transcript";
 import { reconcileTurnSnapshot } from "./turn-snapshot";
+import { userDialogueWithLocalContext } from "./updates";
 
 export interface ThreadHistoryPage {
   readonly activeTurnId?: string;
@@ -67,4 +68,42 @@ export function reconcileHistory(
   }
   entries.splice(mode === "older" ? afterShared : entries.length, 0, ...ordered.slice(cursor));
   return new ThreadTranscript([...entries, ...appended]);
+}
+
+// Keep only context-bearing messages while paging through the same conversation.
+// They decorate matching server rows without determining which turns appear.
+export function promptContext(items: readonly ThreadStreamItem[]): UserThreadStreamDialogueItem[] {
+  return items.filter(
+    (item): item is UserThreadStreamDialogueItem =>
+      item.kind === "dialogue" && item.role === "user" && Boolean(item.referencedFiles?.length || item.contextAttachments?.length),
+  );
+}
+
+export function readHistoryWithContext(
+  current: ThreadTranscript,
+  page: ThreadHistoryPage,
+  atStart: ThreadTranscript,
+  mode: HistoryReadMode,
+  offPage: readonly UserThreadStreamDialogueItem[],
+) {
+  const candidates = mode === "refresh" ? [...offPage, ...promptContext(atStart.items)] : offPage;
+  const contexts = new Map(candidates.map((item) => [item.id, item]));
+  const optimistic = [...contexts.values()].filter(isOptimisticUserDialogue);
+  const turns = contexts.size
+    ? page.turns.map((turn) => ({
+        ...turn,
+        items: turn.items.map((item) => {
+          if (item.kind !== "dialogue" || item.role !== "user") return item;
+          const prior = contexts.get(item.id);
+          const local =
+            prior && prior.turnId === item.turnId && (!prior.clientId || !item.clientId || prior.clientId === item.clientId)
+              ? prior
+              : optimistic.find((candidate) => matchesOptimisticUserDialogue(candidate, item));
+          if (!local) return item;
+          contexts.delete(local.id);
+          return userDialogueWithLocalContext(item, local);
+        }),
+      }))
+    : page.turns;
+  return { history: reconcileHistory(current, turns, atStart, mode), offPageContext: page.nextCursor ? [...contexts.values()] : [] };
 }

@@ -2,6 +2,7 @@ import { runtimePermissionStateOrDefault } from "../../../../domain/runtime/perm
 import { threadMeaningfulTitle } from "../../../../domain/threads/title";
 import { type ActiveThreadRuntimeState, initialChatRuntimeState } from "../../domain/runtime/state";
 import { turnOutcomeLabel } from "../../domain/runtime/turn-outcome";
+import { promptContext } from "../../domain/thread-stream/history";
 import { reconcileTurnSnapshot } from "../../domain/thread-stream/turn-snapshot";
 import { completeReasoningItems } from "../../domain/thread-stream/updates";
 import { initialChatRequestState, resolveChatRequest } from "../pending-requests/state";
@@ -48,10 +49,12 @@ export function activateThread(state: SessionContext, action: ActiveThreadResume
   const nextPanelTargetRevision = creating
     ? state.panelTargetRevision
     : resumedTarget({ threadId, revision: state.panelTargetRevision }, action.thread.id).revision;
+  const refreshing = action.type === "active-thread.resumed" && threadId === action.thread.id && !action.history;
   const threadStream = initialChatThreadStreamState(
     creatingFork ? state.threadStream.history : action.history,
     action.initialHistoryPage,
     creatingFork ? details.draft.kind === "persistent" : threadId === action.thread.id && state.threadStream.hasPriorTurns,
+    refreshing ? [...state.threadStream.offPageContext, ...promptContext(turnScopedState.threadStream.history.items)] : undefined,
   );
   const restoredTurn = action.activeTurnId
     ? activeTurnStarted(initialChatActiveTurnState(), threadStream, action.activeTurnId)
