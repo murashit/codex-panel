@@ -4,6 +4,55 @@ For each law, compare the guarantee and its stated limits with the model’s pre
 
 Examples come from the histories named or indexed by calibrations. When none can be resolved, the catalog shows the first available history.
 
+## Guarantees at a glance
+
+Each statement links to the histories, predictions and limits of its model.
+
+- [archive.export-retry](#archiveexport-retry) — After export succeeds and archive fails, the reported note contains the conversation. Retrying preserves the user's edits. Saving again exports another copy; archive alone creates no note.
+- [catalog.outstanding-resumes](#catalogoutstanding-resumes) — A confirmed name or pin change supersedes that field in later resume replies. Archived threads stay removed and other threads still publish.
+- [catalog.replace](#catalogreplace) — Each replacement releases its own queued facts; independent publications may finish in either order.
+- [composer.attachment-ownership](#composerattachment-ownership) — After navigation only the current draft's attachment may populate the draft, settle its pending flag or notify an error.
+- [composer.citation-identity](#composercitation-identity) — Distinct captures survive rearrangement; damaged citation labels never select another source.
+- [composer.draft-claim](#composerdraft-claim) — Only the current claim may restore text. Failed current submissions restore the claimed text ahead of subsequent typing.
+- [connection.context-generation](#connectioncontext-generation) — An initialization retired by invalidation cannot publish metadata over its successor.
+- [connection.request-routing](#connectionrequest-routing) — Exactly the first claiming live panel answers an inbound request, and the context rejects unclaimed requests.
+- [connection.transport-generation](#connectiontransport-generation) — Connect callers share one generation. Only its running transport can deliver, a retired initialization cannot succeed, and reconnection survives old exits.
+- [conversation.activation](#conversationactivation) — Only the most recently requested open may adopt a conversation and its history. If it fails, earlier replies still cannot take its place. Every successful resume records its shared thread fact.
+- [conversation.reconnect](#conversationreconnect) — A reconnect preserves distinct submissions, canonical identities and streamed text through late history and completion.
+- [conversation.turn-isolation](#conversationturn-isolation) — Each resumed conversation accepts only its current turn's deltas and terminal event.
+- [goals.cache-notification](#goalscache-notification) — A goal notification is authoritative over an already pending read, including a rejected read.
+- [goals.pending-save](#goalspending-save) — A successful save closes only the editor that submitted an unchanged draft; later edits, reopened editors and failed saves keep their draft.
+- [history.refresh](#historyrefresh) — A stale history page cannot publish its cursor or displace a live completion.
+- [inbound.child-answer](#inboundchild-answer) — Respond once to the original child request and attach the visible result to its original parent turn, including when newer work starts.
+- [inventory.thread-scope](#inventorythread-scope) — Each thread receives its own MCP registrations, including when another panel's overlapping read completes first.
+- [receipts.revision-ownership](#receiptsrevision-ownership) — Older reads and acknowledgements preserve the newest receipt. A successful acknowledgement of that revision marks it read.
+- [requests.optional-deadline](#requestsoptional-deadline) — Only edits extend the displayed deadline. Timeout replies once through the latest responder and discards the expired draft.
+- [rewrite.editor-target](#rewriteeditor-target) — Changing or replacing the selected file or editing the target retires the proposal permanently. A fresh selection may be rewritten.
+- [rewrite.generation](#rewritegeneration) — Only the current generation supplies preview and final text. Each retry starts a fresh attempt after success or failure.
+- [rpc.request-settlement](#rpcrequest-settlement) — The first reply, deadline, or disconnect settles the caller. Only repeated replies on a live transport are reported as orphans.
+- [rpc.structured-result](#rpcstructured-result) — The final nonblank agent answer is identical whether delivered as items or a completion snapshot, including completion before acknowledgement.
+- [rpc.structured-turn-settlement](#rpcstructured-turn-settlement) — Result delivery requires both an accepted start and completion before abort. Settlement disconnects exactly once and suppresses late progress.
+- [runtime.intent-ownership](#runtimeintent-ownership) — A reply for a retired incarnation cannot settle a newer settings intent, even after returning to the same thread.
+- [runtime.settings-confirmation](#runtimesettings-confirmation) — An acknowledged change consumes its intent only if the connection has remained live and the latest settings still match when the caller resumes.
+- [selection.editor-ownership](#selectioneditor-ownership) — Only the foreground panel paints its retained editor selection. Closing a panel releases its own highlight.
+- [settings.concurrent-edits](#settingsconcurrent-edits) — Concurrent external reload and local edits to distinct preferences preserve every confirmed field in memory and storage.
+- [settings.focused-input](#settingsfocused-input) — A focused native input preserves the unsaved draft across external changes; unmount releases its commit listeners.
+- [settings.hook-view](#settingshook-view) — A pending hook write notifies only a reopened view of the same resource generation.
+- [settings.secret-edit](#settingssecret-edit) — A corrupt mapping is recoverable. Linking validates the selected secret again at commit time and saves only its ID.
+- [stream.chunk-boundaries](#streamchunk-boundaries) — Assistant, plan and tool text preserve every chunk in arrival order, without changing their established identities.
+- [stream.snapshot-identity](#streamsnapshot-identity) — Canonical echoes replace their own optimistic send, retain its context, and applying the same snapshot twice preserves all rows.
+- [stream.upsert](#streamupsert) — An upsert preserves row order and unrelated item values and retains partial output when completion omits it.
+- [stream.viewport](#streamviewport) — A pinned reader follows new content; scrolling away preserves the reading position.
+- [submission.fork-retry](#submissionfork-retry) — A rejected first turn retains the created fork. Retrying publishes only one fork and archives its source exactly once after acceptance.
+- [subscriptions.convergence](#subscriptionsconvergence) — Serialize subscription updates across activation and reset. Successful replies converge to current panel demand without extra RPCs.
+- [threads.visible-pagination](#threadsvisible-pagination) — The catalog visits each cursor once, preserves the server order of visible interactive threads and reports cycles.
+- [title.editor-generation](#titleeditor-generation) — Archiving retires only that row, and its late generation cannot replace a live editor.
+- [title.generation-ownership](#titlegeneration-ownership) — A manual rename or archival supersedes generated title work for that thread; unrelated threads keep their work.
+- [title.restored-eligibility](#titlerestored-eligibility) — Restoring a thread permits automatic naming only when it has no confirmed title.
+- [vault.write-lock](#vaultwrite-lock) — A pending write excludes its vault only. Success or failure releases the next writer.
+- [workspace.panel-lifetime](#workspacepanel-lifetime) — Workspace repair retains exactly one persistent owner. Focus is delivered only to the original panel after activation and reveal.
+- [workspace.persistent-owner](#workspacepersistent-owner) — Duplicate repair selects only panels that share a persistent thread. Prefer an attached owner, then the active leaf. Equally ranked leaves can keep either owner.
+
 ## archive.export-retry
 
 After export succeeds and archive fails, the reported note contains the conversation. Retrying preserves the user's edits. Saving again exports another copy; archive alone creates no note.

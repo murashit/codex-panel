@@ -111,6 +111,12 @@ try {
     "For each law, compare the guarantee and its stated limits with the model’s prediction. The diagram shows the order of predicted checkpoints. The calibration list names faults the checker should catch.",
     "",
     "Examples come from the histories named or indexed by calibrations. When none can be resolved, the catalog shows the first available history.",
+    "",
+    "## Guarantees at a glance",
+    "",
+    "Each statement links to the histories, predictions and limits of its model.",
+    "",
+    ...laws.map(({ id, law }) => `- [${id}](#${id.replaceAll(".", "")}) — ${law.statement}`),
   ];
   for (const [i, { id, file, law, examples, calibrations }] of laws.entries()) {
     if (laws[i - 1]?.id === id) throw new Error(`Duplicate law: ${id}`);
