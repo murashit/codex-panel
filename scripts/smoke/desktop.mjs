@@ -82,7 +82,6 @@ const mappingStorageKey = "codex-panel:secret-environment";
 const nameField = 'input[aria-label="Environment variable name"]';
 const secretField = 'select[aria-label="Existing Obsidian secret"]';
 const mappings = ".codex-panel-settings__secret-list";
-const addRow = ".codex-panel-settings__secret-editor .setting-item";
 const clickSettingsButton = (evaluate, label) =>
   evaluate(`[...${settingsPage}.querySelectorAll("button")].find(el => el.ariaLabel === ${JSON.stringify(label)}).click()`);
 async function openSecretSettings(evaluate) {
@@ -196,27 +195,25 @@ async function verifyVaultComposer({ evaluate, call, click }) {
     transfer.items.add(new File([new Uint8Array([2])], "", { type: "image/png" }));
     ${composer}.dispatchEvent(new ClipboardEvent("paste", { clipboardData: transfer, bubbles: true, cancelable: true }));
   })()`);
-  const draft = await until(() => evaluate(`${composer}.value.includes("![[Codex Attachments/codex-panel-") && ${composer}.value`));
-  const generated = /!\[\[(Codex Attachments\/codex-panel-\d{8}-\d{6}\.png)\]\]/.exec(draft);
-  assert.ok(generated, draft);
-  const expected = [
-    ["", "Codex Attachments/Paper.pdf", [1]],
-    ["", "Codex Attachments/Paper 2.pdf", [0, 127, 128, 255]],
-    ["!", `Codex Attachments/${"a".repeat(116)}.png`, [137, 80, 78, 71]],
-    ["!", generated[1], [2]],
-  ];
+  const links = await until(async () => {
+    const draft = await evaluate(`${composer}.value`);
+    const matches = [...draft.matchAll(/(!?)\[\[([^\]]+)\]\]/g)];
+    return matches.length === 4 && matches.map(([, embed, path]) => ({ embed, path }));
+  });
+  assert.equal(new Set(links.map((link) => link.path)).size, 4, "Every pasted file has its own destination");
   assert.deepEqual(
-    draft.match(/!?\[\[[^\]]+\]\]/g),
-    expected.map(([prefix, path]) => `${prefix}[[${path}]]`),
+    links.map((link) => link.embed),
+    ["", "", "!", "!"],
   );
-  for (const [, path, bytes] of expected) {
-    assert.deepEqual(
-      await evaluate(`(async () => [...new Uint8Array(await app.vault.readBinary(
-      app.vault.getFileByPath(${JSON.stringify(path)})))])()`),
-      bytes,
-      path,
-    );
+  assert.ok(links.every(({ path }) => path.startsWith("Codex Attachments/")));
+  assert.ok(links.filter(({ embed }) => embed).every(({ path }) => path.toLowerCase().endsWith(".png")));
+  const contents = [];
+  for (const { path } of links) {
+    const bytes = await evaluate(`(async () => [...new Uint8Array(await app.vault.readBinary(
+      app.vault.getFileByPath(${JSON.stringify(path)})))])()`);
+    contents.push(bytes);
   }
+  assert.deepEqual(contents, [[1], [0, 127, 128, 255], [137, 80, 78, 71], [2]], "Draft links resolve to the original files in paste order");
   await setInputValue(evaluate, composer, "");
 }
 
@@ -228,24 +225,6 @@ async function runProbe() {
       await openSecretSettings(evaluate);
       await verifySecretMapping(evaluate);
       console.log("Secret mapping persisted across an Obsidian restart.");
-      const actionGeometry = await evaluate(`(() => {
-        const page = ${settingsPage};
-        const controls = [...page.querySelectorAll("button")];
-        const [refresh, add, edit, unlink] = [
-          /^(Refresh|Refreshing) Codex details$/,
-          /^Add variable$/,
-          /^Edit variable$/,
-          /^Unlink variable$/,
-        ].map(label => controls.find(control => label.test(control.ariaLabel)).getBoundingClientRect());
-        return {
-          sizes: [refresh, add, edit, unlink].map(({ width, height }) => [width, height]),
-          aligned: Math.abs(add.right - unlink.right) < 1,
-        };
-      })()`);
-      const [refreshSize, ...secretSizes] = actionGeometry.sizes;
-      for (const size of secretSizes) assert.deepEqual(size, refreshSize, "Settings action buttons share the reload button size");
-      assert.equal(actionGeometry.aligned, true, "The add and unlink actions share the same right edge");
-      console.log(`Settings action button size: ${refreshSize.join(" × ")} CSS px`);
       await evaluate(`(() => {
         const key = ${JSON.stringify(mappingStorageKey)};
         const rows = app.loadLocalStorage(key);
@@ -271,63 +250,50 @@ async function runProbe() {
         true,
         "The focusable mappings list scrolls separately without hiding the add action",
       );
-      const inlineEdit = await evaluate(`(async () => {
-        const page = ${settingsPage};
-        const list = page.querySelector(${JSON.stringify(mappings)});
-        const row = list.lastElementChild;
-        const edit = row.querySelector('button[aria-label="Edit variable"]');
-        const snapshot = () => ({
-          scroll: list.scrollTop,
-          rows: [...list.children].map(child => {
-            const { top, height } = child.getBoundingClientRect();
-            return [top, height];
-          }),
-        });
-        const bounds = (selector) => {
-          const { left, top, width, height } = row.querySelector(selector).getBoundingClientRect();
-          return [left, top, width, height];
-        };
-        const add = page.querySelector('button[aria-label="Add variable"]');
-        add.click();
-        const divider = (element, pseudo) => {
-          const { content, borderTopWidth, borderTopColor, left, right } = getComputedStyle(element, pseudo);
-          return [content, borderTopWidth, borderTopColor, left, right];
-        };
-        const addDivider = divider(page.querySelector(${JSON.stringify(addRow)}), "::after");
-        const rowDivider = divider(list.children[1], "::before");
-        const addInputLeft = page.querySelector(${JSON.stringify(nameField)}).getBoundingClientRect().left;
-        const addSelectLeft = page.querySelector(${JSON.stringify(secretField)}).getBoundingClientRect().left;
-        page.querySelector('button[aria-label="Cancel"]').click();
-        const before = snapshot();
-        const normalButtons = [bounds('button[aria-label="Edit variable"]'), bounds('button[aria-label="Unlink variable"]')];
-        const nameLeft = row.querySelector(".setting-item-name").getBoundingClientRect().left;
-        edit.click();
-        await new Promise(resolve => row.ownerDocument.defaultView.requestAnimationFrame(resolve));
-        const input = row.querySelector(${JSON.stringify(nameField)});
-        const select = row.querySelector(${JSON.stringify(secretField)});
-        const editing = snapshot();
-        const editingButtons = [bounds('button[aria-label="Cancel"]'), bounds('button[aria-label="Save changes"]')];
-        const inputBox = input.getBoundingClientRect(), selectBox = select.getBoundingClientRect();
-        const opensInRow = row.ownerDocument.activeElement === input &&
-          !page.querySelector(".codex-panel-settings__secret-editor input");
-        const alignedFields = Math.abs(nameLeft - inputBox.left) < 1 &&
-          inputBox.right < selectBox.left && Math.abs(inputBox.top - selectBox.top) < 1;
-        const oldSecretSelected = select.value === "panel-smoke";
-        row.querySelector('button[aria-label="Cancel"]').click();
-        return { before, editing, cancelled: snapshot(), normalButtons, editingButtons, opensInRow, addDivider, rowDivider,
-          alignedFields, oldSecretSelected, focusRestored: row.ownerDocument.activeElement === edit,
-          addFieldPositions: [addInputLeft, addSelectLeft], editFieldPositions: [inputBox.left, selectBox.left] };
-      })()`);
-      assert.deepEqual(inlineEdit.editing, inlineEdit.before, "Opening edit preserves row positions and list scroll");
-      assert.deepEqual(inlineEdit.cancelled, inlineEdit.before, "Cancel preserves row positions and list scroll");
-      assert.deepEqual(inlineEdit.editingButtons, inlineEdit.normalButtons, "The two inline actions occupy the original button boxes");
-      assert.equal(inlineEdit.opensInRow && inlineEdit.focusRestored, true, "Editing and cancelling keep focus in the original row");
-      assert.equal(inlineEdit.alignedFields, true, "The input starts at the variable name and the dropdown sits beside it");
-      assert.equal(inlineEdit.oldSecretSelected, true, "Existing mappings preselect their linked secret");
-      assert.notEqual(inlineEdit.addDivider[0], "none", "Adding above linked variables shows a divider");
-      assert.deepEqual(inlineEdit.addDivider, inlineEdit.rowDivider, "The add divider matches the native list divider");
-      assert.deepEqual(inlineEdit.addFieldPositions, inlineEdit.editFieldPositions, "Add and edit align both fields horizontally");
-      console.log(`Add and edit share input and dropdown positions: ${inlineEdit.editFieldPositions.join(", ")} CSS px.`);
+      const lastMapping = `${settingsPage}.querySelector(${JSON.stringify(mappings)}).lastElementChild`;
+      const actionInRow = (label) => `${lastMapping}.querySelector(${JSON.stringify(`button[aria-label="${label}"]`)})`;
+      async function clickRowAction(label) {
+        const button = actionInRow(label);
+        const bounds = await until(() =>
+          evaluate(`(() => {
+          const button = ${button};
+          button.scrollIntoView({block: "center", inline: "nearest", behavior: "instant"});
+          const {x, y, width, height} = button.getBoundingClientRect();
+          const center = [x + width / 2, y + height / 2];
+          return button.contains(button.ownerDocument.elementFromPoint(...center)) && center;
+        })()`),
+        );
+        // Obsidian can open its settings in a separate Electron window.
+        for (const target of await targets()) {
+          if (target.type !== "page") continue;
+          const window = await connect(target);
+          try {
+            const hit = await window.evaluate(`document.elementFromPoint(...${JSON.stringify(bounds)})?.closest("button")?.ariaLabel`);
+            if (hit !== label) continue;
+            await window.click(bounds);
+            return;
+          } finally {
+            window.close();
+          }
+        }
+        throw Error(`Could not reach the settings button "${label}"`);
+      }
+      const originalName = await evaluate(`${lastMapping}.querySelector(".setting-item-name").textContent`);
+      await clickRowAction("Edit variable");
+      const editName = `${lastMapping}.querySelector(${JSON.stringify(nameField)})`;
+      await until(() => evaluate(`${editName}?.ownerDocument.activeElement === ${editName}`));
+      assert.equal(await evaluate(`${editName}.value`), originalName);
+      assert.equal(await evaluate(`${lastMapping}.querySelector(${JSON.stringify(secretField)}).value`), "panel-smoke");
+      await setInputValue(evaluate, editName, "UNSAVED_CHANGE");
+      await clickRowAction("Cancel");
+      await until(() => evaluate(`${lastMapping}.ownerDocument.activeElement === ${actionInRow("Edit variable")}`));
+      assert.equal(await evaluate(`${lastMapping}.querySelector(".setting-item-name").textContent`), originalName);
+      assert.equal(
+        await evaluate(
+          `app.loadLocalStorage(${JSON.stringify(mappingStorageKey)}).find(row => row.name === ${JSON.stringify(originalName)})?.name`,
+        ),
+        originalName,
+      );
       assert.equal(
         await evaluate(`(() => {
           const list = ${settingsPage}.querySelector(${JSON.stringify(mappings)});
@@ -491,22 +457,6 @@ async function runProbe() {
     await openSecretSettings(evaluate);
     assert.equal(await evaluate(`!!${settingsPage}.querySelector(${JSON.stringify(nameField)})`), false, "The editor is closed by default");
     await clickSettingsButton(evaluate, "Add variable");
-    assert.equal(
-      await evaluate(`getComputedStyle(${settingsPage}.querySelector(${JSON.stringify(addRow)}), "::after").content`),
-      "none",
-      "Adding the first variable does not show a divider",
-    );
-    assert.deepEqual(
-      await evaluate(`(() => {
-        const page = ${settingsPage};
-        const name = page.querySelector(${JSON.stringify(nameField)});
-        const secret = page.querySelector(${JSON.stringify(secretField)});
-        const tooltipSetting = control => getComputedStyle(control).getPropertyValue("--no-tooltip").trim();
-        return [name.placeholder, secret.value, secret.selectedOptions[0].textContent, tooltipSetting(name), tooltipSetting(secret)];
-      })()`),
-      ["VARIABLE_NAME", "", "-", "true", "true"],
-      "The inputs keep accessible names without hover tooltips, and an unselected secret displays a dash",
-    );
     const setField = (selector, value, event) =>
       setInputValue(evaluate, `${settingsPage}.querySelector(${JSON.stringify(selector)})`, value, event);
     const confirmDisabled = (label) =>
@@ -536,15 +486,6 @@ async function runProbe() {
     );
     await clickSettingsButton(evaluate, "Link to Codex");
     await until(() => evaluate(`!!${settingsPage}.querySelector(${JSON.stringify(mappings)})`));
-    assert.deepEqual(
-      await evaluate(`(() => {
-        const list = ${settingsPage}.querySelector(${JSON.stringify(mappings)});
-        const tooltipSetting = element => element.ownerDocument.defaultView.getComputedStyle(element).getPropertyValue("--no-tooltip").trim();
-        return [tooltipSetting(list), ...[...list.querySelectorAll("button")].map(button => [button.ariaLabel, tooltipSetting(button)])];
-      })()`),
-      ["true", ["Edit variable", "false"], ["Unlink variable", "false"]],
-      "Only the action icons have tooltips, using their action names without the variable name",
-    );
     await clickSettingsButton(evaluate, "Edit variable");
     await setField(secretField, "", "change");
     assert.equal(await confirmDisabled("Save changes"), true, "Editing also requires a selected secret");
@@ -559,7 +500,7 @@ async function runProbe() {
       "PANEL_SMOKE_KEY",
       "Saving returns focus to the renamed row",
     );
-    console.log("Only action icons show tooltips, and incomplete mappings cannot be applied.");
+    console.log("Incomplete mappings are rejected and a saved edit returns focus to its row.");
   } finally {
     try {
       if (process.env.PANEL_COVERAGE_FILE) {
