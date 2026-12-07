@@ -10,7 +10,7 @@ import { renderUiRoot, unmountUiRoot } from "../../../../../src/shared/ui/preact
 
 export function setupFlowScroll() {
   beforeEach(() => {
-    resizeObserverCallbacks = [];
+    resizeObservers.clear();
     animationFrameCallbacks = [];
     vi.stubGlobal("ResizeObserver", TestResizeObserver);
     vi.stubGlobal("requestAnimationFrame", (callback: FrameRequestCallback) => {
@@ -90,6 +90,7 @@ export function renderFlowThreadStream(
     },
     resizeViewport(nextViewport) {
       viewport = nextViewport;
+      for (const observer of resizeObservers) observer.notify(scrollViewport);
     },
     blockElement(key) {
       const element = parent.querySelector<HTMLElement>(`[data-codex-panel-block-key="${key}"]`);
@@ -152,7 +153,7 @@ export function installScrollToCapture(scrollViewport: HTMLElement): CapturedScr
 
 const viewportScrollTop = new WeakMap<HTMLElement, number>();
 
-export let resizeObserverCallbacks: ResizeObserverCallback[] = [];
+const resizeObservers = new Set<TestResizeObserver>();
 
 export let animationFrameCallbacks: FrameRequestCallback[] = [];
 
@@ -170,23 +171,26 @@ export function createTestMatchMedia(matches: boolean): typeof window.matchMedia
 }
 
 class TestResizeObserver implements ResizeObserver {
-  private readonly callback: ResizeObserverCallback;
+  private readonly targets = new Set<Element>();
 
-  constructor(callback: ResizeObserverCallback) {
-    this.callback = callback;
-    resizeObserverCallbacks.push(callback);
+  constructor(private readonly callback: ResizeObserverCallback) {}
+
+  observe(target: Element): void {
+    this.targets.add(target);
+    resizeObservers.add(this);
   }
 
-  observe(): void {
-    // Test callback triggering is explicit.
-  }
-
-  unobserve(): void {
-    // Test callback triggering is explicit.
+  unobserve(target: Element): void {
+    this.targets.delete(target);
   }
 
   disconnect(): void {
-    resizeObserverCallbacks = resizeObserverCallbacks.filter((callback) => callback !== this.callback);
+    this.targets.clear();
+    resizeObservers.delete(this);
+  }
+
+  notify(target: Element): void {
+    if (this.targets.has(target)) this.callback([], this);
   }
 }
 
