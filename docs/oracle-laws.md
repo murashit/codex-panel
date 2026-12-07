@@ -25,6 +25,7 @@ Each statement links to the histories, predictions and limits of its model.
 - [history.refresh](#historyrefresh) — A stale history page cannot publish its cursor or displace a live completion.
 - [inbound.child-answer](#inboundchild-answer) — Respond once to the original child request and attach the visible result to its original parent turn, including when newer work starts.
 - [inventory.thread-scope](#inventorythread-scope) — Each thread receives its own MCP registrations, including when another panel's overlapping read completes first.
+- [metadata.provider-model-cache](#metadataprovider-model-cache) — Concurrent model reads return and cache the catalog for each requested provider regardless of completion order.
 - [receipts.revision-ownership](#receiptsrevision-ownership) — Older reads and acknowledgements preserve the newest receipt. A successful acknowledgement of that revision marks it read.
 - [requests.optional-deadline](#requestsoptional-deadline) — Only edits extend the displayed deadline. Timeout replies once through the latest responder and discards the expired draft.
 - [rewrite.editor-target](#rewriteeditor-target) — Changing or replacing the selected file or editing the target retires the proposal permanently. A fresh selection may be rewritten.
@@ -45,6 +46,7 @@ Each statement links to the histories, predictions and limits of its model.
 - [stream.viewport](#streamviewport) — A pinned reader follows new content; scrolling away preserves the reading position.
 - [submission.fork-retry](#submissionfork-retry) — A rejected first turn retains the created fork. Retrying publishes only one fork and archives its source exactly once after acceptance.
 - [subscriptions.convergence](#subscriptionsconvergence) — Serialize subscription updates across activation and reset. Successful replies converge to current panel demand without extra RPCs.
+- [threads.initial-list](#threadsinitial-list) — The open threads view shows loading until the first catalog reply, then shows the returned rows or the empty state.
 - [threads.visible-pagination](#threadsvisible-pagination) — The catalog visits each cursor once, preserves the server order of visible interactive threads and reports cycles.
 - [title.editor-generation](#titleeditor-generation) — Archiving retires only that row, and its late generation cannot replace a live editor.
 - [title.generation-ownership](#titlegeneration-ownership) — A manual rename or archival supersedes generated title work for that thread; unrelated threads keep their work.
@@ -1028,6 +1030,41 @@ flowchart TD
 
 [Law and model](../tests/app-server/query/tool-inventory-queries.model.ts) · [Oracle test](../tests/app-server/query/tool-inventory-queries.oracle.test.ts)
 
+## metadata.provider-model-cache
+
+Concurrent model reads return and cache the catalog for each requested provider regardless of completion order.
+
+**Authority:** Provider-scoped model requests and snapshots
+
+**Limits:** Two providers with distinct catalogs in one execution scope.
+
+**Case 1**
+
+History
+
+````text
+'alpha'
+````
+
+Model prediction
+
+````text
+[ { checkpoint: 'first reply', value: [ [ 'alpha-model' ], null ] },
+  { checkpoint: 'both replies', value: [ [ 'alpha-model' ], [ 'beta-model' ] ] },
+  { checkpoint: 'caller results', value: [ [ 'alpha-model' ], [ 'beta-model' ] ] } ]
+````
+
+```mermaid
+flowchart TD
+    s0["first reply"] --> s1["both replies"] --> s2["caller results"]
+```
+
+**Faults used for calibration**
+
+- last reply overwrites both providers
+
+[Law and model](../tests/app-server/query/provider-cache.model.ts) · [Oracle test](../tests/app-server/query/provider-cache.oracle.test.ts)
+
 ## receipts.revision-ownership
 
 Older reads and acknowledgements preserve the newest receipt. A successful acknowledgement of that revision marks it read.
@@ -1879,6 +1916,40 @@ Model prediction
 - handoff lost the release between panel owners
 
 [Law and model](../tests/app-server/connection/thread-subscriptions.model.ts) · [Oracle test](../tests/app-server/connection/thread-subscriptions.oracle.test.ts)
+
+## threads.initial-list
+
+The open threads view shows loading until the first catalog reply, then shows the returned rows or the empty state.
+
+**Authority:** Thread list display on opening the view
+
+**Limits:** A successful first read while the same view stays open.
+
+**Case 2**
+
+History
+
+````text
+[ 'First thread' ]
+````
+
+Model prediction
+
+````text
+[ { checkpoint: 'pending', value: { empty: false, loading: true, titles: [] } },
+  { checkpoint: 'resolved', value: { empty: false, loading: false, titles: [ 'First thread' ] } } ]
+````
+
+```mermaid
+flowchart TD
+    s0["pending"] --> s1["resolved"]
+```
+
+**Faults used for calibration**
+
+- a populated reply renders as empty
+
+[Law and model](../tests/features/threads/view/initial-list.model.ts) · [Oracle test](../tests/features/threads/view/initial-list.oracle.obsidian.test.ts)
 
 ## threads.visible-pagination
 
