@@ -7,6 +7,8 @@ description: Design or review a Codex Panel oracle around a user-visible or prot
 
 A useful law lets a maintainer predict the outcome of a short history and recognize a false alarm. Before adding a law or editing or deleting an existing oracle, get [maintainer approval](../../../AGENTS.md#oracle-changes). For registration, calibration and replay, see [Development](../../../docs/development.md#stateful-behavior-and-oracles).
 
+Start with the outcome of a user workflow or a contract another component relies on. Use one law when different histories change the expected result. A single UI interaction with one expected outcome can usually stay an ordinary test. Use the desktop smoke when Obsidian itself decides the result, such as focus or layout.
+
 **Find the decision.** Two panels hand off a thread. If the resume reply arrives while neither panel wants it, release the subscription and resume when the second panel claims it. If the second panel already claimed it, the same reply satisfies both requests. The expected RPCs follow from who wants the thread when the reply arrives.
 
 **Observe what matters.** A reader who scrolls up should stay in place when a response grows. The final scroll position can establish that promise across different browser APIs. For an async command, an intermediate checkpoint can matter just as much: a stale history reply must leave the live answer visible even if a later refresh would restore it.
