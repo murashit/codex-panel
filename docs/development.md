@@ -87,7 +87,7 @@ obsidian dev:screenshot path="${TMPDIR:-/tmp}/codex-panel.png"
 
 Inspect component selectors, visible state and DOM metrics before input, after input and after rendering settles. Compare with data state. Remove probes and recheck errors.
 
-To reproduce desktop smoke on Linux with Docker, gh, curl and jq, build the checkout, export PANEL_CODEX_BINARY as above and run `bash scripts/smoke/desktop.sh`. Inspect the failed run's app log and screenshot when available.
+To reproduce desktop smoke on Linux with Docker, gh, curl and jq, export PANEL_CODEX_BINARY as above and run `bash scripts/smoke/desktop.sh`. Inspect the failed run's app log and screenshot when available.
 
 ## Update API compatibility
 
