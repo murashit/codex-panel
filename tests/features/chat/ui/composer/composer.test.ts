@@ -157,10 +157,9 @@ describe("ComposerShell decisions", () => {
     const expectMenuClosed = () => waitForAsyncWork(() => expect(parent.querySelector(".codex-panel__composer-meta-popover")).toBeNull());
     await openModelMenu();
     await waitForAsyncWork(() => {
-      expect(parent.querySelector('[data-codex-panel-composer-meta-kind="model"]')?.textContent).toBe("gpt-5.5gpt-5.4");
+      const options = parent.querySelectorAll('[data-codex-panel-composer-meta-kind="model"] .codex-panel__composer-meta-option');
+      expect(Array.from(options, (option) => option.textContent)).toEqual(["gpt-5.5", "gpt-5.4"]);
     });
-    const metaOptions = Array.from(parent.querySelectorAll<HTMLElement>(".codex-panel__composer-meta-option"));
-    expect(metaOptions.map((option) => option.textContent)).toEqual(["gpt-5.5", "gpt-5.4"]);
 
     parent.querySelector<HTMLElement>(".codex-panel__composer-meta-effort")?.dispatchEvent(new MouseEvent("mousedown", { bubbles: true }));
     await waitForAsyncWork(() => {

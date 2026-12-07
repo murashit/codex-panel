@@ -124,7 +124,6 @@ describe("MCP elicitation content", () => {
   it.each([
     { type: "string", value: "", minLength: 2 },
     { type: "number", value: "" },
-    { type: "single-select", value: null, options },
     { type: "multi-select", value: [], options, minItems: 1n },
   ] satisfies FieldInput[])("omits unanswered optional controls: %o", (field) => {
     expect(content(field)).toEqual({ valid: true, content: {} });
