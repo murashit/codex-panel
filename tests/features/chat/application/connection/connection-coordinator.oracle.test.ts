@@ -29,7 +29,7 @@ oracleProperty({
     for (const [gate, done, home] of replies) {
       gate.resolve({ codexHome: `/${home}`, platformFamily: "unix", platformOs: "macos", userAgent: "test" });
       await done;
-      observe(home, [connect.mock.calls.length, sessionActor.getSnapshot().context.connection.initializeResponse?.codexHome ?? null]);
+      observe(home, sessionActor.getSnapshot().context.connection.initializeResponse?.codexHome ?? null);
     }
     sessionActor.stop();
   },

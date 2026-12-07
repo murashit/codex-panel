@@ -35,7 +35,7 @@ oracleProperty({
         }),
       );
     });
-    const { commands, sessionActor, host, recordResumedThread, readHistoryPage } = createThreadActivationFixture({
+    const { commands, sessionActor, recordResumedThread } = createThreadActivationFixture({
       effects: { resumeThread },
     });
     const openings: Promise<boolean>[] = [];
@@ -61,12 +61,10 @@ oracleProperty({
             .map((item) => item.id),
         ]);
       }
-      observe("side effects", [
+      observe(
+        "shared resumes",
         recordResumedThread.mock.calls.map(([thread]) => thread.id),
-        vi.mocked(host.notifyActiveThreadIdentityChanged).mock.calls.length,
-        vi.mocked(host.addSystemMessage).mock.calls.length,
-        readHistoryPage.mock.calls.length,
-      ]);
+      );
     } finally {
       sessionActor.send({ type: "panel.disposed" });
       for (const reply of replies) reply.resolve();

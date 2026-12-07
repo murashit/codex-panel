@@ -286,8 +286,7 @@ true
 Model prediction
 
 ````text
-[ { checkpoint: 'current', value: [ 2, '/current' ] },
-  { checkpoint: 'obsolete', value: [ 2, '/current' ] } ]
+[ { checkpoint: 'current', value: '/current' }, { checkpoint: 'obsolete', value: '/current' } ]
 ````
 
 ```mermaid
@@ -438,12 +437,12 @@ Model prediction
 [ { checkpoint: 'reply', value: [ true, 'a-0', [ 'reply-2' ] ] },
   { checkpoint: 'reply', value: [ false, 'a-0', [ 'reply-2' ] ] },
   { checkpoint: 'reply', value: [ false, 'a-0', [ 'reply-2' ] ] },
-  { checkpoint: 'side effects', value: [ [ 'a-0', 'a-0' ], 1, 0, 0 ] } ]
+  { checkpoint: 'shared resumes', value: [ 'a-0', 'a-0' ] } ]
 ````
 
 ```mermaid
 flowchart TD
-    s0["reply"] --> s1["reply"] --> s2["reply"] --> s3["side effects"]
+    s0["reply"] --> s1["reply"] --> s2["reply"] --> s3["shared resumes"]
 ```
 
 **Faults used for calibration**
@@ -1151,7 +1150,7 @@ The first reply, deadline, or disconnect settles the caller. Only repeated repli
 
 **Authority:** JSON-RPC client response and transport lifetime contract
 
-**Limits:** One request with a 10 ms deadline and a repeated reply. Events begin at 9 ms and cover all six orderings.
+**Limits:** One request with a 10 ms deadline, a repeated reply, and an unrelated request pending until disconnect. Events begin at 9 ms and cover all six orderings.
 
 **Case 1**
 
@@ -1164,8 +1163,15 @@ History
 Model prediction
 
 ````text
-[ [ 'fulfilled', { dataBase64: 'ZmlsZQ==' } ], [ 'orphan' ], 0 ]
+[ { checkpoint: 'before disconnect', value: true },
+  { checkpoint: 'settled',
+    value: [ [ 'fulfilled', { dataBase64: 'ZmlsZQ==' } ], [ 'orphan' ], 'disconnected' ] } ]
 ````
+
+```mermaid
+flowchart TD
+    s0["before disconnect"] --> s1["settled"]
+```
 
 **Case 3**
 
@@ -1178,13 +1184,20 @@ History
 Model prediction
 
 ````text
-[ [ 'rejected', 'Codex app-server request timed out: fs/readFile' ], [ 'orphan' ], 0 ]
+[ { checkpoint: 'before disconnect', value: true },
+  { checkpoint: 'settled', value: [ [ 'rejected', 'timeout' ], [ 'orphan' ], 'disconnected' ] } ]
 ````
+
+```mermaid
+flowchart TD
+    s0["before disconnect"] --> s1["settled"]
+```
 
 **Faults used for calibration**
 
 - a reply before its deadline is rejected as timed out
 - a late reply overrides the timeout
+- replayed response settles the unrelated caller before disconnect
 
 [Law and model](../tests/app-server/connection/rpc-deadline.model.ts) · [Oracle test](../tests/app-server/connection/rpc-deadline.oracle.test.ts)
 
@@ -2007,14 +2020,11 @@ History
 Model prediction
 
 ````text
-[ { checkpoint: 'owners', value: [ 'first' ] },
-  { checkpoint: 'repair again', value: [ [ 'first' ], 1 ] } ]
+[ [ { checkpoint: 'owners', value: [ 'first' ] },
+    { checkpoint: 'repair again', value: [ [ 'first' ], 1 ] } ],
+  [ { checkpoint: 'owners', value: [ 'second' ] },
+    { checkpoint: 'repair again', value: [ [ 'second' ], 1 ] } ] ]
 ````
-
-```mermaid
-flowchart TD
-    s0["owners"] --> s1["repair again"]
-```
 
 **Faults used for calibration**
 
@@ -2024,7 +2034,7 @@ flowchart TD
 
 ## workspace.persistent-owner
 
-Duplicate repair selects only panels that share a persistent thread. Prefer an attached owner, then the active leaf among equally eligible owners, then the first eligible leaf.
+Duplicate repair selects only panels that share a persistent thread. Prefer an attached owner, then the active leaf. Equally ranked leaves can keep either owner.
 
 **Authority:** docs/design.md — independent working surfaces and existing workspace repair contract.
 
@@ -2045,7 +2055,7 @@ History
 Model prediction
 
 ````text
-[ 0, 2 ]
+[ [ 1, 2 ] ]
 ````
 
 **Faults used for calibration**

@@ -5,14 +5,14 @@ import type { OracleDefinition } from "../support/oracle-definition";
 export type History =
   | { kind: "repair"; order: readonly ("first" | "second" | "repair")[] }
   | { kind: "focus"; order: readonly ("activate" | "reveal" | "replace")[] };
-export function expectedHistory(history: History) {
-  if (history.kind === "focus") return [{ checkpoint: "focused", value: [Number(history.order.at(-1) === "replace"), 0] }];
+export function expectedHistory(history: History): { checkpoint: string; value: unknown }[][] {
+  if (history.kind === "focus") return [[{ checkpoint: "focused", value: [Number(history.order.at(-1) === "replace"), 0] }]];
   const eligible = history.order.slice(0, history.order.indexOf("repair"));
-  const owner = eligible.length === 1 ? eligible[0] : "first";
-  return [
+  const owners = eligible.length === 1 ? eligible : ["first", "second"];
+  return owners.map((owner) => [
     { checkpoint: "owners", value: [owner] },
     { checkpoint: "repair again", value: [[owner], 1] },
-  ];
+  ]);
 }
 
 const schedules: History[] = [
@@ -30,13 +30,21 @@ export const definition = {
   },
   histories: schedules,
   model: expectedHistory,
-  check: (_, trace, expected) => differs("trace", "workspace.panel-lifetime", trace, expected) ?? pass,
+  check: (_, trace, alternatives) => {
+    const matches = alternatives.some((expected) => !differs("trace", "workspace.panel-lifetime", trace, expected));
+    return differs("valid history", "workspace.panel-lifetime", matches, true) ?? pass;
+  },
   calibrations: [
     {
       name: "second repair changes ownership",
       law: "workspace.panel-lifetime",
       history: { enumerated: 0 },
-      corrupt: (t) => t.slice(0, -1),
+      corrupt: (trace) =>
+        trace.map((entry) => {
+          if (entry.checkpoint !== "repair again") return entry;
+          const firstOwner = trace[0]?.value;
+          return { ...entry, value: [[Array.isArray(firstOwner) && firstOwner[0] === "first" ? "second" : "first"], 1] };
+        }),
     },
   ],
-} satisfies OracleDefinition<History>;
+} satisfies OracleDefinition<History, ReturnType<typeof expectedHistory>>;

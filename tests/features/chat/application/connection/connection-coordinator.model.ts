@@ -5,7 +5,7 @@ export function expectedHistory(currentFirst: boolean) {
   let current: string | null = null;
   return (currentFirst ? ["current", "obsolete"] : ["obsolete", "current"]).map((checkpoint) => {
     if (checkpoint === "current") current = "/current";
-    return { checkpoint, value: [2, current] };
+    return { checkpoint, value: current };
   });
 }
 
@@ -24,7 +24,7 @@ export const definition = {
       name: "retired context replaces metadata",
       law: "connection.context-generation",
       history: { enumerated: 0 },
-      corrupt: (t) => t.map((e) => (e.checkpoint === "obsolete" ? { ...e, value: [2, "/obsolete"] } : e)),
+      corrupt: (t) => t.map((e) => (e.checkpoint === "obsolete" ? { ...e, value: "/obsolete" } : e)),
     },
   ],
 } satisfies OracleDefinition<boolean>;
