@@ -1,10 +1,9 @@
 // Run from the base checkout. The PR cannot change the policy inspecting its commits.
 import { execFileSync } from "node:child_process";
 
-const policyPath = (path) =>
-  path.startsWith("scripts/oracles/") ||
-  path === "vitest.config.mts" ||
-  (path.startsWith("tests/") && /(?:\.model\.ts|\.oracle(?:\.obsidian)?\.test\.tsx?)$/.test(path));
+const oracleSuffix = /(?:\.model\.ts|\.oracle(?:\.obsidian)?\.test\.tsx?)$/;
+const oraclePath = (path) => path.startsWith("tests/") && oracleSuffix.test(path);
+const policyPath = (path) => path.startsWith("scripts/oracles/") || path === "vitest.config.mts" || oraclePath(path);
 
 const git = (...args) => execFileSync("git", args, { encoding: "utf8" }).trimEnd();
 function contractRevision(commits, base, head) {
@@ -46,10 +45,23 @@ function main() {
     const paths = (
       parents.length === 1
         ? git("diff", "--no-renames", "--name-only", "-z", parents[0], sha)
-        : git("diff-tree", "--cc", "--no-commit-id", "--name-only", "-r", "-z", sha)
+        : git("diff-tree", "--no-renames", "--cc", "--no-commit-id", "--name-only", "-r", "-z", sha)
     )
       .split("\0")
       .filter(Boolean);
+    const oracles = paths.filter(oraclePath);
+    if (oracles.length) {
+      const stems = new Set(oracles.map((path) => path.replace(oracleSuffix, "")));
+      const unrelated = paths.find(
+        (path) =>
+          !oraclePath(path) &&
+          path !== "docs/oracle-laws.md" &&
+          !(/\.fixture\.tsx?$/.test(path) && stems.has(path.replace(/\.fixture\.tsx?$/, ""))),
+      );
+      if (unrelated) {
+        throw new Error(`${sha}: move ${unrelated} to a separate commit from ${oracles[0]}.`);
+      }
+    }
     const baseline = "src/app-server/compatibility.json";
     if (
       paths.includes(baseline) &&
