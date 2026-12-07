@@ -40,6 +40,8 @@ After structural changes run `npm run review:duplication`. Inspect both sites an
 
 Before implementing a stateful change, review its public behavior and commit the oracle separately. Define the expected trace in a sibling `*.model.ts`. Drive the public API from a `*.oracle.test.ts[x]` or `*.oracle.obsidian.test.ts[x]` file. Register the contract with `oracleProperty`, declare its production files in `owns`, and calibrate the checker against a plausible wrong trace. Keep ordinary tests for distinct observables.
 
+Use the [law catalog](oracle-laws.md) to review guarantees alongside model predictions. Refresh it with `npm run docs:laws` or `npm run fix` and commit the updated Markdown. `npm run check:laws` (included in `npm run check`) compares fingerprints of the catalog and its inputs without running the models. Panel release numbers and the tested CLI version are excluded from the fingerprint. Changes to protocol settings and locked dependencies still require a refresh.
+
 Run the focused test while implementing. Use the seed and path printed on failure to replay a history. A full run checks direct ownership of changed executable modules against the merge base with origin/main when available. PR validation checks commit order. It reruns the oracles against the merged product when the pre-implementation test or tooling files differ.
 
 For review, run `npm run review:mutation` to inspect surviving and uncovered mutations in the diff against origin/main. Pass `-- --since HEAD` for uncommitted changes or `-- --include "src/path/to/module.ts"` to focus on one module.

@@ -25,8 +25,9 @@
     "check:css-usage": "node scripts/styles/check-usage.mjs",
     "check:docs": "remark --no-stdout --frail --rc-path scripts/remark.config.mjs README.md AGENTS.md \"docs/**/*.md\" \".agents/skills/**/*.md\"",
     "check:eslint": "eslint src tests scripts/smoke manifest.json LICENSE --max-warnings=0",
+    "check:laws": "node scripts/oracles/catalog.mjs --check",
     "check:unused": "knip --no-progress",
-    "fix": "biome check --fix --skip=plugin --diagnostic-level=info --error-on-warnings && knip --fix --no-progress",
+    "fix": "biome check --fix --skip=plugin --diagnostic-level=info --error-on-warnings && knip --fix --no-progress && npm run docs:laws",
     "generate:app-server-types": "node scripts/app-server/generate-types.mjs",
     "generate:app-server-types:check": "node scripts/app-server/check-type-normalization.mjs && node scripts/app-server/generate-types.mjs --check",
     "release:check": "node scripts/release/check.mjs",
@@ -38,7 +39,8 @@
     "review:mutation": "mutator --since origin/main --exclude \"src/generated/app-server/**\"",
     "review:duplication": "npm run review:duplication:all && node scripts/review/duplication.mjs",
     "review:duplication:all": "jscpd src tests --absolute --ignore \"**/src/generated/**,src/generated/**\" --reporters json --output reports/duplication",
-    "test:cli": "vitest run --config scripts/smoke/cli.config.mts"
+    "test:cli": "vitest run --config scripts/smoke/cli.config.mts",
+    "docs:laws": "node scripts/oracles/catalog.mjs"
   },
   "devDependencies": {
     "@biomejs/biome": "^2.6.9",
