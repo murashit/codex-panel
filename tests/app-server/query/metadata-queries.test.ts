@@ -11,6 +11,7 @@ import { AppServerMetadataQueries } from "../../../src/app-server/query/metadata
 import type { RuntimePermissionProfileSummary } from "../../../src/domain/runtime/permissions";
 import type { RateLimitSnapshot } from "../../../src/domain/runtime/usage";
 import { deferred, expectPending } from "../../support/async";
+import { catalogModel } from "./provider-cache.fixture";
 import { queryScopeWithHandlers } from "./query-scope-fixture";
 
 describe("metadata queries", () => {
@@ -397,22 +398,6 @@ describe("metadata queries", () => {
 
 function permissionProfile(id: string): RuntimePermissionProfileSummary {
   return { id, description: null, allowed: true };
-}
-
-function catalogModel(model: string): CatalogModel {
-  return {
-    id: model,
-    model,
-    displayName: model,
-    description: "",
-    hidden: false,
-    supportedReasoningEfforts: [],
-    defaultReasoningEffort: "medium",
-    inputModalities: ["text"],
-    serviceTiers: [],
-    defaultServiceTier: null,
-    isDefault: false,
-  };
 }
 
 function catalogSkill(name: string): CatalogSkillMetadata {

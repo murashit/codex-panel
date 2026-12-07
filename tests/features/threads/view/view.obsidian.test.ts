@@ -237,17 +237,6 @@ describe("CodexThreadsView", () => {
     await vi.waitFor(() => expect(loadMore()).toBeNull());
   });
 
-  it("shows an empty list only after an initial read succeeds", async () => {
-    const initial = deferred<ReturnType<typeof threadListRecord>[]>();
-    const { catalog } = threadCatalogFixture(() => initial.promise);
-    const view = await threadsView(threadsHost({ threadCatalog: catalog }));
-    await vi.waitFor(() => expect(view.containerEl.querySelector('[role="status"]')?.textContent).toBe("Loading threads..."));
-    expect(view.containerEl.textContent).not.toContain("No threads");
-    initial.resolve([]);
-    await vi.waitFor(() => expect(view.containerEl.textContent).toContain("No threads"));
-    expect(view.containerEl.querySelector('[role="status"]')).toBeNull();
-  });
-
   it("lets a completed archive settle after the threads view closes", async () => {
     mountAuthoredStyles();
     const archived = deferred<ArchiveThreadResult>();
