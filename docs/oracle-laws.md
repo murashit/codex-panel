@@ -778,68 +778,6 @@ flowchart TD
 
 [Law and model](../tests/features/chat/application/state/turn-scope.model.ts) · [Oracle test](../tests/features/chat/application/state/turn-scope.oracle.test.ts)
 
-## display.observer-lifetime
-
-A late subscriber receives the current draft and then only distinct updates until it unsubscribes.
-
-**Authority:** Panel display subscriptions
-
-**Limits:** Subscription before or after the first update, followed by detachment.
-
-**Case 1**
-
-History
-
-````text
-true
-````
-
-Model prediction
-
-````text
-[ { checkpoint: 'before subscribing', value: '' },
-  { checkpoint: 'delivered', value: [ 'first', 'second' ] } ]
-````
-
-```mermaid
-flowchart TD
-    s0["before subscribing"] --> s1["delivered"]
-```
-
-**Faults used for calibration**
-
-- detached subscriber received update
-
-[Law and model](../tests/features/chat/host/shell/state-selector.model.ts) · [Oracle test](../tests/features/chat/host/shell/state-selector.oracle.test.ts)
-
-## fork.discard-consent
-
-Only the explicit discard action authorizes loss of the draft. Closing always releases the dialog contents.
-
-**Authority:** Draft preservation when returning to the source thread
-
-**Limits:** Dismissal and both dialog buttons.
-
-**Case 1**
-
-History
-
-````text
-'close'
-````
-
-Model prediction
-
-````text
-[ { checkpoint: 'closed', value: [ false, 0 ] } ]
-````
-
-**Faults used for calibration**
-
-- dismissal discarded draft
-
-[Law and model](../tests/features/chat/host/composer/fork-discard.model.ts) · [Oracle test](../tests/features/chat/host/composer/fork-discard.oracle.obsidian.test.ts)
-
 ## goals.cache-notification
 
 A goal notification is authoritative over an already pending read, including a rejected read.
@@ -1041,75 +979,6 @@ Model prediction
 
 [Law and model](../tests/app-server/query/tool-inventory-queries.model.ts) · [Oracle test](../tests/app-server/query/tool-inventory-queries.oracle.test.ts)
 
-## lifetime.retirement
-
-Disposal permanently aborts the current signal. Only reactivation after disposal creates a new signal.
-
-**Authority:** OwnerLifetime contract; docs/design.md — Which state wins.
-
-**Limits:** One lifetime, all sequences up to five events.
-
-**dispose/activate**
-
-History
-
-````text
-[ 'dispose', 'activate' ]
-````
-
-Model prediction
-
-````text
-[ { checkpoint: 'initial', value: [ 0, [ false ] ] },
-  { checkpoint: 'dispose', value: [ 0, [ true ] ] },
-  { checkpoint: 'activate', value: [ 1, [ true, false ] ] } ]
-````
-
-```mermaid
-flowchart TD
-    s0["initial"] --> s1["dispose"] --> s2["activate"]
-```
-
-**Faults used for calibration**
-
-- retired signal reactivated
-
-[Law and model](../tests/shared/async/owner-lifetime.model.ts) · [Oracle test](../tests/shared/async/owner-lifetime.oracle.test.ts)
-
-## metadata.observer-lifetime
-
-Disposal releases observers exactly once and late resource settlement does not notify a retired listener.
-
-**Authority:** Query scope and metadata observer contract
-
-**Limits:** Late fulfillment and rejection.
-
-**Case 1**
-
-History
-
-````text
-true
-````
-
-Model prediction
-
-````text
-[ { checkpoint: 'dispose returned', value: 1 }, { checkpoint: 'disposed', value: [ 1, 0 ] } ]
-````
-
-```mermaid
-flowchart TD
-    s0["dispose returned"] --> s1["disposed"]
-```
-
-**Faults used for calibration**
-
-- late metadata published
-- disposal returns before releasing the observer
-
-[Law and model](../tests/app-server/query/metadata-queries.model.ts) · [Oracle test](../tests/app-server/query/metadata-queries.oracle.test.ts)
-
 ## receipts.revision-ownership
 
 A newer receipt wins over captured metadata reads and read acknowledgements.
@@ -1144,34 +1013,6 @@ flowchart TD
 - stale acknowledgement replaces the newer receipt
 
 [Law and model](../tests/features/chat/host/session/thread-read-state.model.ts) · [Oracle test](../tests/features/chat/host/session/thread-read-state.oracle.test.ts)
-
-## reference.dialogue-budget
-
-Keep the newest complete turns that fit in 18,000 UTF-8 bytes, counting the separators between them. Truncate the newest turn if it alone exceeds the budget.
-
-**Authority:** Panel's /refer dialogue budget
-
-**Limits:** One to three turns measured after formatting. The reference header is outside the dialogue budget.
-
-**Case 4**
-
-History
-
-````text
-[ 9000, 9000 ]
-````
-
-Model prediction
-
-````text
-{ complete: [ 2 ], included: [ 2 ], truncated: false, withinBudget: true }
-````
-
-**Faults used for calibration**
-
-- two full turns exceed the limit by their separator
-
-[Law and model](../tests/features/chat/domain/threads/reference-context.model.ts) · [Oracle test](../tests/features/chat/domain/threads/reference-context.oracle.test.ts)
 
 ## requests.optional-deadline
 
@@ -1388,40 +1229,6 @@ Model prediction
 
 [Law and model](../tests/app-server/services/ephemeral-structured-turn.model.ts) · [Oracle test](../tests/app-server/services/ephemeral-structured-turn.oracle.test.ts)
 
-## runtime.confirmed-rename
-
-A confirmed rename remains visible in the catalog and reopened panel even when an older captured resume reply arrives later.
-
-**Authority:** docs/design.md — successful actions are visible wherever the thread appears
-
-**Limits:** Two delivery orders with one captured RPC response and one rename notification.
-
-**Case 1**
-
-History
-
-````text
-true
-````
-
-Model prediction
-
-````text
-[ { checkpoint: 'notification', value: 'After' },
-  { checkpoint: 'settled', value: [ 'After', 'Codex: After' ] } ]
-````
-
-```mermaid
-flowchart TD
-    s0["notification"] --> s1["settled"]
-```
-
-**Faults used for calibration**
-
-- stale resume rolls back visible name
-
-[Law and model](../tests/plugin-runtime.integration.model.ts) · [Oracle test](../tests/plugin-runtime.integration.oracle.obsidian.test.ts)
-
 ## runtime.intent-ownership
 
 A reply for a retired incarnation cannot settle a newer settings intent, even after returning to the same thread.
@@ -1449,39 +1256,6 @@ Model prediction
 - older reply clears the new intent
 
 [Law and model](../tests/features/chat/application/runtime/settings-commands.model.ts) · [Oracle test](../tests/features/chat/application/runtime/settings-commands.oracle.test.ts)
-
-## runtime.picker-lifetime
-
-Opening a native picker replaces the previous instance. Runtime disposal closes exactly the current picker.
-
-**Authority:** Execution runtime ownership
-
-**Limits:** One to three consecutive opens followed by disposal.
-
-**Case 1**
-
-History
-
-````text
-1
-````
-
-Model prediction
-
-````text
-[ { checkpoint: 'open', value: [ 1, [] ] }, { checkpoint: 'disposed', value: [ 0 ] } ]
-````
-
-```mermaid
-flowchart TD
-    s0["open"] --> s1["disposed"]
-```
-
-**Faults used for calibration**
-
-- disposal leaves current picker open
-
-[Law and model](../tests/execution-runtime.model.ts) · [Oracle test](../tests/execution-runtime.oracle.obsidian.test.ts)
 
 ## runtime.settings-confirmation
 
@@ -1683,49 +1457,6 @@ flowchart TD
 
 [Law and model](../tests/settings/host/tab.model.ts) · [Oracle test](../tests/settings/host/tab.oracle.obsidian.test.ts)
 
-## settings.storage
-
-Save only supported preference fields and skip rewriting only an exact canonical record.
-
-**Authority:** Existing settings preferences round-trip contract.
-
-**Limits:** One fully customized configuration and three persisted forms.
-
-**Case 1**
-
-History
-
-````text
-'legacy'
-````
-
-Model prediction
-
-````text
-[ { archiveExportEnabled: true,
-    archiveExportFilenameTemplate: '{{title}} {{shortId}}.md',
-    archiveExportFolderTemplate: 'Codex Archives/{{date}}',
-    archiveExportTags: 'codex, archive',
-    attachmentFolder: 'Codex Uploads',
-    codexPath: '/usr/local/bin/codex',
-    newConversationsEphemeral: true,
-    referenceActiveNoteOnSend: true,
-    rewriteSelectionEffort: 'minimal',
-    rewriteSelectionModel: 'rewrite-model',
-    scrollThreadFromComposerEdges: true,
-    sendShortcut: 'mod-enter',
-    showToolbar: false,
-    threadNamingEffort: 'low',
-    threadNamingModel: 'naming-model' },
-  false ]
-````
-
-**Faults used for calibration**
-
-- legacy fields accepted
-
-[Law and model](../tests/settings/preferences-storage.model.ts) · [Oracle test](../tests/settings/preferences-storage.oracle.test.ts)
-
 ## stream.chunk-boundaries
 
 Assistant, plan and tool text preserve every chunk in arrival order, without changing their established identities.
@@ -1776,43 +1507,6 @@ flowchart TD
 - final chunk lost
 
 [Law and model](../tests/features/chat/domain/thread-stream/streaming-items.model.ts) · [Oracle test](../tests/features/chat/domain/thread-stream/streaming-items.oracle.test.ts)
-
-## stream.fork-menu
-
-An outside click dismisses the fork menu without forking. Choosing a fork sends the selected turn and archive choice exactly once.
-
-**Authority:** Thread stream fork actions
-
-**Limits:** Two completed turns. Open, dismiss and choose a fork from each answer, with both archive choices in both orders.
-
-**Case 1**
-
-History
-
-````text
-true
-````
-
-Model prediction
-
-````text
-[ { checkpoint: 'open', value: [ true, [] ] },
-  { checkpoint: 'dismissed', value: [ false, [] ] },
-  { checkpoint: 'chosen', value: [ false, [ [ 'thread', 'turn-1', true ] ] ] },
-  { checkpoint: 'chosen',
-    value: [ false, [ [ 'thread', 'turn-1', true ], [ 'thread', 'turn-2', false ] ] ] } ]
-````
-
-```mermaid
-flowchart TD
-    s0["open"] --> s1["dismissed"] --> s2["chosen"] --> s3["chosen"]
-```
-
-**Faults used for calibration**
-
-- dismissal dispatches a fork
-
-[Law and model](../tests/features/chat/ui/thread-stream/rendering/blocks-and-messages.model.ts) · [Oracle test](../tests/features/chat/ui/thread-stream/rendering/blocks-and-messages.oracle.obsidian.test.tsx)
 
 ## stream.snapshot-identity
 
@@ -2101,34 +1795,6 @@ Model prediction
 
 [Law and model](../tests/app-server/connection/thread-subscriptions.model.ts) · [Oracle test](../tests/app-server/connection/thread-subscriptions.oracle.test.ts)
 
-## threads.view-notification
-
-A navigation failure can notify the owning open view only. Closing it suppresses a later failure.
-
-**Authority:** Execution context and view ownership
-
-**Limits:** Thread or new panel navigation with two failures and a close between.
-
-**Case 1**
-
-History
-
-````text
-'thread'
-````
-
-Model prediction
-
-````text
-[ { checkpoint: 'notices', value: [ 2, 0, [ 'Could not open panel' ] ] } ]
-````
-
-**Faults used for calibration**
-
-- late view error displayed
-
-[Law and model](../tests/features/threads/view/view.model.ts) · [Oracle test](../tests/features/threads/view/view.oracle.obsidian.test.ts)
-
 ## threads.visible-pagination
 
 The catalog visits each cursor once, preserves the server order of visible interactive threads and reports cycles.
@@ -2231,40 +1897,6 @@ Model prediction
 
 [Law and model](../tests/features/threads/workflows/thread-auto-title-work.model.ts) · [Oracle test](../tests/features/threads/workflows/thread-auto-title-work.oracle.test.ts)
 
-## title.persisted-context
-
-Read full turns oldest first, stopping at the first usable dialogue, the end of history, or the five-page limit.
-
-**Authority:** Title selection and pagination contract established in fd9ffaee7e03 and retained in PR #387.
-
-**Limits:** One completed turn per page, with or without an answer.
-
-**Y**
-
-History
-
-````text
-[ true ]
-````
-
-Model prediction
-
-````text
-[ { checkpoint: 'read', value: [ 'thread/turns/list', 'thread', 'asc', 'full', null ] },
-  { checkpoint: 'title context', value: { assistantResponse: 'Answer 0', userRequest: 'Request 0' } } ]
-````
-
-```mermaid
-flowchart TD
-    s0["read"] --> s1["title context"]
-```
-
-**Faults used for calibration**
-
-- read past the first complete dialogue
-
-[Law and model](../tests/features/threads/app-server/persisted-title-context.model.ts) · [Oracle test](../tests/features/threads/app-server/persisted-title-context.oracle.test.ts)
-
 ## title.restored-eligibility
 
 Restoring a thread permits automatic naming only when it has no confirmed title.
@@ -2300,41 +1932,6 @@ flowchart TD
 
 [Law and model](../tests/features/threads/workflows/restored-title.model.ts) · [Oracle test](../tests/features/threads/workflows/restored-title.oracle.test.ts)
 
-## transport.stderr
-
-Each complete stderr line is emitted once across byte boundaries. Stopping flushes a nonempty trailing line exactly once.
-
-**Authority:** Stdio transport log delivery contract
-
-**Limits:** Every byte split of two complete lines (one multibyte) and a partial trailing line.
-
-**Case 1**
-
-History
-
-````text
-0
-````
-
-Model prediction
-
-````text
-[ { checkpoint: 'running', value: [ true, [ [ '日本語' ], [ 'second line' ] ] ] },
-  { checkpoint: 'stopped', value: [ false, [ [ '日本語' ], [ 'second line' ], [ 'partial' ] ], 1 ] } ]
-````
-
-```mermaid
-flowchart TD
-    s0["running"] --> s1["stopped"]
-```
-
-**Faults used for calibration**
-
-- second complete line in one chunk is lost
-- partial stderr delivered before stop
-
-[Law and model](../tests/app-server/connection/transport.model.ts) · [Oracle test](../tests/app-server/connection/transport.oracle.test.ts)
-
 ## vault.write-lock
 
 A pending write excludes its vault only. Success or failure releases the next writer.
@@ -2368,40 +1965,6 @@ flowchart TD
 - queued writer starts early
 
 [Law and model](../tests/shared/vault/write-lock.model.ts) · [Oracle test](../tests/shared/vault/write-lock.oracle.test.ts)
-
-## web.import-ownership
-
-Only an import belonging to the current view can supply prepared input. Cancellation before response suppresses conversion.
-
-**Authority:** Composer web import contract
-
-**Limits:** Timely response or view invalidation before settlement.
-
-**Case 2**
-
-History
-
-````text
-false
-````
-
-Model prediction
-
-````text
-[ { checkpoint: 'completed', value: 'rejected' },
-  { checkpoint: 'converted after retirement', value: false } ]
-````
-
-```mermaid
-flowchart TD
-    s0["completed"] --> s1["converted after retirement"]
-```
-
-**Faults used for calibration**
-
-- retired view receives web context
-
-[Law and model](../tests/features/chat/host/obsidian/web-context.model.ts) · [Oracle test](../tests/features/chat/host/obsidian/web-context.oracle.obsidian.test.ts)
 
 ## workspace.panel-lifetime
 
