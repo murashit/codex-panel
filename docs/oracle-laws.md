@@ -1666,15 +1666,15 @@ true
 Model prediction
 
 ````text
-[ { checkpoint: 'reset control', value: 'Reset mappings' },
-  { checkpoint: 'reset', value: [] },
-  { checkpoint: 'first save', value: [ [], true ] },
+[ { checkpoint: 'reset', value: [] },
+  { checkpoint: 'first save', value: [] },
+  { checkpoint: 'failure shown', value: true },
   { checkpoint: 'saved', value: [ { name: 'TOKEN', secretId: 'second' } ] } ]
 ````
 
 ```mermaid
 flowchart TD
-    s0["reset control"] --> s1["reset"] --> s2["first save"] --> s3["saved"]
+    s0["reset"] --> s1["first save"] --> s2["failure shown"] --> s3["saved"]
 ```
 
 **Faults used for calibration**
@@ -2388,8 +2388,14 @@ false
 Model prediction
 
 ````text
-[ { checkpoint: 'completed', value: [ 'Web import cancelled.', 1, 0 ] } ]
+[ { checkpoint: 'completed', value: 'rejected' },
+  { checkpoint: 'converted after retirement', value: false } ]
 ````
+
+```mermaid
+flowchart TD
+    s0["completed"] --> s1["converted after retirement"]
+```
 
 **Faults used for calibration**
 

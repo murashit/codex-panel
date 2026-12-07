@@ -18,8 +18,10 @@ oracleProperty({
     if (reopened) controller.activate();
 
     observe("pending", controller.lifecycle("hooks").kind);
-    write.reject(new Error("write failed"));
+    const failure = new Error("storage unavailable");
+    write.reject(failure);
     await mutation;
-    observe("settled", [notify.mock.calls, controller.lifecycle("hooks").kind]);
+    const reportsFailure = notify.mock.calls.map(([message]) => typeof message === "string" && message.includes(failure.message));
+    observe("settled", [reportsFailure, controller.lifecycle("hooks").kind]);
   },
 });
