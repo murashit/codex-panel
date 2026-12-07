@@ -66,6 +66,10 @@ oracleProperty({
     const waiting = sessionStreamItems(sessionActor.getSnapshot());
 
     observe(
+      "visible result turns",
+      waiting.filter((row) => row.kind === "approvalResult").map((row) => row.turnId),
+    );
+    observe(
       "waiting",
       waiting.slice(0, 3).map((row) => (row.kind === "approvalResult" ? row.kind : row.id)),
     );
@@ -80,21 +84,21 @@ oracleProperty({
     }
     const state = sessionActor.getSnapshot();
     const stream = state.context.threadStream;
-    const result = sessionStreamItems(state).find((item) => item.kind === "approvalResult");
+    const results = sessionStreamItems(state).filter((item) => item.kind === "approvalResult");
 
     const candidate = threadStreamRollbackCandidate(stream);
     observe("settled", [
       respondToServerRequest.mock.calls,
       state.context.requests.approvals.length,
-      result?.turnId,
-      result?.approval.status,
-      result?.approval.scope,
+      results.map((row) => [row.turnId, row.approval.status, row.approval.scope]),
       candidate?.turnId,
       candidate?.itemId,
-      result !== undefined &&
-        captureForkDisplaySnapshot(stream, { kind: "through-turn", turnId: "turn-active" }).history.items.includes(result),
-      result !== undefined &&
-        captureForkDisplaySnapshot(stream, { kind: "before-turn", turnId: "turn-active" }).history.items.includes(result),
+      captureForkDisplaySnapshot(stream, { kind: "through-turn", turnId: "turn-active" }).history.items.filter(
+        (row) => row.kind === "approvalResult",
+      ).length,
+      captureForkDisplaySnapshot(stream, { kind: "before-turn", turnId: "turn-active" }).history.items.filter(
+        (row) => row.kind === "approvalResult",
+      ).length,
     ]);
   },
 });

@@ -2,7 +2,8 @@ import { oracleProperty } from "@tanstack/oracles";
 import { vi } from "vitest";
 import { activeThreadId } from "../../../../../src/features/chat/application/state/model";
 import { submitText } from "../../../../../src/features/chat/application/submission/submission-workflow";
-import { notStarted, sendWeb, setup } from "./submission-workflow.fixture";
+import { deferred } from "../../../../support/async";
+import { completed, notStarted, sendWeb, setup } from "./submission-workflow.fixture";
 import { definition } from "./submission-workflow.model";
 
 oracleProperty({
@@ -25,7 +26,17 @@ oracleProperty({
           test.publication.finish.mock.calls.at(-1),
         ]);
       }
-      const accepted = await submitText(test.host, "edited prompt");
+      const sent = deferred<void>();
+      const acknowledgement = deferred<{ turnId: string }>();
+      test.startTurn.mockImplementationOnce(() => {
+        sent.resolve();
+        return acknowledgement.promise.then(completed);
+      });
+      const sending = submitText(test.host, "edited prompt");
+      await sent.promise;
+      observe("awaiting acceptance", test.archiveSource.mock.calls.length);
+      acknowledgement.resolve({ turnId: "first" });
+      const accepted = await sending;
       observe("accepted", [
         accepted,
         test.forkThread.mock.calls.length,

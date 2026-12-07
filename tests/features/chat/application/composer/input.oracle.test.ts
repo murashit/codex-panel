@@ -17,7 +17,7 @@ oracleProperty({
     const nextClaim = await input.claimSubmission();
     claim?.settle("failed");
     claim?.adoptPanelTarget("obsolete");
-    observe("owner", [sessionActor.getSnapshot().context.inputClaim !== null, nextClaim?.isCurrent()]);
+    observe("owner", [sessionActor.getSnapshot().context.inputClaim !== null, nextClaim?.isCurrent(), input.draft]);
     input.setDraft("later message");
     nextClaim?.settle(history);
     observe("settled", input.draft);

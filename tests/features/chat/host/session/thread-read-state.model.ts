@@ -1,11 +1,11 @@
 import { differs, pass } from "@tanstack/oracles";
 import type { OracleDefinition } from "../../../../support/oracle-definition";
 
-export function expectedHistory(revision: string) {
+export function expectedHistory(unread: boolean) {
   return [
     { checkpoint: "read", value: { revision: "newer", unread: true } },
     { checkpoint: "updates", value: 3 },
-    { checkpoint: "ack", value: { revision, unread: false } },
+    { checkpoint: "ack", value: { revision: "newest", unread } },
   ];
 }
 
@@ -16,15 +16,15 @@ export const definition = {
     authority: "Read receipt state contract",
     limits: "Two notifications and two stale completions, including an unread later notification.",
   },
-  histories: ["newest", "other-revision"],
+  histories: [false, true],
   model: expectedHistory,
   check: (_, trace, expected) => differs("trace", "receipts.revision-ownership", trace, expected) ?? pass,
   calibrations: [
     {
-      name: "stale receipt restores unread state",
+      name: "stale acknowledgement replaces the newer receipt",
       law: "receipts.revision-ownership",
       history: { enumerated: 0 },
       corrupt: (t) => [...t.slice(0, -1), { checkpoint: "ack", value: { revision: "old-ack", unread: false } }],
     },
   ],
-} satisfies OracleDefinition<string>;
+} satisfies OracleDefinition<boolean>;

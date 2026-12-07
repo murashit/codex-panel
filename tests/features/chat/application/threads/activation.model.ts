@@ -56,7 +56,7 @@ export const definition = {
   id: "conversation.activation",
   law: {
     statement:
-      "Only the latest successful open adopts a conversation and its history; every successful resume records its shared thread fact.",
+      "Only the most recently requested open may adopt a conversation and its history. If it fails, earlier replies still cannot take its place. Every successful resume records its shared thread fact.",
     authority: "docs/design.md — Which state wins",
     limits: "Two to eight overlapping selections with reordered successes and failures.",
   },

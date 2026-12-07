@@ -26,11 +26,12 @@ oracleProperty({
         await loads[event];
       }
 
-      observe(event, [sessionActor.getSnapshot().context.threadStream.historyCursor, sessionActor.getSnapshot().hasTag("loading-history")]);
+      const state = sessionActor.getSnapshot();
+      observe(event, {
+        cursor: state.context.threadStream.historyCursor,
+        loading: state.hasTag("loading-history"),
+        rows: sessionStreamItems(state).map((item) => [item.id, "text" in item ? item.text : null]),
+      });
     }
-    observe(
-      "rows",
-      sessionStreamItems(sessionActor.getSnapshot()).map((item) => [item.id, "text" in item ? item.text : null]),
-    );
   },
 });

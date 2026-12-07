@@ -34,6 +34,7 @@ oracleProperty({
     if (threadId === "original-thread") resumeComposerThread(sessionActor, threadId);
     input.setDraft("Current draft");
     input.transferAttachments([new File(["current image"], "current.png")]);
+    const pendingDraft = input.draft;
     if (outcome === "resolved") {
       earlier.resolve({ attachments: [attachmentFixture("earlier")], failures: [{ name: "broken.txt", message: "Write failed" }] });
     } else earlier.reject(new Error("Could not create attachment folder"));
@@ -41,6 +42,7 @@ oracleProperty({
 
     await settle();
     observe("old transfer", [onAttachmentError.mock.calls, sessionActor.getSnapshot().context.composer.attachmentSavePending]);
+    observe("draft before current save", [input.draft === pendingDraft, input.captureInputSnapshot().attachments]);
     current.resolve(attachmentSaveResult([attachmentFixture("current")]));
     await settle();
     observe("current transfer", [
