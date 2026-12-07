@@ -10,7 +10,7 @@ import {
 import { AppServerMetadataQueries } from "../../../src/app-server/query/metadata-queries";
 import type { RuntimePermissionProfileSummary } from "../../../src/domain/runtime/permissions";
 import type { RateLimitSnapshot } from "../../../src/domain/runtime/usage";
-import { deferred } from "../../support/async";
+import { deferred, expectPending } from "../../support/async";
 import { queryScopeWithHandlers } from "./query-scope-fixture";
 
 describe("metadata queries", () => {
@@ -330,12 +330,8 @@ describe("metadata queries", () => {
       }),
     );
     const queries = new AppServerMetadataQueries(scope);
-    let settled = false;
-    const refresh = queries.refreshAppServerMetadata().finally(() => {
-      settled = true;
-    });
-    await nextEventLoopTurn();
-    expect(settled).toBe(false);
+    const refresh = queries.refreshAppServerMetadata();
+    await expectPending(refresh);
 
     skills.resolve({ data: [{ skills: [] }] });
     await expect(refresh).rejects.toThrow("config offline");

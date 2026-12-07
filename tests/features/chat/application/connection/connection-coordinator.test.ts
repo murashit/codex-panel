@@ -46,12 +46,8 @@ describe("ChatConnectionCoordinator", () => {
     expect(ensureAppServerMetadata).toHaveBeenCalledOnce();
     expect(host.ensureSharedThreads).toHaveBeenCalledOnce();
 
-    let connected = false;
-    const fullyHydrated = coordinator.ensureHydrated().then(() => {
-      connected = true;
-    });
-    await Promise.resolve();
-    expect(connected).toBe(false);
+    const fullyHydrated = coordinator.ensureHydrated();
+    await expectPending(fullyHydrated);
 
     pending.resolve(undefined);
     await fullyHydrated;
@@ -82,14 +78,10 @@ describe("ChatConnectionCoordinator", () => {
     const { coordinator, ensureAppServerMetadata, host } = createCoordinatorHarness();
     const metadata = deferred<void>();
     ensureAppServerMetadata.mockReturnValueOnce(metadata.promise);
-    let hydrated = false;
-    const hydration = coordinator.ensureHydrated().then(() => {
-      hydrated = true;
-    });
+    const hydration = coordinator.ensureHydrated();
 
     await coordinator.ensureConnected();
     expect(ensureAppServerMetadata).toHaveBeenCalledOnce();
-    expect(hydrated).toBe(false);
     vi.mocked(host.refreshTabHeader).mockClear();
 
     let refreshed = false;
@@ -100,7 +92,7 @@ describe("ChatConnectionCoordinator", () => {
 
     expect(host.refreshSharedThreads).toHaveBeenCalledOnce();
     expect(host.refreshTabHeader).toHaveBeenCalledOnce();
-    expect(hydrated).toBe(false);
+    await expectPending(hydration);
 
     metadata.resolve(undefined);
     await Promise.all([hydration, refreshing]);

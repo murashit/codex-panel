@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { AppServerToolInventoryQueries } from "../../../src/app-server/query/tool-inventory-queries";
-import { deferred } from "../../support/async";
+import { deferred, expectPending } from "../../support/async";
 import { queryScopeWithHandlers } from "./query-scope-fixture";
 
 describe("tool inventory queries", () => {
@@ -124,12 +124,7 @@ describe("tool inventory queries", () => {
     queries.handleMcpOauthLoginCompleted("thread");
     intermediate.resolve({ data: [mcpStatus("intermediate")], nextCursor: null });
     await vi.waitFor(() => expect(mcpServers).toHaveBeenCalledTimes(3));
-    let settled = false;
-    void ensuring.then(() => {
-      settled = true;
-    });
-    await Promise.resolve();
-    expect(settled).toBe(false);
+    await expectPending(ensuring);
 
     finalRefresh.resolve({ data: [mcpStatus("final")], nextCursor: null });
     await expect(ensuring).resolves.toMatchObject({ mcpServers: [{ name: "final" }] });

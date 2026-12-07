@@ -14,7 +14,7 @@ import {
   setCollaborationModeIntent,
   setRuntimeIntentValue,
 } from "../../../../../src/features/chat/domain/runtime/intent";
-import { deferred } from "../../../../support/async";
+import { deferred, expectPending } from "../../../../support/async";
 import { modelMetadataFixture } from "../../../../support/model-metadata";
 import { runtimeConfigFixture } from "../../../../support/runtime-config";
 import { sessionFixture } from "../../support/state";
@@ -134,16 +134,12 @@ describe("createChatRuntimeSettingsCommands", () => {
     expect(store.getSnapshot().context.runtime.pending.model).toEqual({ kind: "set", value: "model-B" });
     expect(vi.getTimerCount()).toBe(0);
 
-    let resolved = false;
-    const current = commands.requestModel("model-C").then((ok) => {
-      resolved = true;
-      return ok;
-    });
+    const current = commands.requestModel("model-C");
     await vi.advanceTimersByTimeAsync(0);
     expect(port.updateThreadSettings).toHaveBeenNthCalledWith(2, "thread", { model: "model-C" });
     applySettingsNotification(store, { model: "model-B" });
     await vi.advanceTimersByTimeAsync(0);
-    expect(resolved).toBe(false);
+    await expectPending(current);
     expect(store.getSnapshot().context.runtime.active.model).toBe("model-B");
     expect(store.getSnapshot().context.runtime.pending.model).toEqual({ kind: "set", value: "model-C" });
     applySettingsNotification(store, { model: "model-C" });
@@ -643,13 +639,9 @@ describe("createChatRuntimeSettingsCommands", () => {
     const commands = runtimeCommandsFixture(store, port, [], {
       availableModels: [modelFixture("gpt-old", "fast"), modelFixture("gpt-new", "fast")],
     });
-    let completed = false;
-    const model = commands.requestModel("gpt-new").then((ok) => {
-      completed = true;
-      return ok;
-    });
+    const model = commands.requestModel("gpt-new");
     await vi.waitFor(() => expect(port.updateThreadSettings).toHaveBeenCalledWith("thread", { model: "gpt-new" }));
-    expect(completed).toBe(false);
+    await expectPending(model);
     expect(store.getSnapshot().context.runtime.active.model).toBe("gpt-old");
     expect(store.getSnapshot().context.runtime.pending.model).toEqual({ kind: "set", value: "gpt-new" });
     const dependent = following === "effort" ? commands.requestReasoningEffortFromUi("high") : commands.toggleCollaborationMode();
