@@ -140,6 +140,9 @@ describe("WorkspacePanelCoordinator", () => {
 
   it("repairs a duplicate once when the host reports another layout change during the write", async () => {
     const first = leaf({ state: { threadId: "shared" } });
+    const owner = chatView(CodexChatView, first);
+    first.view = owner;
+    await owner.setState({ threadId: "shared" }, { history: false });
     const duplicate = leaf({ state: { threadId: "shared" } });
     const coordinator = panels(await pluginWithLeaves([first, duplicate]));
     duplicate.setViewState.mockImplementationOnce(async (next: ReturnType<typeof duplicate.getViewState>) => {
@@ -155,6 +158,9 @@ describe("WorkspacePanelCoordinator", () => {
 
   it("suppresses outstanding restoration writes and allows an independent repair after failure", async () => {
     const first = leaf({ state: { threadId: "same" } });
+    const owner = chatView(CodexChatView, first);
+    first.view = owner;
+    await owner.setState({ threadId: "same" }, { history: false });
     const duplicate = leaf({ state: { threadId: "same" } });
     const write = deferred<void>();
     duplicate.setViewState.mockReturnValueOnce(write.promise);
