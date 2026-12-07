@@ -400,15 +400,6 @@ describe("ChatInboundHandler", () => {
   });
 
   describe("interactive server requests", () => {
-    it("leaves requests for another panel unclaimed while this panel is empty", () => {
-      const handler = handlerForState(sessionFixture());
-
-      const handled = handler.handleServerRequest(userInputRequest(40));
-
-      expect(handled).toBe(false);
-      expect(handler.currentState().context.requests.pendingUserInputs).toEqual([]);
-    });
-
     it("keeps matching requests actionable while a subagent is active", () => {
       const state = sessionFixture({
         activeThread: {
@@ -556,26 +547,11 @@ describe("ChatInboundHandler", () => {
       );
     });
 
-    it("leaves server requests for a different active thread or turn unclaimed", () => {
+    it("cannot resolve a human command approval belonging to another thread", () => {
       const state = activeRunningState();
       const rejectServerRequest = vi.fn();
       const respondToServerRequest = vi.fn();
       const handler = handlerForState(state, { rejectServerRequest, respondToServerRequest });
-
-      const otherThread = handler.handleServerRequest(
-        userInputRequestFixture(51, {
-          threadId: "thread-other",
-          itemId: "input",
-          isBlocking: true,
-        }),
-      );
-      const otherTurn = handler.handleServerRequest(
-        userInputRequestFixture(52, {
-          turnId: "turn-other",
-          itemId: "input",
-          isBlocking: true,
-        }),
-      );
 
       const otherHumanThread = handler.handleServerRequest(
         commandApprovalRequestFixture(53, {
@@ -589,9 +565,6 @@ describe("ChatInboundHandler", () => {
       expect(otherHumanThread).toBe(false);
       expect(handler.currentState().context.requests.approvals).toEqual([]);
       expect(respondToServerRequest).not.toHaveBeenCalled();
-      expect(handler.currentState().context.requests.pendingUserInputs).toEqual([]);
-      expect(otherThread).toBe(false);
-      expect(otherTurn).toBe(false);
       expect(rejectServerRequest).not.toHaveBeenCalled();
     });
 

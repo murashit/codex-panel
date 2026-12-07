@@ -288,21 +288,16 @@ describe("AppServerClient", () => {
     },
   );
 
-  it("clears initialized state and rejects pending requests on disconnect", async () => {
-    const { client } = await connectedClient();
+  it("rejects pending requests and ignores the later transport exit on intentional disconnect", async () => {
+    const onExit = vi.fn();
+    const { client, transport } = await connectedClient({ onExit });
     const listing = listModels(client);
 
     client.disconnect();
 
     expect(client.isConnected()).toBe(false);
     await expect(listing).rejects.toThrow("Codex app-server disconnected.");
-  });
 
-  it("does not notify external exit handlers for intentional disconnect exits", async () => {
-    const onExit = vi.fn();
-    const { client, transport } = await connectedClient({ onExit });
-
-    client.disconnect();
     transport.emitExit(0);
 
     expect(onExit).not.toHaveBeenCalled();

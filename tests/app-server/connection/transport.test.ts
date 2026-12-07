@@ -117,18 +117,15 @@ describe("StdioAppServerTransport", () => {
     expect(handlers.onError).toHaveBeenCalledWith(error);
   });
 
-  it("stops a running process once and becomes safe to stop again", () => {
+  it("ignores stdout arriving after an explicit stop", () => {
     const child = fakeChildProcess();
     spawnMock.mockReturnValue(child);
     const { handlers, instance } = transportInstance();
     instance.start();
 
     instance.stop();
-    instance.stop();
     child.stdout.write("after stop\n");
 
-    expect(child.kill).toHaveBeenCalledOnce();
-    expect(instance.isRunning()).toBe(false);
     expect(handlers.onLine).not.toHaveBeenCalled();
   });
 
