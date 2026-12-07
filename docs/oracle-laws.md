@@ -1145,6 +1145,34 @@ flowchart TD
 
 [Law and model](../tests/features/chat/host/session/thread-read-state.model.ts) · [Oracle test](../tests/features/chat/host/session/thread-read-state.oracle.test.ts)
 
+## reference.dialogue-budget
+
+Keep the newest complete turns that fit in 18,000 UTF-8 bytes, counting the separators between them. Truncate the newest turn if it alone exceeds the budget.
+
+**Authority:** Panel's /refer dialogue budget
+
+**Limits:** One to three turns measured after formatting. The reference header is outside the dialogue budget.
+
+**Case 4**
+
+History
+
+````text
+[ 9000, 9000 ]
+````
+
+Model prediction
+
+````text
+{ complete: [ 2 ], included: [ 2 ], truncated: false, withinBudget: true }
+````
+
+**Faults used for calibration**
+
+- two full turns exceed the limit by their separator
+
+[Law and model](../tests/features/chat/domain/threads/reference-context.model.ts) · [Oracle test](../tests/features/chat/domain/threads/reference-context.oracle.test.ts)
+
 ## requests.optional-deadline
 
 Only edits extend the displayed deadline. Timeout replies once through the latest responder and discards the expired draft.
