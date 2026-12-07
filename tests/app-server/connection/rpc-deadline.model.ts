@@ -17,17 +17,23 @@ export const definition = {
     statement:
       "The first reply, deadline, or disconnect settles the caller. Only repeated replies on a live transport are reported as orphans.",
     authority: "JSON-RPC client response and transport lifetime contract",
-    limits: "One request with a repeated reply and all six orderings.",
+    limits: "One request with a 10 ms deadline and a repeated reply. Events begin at 9 ms and cover all six orderings.",
   },
   histories: eventOrders("reply", "deadline", "disconnect"),
   model: expectedRpc,
   check: (_, trace, expected) => differs("settled", "rpc", trace, [{ checkpoint: "settled", value: expected }]) ?? pass,
   calibrations: [
     {
-      name: "late reply wins after settlement",
+      name: "a reply before its deadline is rejected as timed out",
       law: "rpc",
       history: { enumerated: 0 },
-      corrupt: () => [{ checkpoint: "settled", value: [["rejected", "late"], [], 0] }],
+      corrupt: () => [{ checkpoint: "settled", value: [["rejected", "Codex app-server request timed out: fs/readFile"], ["orphan"], 0] }],
+    },
+    {
+      name: "a late reply overrides the timeout",
+      law: "rpc",
+      history: { enumerated: 2 },
+      corrupt: () => [{ checkpoint: "settled", value: [["fulfilled", { dataBase64: "ZmlsZQ==" }], ["orphan"], 0] }],
     },
   ],
 } satisfies OracleDefinition<Parameters<typeof expectedRpc>[0]>;

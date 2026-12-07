@@ -19,19 +19,22 @@ oracleProperty({
     );
     const queries = new AppServerMetadataQueries(scope);
     const listener = vi.fn();
-    const cleanup = vi.fn();
-    const unsubscribe = scope.trackObserver(cleanup);
-    queries.observeMetadataResource("models", listener);
+    let removals = 0;
+    const stopWatchingCache = scope.client.getQueryCache().subscribe((event) => {
+      if (event.type === "observerRemoved") removals++;
+    });
+    const unsubscribe = queries.observeMetadataResource("models", listener);
 
     const fetch = queries.fetchModels();
     listener.mockClear();
     scope.dispose();
-    observe("dispose returned", cleanup.mock.calls.length);
+    observe("dispose returned", removals);
     unsubscribe();
 
     if (history) pending.resolve([]);
     else pending.reject(new Error("late"));
     await fetch.catch(() => undefined);
-    observe("disposed", [cleanup.mock.calls.length, listener.mock.calls.length]);
+    observe("disposed", [removals, listener.mock.calls.length]);
+    stopWatchingCache();
   },
 });

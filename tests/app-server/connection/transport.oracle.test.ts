@@ -1,7 +1,7 @@
 import { oracleProperty } from "@tanstack/oracles";
 import { vi } from "vitest";
 import { fakeChildProcess, setupTransport, spawnMock, transportInstance } from "./transport.fixture";
-import { definition } from "./transport.model";
+import { definition, stderrText } from "./transport.model";
 
 setupTransport();
 
@@ -15,7 +15,7 @@ oracleProperty({
     const { handlers, instance } = transportInstance();
     instance.start();
 
-    const bytes = Buffer.from("日本語\npartial");
+    const bytes = Buffer.from(stderrText);
     child.stderr.write(bytes.subarray(0, history));
     child.stderr.write(bytes.subarray(history));
     observe("running", [instance.isRunning(), vi.mocked(handlers.onLog).mock.calls]);

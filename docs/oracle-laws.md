@@ -1262,7 +1262,7 @@ The first reply, deadline, or disconnect settles the caller. Only repeated repli
 
 **Authority:** JSON-RPC client response and transport lifetime contract
 
-**Limits:** One request with a repeated reply and all six orderings.
+**Limits:** One request with a 10 ms deadline and a repeated reply. Events begin at 9 ms and cover all six orderings.
 
 **Case 1**
 
@@ -1278,9 +1278,24 @@ Model prediction
 [ [ 'fulfilled', { dataBase64: 'ZmlsZQ==' } ], [ 'orphan' ], 0 ]
 ````
 
+**Case 3**
+
+History
+
+````text
+{ order: [ 'deadline', 'reply', 'disconnect' ] }
+````
+
+Model prediction
+
+````text
+[ [ 'rejected', 'Codex app-server request timed out: fs/readFile' ], [ 'orphan' ], 0 ]
+````
+
 **Faults used for calibration**
 
-- late reply wins after settlement
+- a reply before its deadline is rejected as timed out
+- a late reply overrides the timeout
 
 [Law and model](../tests/app-server/connection/rpc-deadline.model.ts) · [Oracle test](../tests/app-server/connection/rpc-deadline.oracle.test.ts)
 
@@ -2263,7 +2278,7 @@ Each complete stderr line is emitted once across byte boundaries. Stopping flush
 
 **Authority:** Stdio transport log delivery contract
 
-**Limits:** Every split of a multibyte line and one partial trailing line.
+**Limits:** Every byte split of two complete lines (one multibyte) and a partial trailing line.
 
 **Case 1**
 
@@ -2276,8 +2291,8 @@ History
 Model prediction
 
 ````text
-[ { checkpoint: 'running', value: [ true, [ [ '日本語' ] ] ] },
-  { checkpoint: 'stopped', value: [ false, [ [ '日本語' ], [ 'partial' ] ], 1 ] } ]
+[ { checkpoint: 'running', value: [ true, [ [ '日本語' ], [ 'second line' ] ] ] },
+  { checkpoint: 'stopped', value: [ false, [ [ '日本語' ], [ 'second line' ], [ 'partial' ] ], 1 ] } ]
 ````
 
 ```mermaid
@@ -2287,6 +2302,7 @@ flowchart TD
 
 **Faults used for calibration**
 
+- second complete line in one chunk is lost
 - partial stderr delivered before stop
 
 [Law and model](../tests/app-server/connection/transport.model.ts) · [Oracle test](../tests/app-server/connection/transport.oracle.test.ts)
