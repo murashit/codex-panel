@@ -1,4 +1,4 @@
-import { spawnSync } from "node:child_process";
+import { execFileSync } from "node:child_process";
 import { readFile } from "node:fs/promises";
 import { compareVersions, parseVersion } from "../version.mjs";
 
@@ -8,12 +8,7 @@ function fail(message) {
 }
 
 function runGit(args) {
-  const result = spawnSync("git", args, { encoding: "utf8", shell: false });
-  if (result.error || result.status !== 0) {
-    const detail = result.error?.message || result.stderr.trim() || `exit status ${result.status}`;
-    throw new Error(`release check failed: git ${args.join(" ")} failed: ${detail}`);
-  }
-  return result.stdout.trim();
+  return execFileSync("git", args, { encoding: "utf8" }).trim();
 }
 
 const packageJson = JSON.parse(await readFile("package.json", "utf8"));
