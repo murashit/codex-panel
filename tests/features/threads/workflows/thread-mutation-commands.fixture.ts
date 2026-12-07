@@ -22,7 +22,6 @@ export function operationsFixture(
 ) {
   const client = options.client ?? clientMock();
   const archiveDestination = archiveDestinationMock();
-  const archiveDestinationFactory = vi.fn(() => archiveDestination);
   const host: ThreadMutationCommandsHost = {
     port: createThreadMutationAdapter(
       options.clientAccess ?? {
@@ -41,7 +40,7 @@ export function operationsFixture(
       vaultPath: "/vault",
       vaultConfigDir: "vault-config",
     },
-    archiveDestination: archiveDestinationFactory,
+    archiveDestination: () => archiveDestination,
     archiveActivityChanged: options.archiveActivityChanged ?? (() => undefined),
     threadIsBusy: options.threadIsBusy ?? (() => false),
   };
@@ -49,7 +48,6 @@ export function operationsFixture(
     mutations: createThreadMutationCommands(host),
     client,
     archiveDestination,
-    archiveDestinationFactory,
   };
 }
 

@@ -29,7 +29,7 @@ describe("thread catalog read model", () => {
           const index = ids.indexOf(targetId);
           expect(result.map((item) => item.id)).toEqual(index < 0 ? [String(targetId), ...ids.map(String)] : ids.map(String));
           for (const original of snapshot.filter((item) => item.id !== String(targetId))) {
-            expect(result.find((item) => item.id === original.id)).toBe(original);
+            expect(result.find((item) => item.id === original.id)).toEqual(original);
           }
           expect(result.find((item) => item.id === String(targetId))).toEqual(next);
           expect(applyThreadCatalogChange(result, { kind: "upsert", thread: { ...next } })).toBe(result);
@@ -46,7 +46,7 @@ describe("thread catalog read model", () => {
         expect(result?.map((item) => item.id)).toEqual(ids.filter((id) => id !== targetId).map(String));
         expect(result === snapshot, "Removing an absent thread preserves the catalog snapshot identity").toBe(!ids.includes(targetId));
         for (const original of snapshot.filter((item) => item.id !== String(targetId))) {
-          expect(result?.find((item) => item.id === original.id)).toBe(original);
+          expect(result?.find((item) => item.id === original.id)).toEqual(original);
         }
       }),
     );

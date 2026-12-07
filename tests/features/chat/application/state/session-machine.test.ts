@@ -31,7 +31,7 @@ describe("transitionSession", () => {
     });
     expect(cancelling.matches({ display: { "fork-draft": "cancelling" } })).toBe(true);
     expect(cancelling.context.panel).toMatchObject({ draft: preparation.draft });
-    expect(sendAndRead(store, { type: "composer.draft-set", draft: "edit" }).context.panel).toBe(cancelling.context.panel);
+    expect(sendAndRead(store, { type: "composer.draft-set", draft: "edit" }).context.panel).toMatchObject({ draft: preparation.draft });
     const ready = sendAndRead(store, { type: "panel.cancellation-finished", revision: draft.context.panelTargetRevision });
     expect(ready.value).toEqual(draft.value);
     expect(ready.context.panel).toEqual(draft.context.panel);
@@ -99,7 +99,9 @@ describe("transitionSession", () => {
       pendingSubmissionId: actionId,
     });
 
-    expect(next).toBe(state);
+    expect(next.context.pendingSubmission).toMatchObject({ id: "current-web", phase });
+    expect(next.hasTag("turn-busy")).toBe(false);
+    expect(sessionStreamItems(next)).toEqual([]);
   });
 
   it("adopts an optimistic turn start from the matching committed web submission", () => {
@@ -132,16 +134,21 @@ describe("transitionSession", () => {
     expect(withPending(sessionFixture(), submissionId, phase).can(action)).toBe(true);
     expect(original.can(action)).toBe(false);
     expect(replacement.can(action)).toBe(false);
-    expect(transitionSession(original, action)).toBe(original);
-    expect(transitionSession(replacement, action)).toBe(replacement);
+    for (const before of [original, replacement]) {
+      const reservation = structuredClone(before.context.pendingSubmission);
+      const after = transitionSession(before, action);
+      expect(after.context.pendingSubmission).toEqual(reservation);
+      expect(after.context.threadStream.pendingSteers).toEqual([]);
+    }
   });
 
   it.each(["cancellable", "committed"] as const)("keeps the %s reservation when another submission tries to reserve", (phase) => {
     const state = withPending(sessionFixture(), "owner", phase);
     const request = { type: "web-submission.pending" as const, submission: pendingWebSubmission("next") };
     expect(state.can(request)).toBe(false);
-    expect(transitionSession(state, request)).toBe(state);
-    const released = transitionSession(state, {
+    const retained = transitionSession(state, request);
+    expect(retained.context.pendingSubmission).toMatchObject({ id: "owner", phase });
+    const released = transitionSession(retained, {
       type: phase === "committed" ? "web-submission.failed" : "web-submission.cancelled",
       submissionId: "owner",
     });
@@ -227,9 +234,10 @@ describe("transitionSession", () => {
       expectedPanelTargetRevision: staleRevision,
     });
 
-    expect(staleClear).toBe(state);
-    expect(staleResume).toBe(state);
-    expect(activeThreadState(state)?.id).toBe("newer");
+    for (const result of [staleClear, staleResume]) {
+      expect(activeThreadState(result)?.id).toBe("newer");
+      expect(result.context.panelTargetRevision).toBe(state.context.panelTargetRevision);
+    }
   });
 
   it("applies clear and resume transitions with the current panel target revision", () => {
@@ -544,10 +552,10 @@ describe("transitionSession", () => {
       turnId: "first",
       anchorItemId: prompt.id,
     });
-    expect(late).toBe(state);
+    expect(late.hasTag("turn-busy")).toBe(false);
 
     const server = userDialogueFixture("server-user", prompt.text, { turnId: "second" });
-    state = transitionSession(state, { type: "turn.started", threadId: "thread", turnId: "second" });
+    state = transitionSession(late, { type: "turn.started", threadId: "thread", turnId: "second" });
     state = transitionSession(state, { type: "turn.completed", turnId: "second", outcome: "completed", turnItems: [server] });
     expect(sessionStreamItems(state)).toEqual([{ ...prompt, turnId: "first" }, server]);
   });

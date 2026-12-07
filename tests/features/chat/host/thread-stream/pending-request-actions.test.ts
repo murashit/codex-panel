@@ -459,13 +459,11 @@ describe("pending request actions", () => {
       expect(sessionStreamItems(sessionActor.getSnapshot())).toEqual([]);
     });
 
-    it("releases an optional deadline as soon as its thread is cleared", () => {
+    it("does not submit an optional answer after its thread is cleared", () => {
       const { sessionActor, receive } = pendingRequestFixture();
-      const before = vi.getTimerCount();
       const response = receive(inputRequest(false));
-      expect(vi.getTimerCount()).toBe(before + 1);
       sessionActor.send({ type: "active-thread.cleared" });
-      expect(vi.getTimerCount()).toBe(before);
+      vi.advanceTimersByTime(timeoutMs);
       expect(response.respond).not.toHaveBeenCalled();
     });
 

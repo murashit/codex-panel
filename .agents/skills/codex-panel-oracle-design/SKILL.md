@@ -5,7 +5,7 @@ description: Design or review a Codex Panel oracle around a user-visible or prot
 
 # Oracle design
 
-A useful law lets a maintainer predict the outcome of a short history and recognize a false alarm. Before adding a law or editing or deleting an existing oracle, get [maintainer approval](../../../AGENTS.md#oracle-changes). For registration, calibration and replay, see [Development](../../../docs/development.md#evaluate-what-the-tests-protect).
+A useful law lets a maintainer predict the outcome of a short history and recognize a false alarm. Before adding a law or editing or deleting an existing oracle, get [maintainer approval](../../../AGENTS.md#oracle-changes). For registration, calibration and replay, see [Development](../../../docs/development.md#stateful-behavior-and-oracles).
 
 **Find the decision.** Two panels hand off a thread. If the resume reply arrives while neither panel wants it, release the subscription and resume when the second panel claims it. If the second panel already claimed it, the same reply satisfies both requests. The expected RPCs follow from who wants the thread when the reply arrives.
 
