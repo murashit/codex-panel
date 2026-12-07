@@ -151,9 +151,9 @@ export class SettingsTabResources {
     try {
       await write(resources);
     } catch (error) {
-      if (pending.value === operation && !this.lifetime.signal.aborted) this.notify(`Could not ${label}: ${errorMessage(error)}`);
+      if (pending.peek() === operation && !this.lifetime.signal.aborted) this.notify(`Could not ${label}: ${errorMessage(error)}`);
     } finally {
-      if (pending.value === operation) pending.value = null;
+      if (pending.peek() === operation) pending.value = null;
     }
   }
   lifecycle(id: keyof typeof resourceLabels): SettingsResourceLifecycleState {

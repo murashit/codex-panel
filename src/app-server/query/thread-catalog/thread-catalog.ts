@@ -401,11 +401,12 @@ export class ThreadCatalog {
   }
 
   private listQueryOptions(list: "active" | "archived"): AppServerQueryOptions<readonly Thread[]> {
-    const archived = list === "archived";
     return {
-      queryKey: archived ? ARCHIVED_THREADS_QUERY_KEY : SEARCH_QUERY_KEY,
+      queryKey: list === "archived" ? ARCHIVED_THREADS_QUERY_KEY : SEARCH_QUERY_KEY,
       queryFn: async ({ signal }) => {
-        const rows = await this.scope.runWithClient((client) => listThreads(client, this.scope.context.vaultPath, { archived, signal }));
+        const rows = await this.scope.runWithClient((client) =>
+          listThreads(client, this.scope.context.vaultPath, { archived: list === "archived", signal }),
+        );
         return this.publishedRows(rows, list, signal);
       },
     };

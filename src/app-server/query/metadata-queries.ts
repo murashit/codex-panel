@@ -199,41 +199,52 @@ export class AppServerMetadataQueries {
           }),
         resource: (value) => ({ id: "runtimeConfig", value }),
       },
-      skills: this.diagnosticQuery("skills", SKILLS_QUERY_KEY, async (client) => {
-        const catalog = await listSkillCatalog(client, this.scope.context.vaultPath);
-        return { value: catalog.skills, summary: `${String(catalog.totalCount)} skills` };
+      skills: this.diagnosticQuery("skills", {
+        queryKey: SKILLS_QUERY_KEY,
+        queryFn: () =>
+          this.scope.runWithClient(async (client) => {
+            const catalog = await listSkillCatalog(client, this.scope.context.vaultPath);
+            return { value: catalog.skills, summary: `${String(catalog.totalCount)} skills` };
+          }),
       }),
-      permissionProfiles: this.diagnosticQuery("permissionProfiles", PERMISSION_PROFILES_QUERY_KEY, async (client) => {
-        const profiles = await listPermissionProfiles(client, this.scope.context.vaultPath);
-        return { value: profiles, summary: `${String(profiles.length)} profiles` };
+      permissionProfiles: this.diagnosticQuery("permissionProfiles", {
+        queryKey: PERMISSION_PROFILES_QUERY_KEY,
+        queryFn: () =>
+          this.scope.runWithClient(async (client) => {
+            const profiles = await listPermissionProfiles(client, this.scope.context.vaultPath);
+            return { value: profiles, summary: `${String(profiles.length)} profiles` };
+          }),
       }),
-      rateLimits: this.diagnosticQuery("rateLimits", RATE_LIMITS_QUERY_KEY, async (client) => {
-        const response = await readAccountRateLimits(client);
-        return {
-          value: rateLimitSnapshotFromAccountRateLimitsResponse(response),
-          summary: accountRateLimitsSummaryFromResponse(response),
-        };
+      rateLimits: this.diagnosticQuery("rateLimits", {
+        queryKey: RATE_LIMITS_QUERY_KEY,
+        queryFn: () =>
+          this.scope.runWithClient(async (client) => {
+            const response = await readAccountRateLimits(client);
+            return {
+              value: rateLimitSnapshotFromAccountRateLimitsResponse(response),
+              summary: accountRateLimitsSummaryFromResponse(response),
+            };
+          }),
       }),
       models: this.modelsQuery(),
     };
   }
 
   private modelsQuery(modelProvider?: string) {
-    return this.diagnosticQuery("models", modelQueryKey(modelProvider), async (client) => {
-      const models = await listModelMetadata(client, modelProvider);
-      return { value: models, summary: `${String(models.length)} models` };
+    return this.diagnosticQuery("models", {
+      queryKey: modelQueryKey(modelProvider),
+      queryFn: () =>
+        this.scope.runWithClient(async (client) => {
+          const models = await listModelMetadata(client, modelProvider);
+          return { value: models, summary: `${String(models.length)} models` };
+        }),
     });
   }
 
-  private diagnosticQuery<Id extends DiagnosticProbeId>(
-    id: Id,
-    queryKey: readonly unknown[],
-    read: (client: AppServerRequestClient) => Promise<MetadataResourceData<MetadataValues[Id]>>,
-  ) {
+  private diagnosticQuery<Id extends DiagnosticProbeId>(id: Id, options: AppServerQueryOptions<MetadataResourceData<MetadataValues[Id]>>) {
     return {
-      queryKey,
-      queryFn: () => this.scope.runWithClient(read),
-      resource: (value: MetadataValues[Id] | undefined) => ({ id, value, probe: this.metadataProbe(id, queryKey) }),
+      ...options,
+      resource: (value: MetadataValues[Id] | undefined) => ({ id, value, probe: this.metadataProbe(id, options.queryKey) }),
     };
   }
 
