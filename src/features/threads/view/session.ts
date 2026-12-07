@@ -1,7 +1,7 @@
 import { computed, type ReadonlySignal, signal } from "@preact/signals";
 import { Notice } from "obsidian";
 import { errorMessage } from "../../../domain/text/error-message";
-import { EMPTY_THREAD_ACTIVITY, type ThreadListActivity } from "../../../domain/threads/activity";
+import type { ThreadListActivity } from "../../../domain/threads/activity";
 import type { Thread } from "../../../domain/threads/model";
 import { DeferredTask } from "../../../shared/async/deferred-task";
 import type { ObservedPaginatedResult } from "../../../shared/async/observed-result";
@@ -38,10 +38,7 @@ export interface ThreadsViewSessionEnvironment {
 export class ThreadsViewSession {
   private readonly lifetime = new OwnerLifetime();
   private readonly renameEditor: ThreadRenameEditor;
-  private readonly listing = signal<{ catalog: ObservedPaginatedResult<readonly Thread[]> | null; activity: ThreadListActivity }>({
-    catalog: null,
-    activity: EMPTY_THREAD_ACTIVITY,
-  });
+  private readonly listing = signal<{ catalog: ObservedPaginatedResult<readonly Thread[]>; activity: ThreadListActivity } | null>(null);
   private stopRendering: (() => void) | undefined;
   private readonly activityPublication = new DeferredTask(() => this.viewWindow(), 0);
   private readonly archiveExport = computed(() => this.host.settings().archiveExportEnabled);
@@ -112,14 +109,15 @@ export class ThreadsViewSession {
   private mount(): void {
     const model = computed(() => {
       const drafts = this.renameEditor.drafts.value;
+      if (!this.listing.value) return { status: null, loading: false, rows: [] };
       const { catalog: result, activity } = this.listing.value;
-      if (!result) return { status: null, loading: false, rows: [] };
-      const threads = result.value ?? [];
-      const initialError = result.value === null ? result.error : null;
+      const { value } = result;
+      const threads = value ?? [];
+      const initialError = value === null ? result.error : null;
       return {
         status: initialError
           ? { kind: "error" as const, message: initialError.message }
-          : result.value === null && result.isFetching
+          : value === null && result.isFetching
             ? { kind: "loading" as const, message: "Loading threads..." }
             : null,
         loading: result.isFetchingNextPage,

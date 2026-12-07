@@ -50,6 +50,8 @@
     "@commitlint/config-conventional": "^21.2.0",
     "@eslint-community/eslint-plugin-eslint-comments": "^4.8.1",
     "@mizchi/mutator": "0.5.7",
+    "@preact/eslint-plugin-signals": "^0.3.0",
+    "@tanstack/eslint-plugin-query": "^5.108.6",
     "@tanstack/oracles": "0.0.1",
     "@types/mdast": "^4.0.4",
     "@types/node": "^26.6.11",
