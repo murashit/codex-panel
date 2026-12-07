@@ -44,6 +44,42 @@ function threadFacts(plugin: CodexPanelPlugin) {
 describe("CodexPanelPlugin runtime integration", () => {
   setupPluginRuntimeIntegration();
 
+  it("keeps the confirmed name in the catalog and reopened panel after an older resume arrives", async () => {
+    let serverName = "Before";
+    const gate = deferred<void>();
+    const captured = deferred<void>();
+    const resume = resumeRequestedThread(async (id) => {
+      const snapshot = resumedThread(id, { name: serverName });
+      captured.resolve();
+      await gate.promise;
+      return snapshot;
+    });
+    const listing = threadListClient(async () => [threadListRecord({ id: "target", name: serverName })]);
+    connectServer.mockReturnValue(
+      connectedClient({
+        "thread/resume": resume,
+        "thread/list": vi.fn((params: unknown) => listing.request("thread/list", params as ClientRequestParams<"thread/list">)),
+      }),
+    );
+    const target = leaf();
+    const plugin = await pluginWithLeaves([target]);
+    const panel = attachTestPanel(plugin, target);
+    const catalog = threadCatalog(plugin);
+    await catalog.fetchActiveThreads();
+    const title = () => catalog.activeThreadsSnapshot()?.find((row) => row.id === "target")?.name;
+    const opening = panel.surface.activateThread("target");
+    await captured.promise;
+    serverName = "After";
+    transport.emitLine({ method: "thread/name/updated", params: { threadId: "target", threadName: serverName } });
+    await nextTask();
+    expect(title()).toBe("After");
+    gate.resolve();
+    await opening;
+
+    expect(title()).toBe("After");
+    expect(panel.getDisplayText()).toBe("Codex: After");
+  });
+
   it("restores the foreground conversation on startup and the background conversation when its leaf becomes active", async () => {
     const resume = resumeRequestedThread();
     const client = connectedClient({
@@ -99,6 +135,7 @@ describe("CodexPanelPlugin runtime integration", () => {
     const first = attachTestPanel(plugin, owner);
     const second = attachTestPanel(plugin, duplicate);
     for (const view of [first, second]) await view.setState({ threadId: "thread-1" }, { history: false });
+    vi.mocked(plugin.app.workspace.getActiveViewOfType).mockReturnValue(first);
     duplicate.detach.mockImplementation(() => leaves.splice(leaves.indexOf(duplicate), 1));
     vi.mocked(plugin.app.workspace.getMostRecentLeaf).mockReturnValue(owner as never);
     try {
@@ -316,6 +353,8 @@ describe("CodexPanelPlugin runtime integration", () => {
     const first = leaf({ state: { threadId: "same" } });
     const duplicate = leaf({ state: { threadId: "same" } });
     const plugin = await pluginWithLeaves([first, duplicate]);
+    const owner = attachTestPanel(plugin, first);
+    await owner.setState({ threadId: "same" }, { history: false });
     const host = currentChatHost(plugin);
     const activity = vi.fn();
     const stop = host.threadActivity.subscribe(activity);

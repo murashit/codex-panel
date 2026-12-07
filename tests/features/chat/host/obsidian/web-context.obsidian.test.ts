@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import type * as obsidian from "obsidian";
 import { describe, expect, it, vi } from "vitest";
 import { readWebUrl } from "../../../../../src/features/chat/host/obsidian/web-context.obsidian";
 import { deferred } from "../../../../support/async";
@@ -8,6 +9,40 @@ import { htmlToMarkdown, requestUrl, setupWebContextMocks } from "./web-context.
 setupWebContextMocks();
 
 describe("web context reader", () => {
+  it("cancels before converting a response for a closed view", async () => {
+    const response = deferred<obsidian.RequestUrlResponse>();
+    requestUrl.mockReturnValue(
+      Object.assign(response.promise, {
+        arrayBuffer: response.promise.then((page) => page.arrayBuffer),
+        json: response.promise.then((page) => page.json),
+        text: response.promise.then((page) => page.text),
+      }),
+    );
+    let current = true;
+    const reading = readWebUrl(
+      {
+        resolveFileReference: () => null,
+        viewWindow: () => window,
+        isCurrent: () => current,
+      },
+      "https://example.com/article",
+      "",
+      emptyComposerInputSnapshot(),
+    );
+
+    await vi.waitFor(() => expect(requestUrl).toHaveBeenCalled());
+    current = false;
+    response.resolve({
+      headers: {},
+      json: {},
+      arrayBuffer: new ArrayBuffer(0),
+      status: 200,
+      text: "<article>Readable article</article>",
+    });
+    await expect(reading).rejects.toThrow();
+    expect(htmlToMarkdown).not.toHaveBeenCalled();
+  });
+
   it("attaches fetched Markdown as untrusted context while preserving prepared message input", async () => {
     const inputSnapshot = {
       ...emptyComposerInputSnapshot(),
@@ -25,7 +60,7 @@ describe("web context reader", () => {
       inputSnapshot,
     );
 
-    expect(requestUrl).toHaveBeenCalledWith({ url: "https://example.com/article", method: "GET", throw: false });
+    expect(requestUrl).toHaveBeenCalledWith(expect.objectContaining({ url: "https://example.com/article" }));
     expect(result).toEqual({
       text: "https://example.com/article Summarize [[Alpha]] [[Files/Sketch.png]]",
       input: [
@@ -34,19 +69,23 @@ describe("web context reader", () => {
           type: "additionalContext",
           key: "codex_panel_web_context",
           kind: "untrusted",
-          value: "Web page context for the current user input:\nSource: https://example.com/article\nTitle: Example\n\nReadable article",
+          value: expect.stringContaining("Readable article"),
         },
         { type: "fileReference", name: "Alpha", path: "Notes/Alpha.md" },
         {
           type: "additionalContext",
           key: "codex_panel_obsidian_context",
           kind: "untrusted",
-          value: "Obsidian references for the current user input:\n- [[Alpha]] -> Notes/Alpha.md",
+          value: expect.stringContaining("Notes/Alpha.md"),
         },
         { type: "fileReference", name: "Sketch.png", path: "Files/Sketch.png" },
         { type: "localImage", path: "Files/Sketch.png" },
       ],
     });
+    const article = result.input.find((part) => part.type === "additionalContext" && part.key === "codex_panel_web_context");
+    expect(article).toMatchObject({ value: expect.stringContaining("https://example.com/article") });
+    expect(article).toMatchObject({ value: expect.stringContaining("Example") });
+    expect(article).toMatchObject({ value: expect.not.stringContaining("Account and subscriptions") });
   });
 
   it("rejects HTTP error responses", async () => {

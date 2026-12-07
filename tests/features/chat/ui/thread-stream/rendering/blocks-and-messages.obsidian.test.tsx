@@ -26,6 +26,33 @@ import {
 setupThreadStreamRendering();
 
 describe("panel thread stream rendering and action menu", () => {
+  it("dismisses the fork menu and dispatches the chosen answer and archive option", () => {
+    const { parent, render, actions } = renderConversation([
+      assistantDialogueFixture("a1", "First answer", { turnId: "turn-1" }),
+      assistantDialogueFixture("a2", "Second answer", { turnId: "turn-2" }),
+    ]);
+    const answer = (id: string) => expectPresent(parent.querySelector(`[data-codex-panel-block-key="item:${id}"]`));
+    const click = (id: string, label: string) => {
+      expectPresent(answer(id).querySelector<HTMLButtonElement>(`[aria-label="${label}"]`)).click();
+      render();
+    };
+    click("a1", "Fork from here");
+    expect(answer("a1").querySelector('[aria-label="Fork and archive"]')).not.toBeNull();
+    document.body.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true }));
+    render();
+    expect(answer("a1").querySelector('[aria-label="Fork and archive"]')).toBeNull();
+    expect(actions.forkThreadFromTurn).not.toHaveBeenCalled();
+    click("a1", "Fork from here");
+    click("a1", "Fork");
+    click("a2", "Fork from here");
+    click("a2", "Fork and archive");
+    expect(vi.mocked(actions.forkThreadFromTurn).mock.calls).toEqual([
+      ["thread", "turn-1", false],
+      ["thread", "turn-2", true],
+    ]);
+    expect(answer("a2").querySelector('[aria-label="Fork and archive"]')).toBeNull();
+  });
+
   it("retains the user message across acknowledgement while inserting completed work between messages", () => {
     const parent = document.createElement("div");
 
