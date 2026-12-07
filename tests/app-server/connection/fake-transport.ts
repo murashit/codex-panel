@@ -71,6 +71,16 @@ export class FakeTransport implements AppServerTransport {
   }
 }
 
+// A process can exit even when its event handler fails. Let the caller observe whether
+// pending requests settle, the panel reports the cause, and another process can connect.
+export function deliverProcessExit(transport: FakeTransport | undefined, code = 0): void {
+  try {
+    transport?.emitExit(code);
+  } catch {
+    // No further delivery from the terminated process.
+  }
+}
+
 export function clientFixture(handlers: Partial<AppServerClientHandlers> = {}) {
   let transport: FakeTransport;
   const client = new AppServerClient({

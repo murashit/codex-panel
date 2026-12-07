@@ -38,27 +38,25 @@ export function structuredTurnServer(onCreate?: () => void) {
     if (method === "turn/start") started.resolve();
     return rpc[method]();
   });
+  function runWithOptions(options: Parameters<typeof runEphemeralStructuredTurn>[1]) {
+    return runEphemeralStructuredTurn({ codexPath: "/bin/codex", cwd: "/vault" }, options, (_launch, callbacks) => {
+      handlers = callbacks;
+      onCreate?.();
+      return {
+        connect,
+        disconnect,
+        request: (method, params) => (request as EphemeralStructuredTurnClient["request"])(method, params),
+      };
+    });
+  }
   return {
     rpc,
     connect,
     disconnect,
     request,
     structuredTurnStarted: started.promise,
-    run(options: Partial<Parameters<typeof runEphemeralStructuredTurn>[1]> = {}) {
-      return runEphemeralStructuredTurn(
-        { codexPath: "/bin/codex", cwd: "/vault" },
-        { ...runOptions(), ...options },
-        (_launch, callbacks) => {
-          handlers = callbacks;
-          onCreate?.();
-          return {
-            connect,
-            disconnect,
-            request: (method, params) => (request as EphemeralStructuredTurnClient["request"])(method, params),
-          };
-        },
-      );
-    },
+    runWithOptions,
+    run: (options: Partial<Parameters<typeof runEphemeralStructuredTurn>[1]> = {}) => runWithOptions({ ...runOptions(), ...options }),
     emit(notification: ServerNotification) {
       handlers.onNotification(notification);
     },

@@ -3,29 +3,22 @@ import type { ThreadActivationSnapshot } from "../../../../../src/domain/threads
 import type { EffectOutcome } from "../../../../../src/features/chat/application/effect-outcome";
 import { runtimeSettingsForSession } from "../../../../../src/features/chat/application/runtime/snapshot";
 import { executePanelSlashCommand } from "../../../../../src/features/chat/application/slash-commands/execute";
-import { createChatSessionActor } from "../../../../../src/features/chat/application/state/actor";
 import { activeThreadId } from "../../../../../src/features/chat/application/state/model";
-import {
-  createThreadCommands,
-  type ThreadCommandEffects,
-  type ThreadCommandsHost,
-} from "../../../../../src/features/chat/application/threads/thread-commands";
+import { createThreadCommands } from "../../../../../src/features/chat/application/threads/thread-commands";
 import { createThreadStartCommand } from "../../../../../src/features/chat/application/threads/thread-start-command";
 import { resolveRuntimeControls } from "../../../../../src/features/chat/domain/runtime/resolution";
 import { pendingRuntimeSettingsPatch } from "../../../../../src/features/chat/domain/runtime/thread-settings-patch";
-import type { ThreadStreamItem } from "../../../../../src/features/chat/domain/thread-stream/items";
 import { ThreadTranscript } from "../../../../../src/features/chat/domain/thread-stream/transcript";
 import { deferred, waitForAsyncWork } from "../../../../support/async";
 import { panelThreadFixture } from "../../../../support/panel-thread";
 import { runtimeConfigFromAppServerFixture } from "../../../../support/runtime-config";
 import { resumedThreadFixture } from "../../support/activation-event";
 import { createInput } from "../../support/composer-input-fixture";
-import { assistantDialogueFixture, userDialogueFixture } from "../../support/dialogue";
-import { sessionFixture } from "../../support/state";
 import { threadActivationFixture } from "../../support/thread-activation";
-import { taskProgressFixture as taskProgress, withStableItems } from "../../support/thread-stream";
+import { taskProgressFixture as taskProgress } from "../../support/thread-stream";
 import { transcriptFromItems } from "../../support/transcript";
 import { panelSlashHost } from "../slash-commands/panel-host.test-support";
+import { completed, hostMock, turnItems } from "./thread-commands.fixture";
 
 describe("thread management commands", () => {
   it("does not compact an old panel target after connection completes", async () => {
@@ -429,39 +422,3 @@ describe("thread management commands", () => {
     expect(host.mutations.archiveThread).not.toHaveBeenCalled();
   });
 });
-
-function turnItems(): ThreadStreamItem[] {
-  return ["one", "two", "three"].flatMap((text, index) => {
-    const number = index + 1;
-    const turnId = `turn-${number}`;
-    return [userDialogueFixture(`u${number}`, text, { turnId }), assistantDialogueFixture(`a${number}`, `${text} answer`, { turnId })];
-  });
-}
-
-function hostMock({
-  items,
-  activeThread,
-}: {
-  items: ThreadStreamItem[];
-  activeThread?: NonNullable<Parameters<typeof sessionFixture>[0]>["activeThread"];
-}) {
-  const sessionActor = createChatSessionActor(withStableItems(sessionFixture(activeThread ? { activeThread } : undefined), items));
-  return {
-    sessionActor,
-    effects: { compactThread: vi.fn<ThreadCommandEffects["compactThread"]>().mockResolvedValue(completed(undefined)) },
-    mutations: {
-      archiveThread: vi.fn<ThreadCommandsHost["mutations"]["archiveThread"]>().mockResolvedValue(true),
-      renameThread: vi.fn<ThreadCommandsHost["mutations"]["renameThread"]>().mockResolvedValue(undefined),
-      setThreadPinned: vi.fn<ThreadCommandsHost["mutations"]["setThreadPinned"]>().mockResolvedValue(undefined),
-    },
-    ensureConnected: vi.fn<ThreadCommandsHost["ensureConnected"]>().mockResolvedValue(true),
-    addSystemMessage: vi.fn(),
-    setStatus: vi.fn(),
-    openForkDraft: vi.fn<ThreadCommandsHost["openForkDraft"]>().mockImplementation(async (preparation, inNewPanel) => {
-      if (!inNewPanel) sessionActor.send({ type: "panel.fork-draft-applied", preparation });
-    }),
-  } satisfies ThreadCommandsHost;
-}
-function completed<T>(value: T): EffectOutcome<T> {
-  return { kind: "completed", value };
-}
