@@ -92,10 +92,13 @@ describe("ThreadNavigationCommands", () => {
     const { commands, host, sessionActor } = createActionsHarness();
     sessionActor.send({ type: "ui.panel-set", panel: "history" });
 
+    vi.mocked(host.openThreadFromPanel).mockImplementation(async () => {
+      expect(sessionActor.getSnapshot().context.ui.toolbarPanel).toBeNull();
+      expect(host.closeForThreadSelection).toHaveBeenCalledOnce();
+    });
+
     await commands.selectThreadFromToolbar("thread");
 
-    expect(sessionActor.getSnapshot().context.ui.toolbarPanel).toBeNull();
-    expect(host.closeForThreadSelection).toHaveBeenCalledOnce();
     expect(host.openThreadFromPanel).toHaveBeenCalledWith("thread", true);
   });
 

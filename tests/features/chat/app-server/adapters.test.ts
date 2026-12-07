@@ -9,6 +9,7 @@ import {
   appServerCompletedTurnFixture as turn,
   appServerUserMessageFixture as userMessage,
 } from "../../../support/app-server-records";
+import { expectPending } from "../../../support/async";
 import { emptyComposerInputSnapshot } from "../support/composer-input";
 
 describe("chat app-server adapters", () => {
@@ -255,7 +256,9 @@ describe("chat app-server adapters", () => {
     vi.useFakeTimers();
     const { gateway } = await connectedGateway();
     const reading = Promise.allSettled([gateway.readFileBase64("/tmp/rollout.jsonl", { timeoutMs: 20 })]);
-    await vi.advanceTimersByTimeAsync(20);
+    await vi.advanceTimersByTimeAsync(19);
+    await expectPending(reading);
+    await vi.advanceTimersByTimeAsync(1);
     await expect(reading).resolves.toMatchObject([{ status: "rejected", reason: { message: expect.stringMatching(/timed out/i) } }]);
   });
 });
