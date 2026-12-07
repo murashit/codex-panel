@@ -1,0 +1,6 @@
+{
+  "absolute": true,
+  "ignore": ["**/src/generated/**", "src/generated/**"],
+  "reporters": ["json"],
+  "output": "reports/duplication"
+}

@@ -37,8 +37,8 @@
     "test:coverage:unit": "vitest run --coverage",
     "typecheck": "tsc -p tsconfig.json --noEmit --incremental --tsBuildInfoFile node_modules/.cache/typescript/tsconfig.tsbuildinfo",
     "review:mutation": "mutator --since origin/main --exclude \"src/generated/app-server/**\"",
-    "review:duplication": "npm run review:duplication:all && node scripts/review/duplication.mjs",
-    "review:duplication:all": "jscpd src tests --absolute --ignore \"**/src/generated/**,src/generated/**\" --reporters json --output reports/duplication",
+    "review:duplication": "jscpd src tests --baseline-from-ref origin/main",
+    "review:duplication:all": "jscpd src tests",
     "test:cli": "vitest run --config scripts/smoke/cli.config.mts",
     "docs:laws": "node scripts/oracles/catalog.mjs"
   },

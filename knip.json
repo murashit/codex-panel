@@ -9,6 +9,6 @@
     "tests/**/*.test.{ts,tsx}"
   ],
   "project": ["scripts/smoke/**/*.{ts,mts}", "src/**/*.{ts,tsx}", "tests/**/*.{ts,tsx}", "scripts/**/*.mjs", "*.config.{ts,mjs}"],
-  "ignore": ["src/generated/**"],
+  "ignore": ["src/generated/**", "upstream/codex/**"],
   "ignoreBinaries": ["codex"]
 }
