@@ -4,15 +4,15 @@ import type { OracleDefinition } from "../../../../support/oracle-definition";
 export function expectedHistory(unread: boolean) {
   return [
     { checkpoint: "read", value: { revision: "newer", unread: true } },
-    { checkpoint: "updates", value: 3 },
     { checkpoint: "ack", value: { revision: "newest", unread } },
+    { checkpoint: "latest receipt", value: { revision: "newest", unread: false } },
   ];
 }
 
 export const definition = {
   id: "receipts.revision-ownership",
   law: {
-    statement: "A newer receipt wins over captured metadata reads and read acknowledgements.",
+    statement: "Older reads and acknowledgements preserve the newest receipt. A successful acknowledgement of that revision marks it read.",
     authority: "Read receipt state contract",
     limits: "Two notifications and two stale completions, including an unread later notification.",
   },
@@ -24,7 +24,14 @@ export const definition = {
       name: "stale acknowledgement replaces the newer receipt",
       law: "receipts.revision-ownership",
       history: { enumerated: 0 },
-      corrupt: (t) => [...t.slice(0, -1), { checkpoint: "ack", value: { revision: "old-ack", unread: false } }],
+      corrupt: (t) => t.map((entry) => (entry.checkpoint === "ack" ? { ...entry, value: { revision: "old-ack", unread: false } } : entry)),
+    },
+    {
+      name: "latest unread receipt stays unread after acknowledgement",
+      law: "receipts.revision-ownership",
+      history: { enumerated: 1 },
+      corrupt: (trace) =>
+        trace.map((entry) => (entry.checkpoint === "latest receipt" ? { ...entry, value: { revision: "newest", unread: true } } : entry)),
     },
   ],
 } satisfies OracleDefinition<boolean>;

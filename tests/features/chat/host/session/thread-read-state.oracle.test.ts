@@ -22,7 +22,6 @@ oracleProperty({
     f.setForeground();
     f.owner.activate();
 
-    observe("updates", f.request.mock.calls.length);
     const latestAck = deferred<unknown>();
     f.request.mockReturnValueOnce(latestAck.promise);
     f.notify("newest", unread);
@@ -31,5 +30,6 @@ oracleProperty({
     observe("ack", f.sessionActor.getSnapshot().context.threadReadReceipt);
     latestAck.resolve({ readState: receipt("newest", false) });
     await flush();
+    observe("latest receipt", f.sessionActor.getSnapshot().context.threadReadReceipt);
   },
 });

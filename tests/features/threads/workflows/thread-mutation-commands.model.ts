@@ -1,37 +1,36 @@
 import { differs, pass } from "@tanstack/oracles";
 import type { OracleDefinition } from "../../../support/oracle-definition";
 
-export function expectedHistory(failures: number) {
-  const files: [string, boolean][] = [];
-  return Array.from({ length: failures + 1 }, (_, i) => {
-    const path = `Archive/Archived Thread abcdef12${i ? ` ${i + 1}` : ""}.md`;
-    files.push([path, true]);
-    const result =
-      i < failures ? { kind: "failed", message: "Archive failed.", exportedPath: path } : { kind: "archived", exportedPath: path };
-    return { checkpoint: "attempt", value: [result, [...files], Number(i === failures)] };
-  });
+export function expectedHistory(saveAgain: boolean) {
+  return [
+    { checkpoint: "archive failed after export", value: ["failed", true, false] },
+    { checkpoint: "retry", value: ["archived", true, true, saveAgain ? 2 : 1, true] },
+  ];
 }
 
 export const definition = {
   id: "archive.export-retry",
   law: {
     statement:
-      "Every successful Markdown write survives an archive failure; a retry chooses a new path. Only a successful archive invokes the completion callback.",
-    authority: "README archive workflow, committed vault writes",
-    limits: "Up to three failures followed by a successful retry.",
+      "After export succeeds and archive fails, the reported note contains the conversation. Retrying preserves the user's edits. Saving again exports another copy; archive alone creates no note.",
+    authority: "Threads view save-and-archive and archive-without-saving actions",
+    limits: "One failed archive, one user edit to the exported note, then either retry action.",
   },
-  histories: [0, 1, 2, 3],
+  histories: [true, false],
   model: expectedHistory,
   check: (_, trace, expected) => differs("attempt", "export", trace, expected) ?? pass,
   calibrations: [
     {
-      name: "archive failure rolls back the exported note",
+      name: "reported export lacks the conversation",
       law: "export",
-      history: { enumerated: 1 },
-      corrupt: (trace) =>
-        trace.map((entry, i) =>
-          i === 0 && Array.isArray(entry.value) ? { ...entry, value: [entry.value[0], [], entry.value[2]] } : entry,
-        ),
+      history: { enumerated: 0 },
+      corrupt: (trace) => [{ checkpoint: "archive failed after export", value: ["failed", false, false] }, ...trace.slice(1)],
+    },
+    {
+      name: "retry overwrites the user's note",
+      law: "export",
+      history: { enumerated: 0 },
+      corrupt: (trace) => [...trace.slice(0, 1), { checkpoint: "retry", value: ["archived", true, false, 2, true] }],
     },
   ],
-} satisfies OracleDefinition<number>;
+} satisfies OracleDefinition<boolean>;

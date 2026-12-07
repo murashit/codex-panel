@@ -6,43 +6,36 @@ Examples come from the histories named or indexed by calibrations. When none can
 
 ## archive.export-retry
 
-Every successful Markdown write survives an archive failure; a retry chooses a new path. Only a successful archive invokes the completion callback.
+After export succeeds and archive fails, the reported note contains the conversation. Retrying preserves the user's edits. Saving again exports another copy; archive alone creates no note.
 
-**Authority:** README archive workflow, committed vault writes
+**Authority:** Threads view save-and-archive and archive-without-saving actions
 
-**Limits:** Up to three failures followed by a successful retry.
+**Limits:** One failed archive, one user edit to the exported note, then either retry action.
 
-**Case 2**
+**Case 1**
 
 History
 
 ````text
-1
+true
 ````
 
 Model prediction
 
 ````text
-[ { checkpoint: 'attempt',
-    value:
-     [ { exportedPath: 'Archive/Archived Thread abcdef12.md', kind: 'failed', message: 'Archive failed.' },
-       [ [ 'Archive/Archived Thread abcdef12.md', true ] ],
-       0 ] },
-  { checkpoint: 'attempt',
-    value:
-     [ { exportedPath: 'Archive/Archived Thread abcdef12 2.md', kind: 'archived' },
-       [ [ 'Archive/Archived Thread abcdef12.md', true ], [ 'Archive/Archived Thread abcdef12 2.md', true ] ],
-       1 ] } ]
+[ { checkpoint: 'archive failed after export', value: [ 'failed', true, false ] },
+  { checkpoint: 'retry', value: [ 'archived', true, true, 2, true ] } ]
 ````
 
 ```mermaid
 flowchart TD
-    s0["attempt"] --> s1["attempt"]
+    s0["archive failed after export"] --> s1["retry"]
 ```
 
 **Faults used for calibration**
 
-- archive failure rolls back the exported note
+- reported export lacks the conversation
+- retry overwrites the user's note
 
 [Law and model](../tests/features/threads/workflows/thread-mutation-commands.model.ts) · [Oracle test](../tests/features/threads/workflows/thread-mutation-commands.oracle.test.ts)
 
@@ -953,35 +946,42 @@ flowchart TD
 
 ## inventory.thread-scope
 
-Plugin inventory is shared and MCP status reads coalesce per thread.
+Each thread receives its own MCP registrations, including when another panel's overlapping read completes first.
 
-**Authority:** Tool inventory query cache scope
+**Authority:** Thread-scoped MCP status and independent panel diagnostics
 
-**Limits:** Overlapping reads of one thread and a later read of the same or another thread.
+**Limits:** Two threads with different servers, both completion orders.
 
 **Case 1**
 
 History
 
 ````text
-'thread-a'
+'writing'
 ````
 
 Model prediction
 
 ````text
-[ { checkpoint: 'reads', value: [ 1, [ 'thread-a' ] ] } ]
+[ { checkpoint: 'first result', value: [ 'writing' ] },
+  { checkpoint: 'second result', value: [ 'research' ] },
+  { checkpoint: 'both panels', value: [ [ 'writing' ], [ 'research' ] ] } ]
 ````
+
+```mermaid
+flowchart TD
+    s0["first result"] --> s1["second result"] --> s2["both panels"]
+```
 
 **Faults used for calibration**
 
-- duplicate read started
+- second caller receives the first panel's registrations
 
 [Law and model](../tests/app-server/query/tool-inventory-queries.model.ts) · [Oracle test](../tests/app-server/query/tool-inventory-queries.oracle.test.ts)
 
 ## receipts.revision-ownership
 
-A newer receipt wins over captured metadata reads and read acknowledgements.
+Older reads and acknowledgements preserve the newest receipt. A successful acknowledgement of that revision marks it read.
 
 **Authority:** Read receipt state contract
 
@@ -999,18 +999,40 @@ Model prediction
 
 ````text
 [ { checkpoint: 'read', value: { revision: 'newer', unread: true } },
-  { checkpoint: 'updates', value: 3 },
-  { checkpoint: 'ack', value: { revision: 'newest', unread: false } } ]
+  { checkpoint: 'ack', value: { revision: 'newest', unread: false } },
+  { checkpoint: 'latest receipt', value: { revision: 'newest', unread: false } } ]
 ````
 
 ```mermaid
 flowchart TD
-    s0["read"] --> s1["updates"] --> s2["ack"]
+    s0["read"] --> s1["ack"] --> s2["latest receipt"]
+```
+
+**Case 2**
+
+History
+
+````text
+true
+````
+
+Model prediction
+
+````text
+[ { checkpoint: 'read', value: { revision: 'newer', unread: true } },
+  { checkpoint: 'ack', value: { revision: 'newest', unread: true } },
+  { checkpoint: 'latest receipt', value: { revision: 'newest', unread: false } } ]
+````
+
+```mermaid
+flowchart TD
+    s0["read"] --> s1["ack"] --> s2["latest receipt"]
 ```
 
 **Faults used for calibration**
 
 - stale acknowledgement replaces the newer receipt
+- latest unread receipt stays unread after acknowledgement
 
 [Law and model](../tests/features/chat/host/session/thread-read-state.model.ts) · [Oracle test](../tests/features/chat/host/session/thread-read-state.oracle.test.ts)
 
