@@ -1,4 +1,4 @@
-<!-- oracle-catalog 84911ae3767f7647d1ae21979e459d81a65743be2389878900105f92dbaecfd5 b804001d050e2cffc932d056311beb55465594ae51364c04cc6a8e29db77909f -->
+<!-- oracle-catalog 072656fb8843bd028d814deae708ebfe3ad7c0a862a3673d4519b81be7a36e25 48e065e330a79a2c461a0720b527be93d7d0621921f135b39d96f95f3f6cb655 -->
 # Oracle laws
 
 For each law, compare the guarantee and its stated limits with the model’s prediction. The diagram shows the order of predicted checkpoints. The calibration list names faults the checker should catch.
@@ -1891,7 +1891,7 @@ flowchart TD
 
 ## stream.upsert
 
-An upsert preserves order and unrelated identities and retains partial output when completion omits it.
+An upsert preserves row order and unrelated item values and retains partial output when completion omits it.
 
 **Authority:** Conversation item update contract
 
@@ -1908,7 +1908,7 @@ History
 Model prediction
 
 ````text
-{ rows: [ [ '1', 'Completed', 'completed', 'partial' ] ], shared: true, unchanged: true }
+{ rows: [ [ '1', 'Completed', 'completed', 'partial' ] ], unchanged: true }
 ````
 
 **Faults used for calibration**

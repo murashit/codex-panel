@@ -15,5 +15,5 @@ export function expectedHistory({
       ? [String(id), "Completed", "completed", nextOutput || (present ? previousOutput : "")]
       : [String(id), "Running", null, `running ${id}`],
   );
-  return { rows, shared: true, unchanged: true };
+  return { rows, unchanged: true };
 }

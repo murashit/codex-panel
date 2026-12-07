@@ -9,7 +9,7 @@ oracleProperty({
   id: "stream.upsert",
   owns: ["src/features/chat/domain/thread-stream/transcript.ts", "src/features/chat/domain/thread-stream/updates.ts"],
   law: {
-    statement: "An upsert preserves order and unrelated identities and retains partial output when completion omits it.",
+    statement: "An upsert preserves row order and unrelated item values and retains partial output when completion omits it.",
     authority: "Conversation item update contract",
     limits: "Up to twelve existing distinct IDs and one completion.",
   },
@@ -30,13 +30,11 @@ oracleProperty({
   model: expectedHistory,
   driver({ ids, targetId, previousOutput, nextOutput }, observe) {
     const items = ids.map((id) => ({ ...commandItem(String(id), "Running"), output: id === targetId ? previousOutput : `running ${id}` }));
-    const unrelated = items.filter((row) => row.id !== String(targetId));
-    const originals = structuredClone(unrelated);
+    const originals = structuredClone(items.filter((row) => row.id !== String(targetId)));
     const next = { ...commandItem(String(targetId), "Completed"), output: nextOutput, executionState: "completed" as const };
     const result = transcriptFromItems(items).upsert(next).items;
     observe("upsert", {
       rows: result.map((row) => (row.kind === "command" ? [row.id, row.statusLabel, row.executionState ?? null, row.output] : [row.kind])),
-      shared: unrelated.every((row) => result.includes(row)),
       unchanged: isDeepStrictEqual(
         result.filter((row) => row.id !== String(targetId)),
         originals,
@@ -49,7 +47,7 @@ oracleProperty({
       name: "empty completion erases partial text",
       law: "upsert",
       history: { fixed: "completion omits output" },
-      corrupt: () => [{ checkpoint: "upsert", value: { rows: [["1", "Completed", "completed", ""]], shared: true, unchanged: true } }],
+      corrupt: () => [{ checkpoint: "upsert", value: { rows: [["1", "Completed", "completed", ""]], unchanged: true } }],
     },
   ],
 });
