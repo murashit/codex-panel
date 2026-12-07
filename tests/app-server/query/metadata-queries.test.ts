@@ -9,8 +9,8 @@ import {
 } from "../../../src/app-server/protocol/catalog";
 import { AppServerMetadataQueries } from "../../../src/app-server/query/metadata-queries";
 import type { RuntimePermissionProfileSummary } from "../../../src/domain/runtime/permissions";
-import type { RateLimitSnapshot } from "../../../src/domain/runtime/usage";
 import { deferred, expectPending } from "../../support/async";
+import { appServerRateLimit, metadataRequestHandlers } from "./metadata-refresh.fixture";
 import { catalogModel } from "./provider-cache.fixture";
 import { queryScopeWithHandlers } from "./query-scope-fixture";
 
@@ -426,29 +426,6 @@ function catalogHook(
     isManaged: false,
     currentHash: "hash",
     trustStatus: "trusted",
-    ...overrides,
-  };
-}
-
-function appServerRateLimit(usedPercent: number): RateLimitSnapshot {
-  return {
-    limitId: "codex",
-    limitName: "Codex",
-    primary: { usedPercent, windowDurationMins: 300, resetsAt: null },
-    secondary: null,
-    individualLimit: null,
-    rateLimitReachedType: null,
-  };
-}
-
-function metadataRequestHandlers(overrides: Record<string, (params: unknown) => Promise<unknown>>) {
-  return {
-    "config/read": vi.fn().mockResolvedValue({}),
-    "configRequirements/read": vi.fn().mockResolvedValue({ requirements: null }),
-    "model/list": vi.fn().mockResolvedValue({ data: [] }),
-    "skills/list": vi.fn().mockResolvedValue({ data: [{ skills: [] }] }),
-    "permissionProfile/list": vi.fn().mockResolvedValue({ data: [], nextCursor: null }),
-    "account/rateLimits/read": vi.fn().mockResolvedValue({ rateLimits: appServerRateLimit(0), rateLimitsByLimitId: null }),
     ...overrides,
   };
 }
