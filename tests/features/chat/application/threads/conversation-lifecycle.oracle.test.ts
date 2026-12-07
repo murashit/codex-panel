@@ -17,7 +17,12 @@ import { definition } from "./conversation-lifecycle.model";
 
 oracleProperty({
   ...definition,
-  owns: ["src/features/chat/domain/thread-stream/local-dialogue-ids.ts#matchesOptimisticUserDialogue"],
+  owns: [
+    "src/features/chat/domain/thread-stream/local-dialogue-ids.ts#matchesOptimisticUserDialogue",
+    "src/features/chat/domain/thread-stream/history.ts",
+    "src/features/chat/application/state/transitions.ts#activateThread",
+    "src/features/chat/application/state/thread-stream.ts#initialChatThreadStreamState",
+  ],
   driver: async ({ firstReceipt, firstSettlement }, observe) => {
     const page = chatThreadHistoryPageFromNewestFirstTurnsPage({
       data: [
@@ -57,7 +62,12 @@ oracleProperty({
       readHistoryPage.mockReturnValueOnce(initial.promise);
       const loading = host.history.loadLatest();
       const target = { threadId: "thread", revision: sessionActor.getSnapshot().context.panelTargetRevision };
-      const item = localUserDialogueItemFromInput({ id: "local-user-1", clientId: "send", text: "Repeat", codexInput: [] });
+      const item = localUserDialogueItemFromInput({
+        id: "local-user-1",
+        clientId: "send",
+        text: "Repeat",
+        codexInput: [{ type: "fileReference", name: "Design", path: "Projects/Design.md" }],
+      });
       sessionActor.send({ type: "turn.optimistic-started", target, item });
       observe("submitted", rows());
       const server = userDialogueFixture("server", "Repeat", { turnId: "turn", clientId: "send", copyText: "Repeat" });

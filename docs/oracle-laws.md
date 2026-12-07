@@ -18,7 +18,7 @@ Each statement links to the histories, predictions and limits of its model.
 - [connection.request-routing](#connectionrequest-routing) — Exactly the first claiming live panel answers an inbound request, and the context rejects unclaimed requests.
 - [connection.transport-generation](#connectiontransport-generation) — Connect callers share one generation. Only its running transport can deliver, a retired initialization cannot succeed, and reconnection survives old exits.
 - [conversation.activation](#conversationactivation) — Only the most recently requested open may adopt a conversation and its history. If it fails, earlier replies still cannot take its place. Every successful resume records its shared thread fact.
-- [conversation.reconnect](#conversationreconnect) — A reconnect preserves distinct submissions, canonical identities and streamed text through late history and completion.
+- [conversation.reconnect](#conversationreconnect) — A reconnect preserves distinct submissions, their note references, canonical identities and streamed text through late history and completion.
 - [conversation.turn-isolation](#conversationturn-isolation) — Each resumed conversation accepts only its current turn's deltas and terminal event.
 - [goals.cache-notification](#goalscache-notification) — A goal notification is authoritative over an already pending read, including a rejected read.
 - [goals.pending-save](#goalspending-save) — A successful save closes only the editor that submitted an unchanged draft; later edits, reopened editors and failed saves keep their draft.
@@ -502,7 +502,7 @@ flowchart TD
 
 ## conversation.reconnect
 
-A reconnect preserves distinct submissions, canonical identities and streamed text through late history and completion.
+A reconnect preserves distinct submissions, their note references, canonical identities and streamed text through late history and completion.
 
 **Authority:** docs/design.md: keep conversation items recognizable as they move from a live response into history; PRs #386 and #387.
 
@@ -524,7 +524,7 @@ Model prediction
      [ { attachments: [],
          client: 'send',
          copy: 'Repeat',
-         files: [],
+         files: [ { name: 'Design', path: 'Projects/Design.md' } ],
          id: 'local-user-1',
          role: 'user',
          text: 'Repeat',
@@ -542,7 +542,7 @@ Model prediction
        { attachments: [],
          client: 'send',
          copy: 'Repeat',
-         files: [],
+         files: [ { name: 'Design', path: 'Projects/Design.md' } ],
          id: 'server',
          role: 'user',
          text: 'Repeat',
@@ -568,7 +568,7 @@ Model prediction
        { attachments: [],
          client: 'send',
          copy: 'Repeat',
-         files: [],
+         files: [ { name: 'Design', path: 'Projects/Design.md' } ],
          id: 'server',
          role: 'user',
          text: 'Repeat',
@@ -594,7 +594,7 @@ Model prediction
        { attachments: [],
          client: 'send',
          copy: 'Repeat',
-         files: [],
+         files: [ { name: 'Design', path: 'Projects/Design.md' } ],
          id: 'server',
          role: 'user',
          text: 'Repeat',
@@ -628,7 +628,7 @@ Model prediction
        { attachments: [],
          client: 'send',
          copy: 'Repeat',
-         files: [],
+         files: [ { name: 'Design', path: 'Projects/Design.md' } ],
          id: 'server',
          role: 'user',
          text: 'Repeat',
@@ -665,7 +665,7 @@ Model prediction
           { attachments: [],
             client: 'send',
             copy: 'Repeat',
-            files: [],
+            files: [ { name: 'Design', path: 'Projects/Design.md' } ],
             id: 'server',
             role: 'user',
             text: 'Repeat',
@@ -701,7 +701,7 @@ Model prediction
           { attachments: [],
             client: 'send',
             copy: 'Repeat',
-            files: [],
+            files: [ { name: 'Design', path: 'Projects/Design.md' } ],
             id: 'server',
             role: 'user',
             text: 'Repeat',
@@ -737,7 +737,7 @@ Model prediction
           { attachments: [],
             client: 'send',
             copy: 'Repeat',
-            files: [],
+            files: [ { name: 'Design', path: 'Projects/Design.md' } ],
             id: 'server',
             role: 'user',
             text: 'Repeat',
@@ -768,6 +768,7 @@ flowchart TD
 **Faults used for calibration**
 
 - equal-text submissions incorrectly coalesced
+- submitted prompt loses its note reference on canonical acknowledgement
 
 [Law and model](../tests/features/chat/application/threads/conversation-lifecycle.model.ts) · [Oracle test](../tests/features/chat/application/threads/conversation-lifecycle.oracle.test.ts)
 
