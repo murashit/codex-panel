@@ -366,7 +366,6 @@ async function runProbe() {
     await source.call("Input.dispatchKeyEvent", { type: "keyUp", key: "ArrowUp", code: "ArrowUp" });
     await until(() => evaluate(`${stream}.scrollTop < ${previousTop}`));
     const mirror = ".codex-panel-textarea-height-mirror";
-    await until(() => evaluate(`!!document.querySelector("${mirror}")`));
     await evaluate("const popout = app.workspace.moveLeafToPopout(app.workspace.getLeavesOfType('codex-panel-view')[0])");
     await until(() => evaluate('!!popout.doc.querySelector(".codex-panel__composer-input")'));
     await evaluate(`popout.doc.querySelector('[aria-label="Show status"]')?.click()`);
@@ -431,7 +430,6 @@ async function runProbe() {
         `app.workspace.getLeavesOfType('codex-panel-view').length === 1 && !popoutPanel.getViewState().state.threadId && !${transcript}.textContent.includes("Available slash commands")`,
       ),
     );
-    assert.equal(await evaluate(`!!popout.doc.querySelector("${mirror}")`), true, "Popout composer created its mirror");
     await evaluate("const closingWindow = popout.win");
     assert.equal(
       await evaluate(`new Promise(resolve => {
@@ -447,10 +445,14 @@ async function runProbe() {
       "Closed popout released its mirror",
     );
     await until(() => evaluate("closingWindow.closed"));
-    assert.equal(await evaluate(`!!document.querySelector("${mirror}")`), true, "Main window retained its mirror");
+    assert.equal(await evaluate("app.commands.executeCommandById('codex-panel:open-panel')"), true);
+    await until(() => evaluate(`!!${input}`));
+    const mainHeight = await evaluate(`${input}.clientHeight`);
+    await setInputValue(evaluate, input, "Main window\nstill accepts\na multiline draft.");
+    await until(() => evaluate(`${input}.clientHeight > ${mainHeight}`));
     await evaluate("app.plugins.disablePlugin('codex-panel')");
     assert.equal(await evaluate(`!!document.querySelector("${mirror}")`), false);
-    console.log("Closing the popout and unloading the plugin released their textarea mirrors.");
+    console.log("The main composer expanded after closing the popout, and unloading released the sizing elements.");
     await evaluate("app.plugins.enablePlugin('codex-panel')");
 
     await evaluate(`app.secretStorage.setSecret("panel-smoke", ${JSON.stringify(smokeSecretValue)})`);
