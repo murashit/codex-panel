@@ -108,7 +108,6 @@ export default class CodexPanelPlugin extends Plugin {
   override onunload(): void {
     this.loadGeneration++;
     this.settingsTab = undefined;
-    this.runtime.cancelWorkspacePanelReconcile();
     this.runtime.reset();
     disposeTextareaHeightMirrors();
   }

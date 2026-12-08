@@ -106,10 +106,6 @@ export class CodexPanelRuntime implements ChatViewRuntimeOwner, ThreadsViewRunti
     this.panels.scheduleWorkspacePanelReconcile(options);
   }
 
-  cancelWorkspacePanelReconcile(): void {
-    this.panels.cancelWorkspacePanelReconcile();
-  }
-
   setSelectionRewriteController(controller: SelectionRewriteCommandController): void {
     this.selectionRewriteController = controller;
   }
@@ -225,7 +221,7 @@ export class CodexPanelRuntime implements ChatViewRuntimeOwner, ThreadsViewRunti
           if (change === "ownership") this.scheduleWorkspacePanelReconcile({ restore: false });
           this.execution?.runtime.notifyPanelActivityChanged();
         },
-        openNewPanel: () => (workspaceSignal.aborted ? Promise.resolve() : this.panels.openNewPanel()),
+        openNewPanel: () => (workspaceSignal.aborted ? Promise.resolve() : this.panels.activateNewView()),
         openPanelActivities: () => this.panels.getOpenPanelSnapshots(),
       },
       onThreadFacts: (facts) => {

@@ -28,7 +28,7 @@ describe("WorkspacePanelCoordinator", () => {
     const append = plugin.app.workspace.createLeafInParent as ReturnType<typeof vi.fn>;
     append.mockReturnValue(next);
 
-    expect(await panels(plugin).activateNewView({ focus: false })).toBe(view);
+    expect(await plugin.runtime.activateNewPanel()).toBe(view);
     expect(append).toHaveBeenCalledExactlyOnceWith(existing.parent, Number.MAX_SAFE_INTEGER);
     expect(append.mock.contexts[0]).toBe(plugin.app.workspace);
     expect(leaves).toEqual([existing, next]);
