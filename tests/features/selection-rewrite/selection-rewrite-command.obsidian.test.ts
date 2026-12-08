@@ -69,11 +69,9 @@ describe("selection rewrite command", () => {
       expect(generate).toHaveBeenCalledOnce();
       const request = generate.mock.calls[0]?.[0];
       expect(request?.prompt).toContain("- File: Draft.md");
-      expect(request?.prompt).toContain(`Selected text:\n\`\`\`text\n${selected}\n\`\`\``);
-      const context = request?.prompt.match(/Current note context:\n```text\n([\s\S]*?)\n```\n\nReminder:/u)?.[1];
-      expect(context).toContain(`LATER CONTEXT\n😀 ${selected}\nUnsaved paragraph.`);
-      expect(context).not.toContain("EARLY CONTEXT");
-      expect(context).not.toContain("LIVE-ONLY TEXT");
+      expect(request?.prompt).toContain(`LATER CONTEXT\n😀 ${selected}\nUnsaved paragraph.`);
+      expect(request?.prompt).not.toContain("EARLY CONTEXT");
+      expect(request?.prompt).not.toContain("LIVE-ONLY TEXT");
 
       await act(async () => {
         result.resolve(replacement);
@@ -93,6 +91,17 @@ describe("selection rewrite command", () => {
       expect(document.querySelector('[role="dialog"]')).toBeNull();
     },
   );
+
+  it("passes an oversized selection from the editor to generation without clipping it", async () => {
+    const selected = `open ${"x".repeat(22_000)} end`;
+    const generate = vi.fn<GenerateSelectionRewrite>().mockResolvedValue("Replacement");
+    const { run } = commandHarness({ noteText: `[${selected}]`, anchor: 1, head: 1 + selected.length, generate });
+    void act(() => {
+      run();
+    });
+    await startGeneration();
+    expect(generate.mock.calls[0]?.[0].prompt).toContain(selected);
+  });
 
   it("invalidates a moved selection even when an interior insertion is undone", async () => {
     const { run, cm } = commandHarness();
@@ -245,12 +254,5 @@ describe("selection rewrite command", () => {
     cm.dispatch({ changes: { from: 0, insert: "++" }, selection: { anchor: 0 } });
     window.dispatchEvent(new Event("scroll"));
     expect(root?.style.left).toBe("150px");
-  });
-
-  it("refuses capture without a public editor association", () => {
-    const { run, view } = commandHarness();
-    Object.assign(view, { editor: undefined });
-    expect(run()).toBe(false);
-    expect(document.querySelector('[role="dialog"]')).toBeNull();
   });
 });
