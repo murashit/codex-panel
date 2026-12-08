@@ -5,7 +5,7 @@ import type { TurnRuntimeFact } from "../../application/turns/runtime-facts";
 import type { TurnOutcome } from "../../domain/runtime/turn-outcome";
 import { createStructuredSystemItem } from "../../domain/thread-stream/factories/system-items";
 import type { SystemThreadStreamItem, ThreadStreamItem, ThreadStreamNoticeSection } from "../../domain/thread-stream/items";
-import { STREAMED_COMMAND_RUNNING_TEXT, STREAMED_MCP_PROGRESS_LABEL } from "../../domain/thread-stream/streaming-items";
+import { STREAMED_MCP_PROGRESS_LABEL } from "../../domain/thread-stream/streaming-items";
 import { type AppServerFileChange, normalizeFileChanges, streamingFileChangeThreadStreamItem } from "../mappers/thread-stream/file-changes";
 import { hookRunThreadStreamItem } from "../mappers/thread-stream/hook-run-items";
 import { createAutoReviewResultItem, createReviewResultItem } from "../mappers/thread-stream/review-result-items";
@@ -80,8 +80,6 @@ export function turnRuntimeFactFromNotification(
         itemId: notification.params.itemId,
         turnId: notification.params.turnId,
         delta: notification.params.delta,
-        kind: "command",
-        fallbackText: STREAMED_COMMAND_RUNNING_TEXT,
       };
     case "item/fileChange/patchUpdated":
       return {

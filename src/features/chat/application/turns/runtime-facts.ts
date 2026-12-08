@@ -34,8 +34,6 @@ export type StreamUpdate =
       itemId: string;
       turnId: string;
       delta: string;
-      kind: "command" | "fileChange";
-      fallbackText: string;
     };
 
 export type TurnRuntimeFact =

@@ -25,6 +25,13 @@ describe("streaming item deltas", () => {
     expect(appendDialogueDelta(plan, { dialogueKind: "assistantResponse", itemId: "a", turnId: "turn", delta: "answer" })).toBe(plan);
   });
 
+  it("retains the display identity when a chunk uses the associated server ID", () => {
+    const row = assistantDialogueFixture("rendered", "prefix", { sourceItemId: "server", turnId: "turn" });
+    expect(
+      appendDialogueDelta(row, { dialogueKind: "assistantResponse", itemId: "server", turnId: "turn", delta: " suffix" }),
+    ).toMatchObject({ id: "rendered", sourceItemId: "server", text: "prefix suffix" });
+  });
+
   it("supports reasoning output only when the stream consumer opts in", () => {
     const reasoning = {
       id: "reasoning",

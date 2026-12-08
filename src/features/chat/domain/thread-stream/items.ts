@@ -1,7 +1,7 @@
 import type { AgentCoordinationUpdate } from "./agent-coordination";
 import type { ThreadStreamItemProvenance } from "./provenance";
 
-export type ThreadStreamItemKind =
+type ThreadStreamItemKind =
   | "dialogue"
   | "command"
   | "fileChange"

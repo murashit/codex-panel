@@ -14,7 +14,7 @@ import {
   appendDialogueDelta,
   appendTextStreamingDelta,
   appendToolOutputStreamingDelta,
-  streamedItemOutputThreadStreamItem,
+  streamedCommandOutputItem,
 } from "../../domain/thread-stream/streaming-items";
 import { ThreadTranscript } from "../../domain/thread-stream/transcript";
 import type { PendingSteer } from "../../domain/thread-stream/turn-snapshot";
@@ -189,14 +189,12 @@ export function reduceThreadStreamSlice(state: ChatThreadStreamState, action: Th
     case "thread-stream.item-output-appended":
       return updateStreamItemBySourceId(state, action.turnId, action.itemId, (item) => {
         if (item) {
-          return item.kind === "command" || item.kind === "fileChange" ? { ...item, output: `${item.output ?? ""}${action.delta}` } : item;
+          return item.kind === "command" ? { ...item, output: `${item.output ?? ""}${action.delta}` } : item;
         }
-        return streamedItemOutputThreadStreamItem({
+        return streamedCommandOutputItem({
           id: action.itemId,
           turnId: action.turnId,
           output: action.delta,
-          kind: action.kind,
-          fallbackText: action.fallbackText,
         });
       });
   }
