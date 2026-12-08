@@ -82,7 +82,7 @@ const ISOLATED_EPHEMERAL_THREAD_CONFIG: Record<string, boolean | string> = {
   web_search: "disabled",
 };
 
-export interface AppServerThreadListOptions {
+interface AppServerThreadListOptions {
   archived?: boolean;
   sectionId?: string | null;
   cursor?: string | null;
@@ -160,15 +160,11 @@ export function resumeThread(
 export async function listThreads(
   client: AppServerRequestClient,
   cwd: string,
-  options: { archived?: boolean; sectionId?: string | null; signal?: AbortSignal } = {},
+  { signal, ...filters }: { archived?: boolean; sectionId?: string | null; signal?: AbortSignal } = {},
 ): Promise<Thread[]> {
   return collectCursorPages(async (cursor) => {
-    options.signal?.throwIfAborted();
-    const page = await readThreadPage(client, cwd, {
-      archived: options.archived ?? false,
-      ...(options.sectionId === undefined ? {} : { sectionId: options.sectionId }),
-      cursor,
-    });
+    signal?.throwIfAborted();
+    const page = await readThreadPage(client, cwd, { ...filters, cursor });
     return { data: page.threads, nextCursor: page.nextCursor };
   }, "thread list");
 }
@@ -176,12 +172,15 @@ export async function listThreads(
 export async function readThreadPage(
   client: AppServerRequestClient,
   cwd: string,
-  options: AppServerThreadListOptions = {},
+  { archived = false, cursor, sectionId }: AppServerThreadListOptions = {},
 ): Promise<ThreadPage> {
-  const archived = options.archived ?? false;
-  const page = await readThreadRecordPage(client, cwd, {
-    ...options,
+  const page = await client.request("thread/list", {
+    cwd,
+    ...(cursor ? { cursor } : {}),
     archived,
+    ...(sectionId === undefined ? {} : { sectionId }),
+    sortKey: "recency_at",
+    sortDirection: "desc",
   });
   const threads = threadsFromThreadRecords(page.data, { archived });
   return {
@@ -437,17 +436,6 @@ export function listThreadTurns(
     limit,
     sortDirection,
     itemsView: "full",
-  });
-}
-
-function readThreadRecordPage(client: AppServerRequestClient, cwd: string, options: AppServerThreadListOptions) {
-  return client.request("thread/list", {
-    cwd,
-    ...(options.cursor ? { cursor: options.cursor } : {}),
-    archived: options.archived ?? false,
-    ...(options.sectionId === undefined ? {} : { sectionId: options.sectionId }),
-    sortKey: "recency_at",
-    sortDirection: "desc",
   });
 }
 

@@ -55,6 +55,28 @@ describe("CodexThreadsView", () => {
     expect(view.containerEl.childElementCount).toBe(0);
   });
 
+  it.each([{ titles: [] }, { titles: ["First thread"] }])(
+    "distinguishes a pending first list reply from a settled result: $titles",
+    async ({ titles }) => {
+      const first = deferred<ReturnType<typeof threadListRecord>[]>();
+      const { catalog } = threadCatalogFixture(() => first.promise);
+      const view = await threadsView(threadsHost({ threadCatalog: catalog }));
+      const root = view.containerEl;
+      const rows = () => [...root.querySelectorAll(".codex-panel-threads__row-title")].map((row) => row.textContent);
+      expect(root.querySelector('[role="status"]')?.textContent).toMatch(/loading/i);
+      expect(root.querySelector(".codex-panel-threads__empty")).toBeNull();
+      expect(rows()).toEqual([]);
+      await act(async () => {
+        first.resolve(titles.map((name, index) => threadListRecord({ id: String(index), name })));
+      });
+      await vi.waitFor(() => {
+        expect(root.querySelector('[role="status"]')).toBeNull();
+        expect(!!root.querySelector(".codex-panel-threads__empty")).toBe(titles.length === 0);
+        expect(rows()).toEqual(titles);
+      });
+    },
+  );
+
   it("shows an initial list failure and recovers when Refresh is clicked", async () => {
     const read = vi
       .fn<ThreadListReader>()
