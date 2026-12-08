@@ -478,6 +478,10 @@ describe("WorkspacePanelCoordinator", () => {
         secondLeaf.view = secondView;
       }
     });
+    vi.spyOn(firstLeaf, "loadIfDeferred").mockImplementation(async () => {
+      await firstReveal.promise;
+      firstLeaf.view = firstView;
+    });
     const coordinator = panels(plugin);
 
     const firstOpen = coordinator.openThreadInAvailableView("first");
@@ -493,7 +497,7 @@ describe("WorkspacePanelCoordinator", () => {
     await firstOpen;
 
     expect(firstFocusThread).toHaveBeenCalledWith("first", { focus: false });
-    expect(firstFocusComposer).toHaveBeenCalledOnce();
+    expect(firstFocusComposer).not.toHaveBeenCalled();
   });
 
   it.each([false, true])("starts a new chat through the current panel with a competing recent panel=%s", async (hasActivePanel) => {
@@ -539,7 +543,7 @@ describe("WorkspacePanelCoordinator", () => {
 
     expect(firstOpen).toHaveBeenCalledWith("first", { focus: false });
     expect(secondOpen).toHaveBeenCalledWith("second", { focus: false });
-    expect(firstFocus).toHaveBeenCalledOnce();
+    expect(firstFocus).not.toHaveBeenCalled();
     expect(secondFocus).toHaveBeenCalledOnce();
   });
 
@@ -665,3 +669,29 @@ async function materializedPanel(threadId: string | null) {
   const activateThread = vi.spyOn(view.surface, "activateThread").mockResolvedValue(true);
   return { panelLeaf, activateThread, view };
 }
+
+it("does not steal focus when a queued return starts after the user switched panels", async () => {
+  const origin = leaf(),
+    target = leaf(),
+    other = leaf();
+  origin.view = chatView(CodexChatView, origin);
+  target.view = chatView(CodexChatView, target);
+  other.view = chatView(CodexChatView, other);
+  const originView = origin.view as CodexChatView;
+  await originView.surface.applyForkDraft(sideChatDraft("source", "Source"));
+  await (target.view as CodexChatView).setState({ threadId: "source" }, { history: false });
+  const pending = deferred<boolean>();
+  const tv = target.view as CodexChatView;
+  const activated = vi.spyOn(tv.surface, "activateThread").mockReturnValueOnce(pending.promise).mockResolvedValue(true);
+  const focus = vi.spyOn(tv.surface, "focusComposer");
+  const p = await pluginWithLeaves([origin, target, other]);
+  const c = panels(p);
+  const first = c.openThreadInAvailableView("source");
+  await vi.waitFor(() => expect(activated).toHaveBeenCalled());
+  const ret = c.returnFromForkDraft("source", originView.surface.openPanelSnapshot().viewId, () => true);
+  c.activeLeafChanged(other as never);
+  pending.resolve(true);
+  await first;
+  await ret;
+  expect(focus).not.toHaveBeenCalled();
+});
