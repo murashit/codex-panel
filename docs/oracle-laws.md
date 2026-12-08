@@ -20,11 +20,12 @@ Each statement links to the histories, predictions and limits of its model.
 - [connection.transport-generation](#connectiontransport-generation) — Connect callers share one generation. Only its running transport can deliver, a retired initialization cannot succeed, and reconnection survives old exits.
 - [conversation.activation](#conversationactivation) — Only the most recently requested open may adopt a conversation and its history. If it fails, earlier replies still cannot take its place. Every successful resume records its shared thread fact.
 - [conversation.archive-and-resume](#conversationarchive-and-resume) — Saving and archiving a conversation keeps its transcript in the vault and moves it to the archived list. A failed restore can be retried there. After restoration the same conversation opens with its history and accepts the next message without altering the saved note.
+- [conversation.continue-after-interrupt](#conversationcontinue-after-interrupt) — A follow-up during a response steers the active turn. Interrupting it lets the same conversation accept a new message after its completion. A late completion for the old turn cannot interrupt or replace the new answer.
 - [conversation.reconnect](#conversationreconnect) — A reconnect preserves distinct submissions, their note references, canonical identities and streamed text through late history and completion.
 - [conversation.turn-isolation](#conversationturn-isolation) — Each resumed conversation accepts only its current turn's deltas and terminal event.
 - [goals.cache-notification](#goalscache-notification) — A goal notification is authoritative over an already pending read, including a rejected read.
 - [goals.pending-save](#goalspending-save) — A successful save closes only the editor that submitted an unchanged draft; later edits, reopened editors and failed saves keep their draft.
-- [history.refresh](#historyrefresh) — A stale history page cannot publish its cursor or displace a live completion.
+- [history.refresh](#historyrefresh) — A stale history page cannot publish its cursor, report an obsolete failure, or displace a live completion. After a refresh fails, the reader can retry the older page without losing their place.
 - [inbound.child-answer](#inboundchild-answer) — Respond once to the original child request and attach the visible result to its original parent turn, including when newer work starts.
 - [inventory.thread-scope](#inventorythread-scope) — Each thread receives its own MCP registrations, including when another panel's overlapping read completes first.
 - [metadata.provider-model-cache](#metadataprovider-model-cache) — Concurrent model reads return and cache the catalog for each requested provider regardless of completion order.
@@ -43,7 +44,7 @@ Each statement links to the histories, predictions and limits of its model.
 - [settings.hook-view](#settingshook-view) — A pending hook write notifies only a reopened view of the same resource generation.
 - [settings.secret-edit](#settingssecret-edit) — A corrupt mapping is recoverable. Linking validates the selected secret again at commit time and saves only its ID.
 - [stream.chunk-boundaries](#streamchunk-boundaries) — Assistant, plan and tool text preserve every chunk in arrival order, without changing their established identities.
-- [stream.snapshot-identity](#streamsnapshot-identity) — Canonical echoes replace their own optimistic send, retain its context, and applying the same snapshot twice preserves all rows.
+- [stream.snapshot-identity](#streamsnapshot-identity) — Canonical echoes replace their own optimistic send, retain its context, and applying the same snapshot twice preserves all rows. When repeated text leaves the match uncertain, notes stay on the original sends.
 - [stream.upsert](#streamupsert) — An upsert preserves row order and unrelated item values and retains partial output when completion omits it.
 - [stream.viewport](#streamviewport) — A pinned reader follows new content; scrolling away preserves the reading position.
 - [submission.fork-retry](#submissionfork-retry) — A rejected first turn retains the created fork. Retrying publishes only one fork and archives its source exactly once after acceptance.
@@ -677,20 +678,67 @@ flowchart TD
 
 [Law and model](../tests/archive-conversation.model.ts) · [Oracle test](../tests/archive-conversation.oracle.obsidian.test.ts)
 
+## conversation.continue-after-interrupt
+
+A follow-up during a response steers the active turn. Interrupting it lets the same conversation accept a new message after its completion. A late completion for the old turn cannot interrupt or replace the new answer.
+
+**Authority:** Maintainer-approved conversation workflow and README chat controls.
+
+**Limits:** One open conversation, two turns and one additional completion for the interrupted turn delivered before or after the new answer.
+
+**Case 1**
+
+History
+
+````text
+{ lateFirst: true, web: false }
+````
+
+Model prediction
+
+````text
+[ { checkpoint: 'follow-up in the conversation', value: { shown: true, updateFailed: false } },
+  { checkpoint: 'interrupt requested',
+    value:
+     { busy: true,
+       commands:
+        [ [ 'send', 'research', 'First question', false ],
+          [ 'steer', 'research', 'turn-1', { hasArticle: false, hasDetail: true } ],
+          [ 'interrupt', 'research', 'turn-1' ] ] } },
+  { checkpoint: 'interrupted', value: false },
+  { checkpoint: 'new message',
+    value: { canInterrupt: true, destination: [ 'send', 'research', 'Next question', false ] } },
+  { checkpoint: 'streaming new response',
+    value: { busy: true, currentPreview: true, obsoletePreview: false } },
+  { checkpoint: 'first delivery', value: { busy: true, currentResponse: false, obsoleteResponse: false } },
+  { checkpoint: 'both delivered', value: { busy: false, currentResponse: true, obsoleteResponse: false } } ]
+````
+
+```mermaid
+flowchart TD
+    s0["follow-up in the conversation"] --> s1["interrupt requested"] --> s2["interrupted"] --> s3["new message"] --> s4["streaming new response"] --> s5["first delivery"] --> s6["both delivered"]
+```
+
+**Faults used for calibration**
+
+- the interrupted turn finishes the next response
+
+[Law and model](../tests/interrupted-conversation.model.ts) · [Oracle test](../tests/interrupted-conversation.oracle.obsidian.test.ts)
+
 ## conversation.reconnect
 
 A reconnect preserves distinct submissions, their note references, canonical identities and streamed text through late history and completion.
 
 **Authority:** docs/design.md: keep conversation items recognizable as they move from a live response into history; PRs #386 and #387.
 
-**Limits:** One reconnect, two equal-text submissions, both receipt orders and both settlement orders.
+**Limits:** Two equal-text submissions, late receipts and completion, partial then complete history on reconnect, and the same dialogue opened in another conversation.
 
-**history then refresh**
+**history then refresh, start notification late**
 
 History
 
 ````text
-{ firstReceipt: 'history', firstSettlement: 'refresh' }
+{ announceFirst: false, firstReceipt: 'history', firstSettlement: 'refresh' }
 ````
 
 Model prediction
@@ -827,6 +875,7 @@ Model prediction
          text: 'A',
          turn: 'turn' } ] },
   { checkpoint: 'restored', value: true },
+  { checkpoint: 'older page available on restore', value: true },
   { checkpoint: 'obsolete read',
     value:
      { loading: true,
@@ -934,12 +983,14 @@ Model prediction
             id: 'answer',
             role: 'assistant',
             text: 'AB',
-            turn: 'turn' } ] } } ]
+            turn: 'turn' } ] } },
+  { checkpoint: 'older page after reconnect',
+    value: [ 'old-answer', 'previous', 'server', 'summary', 'answer' ] } ]
 ````
 
 ```mermaid
 flowchart TD
-    s0["submitted"] --> s1["first receipt"] --> s2["both receipts"] --> s3["streaming"] --> s4["disconnected"] --> s5["restored"] --> s6["obsolete read"] --> s7["first settlement"] --> s8["settled"]
+    s0["submitted"] --> s1["first receipt"] --> s2["both receipts"] --> s3["streaming"] --> s4["disconnected"] --> s5["restored"] --> s6["older page available on restore"] --> s7["obsolete read"] --> s8["first settlement"] --> s9["settled"] --> s10["older page after reconnect"]
 ```
 
 **Faults used for calibration**
@@ -947,7 +998,7 @@ flowchart TD
 - equal-text submissions incorrectly coalesced
 - submitted prompt loses its note reference on canonical acknowledgement
 
-[Law and model](../tests/features/chat/application/threads/conversation-lifecycle.model.ts) · [Oracle test](../tests/features/chat/application/threads/conversation-lifecycle.oracle.test.ts)
+[Law and model](../tests/features/chat/application/threads/conversation-lifecycle.model.ts) · [Oracle test](../tests/features/chat/application/threads/conversation-lifecycle.oracle.obsidian.test.ts)
 
 ## conversation.turn-isolation
 
@@ -1069,11 +1120,11 @@ Model prediction
 
 ## history.refresh
 
-A stale history page cannot publish its cursor or displace a live completion.
+A stale history page cannot publish its cursor, report an obsolete failure, or displace a live completion. After a refresh fails, the reader can retry the older page without losing their place.
 
 **Authority:** Conversation history and refresh contract
 
-**Limits:** All orders of two replies and one live completion.
+**Limits:** All orders of two successful replies and a live completion, plus both orders of an older page failure and a refresh failure before retry.
 
 **Case 5**
 
@@ -1086,10 +1137,16 @@ History
 Model prediction
 
 ````text
-[ { checkpoint: 'live', value: { cursor: null, loading: true, rows: [ [ 'answer', 'Hello' ] ] } },
-  { checkpoint: 'first', value: { cursor: null, loading: true, rows: [ [ 'answer', 'Hello' ] ] } },
+[ { checkpoint: 'live',
+    value: { cursor: null, latestPageShown: false, loading: true, rows: [ [ 'answer', 'Hello' ] ] } },
+  { checkpoint: 'first',
+    value: { cursor: null, latestPageShown: false, loading: true, rows: [ [ 'answer', 'Hello' ] ] } },
   { checkpoint: 'latest',
-    value: { cursor: 'latest', loading: false, rows: [ [ 'page', 'latest' ], [ 'answer', 'Hello' ] ] } } ]
+    value:
+     { cursor: 'latest',
+       latestPageShown: true,
+       loading: false,
+       rows: [ [ 'page', 'latest' ], [ 'answer', 'Hello' ] ] } } ]
 ````
 
 ```mermaid
@@ -1108,10 +1165,15 @@ History
 Model prediction
 
 ````text
-[ { checkpoint: 'first', value: { cursor: null, loading: true, rows: [] } },
-  { checkpoint: 'latest', value: { cursor: 'latest', loading: false, rows: [ [ 'page', 'latest' ] ] } },
+[ { checkpoint: 'first', value: { cursor: null, latestPageShown: false, loading: true, rows: [] } },
+  { checkpoint: 'latest',
+    value: { cursor: 'latest', latestPageShown: true, loading: false, rows: [ [ 'page', 'latest' ] ] } },
   { checkpoint: 'live',
-    value: { cursor: 'latest', loading: false, rows: [ [ 'page', 'latest' ], [ 'answer', 'Hello' ] ] } } ]
+    value:
+     { cursor: 'latest',
+       latestPageShown: true,
+       loading: false,
+       rows: [ [ 'page', 'latest' ], [ 'answer', 'Hello' ] ] } } ]
 ````
 
 ```mermaid
@@ -1777,22 +1839,28 @@ Model prediction
 ````text
 [ { checkpoint: 'chunk',
     value:
-     [ [ 'rendered-assistant', 'assistant', 'assistantResponse', 'turn', 'start<proposed_' ],
+     [ [ [ 'command', '<proposed_' ] ],
+       [ 'rendered-assistant', 'assistant', 'assistantResponse', 'turn', 'start<proposed_' ],
        [ 'plan', 'plan', 'proposedPlan', 'turn', '<proposed_' ],
+       [ 'work', 'turn', 'Working: <proposed_' ],
        [ 'tool', 'tool', 'turn', '<proposed_' ] ] },
   { checkpoint: 'chunk',
     value:
-     [ [ 'rendered-assistant', 'assistant', 'assistantResponse', 'turn', 'start<proposed_plan>\nWork' ],
+     [ [ [ 'command', '<proposed_plan>\nWork' ] ],
+       [ 'rendered-assistant', 'assistant', 'assistantResponse', 'turn', 'start<proposed_plan>\nWork' ],
        [ 'plan', 'plan', 'proposedPlan', 'turn', '<proposed_plan>\nWork' ],
+       [ 'work', 'turn', 'Working: <proposed_plan>\nWork' ],
        [ 'tool', 'tool', 'turn', '<proposed_plan>\nWork' ] ] },
   { checkpoint: 'chunk',
     value:
-     [ [ 'rendered-assistant',
+     [ [ [ 'command', '<proposed_plan>\nWork\n</proposed_plan>' ] ],
+       [ 'rendered-assistant',
          'assistant',
          'assistantResponse',
          'turn',
          'start<proposed_plan>\nWork\n</proposed_plan>' ],
        [ 'plan', 'plan', 'proposedPlan', 'turn', '<proposed_plan>\nWork\n</proposed_plan>' ],
+       [ 'work', 'turn', 'Working: <proposed_plan>\nWork\n</proposed_plan>' ],
        [ 'tool', 'tool', 'turn', '<proposed_plan>\nWork\n</proposed_plan>' ] ] } ]
 ````
 
@@ -1809,7 +1877,7 @@ flowchart TD
 
 ## stream.snapshot-identity
 
-Canonical echoes replace their own optimistic send, retain its context, and applying the same snapshot twice preserves all rows.
+Canonical echoes replace their own optimistic send, retain its context, and applying the same snapshot twice preserves all rows. When repeated text leaves the match uncertain, notes stay on the original sends.
 
 **Authority:** README conversation stream, clientId reconciliation
 
@@ -1830,89 +1898,114 @@ Model prediction
 ````text
 [ { checkpoint: 'first',
     value:
-     [ { clientId: 'local-user-0',
-         contextAttachments: [ { detail: 'same', label: 'Context 0' } ],
+     [ { contextAttachments: [ { detail: 'same', label: 'Context 0' } ],
          copyText: 'same',
-         dialogueKind: 'user',
          id: 'server-0',
-         kind: 'dialogue',
          referencedFiles: [ { name: 'Note 0', path: '0.md' } ],
          role: 'user',
-         text: 'same',
-         turnId: 'turn' },
-       { clientId: 'local-user-1',
-         contextAttachments: [ { detail: 'same', label: 'Context 1' } ],
+         text: 'same' },
+       { contextAttachments: [ { detail: 'same', label: 'Context 1' } ],
          copyText: 'same',
-         dialogueKind: 'user',
          id: 'server-1',
-         kind: 'dialogue',
          referencedFiles: [ { name: 'Note 1', path: '1.md' } ],
          role: 'user',
-         text: 'same',
-         turnId: 'turn' },
-       { clientId: 'local-user-2',
-         contextAttachments: [ { detail: 'same', label: 'Context 2' } ],
+         text: 'same' },
+       { contextAttachments: [ { detail: 'same', label: 'Context 2' } ],
          copyText: 'same',
-         dialogueKind: 'user',
          id: 'local-user-2',
-         kind: 'dialogue',
-         provenance: { channel: 'optimistic', interaction: 'prompt', source: 'localUser', sourceId: 'local-user-2' },
          referencedFiles: [ { name: 'Note 2', path: '2.md' } ],
          role: 'user',
-         text: 'same',
-         turnId: 'turn' },
-       { dialogueKind: 'assistantResponse',
-         dialogueState: 'completed',
-         id: 'assistant',
-         kind: 'dialogue',
-         role: 'assistant',
-         text: 'done',
-         turnId: 'turn' } ] },
+         text: 'same' },
+       { role: 'assistant', text: 'done' } ] },
   { checkpoint: 'replayed',
     value:
-     [ { clientId: 'local-user-0',
-         contextAttachments: [ { detail: 'same', label: 'Context 0' } ],
+     [ { contextAttachments: [ { detail: 'same', label: 'Context 0' } ],
          copyText: 'same',
-         dialogueKind: 'user',
          id: 'server-0',
-         kind: 'dialogue',
          referencedFiles: [ { name: 'Note 0', path: '0.md' } ],
          role: 'user',
-         text: 'same',
-         turnId: 'turn' },
-       { clientId: 'local-user-1',
-         contextAttachments: [ { detail: 'same', label: 'Context 1' } ],
+         text: 'same' },
+       { contextAttachments: [ { detail: 'same', label: 'Context 1' } ],
          copyText: 'same',
-         dialogueKind: 'user',
          id: 'server-1',
-         kind: 'dialogue',
          referencedFiles: [ { name: 'Note 1', path: '1.md' } ],
          role: 'user',
-         text: 'same',
-         turnId: 'turn' },
-       { clientId: 'local-user-2',
-         contextAttachments: [ { detail: 'same', label: 'Context 2' } ],
+         text: 'same' },
+       { contextAttachments: [ { detail: 'same', label: 'Context 2' } ],
          copyText: 'same',
-         dialogueKind: 'user',
          id: 'local-user-2',
-         kind: 'dialogue',
-         provenance: { channel: 'optimistic', interaction: 'prompt', source: 'localUser', sourceId: 'local-user-2' },
          referencedFiles: [ { name: 'Note 2', path: '2.md' } ],
          role: 'user',
-         text: 'same',
-         turnId: 'turn' },
-       { dialogueKind: 'assistantResponse',
-         dialogueState: 'completed',
-         id: 'assistant',
-         kind: 'dialogue',
-         role: 'assistant',
-         text: 'done',
-         turnId: 'turn' } ] } ]
+         text: 'same' },
+       { role: 'assistant', text: 'done' } ] },
+  { checkpoint: 'live echo before completion',
+    value:
+     [ { contextAttachments: [ { detail: 'same', label: 'Context 0' } ],
+         copyText: 'same',
+         id: 'server-0',
+         referencedFiles: [ { name: 'Note 0', path: '0.md' } ],
+         role: 'user',
+         text: 'same' },
+       { contextAttachments: [ { detail: 'same', label: 'Context 1' } ],
+         copyText: 'same',
+         id: 'server-1',
+         referencedFiles: [ { name: 'Note 1', path: '1.md' } ],
+         role: 'user',
+         text: 'same' },
+       { contextAttachments: [ { detail: 'same', label: 'Context 2' } ],
+         copyText: 'same',
+         id: 'local-user-2',
+         referencedFiles: [ { name: 'Note 2', path: '2.md' } ],
+         role: 'user',
+         text: 'same' },
+       { role: 'assistant', text: 'done' } ] },
+  { checkpoint: 'echo between sends',
+    value:
+     [ { contextAttachments: [ { detail: 'same', label: 'Context 0' } ],
+         copyText: 'same',
+         id: 'server-0',
+         referencedFiles: [ { name: 'Note 0', path: '0.md' } ],
+         role: 'user',
+         text: 'same' },
+       { contextAttachments: [ { detail: 'same', label: 'Context 1' } ],
+         copyText: 'same',
+         id: 'server-1',
+         referencedFiles: [ { name: 'Note 1', path: '1.md' } ],
+         role: 'user',
+         text: 'same' },
+       { contextAttachments: [ { detail: 'same', label: 'Context 2' } ],
+         copyText: 'same',
+         id: 'local-user-2',
+         referencedFiles: [ { name: 'Note 2', path: '2.md' } ],
+         role: 'user',
+         text: 'same' },
+       { role: 'assistant', text: 'done' } ] },
+  { checkpoint: 'snapshot returns after more text streams',
+    value:
+     [ { contextAttachments: [ { detail: 'same', label: 'Context 0' } ],
+         copyText: 'same',
+         id: 'server-0',
+         referencedFiles: [ { name: 'Note 0', path: '0.md' } ],
+         role: 'user',
+         text: 'same' },
+       { contextAttachments: [ { detail: 'same', label: 'Context 1' } ],
+         copyText: 'same',
+         id: 'server-1',
+         referencedFiles: [ { name: 'Note 1', path: '1.md' } ],
+         role: 'user',
+         text: 'same' },
+       { contextAttachments: [ { detail: 'same', label: 'Context 2' } ],
+         copyText: 'same',
+         id: 'local-user-2',
+         referencedFiles: [ { name: 'Note 2', path: '2.md' } ],
+         role: 'user',
+         text: 'same' },
+       { role: 'assistant', text: 'done with details' } ] } ]
 ````
 
 ```mermaid
 flowchart TD
-    s0["first"] --> s1["replayed"]
+    s0["first"] --> s1["replayed"] --> s2["live echo before completion"] --> s3["echo between sends"] --> s4["snapshot returns after more text streams"]
 ```
 
 **Faults used for calibration**
@@ -1968,7 +2061,7 @@ History
 Model prediction
 
 ````text
-[ { checkpoint: 'pinned', value: [ 200, false ] }, { checkpoint: 'append', value: [ 80, false ] } ]
+[ { checkpoint: 'pinned', value: 200 }, { checkpoint: 'append', value: 80 } ]
 ````
 
 ```mermaid

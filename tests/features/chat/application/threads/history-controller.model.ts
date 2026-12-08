@@ -1,8 +1,30 @@
+// A page can return after the live thread advanced. Inspect both the pagination cursor and the visible
+// answer when the older result arrives.
 import { differs, pass } from "@tanstack/oracles";
 import { eventOrders } from "../../../../support/event-orders";
 import type { OracleDefinition } from "../../../../support/oracle-definition";
 
-export function expectedHistory({ order }: { order: readonly ("first" | "latest" | "live")[] }) {
+const law = {
+  statement:
+    "A stale history page cannot publish its cursor, report an obsolete failure, or displace a live completion. After a refresh fails, the reader can retry the older page without losing their place.",
+  authority: "Conversation history and refresh contract",
+  limits:
+    "All orders of two successful replies and a live completion, plus both orders of an older page failure and a refresh failure before retry.",
+};
+
+type History = { order: readonly ("first" | "latest" | "live")[] } | { failures: readonly ("older" | "refresh")[] };
+export function expectedHistory(history: History) {
+  if ("failures" in history) {
+    let reported = false;
+    return [
+      ...history.failures.map((event) => {
+        reported ||= event === "refresh";
+        return { checkpoint: event, value: { messages: reported ? ["Refresh failed"] : [], reading: ["Hello"], jumped: false } };
+      }),
+      { checkpoint: "retried older page", value: { messages: ["Refresh failed"], reading: ["Earlier note", "Hello"], jumped: false } },
+    ];
+  }
+  const { order } = history;
   let published = false;
   let completed = false;
   return order.map((checkpoint) => {
@@ -11,6 +33,7 @@ export function expectedHistory({ order }: { order: readonly ("first" | "latest"
     return {
       checkpoint,
       value: {
+        latestPageShown: published,
         cursor: published ? "latest" : null,
         loading: !published,
         rows: [...(published ? [["page", "latest"]] : []), ...(completed ? [["answer", "Hello"]] : [])],
@@ -21,12 +44,12 @@ export function expectedHistory({ order }: { order: readonly ("first" | "latest"
 
 export const definition = {
   id: "history.refresh",
-  law: {
-    statement: "A stale history page cannot publish its cursor or displace a live completion.",
-    authority: "Conversation history and refresh contract",
-    limits: "All orders of two replies and one live completion.",
-  },
-  histories: eventOrders("first", "latest", "live"),
+  law,
+  histories: [
+    ...eventOrders("first", "latest", "live"),
+    { failures: ["older", "refresh"] as const },
+    { failures: ["refresh", "older"] as const },
+  ],
   model: expectedHistory,
   check: (_, trace, expected) => differs("trace", "history.refresh", trace, expected) ?? pass,
   calibrations: [
