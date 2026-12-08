@@ -1,6 +1,6 @@
 import { type ChildProcess, execFileSync, spawn } from "node:child_process";
 import { realpathSync } from "node:fs";
-import { copyFile, mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { copyFile, mkdir, mkdtemp, realpath, rm, symlink, unlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { basename, join, resolve } from "node:path";
 import { expect, it, onTestFinished, vi } from "vitest";
@@ -72,6 +72,62 @@ it.each(windows ? ["exe", "cmd", "bat"] : ["native"])("starts and stops the %s l
       .poll(() => launcherExited, { timeout: 8000, message: `Waiting for ${command} launcher PID ${launcher?.pid} to exit` })
       .toBe(true);
   }
+});
+
+async function startupFixture() {
+  const source = process.env["PANEL_CODEX_BINARY"];
+  if (!source) throw new Error("Set PANEL_CODEX_BINARY to the supported native Codex executable.");
+  const cwd = await mkdtemp(join(tmpdir(), "panel-startup-"));
+  const home = join(cwd, "profile");
+  onTestFinished(() => rm(cwd, { force: true, recursive: true, maxRetries: 5 }));
+  await mkdir(home);
+  return {
+    binary: resolve(source),
+    cwd,
+    home,
+    client(codexPath: string) {
+      const client = new AppServerClient({
+        codexPath,
+        cwd,
+        readLaunchVariables: () => ({ CODEX_HOME: home }),
+        initializeParams: codexPanelAppServerInitializeParams(),
+        handlers: { onNotification() {}, onExit() {}, onLog() {}, onServerRequest() {} },
+      });
+      onTestFinished(() => client.disconnect());
+      return client;
+    },
+  };
+}
+
+it.skipIf(process.platform === "win32")("recovers after the configured executable is missing or cannot be run", async () => {
+  const fixture = await startupFixture();
+  const directory = join(fixture.cwd, "bin");
+  const command = join(directory, "codex");
+  const client = fixture.client(command);
+  await writeFile(directory, "not a directory");
+  await expect(client.connect()).rejects.toThrow(/absolute path/i);
+
+  await unlink(directory);
+  await mkdir(directory);
+  await expect(client.connect()).rejects.toThrow(/absolute path/i);
+
+  await writeFile(command, "", { mode: 0o600 });
+  await expect(client.connect()).rejects.toThrow(/permission to run/i);
+
+  await unlink(command);
+  await symlink(fixture.binary, command);
+  expect(await realpath((await client.connect()).codexHome)).toBe(await realpath(fixture.home));
+});
+
+it("shows the CLI startup setting that needs fixing and reconnects when it is corrected", async () => {
+  const fixture = await startupFixture();
+  const config = join(fixture.home, "config.toml");
+  const client = fixture.client(fixture.binary);
+  await writeFile(config, 'approval_policy = "untrusted"\n');
+  await expect(client.connect()).rejects.toThrow(/check the approval policy/i);
+
+  await unlink(config);
+  expect(await realpath((await client.connect()).codexHome)).toBe(await realpath(fixture.home));
 });
 
 function findServers(binary: string): number[] {

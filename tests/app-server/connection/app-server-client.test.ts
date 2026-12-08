@@ -323,7 +323,9 @@ describe("AppServerClient", () => {
 
   it.each([
     { failure: "rpc", guidance: "Could not connect to Codex" },
-    { failure: "permission", guidance: "Check permission to run the Codex executable and access the vault folder" },
+    { failure: "ENOTDIR", guidance: "absolute path" },
+    { failure: "EACCES", guidance: "Check permission" },
+    { failure: "EPERM", guidance: "Check permission" },
   ] as const)("cleans up a startup $failure failure and allows reconnecting", async ({ failure, guidance }) => {
     const onExit = vi.fn();
     const fixture = clientFixture({ onExit });
@@ -334,9 +336,8 @@ describe("AppServerClient", () => {
     const initialize = latestSent(firstTransport);
     if (!("id" in initialize) || typeof initialize.id !== "number") throw new Error("Expected initialize request.");
 
-    const error = failure === "rpc" ? { code: -32000, message: "initialize failed" } : { code: "EACCES", message: "permission denied" };
-    if (failure === "rpc") firstTransport.emitLine({ id: initialize.id, error });
-    else firstTransport.emitError(Object.assign(new Error(error.message), { code: error.code }));
+    if (failure === "rpc") firstTransport.emitLine({ id: initialize.id, error: { code: -32000, message: "initialize failed" } });
+    else firstTransport.emitError(Object.assign(new Error("spawn failed"), { code: failure }));
 
     await expect(connecting).rejects.toThrow(guidance);
     expect(client.isConnected()).toBe(false);
