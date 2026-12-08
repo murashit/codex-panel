@@ -1,10 +1,3 @@
-import type { ClientResponseByMethod, TypedClientRequestMethod } from "../connection/client";
-import type { ClientRequestParams } from "../connection/rpc-messages";
+import type { AppServerClient } from "../connection/client";
 
-export interface AppServerRequestClient {
-  request<M extends TypedClientRequestMethod>(
-    method: M,
-    params: ClientRequestParams<M>,
-    options?: { timeoutMs?: number; onResponse?: (response: ClientResponseByMethod[M]) => void },
-  ): Promise<ClientResponseByMethod[M]>;
-}
+export type AppServerRequestClient = Pick<AppServerClient, "request">;
