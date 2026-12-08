@@ -6,6 +6,7 @@ import { definition } from "./updates.model";
 
 oracleProperty({
   ...definition,
+  check: definition.check,
   owns: ["src/features/chat/domain/thread-stream/transcript.ts", "src/features/chat/domain/thread-stream/updates.ts"],
   driver({ ids, targetId, previousOutput, nextOutput }, observe) {
     const items = ids.map((id) => ({ ...commandItem(String(id), "Running"), output: id === targetId ? previousOutput : `running ${id}` }));

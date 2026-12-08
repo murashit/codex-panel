@@ -1,10 +1,45 @@
+// Send distinct prompts, then reconcile live items with late snapshots. Compare each displayed prompt with
+// its own captured references after reconnection.
 import type { Observation } from "@tanstack/oracles";
 import { differs, pass } from "@tanstack/oracles";
 import type { OracleDefinition } from "../../../../support/oracle-definition";
 
-export type History = { firstReceipt: "history" | "ack"; firstSettlement: "refresh" | "completion" };
+const law = {
+  statement:
+    "A reconnect preserves distinct submissions, their note references, canonical identities and streamed text through late history and completion.",
+  authority: "docs/design.md: keep conversation items recognizable as they move from a live response into history; PRs #386 and #387.",
+  limits:
+    "Two equal-text submissions, late receipts and completion, partial then complete history on reconnect, and the same dialogue opened in another conversation.",
+};
 
-export function expectedTrace({ firstReceipt, firstSettlement }: History): Observation[] {
+export type ReferenceReplay =
+  | "completion shows the original prompt"
+  | "completion shows the follow-up"
+  | "both confirmed before partial history"
+  | "live item confirms the follow-up"
+  | "live completion confirms the follow-up"
+  | "disconnect before completion";
+
+export type History =
+  | ReferenceReplay
+  | { announceFirst: boolean; firstReceipt: "history" | "ack"; firstSettlement: "refresh" | "completion" };
+
+export function expectedTrace(history: History): Observation[] {
+  if (typeof history === "string")
+    return [
+      {
+        checkpoint: "before reconnect",
+        value: history === "completion shows the original prompt" ? [["First/Target.md"]] : [["First/Target.md"], ["Second/Target.md"]],
+      },
+      {
+        checkpoint: "after reading a partial history",
+        value: history === "completion shows the follow-up" ? [["Second/Target.md"]] : [["First/Target.md"]],
+      },
+      ...(history.startsWith("live ") ? [{ checkpoint: "live confirmation", value: [["First/Target.md"], ["Second/Target.md"]] }] : []),
+      { checkpoint: "after opening the conversation again", value: [["First/Target.md"], ["Second/Target.md"]] },
+      { checkpoint: "matching text in another conversation", value: [[], []] },
+    ];
+  const { firstReceipt, firstSettlement } = history;
   const row = (id: string, text: string, turn: string | null, client: string | null = null) => ({
     id,
     text,
@@ -26,27 +61,34 @@ export function expectedTrace({ firstReceipt, firstSettlement }: History): Obser
     { checkpoint: "streaming", value: streamed("A") },
     { checkpoint: "disconnected", value: streamed("A") },
     { checkpoint: "restored", value: true },
+    { checkpoint: "older page available on restore", value: true },
     { checkpoint: "obsolete read", value: { rows: streamed("A"), loading: true } },
     { checkpoint: "first settlement", value: { rows: streamed("AB"), active: firstSettlement === "refresh" ? "turn" : null } },
     { checkpoint: "settled", value: { rows: streamed("AB"), active: null } },
+    { checkpoint: "older page after reconnect", value: ["old-answer", ...streamed("AB").map((row) => row.id)] },
   ];
 }
 
 export const definition = {
   id: "conversation.reconnect",
-  law: {
-    statement:
-      "A reconnect preserves distinct submissions, their note references, canonical identities and streamed text through late history and completion.",
-    authority: "docs/design.md: keep conversation items recognizable as they move from a live response into history; PRs #386 and #387.",
-    limits: "One reconnect, two equal-text submissions, both receipt orders and both settlement orders.",
-  },
+  law,
   histories: [
-    { firstReceipt: "history", firstSettlement: "refresh" },
-    { firstReceipt: "history", firstSettlement: "completion" },
-    { firstReceipt: "ack", firstSettlement: "refresh" },
-    { firstReceipt: "ack", firstSettlement: "completion" },
+    ...[false, true].flatMap((announceFirst) =>
+      (["history", "ack"] as const).flatMap((firstReceipt) =>
+        (["refresh", "completion"] as const).map((firstSettlement) => ({ announceFirst, firstReceipt, firstSettlement })),
+      ),
+    ),
+    "completion shows the original prompt" as const,
+    "completion shows the follow-up" as const,
+    "both confirmed before partial history" as const,
+    "disconnect before completion" as const,
+    "live item confirms the follow-up" as const,
+    "live completion confirms the follow-up" as const,
   ],
-  label: ({ firstReceipt, firstSettlement }: History) => `${firstReceipt} then ${firstSettlement}`,
+  label: (history: History) =>
+    typeof history === "string"
+      ? history
+      : `${history.firstReceipt} then ${history.firstSettlement}, start notification ${history.announceFirst ? "first" : "late"}`,
   model: expectedTrace,
   check: (_history, observed, expected) => differs("reconnect trace", "continuity", observed, expected) ?? pass,
   calibrations: [

@@ -1,5 +1,13 @@
+// Read and acknowledge by revision. An older response cannot mark newer activity as read, including when
+// the thread ID has stayed the same.
 import { differs, pass } from "@tanstack/oracles";
 import type { OracleDefinition } from "../../../../support/oracle-definition";
+
+const law = {
+  statement: "Older reads and acknowledgements preserve the newest receipt. A successful acknowledgement of that revision marks it read.",
+  authority: "Read receipt state contract",
+  limits: "Two notifications and two stale completions, including an unread later notification.",
+};
 
 export function expectedHistory(unread: boolean) {
   return [
@@ -11,11 +19,7 @@ export function expectedHistory(unread: boolean) {
 
 export const definition = {
   id: "receipts.revision-ownership",
-  law: {
-    statement: "Older reads and acknowledgements preserve the newest receipt. A successful acknowledgement of that revision marks it read.",
-    authority: "Read receipt state contract",
-    limits: "Two notifications and two stale completions, including an unread later notification.",
-  },
+  law,
   histories: [false, true],
   model: expectedHistory,
   check: (_, trace, expected) => differs("trace", "receipts.revision-ownership", trace, expected) ?? pass,

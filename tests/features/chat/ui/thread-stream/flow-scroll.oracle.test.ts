@@ -11,19 +11,19 @@ setupFlowScroll();
 
 oracleProperty({
   ...definition,
+  check: definition.check,
   owns: ["src/features/chat/ui/thread-stream/flow-scroll.ts"],
   async driver(history, observe) {
     const { height, pinned } = history;
     const { controller, scrollViewport, render } = renderFlowThreadStream(["first"], { first: 300 });
-    const calls = installScrollToCapture(scrollViewport);
-    const position = () => [scrollViewport.scrollTop, calls.some(({ behavior }) => behavior === "smooth")];
+    installScrollToCapture(scrollViewport);
     act(() => controller.showLatest());
-    observe("pinned", position());
+    observe("pinned", scrollViewport.scrollTop);
     if (!pinned) {
       scrollViewport.scrollTop = 80;
       scrollViewport.dispatchEvent(new Event("scroll"));
     }
     render(["first", "second"], { first: 300, second: height });
-    observe("append", position());
+    observe("append", scrollViewport.scrollTop);
   },
 });

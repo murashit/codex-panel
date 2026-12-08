@@ -8,6 +8,7 @@ import { definition } from "./turn-scope.model";
 
 oracleProperty({
   ...definition,
+  check: definition.check,
   owns: ["src/features/chat/application/state/session-machine.ts"],
   driver(visits, observe) {
     const actor = createChatSessionActor();
