@@ -90,13 +90,15 @@ describe("context slash commands", () => {
     ctx.goals.activeGoal = vi.fn(() => currentGoal);
 
     await contextSlashCommands.goal(ctx, "set Ship this");
-    await contextSlashCommands.goal(ctx, "pause");
-    await contextSlashCommands.goal(ctx, "resume");
-    await contextSlashCommands.goal(ctx, "clear");
-
     expect(ctx.goals.setObjective).toHaveBeenCalledWith("Ship this", ctx.submission);
-    expect(ctx.goals.setStatus).toHaveBeenCalledWith("thread-1", "paused");
-    expect(ctx.goals.setStatus).toHaveBeenCalledWith("thread-1", "active");
+
+    await contextSlashCommands.goal(ctx, "pause");
+    expect(ctx.goals.setStatus).toHaveBeenLastCalledWith("thread-1", "paused");
+
+    await contextSlashCommands.goal(ctx, "resume");
+    expect(ctx.goals.setStatus).toHaveBeenLastCalledWith("thread-1", "active");
+
+    await contextSlashCommands.goal(ctx, "clear");
     expect(ctx.goals.clear).toHaveBeenCalledWith("thread-1");
   });
 

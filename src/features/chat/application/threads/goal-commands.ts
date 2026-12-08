@@ -174,18 +174,9 @@ export function applyGoalChange(
 ): void {
   const state = sessionActor.getSnapshot();
   if (activeThreadId(state) !== threadId) return;
-  if (goalPresentationChanged(previous, next) && state.context.ui.disclosures.goalObjectiveExpanded.has(threadId)) {
+  const item = goalChangeItem(localItemIds.next("goal"), previous, next);
+  if ((item || previous?.threadId !== next?.threadId) && state.context.ui.disclosures.goalObjectiveExpanded.has(threadId)) {
     sessionActor.send({ type: "ui.disclosure-set", bucket: "goalObjectiveExpanded", id: threadId, open: false });
   }
-  const item = goalChangeItem(localItemIds.next("goal"), previous, next);
   if (item) sessionActor.send({ type: "thread-stream.item-upserted", item });
-}
-
-function goalPresentationChanged(previous: ThreadGoal | null, next: ThreadGoal | null): boolean {
-  return (
-    previous?.threadId !== next?.threadId ||
-    previous?.objective !== next?.objective ||
-    previous?.status !== next?.status ||
-    previous?.tokenBudget !== next?.tokenBudget
-  );
 }
