@@ -9,7 +9,8 @@ import { definition } from "./activation.model";
 
 oracleProperty({
   ...definition,
-  owns: ["src/features/chat/application/threads/activation.ts"],
+  check: definition.check,
+  owns: ["src/features/chat/application/state/session-machine.ts", "src/features/chat/application/threads/activation.ts"],
   async driver({ choices, order }, observe) {
     const replies: ReturnType<typeof deferred<void>>[] = [];
     const resumeThread = vi.fn<ThreadResumeEffects["resumeThread"]>(async (threadId, adopt) => {
@@ -39,11 +40,16 @@ oracleProperty({
       effects: { resumeThread },
     });
     const openings: Promise<boolean>[] = [];
+    sessionActor.send({ type: "panel.restored-thread-applied", threadId: "saved", fallbackTitle: null });
     try {
       for (const choice of choices) {
         openings.push(commands.activate(choice.thread));
         await waitForAsyncWork(() => expect(replies).toHaveLength(openings.length));
       }
+      const finalChoice = choices.at(-1);
+      if (!finalChoice) throw new Error("Missing selection");
+      const joined = commands.activate(finalChoice.thread);
+      const focused = commands.activate();
       for (const index of order) {
         const choice = choices[index];
         const reply = replies[index];
@@ -61,6 +67,9 @@ oracleProperty({
             .map((item) => item.id),
         ]);
       }
+      observe("join and focus", [await joined, await focused]);
+      const active = activeThreadId(sessionActor.getSnapshot());
+      if (active) observe("reopen selected thread", await commands.activate(active));
       observe(
         "shared resumes",
         recordResumedThread.mock.calls.map(([thread]) => thread.id),

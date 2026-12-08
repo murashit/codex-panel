@@ -1,6 +1,15 @@
+// Selection order determines who may adopt history. Reply order independently determines when a successful
+// resume becomes a shared fact.
 import { differs, pass } from "@tanstack/oracles";
 import * as fc from "fast-check";
 import type { OracleDefinition } from "../../../../support/oracle-definition";
+
+const law = {
+  statement:
+    "Only the most recently requested open may adopt a conversation and its history. If it fails, earlier replies still cannot take its place. Every successful resume records its shared thread fact.",
+  authority: "docs/design.md — Which state wins",
+  limits: "Two to eight overlapping selections with reordered successes and failures.",
+};
 
 export interface Selections {
   choices: { thread: string; fail: boolean }[];
@@ -22,6 +31,8 @@ export function expectedActivation({ choices, order }: Selections) {
     }
     trace.push({ checkpoint: "reply", value: [adopted, active, items] });
   }
+  trace.push({ checkpoint: "join and focus", value: [!choices.at(-1)?.fail, true] });
+  if (active) trace.push({ checkpoint: "reopen selected thread", value: true });
   return [...trace, { checkpoint: "shared resumes", value: records }];
 }
 
@@ -54,18 +65,32 @@ const returning = {
 
 export const definition = {
   id: "conversation.activation",
-  law: {
-    statement:
-      "Only the most recently requested open may adopt a conversation and its history. If it fails, earlier replies still cannot take its place. Every successful resume records its shared thread fact.",
-    authority: "docs/design.md — Which state wins",
-    limits: "Two to eight overlapping selections with reordered successes and failures.",
-  },
+  law,
   histories: {
     arbitrary: selections,
+    states: ["old successful resume after latest refusal"],
+    constructed: [
+      {
+        name: "old successful resume after latest refusal",
+        enters: ["old successful resume after latest refusal"],
+        build: (history) => ({
+          choices: history.choices.map((choice, i) => ({
+            ...choice,
+            fail: i === 0 ? false : i === history.choices.length - 1 || choice.fail,
+          })),
+          order: [history.choices.length - 1, ...history.order.filter((i) => i !== history.choices.length - 1 && i !== 0), 0],
+        }),
+      },
+    ],
     runs: 200,
     fixedSeeds: [20261206],
     fixed: [{ name: "return to A with an earlier A outstanding", history: returning }],
   },
+  reached: (history) =>
+    history.choices.at(-1)?.fail &&
+    history.order.slice(history.order.indexOf(history.choices.length - 1) + 1).some((i) => !history.choices[i]?.fail)
+      ? ["old successful resume after latest refusal"]
+      : [],
   model: expectedActivation,
   check: (_, trace, expected) => differs("selection", "adoption", trace, expected) ?? pass,
   calibrations: [

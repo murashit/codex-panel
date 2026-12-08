@@ -4,10 +4,17 @@ import { definition, type Layout } from "./panel-ownership.model";
 
 oracleProperty<Layout, number[][]>({
   ...definition,
+  check: definition.check,
   owns: ["src/workspace/panel-ownership.ts"],
   driver({ panels, activeIndex }: Layout, observe) {
     const leaves = Object.freeze(panels.map((panel, index) => Object.freeze({ ...panel, active: index === activeIndex })));
-    const removed = new Set(duplicatePanels(leaves));
+    let removed: ReadonlySet<(typeof leaves)[number]>;
+    try {
+      removed = new Set(duplicatePanels(leaves));
+    } catch (error) {
+      observe("repair failed", String(error));
+      return;
+    }
     observe(
       "surviving panels",
       leaves.flatMap((leaf, index) => (removed.has(leaf) ? [] : [index])),
