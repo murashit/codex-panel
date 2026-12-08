@@ -28,7 +28,7 @@ interface PanelTarget {
   view: CodexChatView;
   surface: ChatPanelHandle;
   isCurrent: OperationCurrent;
-  focus: ComposerFocus | null;
+  focus: ComposerFocus;
 }
 
 type WorkspacePanelReconcileMode = "repair" | "foreground" | "restore";
@@ -63,19 +63,14 @@ export class WorkspacePanelCoordinator {
     const workspace = this.options.workspaceSignal();
     const isCurrent = () => !signal.aborted && !workspace.aborted;
     return {
-      openThreadInNewView: (id, snapshot) => this.openThread(isCurrent, id, () => this.findExistingThreadPanelLeaf(id), snapshot),
-      openThreadInAvailableView: (id) =>
-        this.openThread(isCurrent, id, () => this.findExistingThreadPanelLeaf(id) ?? this.findIdleEmptyThreadPanelLeaf()),
-      openThreadInCurrentView: (id) =>
-        this.openThread(isCurrent, id, () => this.findExistingThreadPanelLeaf(id) ?? this.findCurrentThreadPanelLeaf()),
+      openThreadInNewView: (id, snapshot) => this.openThread(isCurrent, id, null, snapshot),
+      openThreadInAvailableView: (id) => this.openThread(isCurrent, id, () => this.findIdleEmptyThreadPanelLeaf()),
+      openThreadInCurrentView: (id) => this.openThread(isCurrent, id, () => this.findCurrentThreadPanelLeaf()),
       openThreadFromPanel: (id, origin, switchable) =>
         this.openThread(
           isCurrent,
           id,
-          () =>
-            this.findExistingThreadPanelLeaf(id) ??
-            (switchable ? this.findPanelLeafByViewId(origin) : null) ??
-            this.findIdleEmptyThreadPanelLeaf(),
+          () => (switchable ? this.findPanelLeafByViewId(origin) : null) ?? this.findIdleEmptyThreadPanelLeaf(),
         ),
       openForkDraft: (preparation, message) => this.openForkDraftScoped(isCurrent, preparation, message),
       returnFromForkDraft: (id, origin, originIsCurrent) =>
@@ -108,7 +103,7 @@ export class WorkspacePanelCoordinator {
       reveal: false,
     });
     focus.leaf = leaf;
-    return (await this.revealAndConnect(this.captureTarget(isCurrent, leaf, focus), true))?.view ?? null;
+    return (await this.revealAndConnect(this.captureTarget(isCurrent, leaf, focus)))?.view ?? null;
   }
 
   async startNewChat(): Promise<void> {
@@ -126,30 +121,21 @@ export class WorkspacePanelCoordinator {
     if (target) await start(target);
   }
 
-  async activateNewView(options: { focus?: boolean } = {}): Promise<CodexChatView | null> {
-    return (await this.activateNewTarget(this.workspaceIsCurrent(), options.focus !== false))?.view ?? null;
+  async activateNewView(): Promise<CodexChatView | null> {
+    const target = await this.withNewView(this.workspaceIsCurrent(), (panel) => this.revealAndConnect(panel));
+    return target?.view ?? null;
   }
 
-  private activateNewTarget(
-    isCurrent: OperationCurrent,
-    focus: boolean,
-    intent = focus ? this.requestComposerFocus(null) : null,
-  ): Promise<PanelTarget | null> {
-    return this.withNewView(isCurrent, (target) => this.revealAndConnect(target, focus), intent);
-  }
-
-  private async revealAndConnect(target: PanelTarget | null, focus: boolean): Promise<PanelTarget | null> {
+  private async revealAndConnect(target: PanelTarget | null): Promise<PanelTarget | null> {
     if (!target || !(await this.revealAndVerifyPanel(target))) return null;
     await target.surface.connect();
-    if (!target.isCurrent()) return null;
-    if (focus) this.focusOwnedPanel(target);
-    return target;
+    return this.focusOwnedPanel(target) ? target : null;
   }
 
   private async withNewView<T>(
     isCurrent: OperationCurrent,
     operation: (target: PanelTarget) => Promise<T>,
-    focus: ComposerFocus | null = this.requestComposerFocus(null),
+    focus = this.requestComposerFocus(null),
   ): Promise<T | null> {
     if (!isCurrent()) return null;
     const leaf = this.createRightSidebarTab();
@@ -168,9 +154,9 @@ export class WorkspacePanelCoordinator {
     leaf: WorkspaceLeaf,
     load: () => Promise<void>,
     operation: (target: PanelTarget) => Promise<T>,
-    focus: ComposerFocus | null,
+    focus: ComposerFocus,
   ): Promise<T | null> {
-    if (focus) focus.leaf = leaf;
+    focus.leaf = leaf;
     const claim = { isCurrent };
     this.materializingPanels.set(leaf, claim);
     let result: Promise<T>;
@@ -189,13 +175,19 @@ export class WorkspacePanelCoordinator {
   private async openThread(
     isCurrent: OperationCurrent,
     threadId: string,
-    selectLeaf: () => WorkspaceLeaf | null,
+    fallback: (() => WorkspaceLeaf | null) | null,
     displaySnapshot?: ForkDisplaySnapshot,
   ): Promise<void> {
     if (!isCurrent()) return;
     const focus = this.requestComposerFocus(null);
     await this.runThreadPanelOperation(isCurrent, threadId, () =>
-      this.openThreadAtLeaf(isCurrent, selectLeaf(), threadId, displaySnapshot, focus),
+      this.openThreadAtLeaf(
+        isCurrent,
+        this.findExistingThreadPanelLeaf(threadId) ?? fallback?.() ?? null,
+        threadId,
+        focus,
+        displaySnapshot,
+      ),
     );
   }
 
@@ -209,10 +201,6 @@ export class WorkspacePanelCoordinator {
     );
   }
 
-  async openNewPanel(): Promise<void> {
-    await this.activateNewView();
-  }
-
   private async returnFromForkDraftScoped(isCurrent: OperationCurrent, threadId: string, originViewId: string): Promise<boolean> {
     if (!isCurrent()) return false;
     const focus = this.requestComposerFocus(this.findPanelLeafByViewId(originViewId));
@@ -220,7 +208,7 @@ export class WorkspacePanelCoordinator {
       const origin = this.findPanelLeafByViewId(originViewId);
       if (!origin || !isCurrent()) return false;
       const target = this.findExistingThreadPanelLeaf(threadId) ?? origin;
-      if (!(await this.openThreadAtLeaf(isCurrent, target, threadId, undefined, focus))) return false;
+      if (!(await this.openThreadAtLeaf(isCurrent, target, threadId, focus))) return false;
       if (!isCurrent() || !isAttachedChatView(target.view) || target.view.surface.openPanelSnapshot().threadId !== threadId) return false;
       if (target !== origin) {
         if (!isCurrent() || this.findPanelLeafByViewId(originViewId) !== origin) return false;
@@ -279,10 +267,8 @@ export class WorkspacePanelCoordinator {
     }
 
     if (mode === "restore") {
-      for (const leaf of leaves) {
-        if (duplicatePanelLeaves.has(leaf)) continue;
-        if (leaf === foregroundLeaf) continue;
-        void this.loadRestoredPanelLeaf(leaf);
+      for (const leaf of activeLeaves) {
+        if (leaf !== foregroundLeaf) void this.loadDeferredPanelLeaf(leaf).catch(ignoreWorkspacePanelLoadError);
       }
     }
     if (mode !== "foreground") this.options.notifyPanelActivityChanged();
@@ -425,8 +411,6 @@ export class WorkspacePanelCoordinator {
     if (!isCurrent()) return null;
     const intent = this.requestComposerFocus(leaf);
     await this.options.app.workspace.revealLeaf(leaf);
-    if (!isCurrent()) return null;
-    if (!isAttachedChatView(leaf.view)) return this.activateNewTarget(isCurrent, focus, intent);
     const target = this.captureTarget(isCurrent, leaf, intent);
     if (!target) return null;
     await target.surface.connect();
@@ -440,8 +424,8 @@ export class WorkspacePanelCoordinator {
     isCurrent: OperationCurrent,
     leaf: WorkspaceLeaf | null,
     threadId: string,
+    focus: ComposerFocus,
     displaySnapshot?: ForkDisplaySnapshot,
-    focus = this.requestComposerFocus(leaf),
   ): Promise<boolean> {
     if (!isCurrent()) return false;
     focus.leaf = leaf;
@@ -473,11 +457,7 @@ export class WorkspacePanelCoordinator {
     return request;
   }
 
-  private captureTarget(
-    isCurrent: OperationCurrent,
-    leaf: WorkspaceLeaf,
-    focus: ComposerFocus | null = this.requestComposerFocus(leaf),
-  ): PanelTarget | null {
+  private captureTarget(isCurrent: OperationCurrent, leaf: WorkspaceLeaf, focus = this.requestComposerFocus(leaf)): PanelTarget | null {
     const view = leaf.view;
     if (!isCurrent() || !isAttachedChatView(view) || !this.panelLeaves().includes(leaf)) return null;
     const surface = view.surface;
@@ -493,13 +473,13 @@ export class WorkspacePanelCoordinator {
 
   private async revealAndVerifyPanel(target: PanelTarget): Promise<boolean> {
     if (!target.isCurrent()) return false;
-    if (!target.focus || this.composerFocus === target.focus) await this.options.app.workspace.revealLeaf(target.leaf);
+    if (this.composerFocus === target.focus) await this.options.app.workspace.revealLeaf(target.leaf);
     return target.isCurrent();
   }
 
   private focusOwnedPanel(target: PanelTarget): boolean {
     if (!target.isCurrent()) return false;
-    if (target.focus && this.composerFocus === target.focus) {
+    if (this.composerFocus === target.focus) {
       this.composerFocus = null;
       target.surface.focusComposer({ force: true });
     }
@@ -517,14 +497,6 @@ export class WorkspacePanelCoordinator {
       options.reveal === false ? Promise.resolve(true) : this.revealAndVerifyPanel(target),
     ]);
     return completed !== false && ownsPanel && this.focusOwnedPanel(target);
-  }
-
-  private async loadRestoredPanelLeaf(leaf: WorkspaceLeaf): Promise<void> {
-    try {
-      await this.loadDeferredPanelLeaf(leaf);
-    } catch {
-      ignoreWorkspacePanelLoadError();
-    }
   }
 
   private async hydratePanelLeaf(leaf: WorkspaceLeaf): Promise<void> {
