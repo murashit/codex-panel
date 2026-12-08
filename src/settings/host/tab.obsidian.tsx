@@ -13,7 +13,7 @@ import { DEFAULT_CODEX_PATH } from "../../constants";
 import type { SendShortcut } from "../../domain/input/send-shortcut";
 import { errorMessage } from "../../domain/text/error-message";
 import { renderObsidianUiRoot } from "../../shared/obsidian/preact-root.obsidian";
-import { listenDomEvent } from "../../shared/ui/events.dom";
+import { disposeDomListeners, listenDomEvent } from "../../shared/ui/events.dom";
 import { IconButton } from "../../shared/ui/icon.dom";
 import { unmountUiRoot } from "../../shared/ui/preact-root.dom";
 import type { SettingsResources } from "../application/resources";
@@ -42,7 +42,7 @@ export class CodexPanelSettingTab extends PluginSettingTab {
   private displayed = false;
   private settingsRefreshNeeded = false;
   private settingsMutationQueue: Promise<void> = Promise.resolve();
-  private disposeOutsidePointer: (() => void) | null = null;
+  private disposeDisplayListeners: (() => void) | null = null;
   private readonly cancelArchivedDeleteConfirmOnOutsidePointer = (event: PointerEvent): void => {
     if (!this.resources.deleteConfirmation.value) return;
     const target = event.target;
@@ -244,8 +244,9 @@ export class CodexPanelSettingTab extends PluginSettingTab {
   override hide(): void {
     this.displayed = false;
 
-    this.disposeOutsidePointer?.();
-    this.disposeOutsidePointer = null;
+    this.disposeDisplayListeners?.();
+    this.disposeDisplayListeners = null;
+    this.settingsRefreshNeeded = false;
     this.resources.dispose();
     unmountUiRoot(this.containerEl);
     super.hide();
@@ -255,7 +256,15 @@ export class CodexPanelSettingTab extends PluginSettingTab {
     if (this.displayed) return;
     this.displayed = true;
     this.containerEl.addClass("codex-panel-settings");
-    this.disposeOutsidePointer = listenDomEvent(this.containerEl, "pointerdown", this.cancelArchivedDeleteConfirmOnOutsidePointer);
+    this.disposeDisplayListeners = disposeDomListeners(
+      listenDomEvent(this.containerEl, "pointerdown", this.cancelArchivedDeleteConfirmOnOutsidePointer),
+      listenDomEvent(this.containerEl, "focusout", () => {
+        // Let the input's blur commit and the browser's next focus settle first.
+        void this.settingsMutationQueue.then(() => {
+          this.refreshDisplayedControls();
+        });
+      }),
+    );
     this.resources.activate();
     queueMicrotask(() => {
       if (this.displayed) this.resources.maybeAutoLoad();
@@ -399,11 +408,17 @@ export class CodexPanelSettingTab extends PluginSettingTab {
     });
     this.settingsMutationQueue = operation;
     return operation.then(() => {
-      if (this.settingsMutationQueue === operation && this.settingsRefreshNeeded) {
-        this.settingsRefreshNeeded = false;
-        if (this.displayed) this.update();
-      }
+      if (this.settingsMutationQueue === operation) this.refreshDisplayedControls();
     });
+  }
+
+  private refreshDisplayedControls(): void {
+    if (!this.displayed || !this.settingsRefreshNeeded) return;
+    // Obsidian rebuilds the complete tab on update, which would discard the active text edit.
+    const active = this.containerEl.ownerDocument.activeElement;
+    if (active?.matches("input:not([type]), input[type=text], textarea") && this.containerEl.contains(active)) return;
+    this.settingsRefreshNeeded = false;
+    this.update();
   }
 }
 
