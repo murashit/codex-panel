@@ -36,11 +36,7 @@ interface ActiveLease {
   readonly interests: () => readonly ThreadSubscriptionInterest[];
 }
 
-interface ContextConnectionManager {
-  connect(handlers: ConnectionManagerHandlers): Promise<ServerInitialization>;
-  currentClient(): AppServerClient | null;
-  disconnect(): void;
-}
+type ContextConnectionManager = Pick<ConnectionManager, "connect" | "currentClient" | "disconnect">;
 
 function autoAttachedThreadId(notification: ServerNotification): string | undefined {
   if (notification.method === "thread/started") return notification.params.thread.id;
@@ -76,9 +72,7 @@ export class AppServerContextConnection implements AppServerClientAccess {
     this.assertActive();
     let active: ActiveLease | null = null;
     let interests: readonly ThreadSubscriptionInterest[] = [];
-    const isAttached = (): boolean => {
-      return active !== null && this.leases.has(active);
-    };
+    const currentClient = () => (active && this.leases.has(active) ? this.manager.currentClient() : null);
     return {
       connect: async (handlers) => {
         this.assertActive();
@@ -87,7 +81,7 @@ export class AppServerContextConnection implements AppServerClientAccess {
         active = nextActive;
         this.leases.add(nextActive);
         try {
-          const initialization = await this.connect();
+          const initialization = await this.manager.connect(this.managerHandlers);
           if (active !== nextActive || !this.leases.has(nextActive)) throw new StaleConnectionError();
           this.subscriptions.reconcile();
           return initialization;
@@ -99,8 +93,8 @@ export class AppServerContextConnection implements AppServerClientAccess {
           throw error;
         }
       },
-      currentClient: () => (isAttached() ? this.manager.currentClient() : null),
-      isConnected: () => isAttached() && this.manager.currentClient() !== null,
+      currentClient,
+      isConnected: () => currentClient() !== null,
       disconnect: () => {
         if (active) this.leases.delete(active);
         active = null;
@@ -127,7 +121,7 @@ export class AppServerContextConnection implements AppServerClientAccess {
 
   async withClient<T>(operation: (client: AppServerClient) => Promise<T>): Promise<T> {
     this.assertActive();
-    await this.connect();
+    await this.manager.connect(this.managerHandlers);
     this.assertActive();
     const client = this.manager.currentClient();
     if (!client) throw new Error("Codex app-server is not connected.");
@@ -137,52 +131,49 @@ export class AppServerContextConnection implements AppServerClientAccess {
   dispose(): void {
     if (this.disposed) return;
     this.disposed = true;
-    this.subscriptions.reset();
-    const retiring = this.activeLeases();
-    this.leases.clear();
+    const retiring = this.retireLeases();
     for (const lease of retiring) lease.handlers.onExit();
     this.manager.disconnect();
   }
 
-  private connect(): Promise<ServerInitialization> {
-    return this.manager.connect(this.managerHandlers());
-  }
+  private readonly managerHandlers: ConnectionManagerHandlers = {
+    onNotification: (notification) => {
+      const client = this.manager.currentClient();
+      const attached = autoAttachedThreadId(notification);
+      if (attached && client) this.subscriptions.record(attached, client);
+      if (!this.handlers.onNotification(notification)) {
+        for (const lease of this.activeLeases()) lease.handlers.onNotification(notification);
+      }
+      if (attached) this.subscriptions.reconcile();
+    },
+    onServerRequest: (request, responder) => {
+      for (const lease of this.activeLeases()) {
+        if (lease.handlers.onServerRequest(request, responder)) return;
+      }
+      switch (request.method) {
+        case "item/commandExecution/requestApproval":
+        case "item/fileChange/requestApproval":
+        case "item/permissions/requestApproval":
+          // An approval can race unsubscribe. Codex owns retention and resume replay.
+          return;
+      }
+      responder.reject(-32601, `No Codex Panel view can handle app-server request: ${request.method}`);
+    },
+    onLog: (message) => {
+      for (const lease of this.activeLeases()) lease.handlers.onLog(message);
+    },
+    onExit: () => {
+      const exitedLeases = this.retireLeases();
+      this.handlers.onExit();
+      for (const lease of exitedLeases) lease.handlers.onExit();
+    },
+  };
 
-  private managerHandlers(): ConnectionManagerHandlers {
-    return {
-      onNotification: (notification) => {
-        const client = this.manager.currentClient();
-        const attached = autoAttachedThreadId(notification);
-        if (attached && client) this.subscriptions.record(attached, client);
-        if (!this.handlers.onNotification(notification)) {
-          for (const lease of this.activeLeases()) lease.handlers.onNotification(notification);
-        }
-        if (attached) this.subscriptions.reconcile();
-      },
-      onServerRequest: (request, responder) => {
-        for (const lease of this.activeLeases()) {
-          if (lease.handlers.onServerRequest(request, responder)) return;
-        }
-        switch (request.method) {
-          case "item/commandExecution/requestApproval":
-          case "item/fileChange/requestApproval":
-          case "item/permissions/requestApproval":
-            // An approval can race unsubscribe. Codex owns retention and resume replay.
-            return;
-        }
-        responder.reject(-32601, `No Codex Panel view can handle app-server request: ${request.method}`);
-      },
-      onLog: (message) => {
-        for (const lease of this.activeLeases()) lease.handlers.onLog(message);
-      },
-      onExit: () => {
-        const exitedLeases = this.activeLeases();
-        this.leases.clear();
-        this.subscriptions.reset();
-        this.handlers.onExit();
-        for (const lease of exitedLeases) lease.handlers.onExit();
-      },
-    };
+  private retireLeases(): ActiveLease[] {
+    const retiring = this.activeLeases();
+    this.leases.clear();
+    this.subscriptions.reset();
+    return retiring;
   }
 
   private activeLeases(): ActiveLease[] {

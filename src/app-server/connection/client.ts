@@ -1,4 +1,3 @@
-import { assign, createActor, setup } from "xstate";
 import type { InitializeParams } from "../../generated/app-server/InitializeParams";
 import type { InitializeResponse } from "../../generated/app-server/InitializeResponse";
 import type { ServerNotification } from "../../generated/app-server/ServerNotification";
@@ -108,28 +107,10 @@ export interface ClientResponseByMethod {
   "fs/readFile": FsReadFileResponse;
 }
 
-export type TypedClientRequestMethod = Extract<ClientRequestMethod, keyof ClientResponseByMethod>;
-
-const transportTypes: {
-  context?: { transport: AppServerTransport | null };
-  events?: { type: "start"; transport: AppServerTransport } | { type: "initialized" } | { type: "disconnect" };
-} = {};
-const transportMachine = setup({ types: transportTypes }).createMachine({
-  initial: "disconnected",
-  context: { transport: null },
-  on: { disconnect: ".disconnected" },
-  states: {
-    disconnected: {
-      entry: assign({ transport: null }),
-      on: { start: { target: "starting", actions: assign({ transport: ({ event }) => event.transport }) } },
-    },
-    starting: { on: { initialized: "initialized" } },
-    initialized: {},
-  },
-});
+type TypedClientRequestMethod = Extract<ClientRequestMethod, keyof ClientResponseByMethod>;
 
 export class AppServerClient {
-  private readonly lifecycle = createActor(transportMachine).start();
+  private session: { transport: AppServerTransport; initialized: boolean } | null = null;
   private readonly rpc: JsonRpcClient;
   constructor(private readonly options: AppServerClientOptions) {
     const { handlers, requestTimeoutMs = DEFAULT_REQUEST_TIMEOUT_MS } = options;
@@ -140,10 +121,9 @@ export class AppServerClient {
       },
       onNotification: handlers.onNotification,
       onServerRequest: (request) => {
-        const transport = this.activeTransport();
+        const owner = this.session;
         const verifyOwner = () => {
-          if (!transport || !this.isActiveTransport(transport))
-            throw new Error("Codex app-server request belongs to a disconnected transport.");
+          if (!owner || this.session !== owner) throw new Error("Codex app-server request belongs to a disconnected transport.");
         };
         handlers.onServerRequest(request, {
           respond: (result) => {
@@ -161,13 +141,13 @@ export class AppServerClient {
   }
 
   async connect(): Promise<InitializeResponse> {
-    if (!this.lifecycle.getSnapshot().matches("disconnected")) {
+    if (this.session) {
       throw new Error("Codex app-server client is already connecting or connected.");
     }
 
     const { handlers, transportFactory, initializeParams } = this.options;
     let diagnostic: string | null = null;
-    const current = () => !this.lifecycle.getSnapshot().matches("disconnected") && this.isActiveTransport(transport);
+    const current = () => this.session === session;
     const transportHandlers: AppServerTransportHandlers = {
       onLine: (line) => {
         if (!current()) return;
@@ -175,55 +155,45 @@ export class AppServerClient {
       },
       onLog: (message) => {
         if (!current()) return;
-        if (this.lifecycle.getSnapshot().matches("starting")) diagnostic ??= startupDiagnostic(message);
+        if (!session.initialized) diagnostic ??= startupDiagnostic(message);
         handlers.onLog(message);
       },
       onError: (error) => {
         if (!current()) return;
-        this.failActiveTransport(transport, error);
+        this.retireTransport(error)?.stop();
+        if (session.initialized) handlers.onExit(null, null);
       },
       onExit: (code, signal) => {
         if (!current()) return;
-        const wasInitialized = this.lifecycle.getSnapshot().matches("initialized");
-        this.lifecycle.send({ type: "disconnect" });
-        this.rpc.rejectAll(
-          wasInitialized ? new Error(`Codex app-server exited: ${String(code ?? signal ?? "unknown")}`) : startupExitError(diagnostic),
+        this.retireTransport(
+          session.initialized ? new Error(`Codex app-server exited: ${String(code ?? signal ?? "unknown")}`) : startupExitError(diagnostic),
         );
-        if (!wasInitialized) return;
-        handlers.onExit(code, signal);
+        if (session.initialized) handlers.onExit(code, signal);
       },
     };
     const transport: AppServerTransport =
       transportFactory?.(transportHandlers) ?? new StdioAppServerTransport(this.options, transportHandlers);
-    this.lifecycle.send({ type: "start", transport });
+    const session = { transport, initialized: false };
+    this.session = session;
     try {
       transport.start();
       const init = await this.request("initialize", initializeParams);
-      if (!this.isActiveTransport(transport)) throw new Error("Codex app-server disconnected during initialization.");
+      if (!current()) throw new Error("Codex app-server disconnected during initialization.");
       this.rpc.notify({ method: "initialized" });
-      this.lifecycle.send({ type: "initialized" });
+      session.initialized = true;
       return init;
     } catch (error) {
-      if (this.isActiveTransport(transport)) {
-        const normalized = error instanceof Error ? error : new Error(String(error));
-        this.lifecycle.send({ type: "disconnect" });
-        this.rpc.rejectAll(normalized);
-        transport.stop();
-      }
+      if (current()) this.retireTransport(error instanceof Error ? error : new Error(String(error)))?.stop();
       throw startupError(error);
     }
   }
 
   disconnect(): void {
-    const transport = this.activeTransport();
-    this.lifecycle.send({ type: "disconnect" });
-    this.rpc.rejectAll(new Error("Codex app-server disconnected."));
-    if (!transport) return;
-    transport.stop();
+    this.retireTransport(new Error("Codex app-server disconnected."))?.stop();
   }
 
   isConnected(): boolean {
-    return this.lifecycle.getSnapshot().matches("initialized") && this.activeTransport()?.isRunning() === true;
+    return this.session?.initialized === true && this.session.transport.isRunning();
   }
 
   request<M extends TypedClientRequestMethod>(
@@ -235,29 +205,17 @@ export class AppServerClient {
   }
 
   private send(message: RpcOutboundMessage): void {
-    const transport = this.activeTransport();
+    const transport = this.session?.transport;
     if (!transport?.isRunning()) {
       throw new Error("Codex app-server is not running.");
     }
     transport.send(message);
   }
 
-  private activeTransport(): AppServerTransport | null {
-    return this.lifecycle.getSnapshot().context.transport;
-  }
-
-  private isActiveTransport(transport: AppServerTransport): boolean {
-    return this.activeTransport() === transport;
-  }
-
-  private failActiveTransport(transport: AppServerTransport, error: Error): void {
-    if (!this.isActiveTransport(transport)) return;
-    const wasInitialized = this.lifecycle.getSnapshot().matches("initialized");
-    this.lifecycle.send({ type: "disconnect" });
+  private retireTransport(error: Error): AppServerTransport | undefined {
+    const transport = this.session?.transport;
+    this.session = null;
     this.rpc.rejectAll(error);
-    transport.stop();
-    if (wasInitialized) {
-      this.options.handlers.onExit(null, null);
-    }
+    return transport;
   }
 }
