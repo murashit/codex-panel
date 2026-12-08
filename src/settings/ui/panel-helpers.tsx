@@ -1,10 +1,11 @@
 import type { ComponentChild as UiNode } from "preact";
-
-import type { ModelMetadata, ReasoningEffort } from "../../domain/runtime/catalog";
-import { findModelMetadataByIdOrName, supportedEffortsForModelMetadata } from "../../domain/runtime/catalog";
+import {
+  findModelMetadataByIdOrName,
+  type ModelMetadata,
+  type ReasoningEffort,
+  supportedEffortsForModelMetadata,
+} from "../../domain/runtime/catalog";
 import { ObsidianDropdown } from "./controls.obsidian";
-
-const CODEX_DEFAULT_VALUE = "__codex-default__";
 
 export function ModelEffortControl({
   modelValue,
@@ -19,48 +20,34 @@ export function ModelEffortControl({
   onModelChange: (value: string | null) => void;
   onEffortChange: (value: ReasoningEffort | null) => void;
 }): UiNode {
-  const efforts = supportedEffortsForModelMetadata(findModelMetadataByIdOrName(models, modelValue));
+  const selectedModel = findModelMetadataByIdOrName(models, modelValue);
   return (
     <>
-      <ObsidianDropdown
-        value={modelValue ?? CODEX_DEFAULT_VALUE}
-        onChange={(value) => {
-          onModelChange(value === CODEX_DEFAULT_VALUE ? null : value);
-        }}
-        options={modelSelectOptions(models, modelValue)}
-      />
-      <ObsidianDropdown
-        value={effortValue ?? CODEX_DEFAULT_VALUE}
-        onChange={(value) => {
-          onEffortChange(value === CODEX_DEFAULT_VALUE ? null : value);
-        }}
-        options={reasoningEffortSelectOptions(efforts, effortValue)}
-      />
+      <PreferenceSelect value={selectedModel?.model ?? modelValue} choices={models.map((item) => item.model)} onChange={onModelChange} />
+      <PreferenceSelect value={effortValue} choices={supportedEffortsForModelMetadata(selectedModel)} onChange={onEffortChange} />
     </>
   );
 }
 
-function modelSelectOptions(models: readonly ModelMetadata[], current: string | null): { value: string; label: string }[] {
-  const options = [{ value: CODEX_DEFAULT_VALUE, label: "Codex default" }];
-  if (current && !models.some((model) => model.model === current || model.id === current)) {
-    options.push({ value: current, label: `${current} (saved)` });
-  }
-  for (const model of models) {
-    options.push({ value: model.model, label: model.model });
-  }
-  return options;
-}
-
-function reasoningEffortSelectOptions(
-  efforts: readonly ReasoningEffort[],
-  current: ReasoningEffort | null,
-): { value: string; label: string }[] {
-  const options = [{ value: CODEX_DEFAULT_VALUE, label: "Codex default" }];
-  if (current && !efforts.includes(current)) {
-    options.push({ value: current, label: `${current} (saved)` });
-  }
-  for (const effort of efforts) {
-    options.push({ value: effort, label: effort });
-  }
-  return options;
+function PreferenceSelect({
+  value,
+  choices,
+  onChange,
+}: {
+  value: string | null;
+  choices: readonly string[];
+  onChange: (value: string | null) => void;
+}): UiNode {
+  const options = [{ value: "", label: "Codex default" }];
+  if (value && !choices.includes(value)) options.push({ value, label: `${value} (saved)` });
+  for (const choice of choices) options.push({ value: choice, label: choice });
+  return (
+    <ObsidianDropdown
+      value={value ?? ""}
+      options={options}
+      onChange={(selected) => {
+        onChange(selected || null);
+      }}
+    />
+  );
 }

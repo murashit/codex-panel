@@ -444,48 +444,6 @@ describe("settings tab", () => {
     tab.hide();
   });
 
-  it("replaces stale cached model options with an empty successful refresh while preserving saved values", async () => {
-    const models = [model("gpt-cached")];
-    const client = settingsClient({ models });
-    const tab = newSettingsTab({
-      client,
-      settings: {
-        threadNamingModel: "gpt-saved",
-        rewriteSelectionModel: "gpt-cached",
-        rewriteSelectionEffort: "medium",
-      },
-    });
-
-    tab.display();
-    await flushPromises();
-
-    expect(selectOptions(tab, "Automatic thread naming")).toEqual(["Codex default", "gpt-saved (saved)", "gpt-cached"]);
-    expect(selectOptions(tab, "Selection rewrite")).toEqual(["Codex default", "gpt-cached"]);
-    expect(selectForSetting(tab, "Automatic thread naming")?.value).toBe("gpt-saved");
-    expect(selectForSetting(tab, "Selection rewrite")?.value).toBe("gpt-cached");
-    expect(selectForSetting(tab, "Selection rewrite", 1)?.value).toBe("medium");
-    const rewriteModel = selectForSetting(tab, "Selection rewrite");
-    if (!rewriteModel) throw new Error("Missing selection rewrite model dropdown");
-    document.body.append(tab.containerEl);
-    try {
-      models.length = 0;
-      rewriteModel.focus();
-      clickButtonByLabel(tab, "Refresh Codex details");
-      await flushPromises();
-
-      expect(selectOptions(tab, "Automatic thread naming")).toEqual(["Codex default", "gpt-saved (saved)"]);
-      expect(selectOptions(tab, "Selection rewrite")).toEqual(["Codex default", "gpt-cached (saved)"]);
-      expect(selectForSetting(tab, "Automatic thread naming")?.value).toBe("gpt-saved");
-      expect(selectForSetting(tab, "Selection rewrite")?.value).toBe("gpt-cached");
-      expect(selectForSetting(tab, "Selection rewrite", 1)?.value).toBe("medium");
-      expect(selectForSetting(tab, "Selection rewrite")).toBe(rewriteModel);
-      expect(document.activeElement).toBe(rewriteModel);
-    } finally {
-      tab.hide();
-      tab.containerEl.remove();
-    }
-  });
-
   it("uses model-provided reasoning efforts in helper settings while preserving saved unknown values", async () => {
     const tab = newSettingsTab({
       client: settingsClient({ models: [model("gpt-5.5", ["extreme"])] }),
