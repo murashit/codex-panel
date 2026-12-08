@@ -1,4 +1,4 @@
-import { type ChangeDesc, type Extension, StateEffect } from "@codemirror/state";
+import type { ChangeDesc, Extension } from "@codemirror/state";
 import { Decoration, type DecorationSet, EditorView, type Rect, ViewPlugin, type ViewUpdate } from "@codemirror/view";
 import { type Editor, type EditorPosition, editorInfoField, type MarkdownView, type TFile } from "obsidian";
 
@@ -18,8 +18,6 @@ export function createRewriteTargets(): {
   extension: Extension;
   capture(editor: Editor, source: MarkdownView, range: { from: number; to: number }): RewriteTarget | null;
 } {
-  const changed = StateEffect.define();
-
   class TargetView {
     decorations: DecorationSet = Decoration.none;
     private target: TargetRecord | null = null;
@@ -55,7 +53,7 @@ export function createRewriteTargets(): {
       };
       if (!target.isCurrent() || range.from < 0 || range.to <= range.from || range.to > this.view.state.doc.length) return null;
       this.target = target;
-      this.view.dispatch({ effects: changed.of(null) });
+      this.view.dispatch();
       return {
         anchorRect: () => {
           const view = this.view;
@@ -79,7 +77,7 @@ export function createRewriteTargets(): {
     private release(target: TargetRecord): void {
       if (this.target !== target) return;
       this.target = null;
-      this.view.dispatch({ effects: changed.of(null) });
+      this.view.dispatch();
     }
 
     destroy(): void {
@@ -115,6 +113,6 @@ function changesTouchTarget(changes: ChangeDesc, target: { from: number; to: num
   let touched = false;
   changes.iterChangedRanges((from, to) => {
     if (from < target.to && to > target.from) touched = true;
-  }, true);
+  });
   return touched;
 }

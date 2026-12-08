@@ -1,4 +1,4 @@
-import { assign, fromPromise, setup } from "xstate";
+import { assertEvent, assign, fromPromise, setup } from "xstate";
 import { errorMessage } from "../../domain/text/error-message";
 import { type SelectionRewriteProposal, selectionRewriteProposal } from "./diff";
 import {
@@ -15,7 +15,6 @@ interface RewriteInput {
   runtimeSettings: () => SelectionRewriteRuntimeSettings;
 }
 interface RewriteContext extends RewriteInput {
-  instruction: string;
   message: string;
   streamText: string;
   proposal: SelectionRewriteProposal | null;
@@ -30,10 +29,10 @@ const empty = { message: "", streamText: "", debugText: null, proposal: null };
 export const selectionRewriteMachine = setup({
   types,
   actors: {
-    generate: fromPromise<string, { request: RewriteContext; progress: (event: SelectionRewriteProgress) => void }>(
-      ({ input: { request, progress }, signal, self }) =>
+    generate: fromPromise<string, { request: RewriteInput; instruction: string; progress: (event: SelectionRewriteProgress) => void }>(
+      ({ input: { request, instruction, progress }, signal, self }) =>
         request.generateRewrite({
-          prompt: buildSelectionRewritePrompt(request.input, request.instruction),
+          prompt: buildSelectionRewritePrompt(request.input, instruction),
           runtimeSettings: request.runtimeSettings(),
           signal,
           onProgress: (event) => {
@@ -43,19 +42,18 @@ export const selectionRewriteMachine = setup({
     ),
   },
 }).createMachine({
-  context: ({ input }) => ({ ...input, ...empty, instruction: "" }),
+  context: ({ input }) => ({ ...input, ...empty }),
   initial: "editing",
   on: {
     generate: {
       target: ".generating",
-      actions: assign(({ event }) => ({ ...empty, instruction: event.instruction, message: "Generating" })),
+      actions: assign({ ...empty, message: "Generating" }),
     },
     warning: { actions: assign({ message: ({ event }) => event.message }) },
   },
   states: {
     editing: {},
     preview: {},
-    failed: {},
     generating: {
       on: {
         generate: {},
@@ -64,12 +62,10 @@ export const selectionRewriteMachine = setup({
       },
       invoke: {
         src: "generate",
-        input: ({ context, self }) => ({
-          request: context,
-          progress: (event) => {
-            self.send(event);
-          },
-        }),
+        input: ({ context, event, self }) => {
+          assertEvent(event, "generate");
+          return { request: context, instruction: event.instruction, progress: self.send };
+        },
         onDone: {
           target: "preview",
           actions: assign(({ context, event }) => ({
@@ -78,7 +74,7 @@ export const selectionRewriteMachine = setup({
           })),
         },
         onError: {
-          target: "failed",
+          target: "editing",
           actions: assign(({ event }) => ({
             ...empty,
             message: errorMessage(event.error),

@@ -65,27 +65,12 @@ function selectionCenteredNoteContext(input: SelectionRewriteInput): string {
   const text = input.noteText;
   if (text.length <= MAX_NOTE_CONTEXT_CHARS) return text;
 
-  const offsets = input.selectionOffsets;
-
-  const prefix = offsets.from > 0 ? "…\n" : "";
-  const suffix = offsets.to < text.length ? "\n…" : "";
-  const bodyBudget = MAX_NOTE_CONTEXT_CHARS - prefix.length - suffix.length;
-  const selectedLength = Math.max(0, offsets.to - offsets.from);
-  if (selectedLength >= bodyBudget) {
-    const end = Math.min(text.length, offsets.from + bodyBudget);
-    return `${offsets.from > 0 ? prefix : ""}${text.slice(offsets.from, end)}${end < text.length ? suffix : ""}`;
-  }
-
-  const surroundingBudget = Math.max(0, bodyBudget - selectedLength);
-  let start = Math.max(0, offsets.from - Math.floor(surroundingBudget / 2));
-  let end = Math.min(text.length, offsets.to + Math.ceil(surroundingBudget / 2));
-
-  const currentLength = end - start;
-  if (currentLength < bodyBudget) {
-    const missing = bodyBudget - currentLength;
-    start = Math.max(0, start - missing);
-    end = Math.min(text.length, end + (bodyBudget - (end - start)));
-  }
-
-  return `${start > 0 ? prefix : ""}${text.slice(start, end)}${end < text.length ? suffix : ""}`;
+  // Reserve both omission markers; slide one bounded window toward the selection.
+  // If the target itself is larger, show its beginning here; the full target is sent separately.
+  const budget = MAX_NOTE_CONTEXT_CHARS - "…\n".length - "\n…".length;
+  const { from, to } = input.selectionOffsets;
+  const leadingContext = Math.max(0, Math.floor((budget - (to - from)) / 2));
+  const start = Math.min(Math.max(0, from - leadingContext), text.length - budget);
+  const end = start + budget;
+  return `${start > 0 ? "…\n" : ""}${text.slice(start, end)}${end < text.length ? "\n…" : ""}`;
 }
