@@ -23,7 +23,7 @@ import { displaySelection, observeSelection } from "../../../../../src/features/
 import { ComposerShell } from "../../../../../src/features/chat/ui/composer/composer";
 import { renderUiRoot, unmountUiRoot } from "../../../../../src/shared/ui/preact-root.dom";
 import { deferred } from "../../../../support/async";
-import { installObsidianDomShims } from "../../../../support/dom";
+import { changeInputValue, installObsidianDomShims } from "../../../../support/dom";
 import {
   attachmentFixture,
   attachmentSaveResult,
@@ -293,7 +293,7 @@ describe("ChatComposerController", () => {
     const { controller, parent } = composerControllerFixture({ sessionActor });
 
     renderComposerController(parent, controller, sessionActor);
-    setTextAreaValue(composer(parent), "/");
+    composer(parent).value = "/";
     composer(parent).setSelectionRange(1, 1);
     composer(parent).dispatchEvent(new Event("input", { bubbles: true }));
 
@@ -310,8 +310,7 @@ describe("ChatComposerController", () => {
     });
 
     renderComposerController(parent, controller, sessionActor);
-    setTextAreaValue(composer(parent), "plain text");
-    composer(parent).dispatchEvent(new Event("input", { bubbles: true }));
+    changeInputValue(composer(parent), "plain text");
     expect(tags).not.toHaveBeenCalled();
     expect(sessionActor.getSnapshot().context.composer.suggestions).toEqual([]);
   });
@@ -351,7 +350,7 @@ describe("ChatComposerController", () => {
 
     await act(() => renderUiRoot(parent, h(ObservedComposer, {})));
     await act(() => {
-      setTextAreaValue(composer(parent), "[[bet");
+      composer(parent).value = "[[bet";
       composer(parent).setSelectionRange(5, 5);
       composer(parent).dispatchEvent(new Event("input", { bubbles: true }));
     });
@@ -504,7 +503,7 @@ describe("ChatComposerController", () => {
     steer?.click();
     expect(submit).not.toHaveBeenCalled();
     const textarea = composer(parent);
-    setTextAreaValue(textarea, "");
+    textarea.value = "";
     textarea.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
     expect(submit).toHaveBeenCalledOnce();
     submit.mockClear();
@@ -623,7 +622,7 @@ describe("ChatComposerController", () => {
       controller: { contextReferenceProvider: contextProvider(() => ({ activeNote: null, selection })) },
     });
     renderShell();
-    setTextAreaValue(composer(parent), "@sel");
+    composer(parent).value = "@sel";
     composer(parent).setSelectionRange(4, 4);
     composer(parent).dispatchEvent(new Event("input", { bubbles: true }));
     const staleOption = selectedSuggestion(parent);
@@ -639,7 +638,7 @@ describe("ChatComposerController", () => {
     renderShell();
     const textarea = composer(parent);
     const type = (value: string) => {
-      setTextAreaValue(textarea, value);
+      textarea.value = value;
       textarea.setSelectionRange(value.length, value.length);
       textarea.dispatchEvent(new Event("input", { bubbles: true }));
     };
@@ -717,8 +716,7 @@ describe("ChatComposerController", () => {
       [" \n\t", 0, 0],
       ["", 0, 0],
     ] as const) {
-      setTextAreaValue(textarea, draft);
-      textarea.dispatchEvent(new Event("input", { bubbles: true }));
+      changeInputValue(textarea, draft);
       textarea.setSelectionRange(start, end);
       threadScrollFromComposer.mockClear();
 
@@ -729,8 +727,7 @@ describe("ChatComposerController", () => {
       );
     }
 
-    setTextAreaValue(textarea, "first\nsecond");
-    textarea.dispatchEvent(new Event("input", { bubbles: true }));
+    changeInputValue(textarea, "first\nsecond");
     threadScrollFromComposer.mockClear();
     expect(keydown("PageUp").defaultPrevented).toBe(true);
     expect(keydown("PageDown").defaultPrevented).toBe(true);
@@ -747,7 +744,7 @@ describe("ChatComposerController", () => {
 
     renderComposerController(parent, controller, sessionActor);
     const mountedComposer = composer(parent);
-    setTextAreaValue(mountedComposer, "stale dom draft");
+    mountedComposer.value = "stale dom draft";
     const focus = vi.spyOn(mountedComposer, "focus");
 
     unmountUiRoot(parent);
@@ -782,12 +779,6 @@ function composer(parent: HTMLElement): HTMLTextAreaElement {
 
 function selectedSuggestion(parent: HTMLElement): HTMLElement {
   return expectPresent(parent.querySelector<HTMLElement>(".codex-panel__composer-suggestion.is-selected"));
-}
-
-function setTextAreaValue(textarea: HTMLTextAreaElement, value: string): void {
-  const descriptor = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value");
-  if (!descriptor?.set) throw new Error("Missing textarea value setter.");
-  descriptor.set.call(textarea, value);
 }
 
 function transferEvent(type: "paste" | "drop", key: "clipboardData" | "dataTransfer", files: readonly File[]): Event {
