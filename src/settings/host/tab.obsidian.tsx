@@ -39,7 +39,6 @@ export class CodexPanelSettingTab extends PluginSettingTab {
   private get resources(): SettingsTabResources {
     return this.resourceView.value;
   }
-  private displayed = false;
   private settingsRefreshNeeded = false;
   private settingsMutationQueue: Promise<void> = Promise.resolve();
   private disposeDisplayListeners: (() => void) | null = null;
@@ -242,8 +241,6 @@ export class CodexPanelSettingTab extends PluginSettingTab {
   }
 
   override hide(): void {
-    this.displayed = false;
-
     this.disposeDisplayListeners?.();
     this.disposeDisplayListeners = null;
     this.settingsRefreshNeeded = false;
@@ -253,8 +250,7 @@ export class CodexPanelSettingTab extends PluginSettingTab {
   }
 
   private beginDeclarativeDisplay(): void {
-    if (this.displayed) return;
-    this.displayed = true;
+    if (this.disposeDisplayListeners) return;
     this.containerEl.addClass("codex-panel-settings");
     this.disposeDisplayListeners = disposeDomListeners(
       listenDomEvent(this.containerEl, "pointerdown", this.cancelArchivedDeleteConfirmOnOutsidePointer),
@@ -267,7 +263,7 @@ export class CodexPanelSettingTab extends PluginSettingTab {
     );
     this.resources.activate();
     queueMicrotask(() => {
-      if (this.displayed) this.resources.maybeAutoLoad();
+      this.resources.maybeAutoLoad();
     });
   }
 
@@ -398,7 +394,7 @@ export class CodexPanelSettingTab extends PluginSettingTab {
         }
         if (replacementResources) {
           this.resourceView.value = this.resources.replaceResources(replacementResources);
-          if (this.displayed) this.resources.maybeAutoLoad();
+          this.resources.maybeAutoLoad();
         }
       } catch (error) {
         this.settingsRefreshNeeded = true;
@@ -413,7 +409,7 @@ export class CodexPanelSettingTab extends PluginSettingTab {
   }
 
   private refreshDisplayedControls(): void {
-    if (!this.displayed || !this.settingsRefreshNeeded) return;
+    if (!this.disposeDisplayListeners || !this.settingsRefreshNeeded) return;
     // Obsidian rebuilds the complete tab on update, which would discard the active text edit.
     const active = this.containerEl.ownerDocument.activeElement;
     if (active?.matches("input:not([type]), input[type=text], textarea") && this.containerEl.contains(active)) return;

@@ -11,7 +11,6 @@ import {
 import { errorMessage } from "../../domain/text/error-message";
 import type { Thread } from "../../domain/threads/model";
 import type { ObservedResult } from "../../shared/async/observed-result";
-import { OwnerLifetime } from "../../shared/async/owner-lifetime";
 
 import type { SettingsResources } from "../application/resources";
 
@@ -22,8 +21,7 @@ type MutationScope = "hooks" | "archivedThreads";
 const resourceLabels = { hooks: "hooks", archivedThreads: "archived threads", models: "models" } as const;
 export class SettingsTabResources {
   readonly deleteConfirmation = signal<string | null>(null);
-  private readonly lifetime = new OwnerLifetime();
-  private autoLoadStarted = false;
+  private display: { subscriptions: (() => void)[]; loadStarted: boolean } | null = null;
 
   private readonly results = {
     models: signal<ObservedResult<readonly ModelMetadata[]> | null>(null),
@@ -31,7 +29,6 @@ export class SettingsTabResources {
     archivedThreads: signal<ObservedResult<readonly Thread[]> | null>(null),
   };
   private readonly mutations = { hooks: signal(false), archivedThreads: signal(false) };
-  private observations: (() => void)[] = [];
   readonly models = computed(() => sortedModelMetadata(this.results.models.value?.value ?? []));
 
   constructor(
@@ -40,50 +37,51 @@ export class SettingsTabResources {
   ) {}
 
   activate(): void {
-    if (this.observations.length) return;
-    this.lifetime.activate();
+    if (this.display) return;
     const { queries, threadCatalog } = this.resources;
     batch(() => {
-      this.observations = [
-        queries.watchModels((result) => {
-          this.results.models.value = result;
-        }),
-        queries.watchHooks((result) => {
-          this.results.hooks.value = result;
-        }),
-        threadCatalog.watchArchivedThreads((result) => {
-          this.results.archivedThreads.value = result;
-        }),
-      ];
+      this.display = {
+        loadStarted: false,
+        subscriptions: [
+          queries.watchModels((result) => {
+            this.results.models.value = result;
+          }),
+          queries.watchHooks((result) => {
+            this.results.hooks.value = result;
+          }),
+          threadCatalog.watchArchivedThreads((result) => {
+            this.results.archivedThreads.value = result;
+          }),
+        ],
+      };
     });
   }
 
   replaceResources(next: SettingsResources): SettingsTabResources {
     if (next === this.resources) return this;
-    const displayed = this.observations.length > 0;
+    const displayed = this.display !== null;
     this.dispose();
     const replacement = new SettingsTabResources(next, this.notify);
     if (displayed) replacement.activate();
-    else replacement.dispose();
     return replacement;
   }
 
   maybeAutoLoad(): void {
-    if (this.autoLoadStarted) return;
+    if (!this.display || this.display.loadStarted) return;
     void this.refresh({ forceModels: false });
   }
 
   dispose(): void {
-    this.lifetime.dispose();
+    const display = this.display;
+    this.display = null;
     this.deleteConfirmation.value = null;
-    this.autoLoadStarted = false;
-    this.unsubscribe();
+    if (display) for (const stop of display.subscriptions) stop();
   }
 
   async refresh(options: { forceModels?: boolean } = {}): Promise<void> {
-    const lifetime = this.lifetime.signal;
-    if (lifetime.aborted) return;
-    this.autoLoadStarted = true;
+    const display = this.display;
+    if (!display) return;
+    display.loadStarted = true;
     let failureNotified = false;
     const resources = this.resources;
     const refresh = async (load: () => Promise<unknown>, scope?: MutationScope) => {
@@ -91,7 +89,7 @@ export class SettingsTabResources {
       try {
         await load();
       } catch {
-        if (failureNotified || lifetime.aborted) return;
+        if (failureNotified || this.display !== display) return;
         failureNotified = true;
         this.notify("Could not refresh all Codex details.");
       }
@@ -141,8 +139,7 @@ export class SettingsTabResources {
   }
 
   private async runOperation(scope: MutationScope, label: string, write: (r: SettingsResources) => Promise<unknown>) {
-    const isDisplayed = () => !this.lifetime.signal.aborted;
-    if (!isDisplayed()) return;
+    if (!this.display) return;
     const pending = this.mutations[scope];
     if (this.results[scope].peek()?.isFetching || pending.peek()) return;
     const resources = this.resources;
@@ -150,21 +147,20 @@ export class SettingsTabResources {
     try {
       await write(resources);
     } catch (error) {
-      if (isDisplayed()) this.notify(`Could not ${label}: ${errorMessage(error)}`);
+      this.notifyIfDisplayed(`Could not ${label}: ${errorMessage(error)}`);
     } finally {
       pending.value = false;
     }
   }
+  private notifyIfDisplayed(message: string): void {
+    if (this.display) this.notify(message);
+  }
+
   lifecycle(id: keyof typeof resourceLabels): SettingsResourceLifecycleState {
     if (id !== "models" && this.mutations[id].value) return { kind: "loading" };
     const result = this.results[id].value;
     if (result?.isFetching) return { kind: "loading" };
     if (result?.error) return { kind: "failed", error: `Could not load ${resourceLabels[id]}: ${result.error.message}` };
     return { kind: "idle" };
-  }
-
-  private unsubscribe(): void {
-    for (const stop of this.observations) stop();
-    this.observations = [];
   }
 }
