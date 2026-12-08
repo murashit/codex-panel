@@ -7,7 +7,12 @@ import type { ServerRequest } from "../../generated/app-server/ServerRequest";
 export type { RequestId, ServerNotification, ServerRequest };
 
 export type ClientRequestMethod = ClientRequest["method"];
-export type ClientRequestParams<M extends ClientRequestMethod> = Extract<ClientRequest, { method: M }>["params"];
+type ProtocolRequestParams<M extends ClientRequestMethod> = Extract<ClientRequest, { method: M }>["params"];
+
+// The session owns its working directory. A new turn must not override it.
+export type ClientRequestParams<M extends ClientRequestMethod> = M extends "turn/start"
+  ? ProtocolRequestParams<M> & { cwd?: never }
+  : ProtocolRequestParams<M>;
 
 export interface RpcError {
   code?: number;

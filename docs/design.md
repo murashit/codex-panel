@@ -10,7 +10,7 @@ Notes, attachments, and read-only vault tool results supply context for a prompt
 
 A successful action in one panel should be visible wherever the affected thread appears. An incomplete page or failed refresh must preserve facts already established for that thread. Updates from independent Codex clients may converge on a later read.
 
-Treat the Codex executable and vault root together as the runtime context. A result from a retired context cannot update its replacement. Within the same context, closing a view dismisses its local work but must still allow a committed change to reach other views and required cleanup to finish.
+Treat the Codex executable and vault root together as the runtime context. List conversations for the exact vault root; pass that root when starting, resuming for chat, or forking a conversation. Turns inherit the session’s working directory. A command can still report its own working directory. A result from a retired context cannot update its replacement. Within the same context, closing a view dismisses its local work but must still allow a committed change to reach other views and required cleanup to finish.
 
 Each panel is an independent working surface. Give a persistent thread at most one panel owner so two panels cannot drive the same conversation. Actions available from several surfaces should obey the same thread-state rules.
 

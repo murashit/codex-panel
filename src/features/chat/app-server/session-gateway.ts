@@ -99,16 +99,11 @@ function createChatThreadStartAdapter(host: ChatAppServerGatewayHost): ThreadSta
   };
 }
 
-function createChatTurnAdapter(host: ChatAppServerGatewayHost): ChatTurnPort {
+function createChatTurnAdapter(host: CurrentChatAppServerClientHost): ChatTurnPort {
   return {
     startTurn: (request) =>
       runCurrentChatAppServerEffect(host, async (client) => {
-        const response = await startTurn(client, {
-          threadId: request.threadId,
-          cwd: host.vaultPath,
-          input: request.input,
-          clientUserMessageId: request.clientUserMessageId,
-        });
+        const response = await startTurn(client, request);
         return { turnId: response.turn.id };
       }),
     steerTurn: async (request) => {

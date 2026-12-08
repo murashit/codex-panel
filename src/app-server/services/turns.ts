@@ -3,9 +3,8 @@ import type { ClientResponseByMethod } from "../connection/client";
 import { appServerTurnInputFromCodexInput } from "../protocol/request-input";
 import type { AppServerRequestClient } from "./request-client";
 
-export interface AppServerStartTurnOptions {
+interface AppServerStartTurnOptions {
   threadId: string;
-  cwd: string;
   input: CodexInput;
   clientUserMessageId: string;
 }
@@ -18,10 +17,9 @@ export function startTurn(
   client: AppServerRequestClient,
   options: AppServerStartTurnOptions,
 ): Promise<ClientResponseByMethod["turn/start"]> {
-  const { threadId, cwd, input, clientUserMessageId } = options;
+  const { threadId, input, clientUserMessageId } = options;
   return client.request("turn/start", {
     threadId,
-    cwd,
     clientUserMessageId,
     ...appServerTurnInputFromCodexInput(input, clientUserMessageId),
   });

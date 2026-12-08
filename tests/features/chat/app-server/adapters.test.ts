@@ -67,9 +67,9 @@ describe("chat app-server adapters", () => {
     });
 
     const sent = transport.lastRequest("turn/start");
+    expect(sent.params).not.toHaveProperty("cwd");
     expect(sent.params).toMatchObject({
       threadId: "thread",
-      cwd: "/vault",
       clientUserMessageId: "local-user-1-seed-1-1",
       input: [{ type: "text", text, text_elements: [] }],
       additionalContext: {

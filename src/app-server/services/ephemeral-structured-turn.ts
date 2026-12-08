@@ -152,7 +152,6 @@ function structuredTurnMachine(options: StructuredTurnOptions & { cwd: string },
       start: fromPromise(({ input }: { input: Pick<TurnContext, "threadId" | "runtime"> }) =>
         client.request("turn/start", {
           threadId: input.threadId,
-          cwd: options.cwd,
           input: [{ type: "text", text: options.prompt, text_elements: [] }],
           outputSchema: options.outputSchema,
           ...input.runtime,
