@@ -1,3 +1,4 @@
+// Opening a list with no reply yet and opening an empty catalog give the user different information.
 import { differs, pass } from "@tanstack/oracles";
 import type { OracleDefinition } from "../../../support/oracle-definition";
 

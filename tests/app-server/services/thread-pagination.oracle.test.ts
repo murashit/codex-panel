@@ -6,6 +6,7 @@ import { definition } from "./thread-pagination.model";
 
 oracleProperty({
   ...definition,
+  check: definition.check,
   owns: ["src/app-server/services/threads.ts"],
   async driver({ pages, archived, cycleIndex }, observe) {
     const records = pages.map((kinds, index) =>
