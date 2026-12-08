@@ -1,6 +1,6 @@
 import type { McpServerRegistration } from "../../../../domain/runtime/tool-inventory";
 import { activePanelOperationDecision } from "../../application/panel-operation-policy";
-import { activeThreadState, type ChatSessionSnapshot, forkDraft } from "../../application/state/model";
+import { activeThreadState, type ChatSessionSnapshot, forkDraft, historySourceThreadId } from "../../application/state/model";
 import {
   type ThreadStreamRollbackCandidate,
   threadStreamItems,
@@ -127,7 +127,7 @@ export function projectThreadStreamBlocks(
 
   return threadStreamViewBlocks(
     {
-      activeThreadId: model.activeThreadId,
+      historySourceThreadId: model.historySourceThreadId,
       activeTurnId: model.activeTurn.turnId,
       historyCursor: model.threadStream.historyCursor,
       loadingHistory: model.loadingHistory,
@@ -193,7 +193,7 @@ export function selectThreadStreamContext(state: ChatSessionSnapshot) {
 export function selectChatPanelThreadStream(state: ChatSessionSnapshot) {
   const activeThread = activeThreadState(state);
   return {
-    activeThreadId: activeThread?.id ?? null,
+    historySourceThreadId: historySourceThreadId(state.context),
     mcpRegistrationThreadId:
       state.context.connection.phase.kind === "connected" &&
       state.context.requests.pendingMcpElicitations.some((item) => item.params.environmentId !== null)

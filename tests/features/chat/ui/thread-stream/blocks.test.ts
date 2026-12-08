@@ -8,7 +8,7 @@ describe("thread stream presentation blocks", () => {
   it("keeps the empty state after the history affordance", () => {
     const blocks = threadStreamViewBlocks(
       blockInput({
-        activeThreadId: "thread",
+        historySourceThreadId: "thread",
         activeTurnId: null,
         historyCursor: "cursor",
         loadingHistory: false,
@@ -23,7 +23,7 @@ describe("thread stream presentation blocks", () => {
   it("keeps historical work grouped while moving active task progress into live blocks", () => {
     const blocks = threadStreamViewBlocks(
       blockInput({
-        activeThreadId: "thread",
+        historySourceThreadId: "thread",
         activeTurnId: "turn",
         historyCursor: null,
         loadingHistory: false,
@@ -51,7 +51,7 @@ describe("thread stream presentation blocks", () => {
   it("orders active live blocks by insertion and appends pending requests", () => {
     const blocks = threadStreamViewBlocks(
       blockInput({
-        activeThreadId: "thread",
+        historySourceThreadId: "thread",
         activeTurnId: "turn",
         historyCursor: null,
         loadingHistory: false,
@@ -84,7 +84,7 @@ describe("thread stream presentation blocks", () => {
   it("appends transient auth recovery with the active live blocks before requests", () => {
     const blocks = threadStreamViewBlocks(
       blockInput({
-        activeThreadId: "thread",
+        historySourceThreadId: "thread",
         activeTurnId: "turn",
         historyCursor: null,
         loadingHistory: false,
@@ -108,7 +108,7 @@ describe("thread stream presentation blocks", () => {
   it("renders completed sleep items as wait status updates", () => {
     const blocks = threadStreamViewBlocks(
       blockInput({
-        activeThreadId: "thread",
+        historySourceThreadId: "thread",
         activeTurnId: null,
         historyCursor: null,
         loadingHistory: false,

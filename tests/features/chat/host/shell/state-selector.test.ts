@@ -39,6 +39,6 @@ describe("panel display subscriptions", () => {
     actor.send(resumedThreadFixture("next", { model: "updated" }));
     expect(composer).toHaveBeenLastCalledWith(expect.objectContaining({ active: expect.objectContaining({ model: "updated" }) }));
     expect(toolbar).toHaveBeenLastCalledWith(expect.objectContaining({ active: expect.objectContaining({ model: "updated" }) }));
-    expect(stream).toHaveBeenLastCalledWith(expect.objectContaining({ activeThreadId: "next" }));
+    expect(stream).toHaveBeenLastCalledWith(expect.objectContaining({ historySourceThreadId: "next" }));
   });
 });

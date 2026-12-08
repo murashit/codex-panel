@@ -29,7 +29,9 @@ describe("HistoryController", () => {
     const notice = { id: "notice", kind: "system", role: "system", text: "Session notice" } as const;
     for (const item of [prompt, notice]) sessionActor.send({ type: "thread-stream.item-added", item });
     sessionActor.send(assistantDelta({ itemId: "answer", turnId: "running", delta: "Hello" }));
-    const loading = loader[method]().then(() => sessionStreamItems(sessionActor.getSnapshot()));
+    const loading = (method === "loadLatest" ? loader.loadLatest("thread", "refresh") : loader.loadOlder()).then(() =>
+      sessionStreamItems(sessionActor.getSnapshot()),
+    );
     await expectPending(loading);
     sessionActor.send({
       type: "turn.completed",
@@ -52,7 +54,7 @@ describe("HistoryController", () => {
   it("settles an in-flight read when the panel actor stops", async () => {
     const pending = deferred<ThreadHistoryPage>();
     const { loader, sessionActor, showLatestPageAtBottom } = historyFixture(() => pending.promise);
-    const loading = loader.loadLatest();
+    const loading = loader.loadLatest("thread", "refresh");
     expect(sessionActor.getSnapshot().hasTag("loading-history")).toBe(true);
     sessionActor.stop();
     await loading;
@@ -66,7 +68,7 @@ describe("HistoryController", () => {
     const { loader, sessionActor } = historyFixture(() => pending.promise, {
       history: transcriptFromItems([message("old", "Old history", "old-turn")]),
     });
-    const loading = loader.loadLatest();
+    const loading = loader.loadLatest("thread", "refresh");
     completeLiveTurn(sessionActor);
 
     pending.resolve(historyPage({}));
@@ -74,7 +76,7 @@ describe("HistoryController", () => {
 
     expect(sessionStreamItems(sessionActor.getSnapshot())).toEqual([expect.objectContaining({ id: "answer", text: "Hello" })]);
     expect(sessionActor.getSnapshot().context.threadStream.hasPriorTurns).toBe(true);
-    await loader.loadLatest();
+    await loader.loadLatest("thread", "refresh");
     expect(sessionStreamItems(sessionActor.getSnapshot())).toEqual([]);
   });
 
@@ -82,7 +84,7 @@ describe("HistoryController", () => {
     const pending = deferred<ThreadHistoryPage | null>();
     const { loader, sessionActor, addSystemMessage } = historyFixture(() => pending.promise);
 
-    const loading = loader.loadLatest();
+    const loading = loader.loadLatest("thread", "refresh");
     expect(sessionActor.getSnapshot().hasTag("loading-history")).toBe(true);
 
     if (change === "disposal") sessionActor.send({ type: "panel.disposed" });
@@ -114,7 +116,7 @@ describe("HistoryController", () => {
     const duplicate = loader.loadOlder();
     expect(readHistoryPage).toHaveBeenCalledOnce();
     await duplicate;
-    const currentLoad = loader.loadLatest();
+    const currentLoad = loader.loadLatest("thread", "refresh");
     stale.reject(new Error("Stale failure"));
     await staleLoad;
 
@@ -139,8 +141,7 @@ describe("HistoryController", () => {
     const { loader, sessionActor } = historyFixture(readHistoryPage);
     applyForkDraft(sessionActor, "boundary");
 
-    await loader.loadLatest();
-    await loader.loadLatest("source");
+    await loader.loadLatest("source", "refresh");
     expect(readHistoryPage).not.toHaveBeenCalled();
     await loader.loadOlder();
 
@@ -148,7 +149,7 @@ describe("HistoryController", () => {
     expect(sessionActor.getSnapshot().context.threadStream.historyCursor).toBeNull();
 
     await loader.loadOlder();
-    await loader.loadLatest();
+    await loader.loadLatest("source", "refresh");
     expect(readHistoryPage).toHaveBeenCalledExactlyOnceWith("source", "source-older", historyPageSize);
   });
 
@@ -190,7 +191,7 @@ describe("HistoryController", () => {
   it("keeps a completed empty turn as the newest fork boundary across an in-flight history read", async () => {
     const pending = deferred<ThreadHistoryPage>();
     const { loader, sessionActor } = historyFixture(() => pending.promise);
-    const loading = loader.loadLatest();
+    const loading = loader.loadLatest("thread", "refresh");
     sessionActor.send({ type: "turn.started", threadId: "thread", turnId: "empty" });
     sessionActor.send({ type: "turn.completed", turnId: "empty", outcome: "completed", turnItems: [] });
     pending.resolve(historyPage({ earlier: [userDialogueFixture("q", "Earlier", { turnId: "earlier" })] }));
@@ -258,7 +259,7 @@ describe("HistoryController", () => {
   it.each(["loadLatest", "loadOlder"] as const)("keeps streaming and pending guidance when %s settles during a turn", async (method) => {
     const pending = deferred<ThreadHistoryPage>();
     const { loader, sessionActor } = historyFixture(() => pending.promise, { historyCursor: "cursor" });
-    const loading = loader[method]();
+    const loading = method === "loadLatest" ? loader.loadLatest("thread", "refresh") : loader.loadOlder();
     sessionActor.send({ type: "turn.started", threadId: "thread", turnId: "running" });
     sessionActor.send(assistantDelta({ itemId: "answer", turnId: "running", delta: "Hello" }));
     const steer = userDialogueFixture("steer", "Clarify", { clientId: "steer", turnId: "running" });
@@ -294,7 +295,7 @@ describe("HistoryController", () => {
     async (method) => {
       const pending = deferred<ThreadHistoryPage>();
       const { loader, sessionActor } = historyFixture(() => pending.promise, { historyCursor: "cursor" });
-      const loading = loader[method]();
+      const loading = method === "loadLatest" ? loader.loadLatest("thread", "refresh") : loader.loadOlder();
       const item = localUserDialogueItemFromInput({ id: "prompt", text: "Continue", codexInput: [] });
       sessionActor.send({ type: "turn.optimistic-started", target: { threadId: "thread", revision: 0 }, item });
 
@@ -318,7 +319,7 @@ describe("HistoryController", () => {
   it("inserts missing history while keeping live progress in order and continuing the streamed answer", async () => {
     const pending = deferred<ThreadHistoryPage>();
     const { loader, sessionActor } = historyFixture(() => pending.promise);
-    const loading = loader.loadLatest();
+    const loading = loader.loadLatest("thread", "refresh");
     const prompt = userDialogueFixture("prompt", "Explain the change", { turnId: "running", clientId: "prompt-client" });
     const followUp = userDialogueFixture("follow-up", "Include an example", { turnId: "running", clientId: "follow-up-client" });
     const progress = taskProgress("running");
@@ -344,7 +345,7 @@ describe("HistoryController", () => {
       ...historyPage({ running: [] }),
       activeTurnId: "running",
     }));
-    await loader.loadLatest();
+    await loader.loadLatest("thread", "refresh");
     expect(sessionActor.getSnapshot().context.threadStream.hasPriorTurns).toBe(false);
   });
 
@@ -352,7 +353,7 @@ describe("HistoryController", () => {
     const readHistoryPage = vi.fn<HistoryPageReader>().mockResolvedValue(null);
     const { loader, sessionActor, addSystemMessage } = historyFixture(readHistoryPage);
 
-    await loader.loadLatest();
+    await loader.loadLatest("thread", "refresh");
 
     expect(readHistoryPage).toHaveBeenCalledWith("thread", null, historyPageSize);
     expect(sessionStreamItems(sessionActor.getSnapshot())).toEqual([]);

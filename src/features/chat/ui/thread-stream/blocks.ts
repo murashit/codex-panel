@@ -14,7 +14,7 @@ import { agentRunSummaryView, type ThreadStreamStatusViewContext, threadStreamSt
 import { threadStreamTextView } from "./text";
 
 interface ThreadStreamBlockProjectionInput {
-  activeThreadId: string | null;
+  historySourceThreadId: string | null;
   activeTurnId: string | null;
   historyCursor: string | null;
   loadingHistory: boolean;
@@ -37,7 +37,7 @@ export function threadStreamViewBlocks(
 }
 
 function historyViewBlocks(input: ThreadStreamBlockProjectionInput): readonly ThreadStreamViewBlock[] {
-  if (!input.activeThreadId || !input.historyCursor) return [];
+  if (!input.historySourceThreadId || !input.historyCursor) return [];
   return [{ kind: "historyBar", key: "history-bar", loadingHistory: input.loadingHistory }];
 }
 
