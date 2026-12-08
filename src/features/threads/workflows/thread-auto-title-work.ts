@@ -1,4 +1,3 @@
-import { type ActorRefFrom, createActor, fromPromise } from "xstate";
 import type { ThreadFact } from "../../../domain/threads/facts";
 import type { ThreadTitleContext } from "../../../domain/threads/title";
 import type { ThreadTitlePort } from "./ports";
@@ -15,18 +14,8 @@ interface ThreadAutoTitleWorkHost {
   mutations: Pick<ThreadMutationCommands, "renameThread">;
 }
 
-interface TitleJob {
-  host: ThreadAutoTitleWorkHost;
-  threadId: string;
-  context: ThreadTitleContext;
-}
-const generateTitle = fromPromise<undefined, TitleJob>(async ({ input: { host, threadId, context }, signal }) => {
-  const title = await host.titlePort.generateTitle(context, signal);
-  if (title && !signal.aborted) await host.mutations.renameThread(threadId, title, signal);
-});
-
 export function createThreadAutoTitleWork(host: ThreadAutoTitleWorkHost): ThreadAutoTitleWork {
-  const work = new Map<string, ActorRefFrom<typeof generateTitle>>();
+  const work = new Map<string, AbortController>();
   const titled = new Set<string>();
   const unavailable = new Set<string>();
   let disposed = false;
@@ -35,16 +24,22 @@ export function createThreadAutoTitleWork(host: ThreadAutoTitleWorkHost): Thread
     if (name?.trim()) titled.add(id);
     else titled.delete(id);
   }
+  async function generate(id: string, context: ThreadTitleContext, job: AbortController) {
+    try {
+      const title = await host.titlePort.generateTitle(context, job.signal);
+      if (title && !job.signal.aborted) await host.mutations.renameThread(id, title, job.signal);
+    } catch {
+      // Automatic naming is best-effort. A later completion may retry.
+    } finally {
+      if (work.get(id) === job) work.delete(id);
+    }
+  }
   return {
     submit(threadId, context) {
       if (disposed || work.has(threadId) || !eligible(threadId)) return;
-      const actor = createActor(generateTitle, { input: { host, threadId, context } });
-      work.set(threadId, actor);
-      const release = () => {
-        work.delete(threadId);
-      };
-      actor.subscribe({ complete: release, error: release });
-      actor.start();
+      const job = new AbortController();
+      work.set(threadId, job);
+      void generate(threadId, context, job);
     },
     applyThreadFact(fact) {
       if (disposed) return;
@@ -67,11 +62,16 @@ export function createThreadAutoTitleWork(host: ThreadAutoTitleWorkHost): Thread
         case "thread-pinned":
           return;
       }
-      if (!eligible(id)) work.get(id)?.stop();
+      if (!eligible(id)) {
+        const job = work.get(id);
+        work.delete(id);
+        job?.abort();
+      }
     },
     dispose() {
       disposed = true;
-      for (const actor of work.values()) actor.stop();
+      for (const job of work.values()) job.abort();
+      work.clear();
       titled.clear();
       unavailable.clear();
     },

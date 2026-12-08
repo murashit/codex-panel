@@ -54,10 +54,8 @@ export async function readPersistedTitleContext(client: AppServerRequestClient, 
 
   for (let page = 0; page < DEFAULT_CONTEXT_MAX_PAGES; page += 1) {
     const response = await readCompletedTurnTranscriptSummariesPage(client, threadId, cursor, DEFAULT_CONTEXT_PAGE_LIMIT);
-    for (const summary of response.summaries) {
-      const context = threadTitleContextFromTurnTranscriptSummary(summary);
-      if (context) return context;
-    }
+    const first = response.summaries[0];
+    if (first) return threadTitleContextFromTurnTranscriptSummary(first);
     if (!response.nextCursor) break;
     cursor = response.nextCursor;
   }

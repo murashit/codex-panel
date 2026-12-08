@@ -1,6 +1,5 @@
 import type { AppServerServerRequestResponder } from "../../../../app-server/connection/client";
 import type { ServerNotification, ServerRequest } from "../../../../app-server/connection/rpc-messages";
-import type { TurnTranscriptSummary } from "../../../../domain/threads/transcript";
 import type { PanelDynamicToolCall, PanelDynamicToolResponse } from "../../application/dynamic-tools";
 import type { LocalIdSource } from "../../application/local-id-source";
 import type { PendingRequests } from "../../application/pending-requests/controller";
@@ -11,7 +10,7 @@ import { planChatInboundNotification } from "./notification-plan";
 import { ChatServerRequests } from "./server-requests";
 
 export interface ChatInboundHandlerEffects {
-  maybeNameThread: (threadId: string, turnId: string, completedTurnTranscriptSummary: TurnTranscriptSummary | null) => void;
+  maybeNameThread: (threadId: string, turnId: string) => void;
   executeDynamicTool: (call: PanelDynamicToolCall) => PanelDynamicToolResponse;
 }
 
@@ -44,7 +43,7 @@ export function createChatInboundHandler(
       const plan = planChatInboundNotification(store.getSnapshot(), notification, (prefix) => localItemIds.next(prefix));
       for (const action of plan.actions) store.send(action);
       for (const effect of plan.effects) {
-        effects.maybeNameThread(effect.threadId, effect.turnId, effect.completedTurnTranscriptSummary);
+        effects.maybeNameThread(effect.threadId, effect.turnId);
       }
       requests.pending.reconcile();
     },

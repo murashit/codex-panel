@@ -63,7 +63,6 @@ describe("TurnRuntimeFact projection", () => {
       turnId: "turn-active",
       outcome: "completed",
 
-      completedTurnTranscriptSummary: { userText: null, assistantText: "done" },
       turnItems: [assistantDialogueFixture("assistant", "done", { sourceItemId: "assistant", turnId: "turn-active" })],
     });
     const next = applyActions(state, projection.events);
@@ -88,7 +87,6 @@ describe("TurnRuntimeFact projection", () => {
       turnId: "turn-active",
       outcome: "interrupted",
 
-      completedTurnTranscriptSummary: null,
       turnItems: [],
     });
     const next = applyActions(state, projection.events);

@@ -15,10 +15,7 @@ type ChatInboundEffect = {
   type: "maybe-name-thread";
   threadId: string;
   turnId: string;
-  completedTurnTranscriptSummary: TurnCompletionTranscriptSummary;
 };
-
-type TurnCompletionTranscriptSummary = Extract<TurnRuntimeFact, { type: "turn.completed" }>["completedTurnTranscriptSummary"];
 
 export interface ChatInboundPlan {
   actions: readonly ChatSessionEvent[];
@@ -77,7 +74,6 @@ function planTurnRuntimeNotification(
               type: "maybe-name-thread",
               threadId: completion.threadId,
               turnId: completion.turnId,
-              completedTurnTranscriptSummary: completion.completedTurnTranscriptSummary,
             },
           ]
         : [],

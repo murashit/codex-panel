@@ -1,5 +1,5 @@
 import type { ServerNotification } from "../../../../app-server/connection/rpc-messages";
-import { completedTurnTranscriptSummaryFromTurnRecord, type TurnItem } from "../../../../app-server/protocol/turn";
+import type { TurnItem } from "../../../../app-server/protocol/turn";
 import { authRecoveryProgress } from "../../application/turns/auth-recovery";
 import type { TurnRuntimeFact } from "../../application/turns/runtime-facts";
 import type { TurnOutcome } from "../../domain/runtime/turn-outcome";
@@ -117,7 +117,6 @@ export function turnRuntimeFactFromNotification(
         turnId: turn.id,
         outcome: completedTurnOutcome(turn.status),
         turnItems: threadStreamItemsFromTurn(turn),
-        completedTurnTranscriptSummary: completedTurnTranscriptSummaryFromTurnRecord(turn),
       };
     }
     case "serverRequest/resolved":

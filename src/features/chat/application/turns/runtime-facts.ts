@@ -1,4 +1,3 @@
-import type { TurnTranscriptSummary } from "../../../../domain/threads/transcript";
 import type { PendingRequestId } from "../../domain/pending-requests/model";
 import type { TurnOutcome } from "../../domain/runtime/turn-outcome";
 import type {
@@ -76,7 +75,6 @@ export type TurnRuntimeFact =
       turnId: string;
       outcome: TurnOutcome;
       turnItems: readonly ThreadStreamItem[];
-      completedTurnTranscriptSummary: TurnTranscriptSummary | null;
     }
   | {
       type: "hookRunObserved";
