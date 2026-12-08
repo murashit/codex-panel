@@ -25,19 +25,46 @@ export function ArchivedThreadsContent({ state }: { state: ArchivedThreadsViewMo
 }
 
 function ArchivedThreadList({ threads, state }: { threads: readonly Thread[]; state: ArchivedThreadsViewModel }): UiNode {
+  const seen = new Set<string>();
+  const ambiguous = new Set<string>();
+  const rows = threads.map((thread) => {
+    const title = threadCommandDisplayTitle(thread);
+    const prefix = shortThreadId(thread.id);
+    const key = `${prefix}:${title}`;
+    if (seen.has(key)) ambiguous.add(key);
+    else seen.add(key);
+    return { thread, title, prefix, key };
+  });
   return (
     <SettingsItems className="codex-panel-settings__dynamic-list codex-panel-settings__archived-list">
       {threads.length === 0 ? (
         <SettingsStatusRow>No archived threads.</SettingsStatusRow>
       ) : (
-        threads.map((thread) => <ArchivedThreadRow key={thread.id} thread={thread} state={state} />)
+        rows.map(({ thread, title, prefix, key }) => (
+          <ArchivedThreadRow
+            key={thread.id}
+            thread={thread}
+            title={title}
+            displayId={ambiguous.has(key) ? thread.id : prefix}
+            state={state}
+          />
+        ))
       )}
     </SettingsItems>
   );
 }
 
-function ArchivedThreadRow({ thread, state }: { thread: Thread; state: ArchivedThreadsViewModel }): UiNode {
-  const title = threadCommandDisplayTitle(thread);
+function ArchivedThreadRow({
+  thread,
+  title,
+  displayId,
+  state,
+}: {
+  thread: Thread;
+  title: string;
+  displayId: string;
+  state: ArchivedThreadsViewModel;
+}): UiNode {
   const deleteConfirming = state.deleteConfirmThreadId === thread.id;
   return (
     <SettingRow
@@ -47,8 +74,8 @@ function ArchivedThreadRow({ thread, state }: { thread: Thread; state: ArchivedT
       name={title}
       desc={
         deleteConfirming
-          ? "Permanently delete this archived thread? This cannot be undone."
-          : `Updated ${formatThreadDate(thread.updatedAt)} · ${shortThreadId(thread.id)}`
+          ? `Permanently delete this archived thread (${displayId})? This cannot be undone.`
+          : `Updated ${formatThreadDate(thread.updatedAt)} · ${displayId}`
       }
     >
       {!deleteConfirming ? (
