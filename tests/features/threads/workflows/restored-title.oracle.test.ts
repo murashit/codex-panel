@@ -6,6 +6,7 @@ import { titleContext, workFixture } from "./thread-auto-title-work.fixture";
 
 oracleProperty({
   ...definition,
+  check: definition.check,
   owns: ["src/features/threads/workflows/thread-auto-title-work.ts"],
   async driver(history, observe) {
     const { work, generateTitle, renameThread } = workFixture(async () => "Generated");

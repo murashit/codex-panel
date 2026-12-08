@@ -50,7 +50,7 @@ export function commandHarness(options: { noteText?: string; anchor?: number; he
   };
   const lifetime = new (class extends Plugin {})({} as never, {} as never);
   lifetime.load();
-  let callback: Command["editorCheckCallback"];
+  let registered: Command | undefined;
   const settings: SelectionRewriteCommandHost["preferences"]["value"] = {
     sendShortcut: "enter",
     rewriteSelectionModel: null,
@@ -63,7 +63,7 @@ export function commandHarness(options: { noteText?: string; anchor?: number; he
       cm.dispatch({ effects: StateEffect.appendConfig.of([editorInfoField.init(() => view), extension]) });
     },
     addCommand: (command: Command) => {
-      callback = command.editorCheckCallback;
+      registered = command;
     },
   };
   const view = new MarkdownView({} as never);
@@ -72,18 +72,22 @@ export function commandHarness(options: { noteText?: string; anchor?: number; he
   Object.assign(view, { containerEl: container });
   view.file = Object.assign(new TFile(), { path: "Draft.md", basename: "Draft" });
   Object.assign(view, { editor });
-  const controller = registerSelectionRewriteCommand(plugin as never, options.generate ?? (async () => "Rewritten sentence."));
   cleanups.push(() => {
-    lifetime.unload();
-    cm.destroy();
+    try {
+      lifetime.unload();
+    } finally {
+      cm.destroy();
+    }
   });
+  const controller = registerSelectionRewriteCommand(plugin as never, options.generate ?? (async () => "Rewritten sentence."));
   return {
     cm,
     view,
     plugin,
     controller,
     lifetime,
-    run: (checking = false, targetView = view) => callback?.(checking, editor as unknown as Editor, targetView),
+    command: registered,
+    run: (checking = false, targetView = view) => registered?.editorCheckCallback?.(checking, editor as unknown as Editor, targetView),
   };
 }
 

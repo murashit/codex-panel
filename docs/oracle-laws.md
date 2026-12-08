@@ -38,8 +38,8 @@ Each statement links to the histories, predictions and limits of its model.
 - [metadata.provider-model-cache](#metadataprovider-model-cache) — Concurrent model reads return, publish and cache the catalog for each requested provider regardless of completion order. Replacing the connection stops the old catalog from publishing into the new environment.
 - [receipts.revision-ownership](#receiptsrevision-ownership) — Older reads and acknowledgements preserve the newest receipt. A successful acknowledgement of that revision marks it read.
 - [requests.optional-deadline](#requestsoptional-deadline) — Only edits extend the displayed deadline. Timeout replies once through the latest responder and discards the expired draft.
-- [rewrite.editor-target](#rewriteeditor-target) — Changing or replacing the selected file or editing the target retires the proposal permanently. A fresh selection may be rewritten.
-- [rewrite.generation](#rewritegeneration) — Only the current generation supplies preview and final text. Each retry starts a fresh attempt after success or failure.
+- [rewrite.editor-target](#rewriteeditor-target) — Rewrite is available for a nonblank selection in an open Markdown note. Changing or replacing the selected file or editing the target retires the proposal permanently. Surrounding edits preserve the chosen occurrence. Reopening Rewrite targets the new selection even if the previous request finishes later.
+- [rewrite.generation](#rewritegeneration) — Only the current generation supplies preview and final text. Failures expose their reason and malformed output. Each retry clears the previous result.
 - [rpc.request-settlement](#rpcrequest-settlement) — The first reply, deadline, or disconnect settles the caller. A server error preserves the method, code and details. On success the response is adopted before subsequent notifications. Only repeated replies on a live transport are reported as orphans. After repeated deadlines the connection can still settle a new request.
 - [rpc.structured-result](#rpcstructured-result) — The final nonblank agent answer is identical whether delivered as items or a completion snapshot, including completion before acknowledgement.
 - [rpc.structured-turn-settlement](#rpcstructured-turn-settlement) — Result delivery requires both an accepted start and completion before abort. Settlement disconnects exactly once and suppresses late progress.
@@ -63,7 +63,7 @@ Each statement links to the histories, predictions and limits of its model.
 - [threads.initial-list](#threadsinitial-list) — The open threads view shows loading until the first catalog reply, then shows the returned rows or the empty state.
 - [threads.visible-pagination](#threadsvisible-pagination) — The catalog visits each cursor once, preserves the server order of visible interactive threads and reports cycles.
 - [title.editor-generation](#titleeditor-generation) — Archiving retires only that row, and its late generation cannot replace a live editor.
-- [title.generation-ownership](#titlegeneration-ownership) — A manual rename or archival supersedes generated title work for that thread; unrelated threads keep their work.
+- [title.generation-ownership](#titlegeneration-ownership) — A manual title or archival prevents automatic naming for that thread. Clearing the title or restoring an unnamed thread permits naming again. Unrelated threads keep their pending work.
 - [title.restored-eligibility](#titlerestored-eligibility) — Restoring a thread permits automatic naming only when it has no confirmed title.
 - [vault.write-lock](#vaultwrite-lock) — A pending write excludes its vault only. Success or failure releases the next writer.
 - [workspace.panel-lifetime](#workspacepanel-lifetime) — Workspace repair retains exactly one persistent owner. Restoring the workspace reopens its saved panels while it is live. If one cannot open immediately, another is usable before the failed panel is retried. After activation and reveal the original panel receives focus unless the user has moved to another panel to type.
@@ -1690,11 +1690,11 @@ flowchart TD
 
 ## rewrite.editor-target
 
-Changing or replacing the selected file or editing the target retires the proposal permanently. A fresh selection may be rewritten.
+Rewrite is available for a nonblank selection in an open Markdown note. Changing or replacing the selected file or editing the target retires the proposal permanently. Surrounding edits preserve the chosen occurrence. Reopening Rewrite targets the new selection even if the previous request finishes later.
 
 **Authority:** README selection rewrite and editor invalidation contract
 
-**Limits:** Changed or restored selection, replaced file and renamed file.
+**Limits:** Changes inside or at either edge of the selection, restored text, and replaced or renamed files.
 
 **Case 2**
 
@@ -1707,14 +1707,15 @@ History
 Model prediction
 
 ````text
-[ { checkpoint: 'invalid', value: [ 'Revise this sentence.', true, 1, true, true ] },
+[ { checkpoint: 'invoke Rewrite', value: true },
+  { checkpoint: 'invalid', value: [ 'Revise this sentence.', true, 1, true, true ] },
   { checkpoint: 'new selection', value: [ 2, true ] },
   { checkpoint: 'apply', value: [ 'Recovered rewrite.', false ] } ]
 ````
 
 ```mermaid
 flowchart TD
-    s0["invalid"] --> s1["new selection"] --> s2["apply"]
+    s0["invoke Rewrite"] --> s1["invalid"] --> s2["new selection"] --> s3["apply"]
 ```
 
 **Faults used for calibration**
@@ -1725,11 +1726,11 @@ flowchart TD
 
 ## rewrite.generation
 
-Only the current generation supplies preview and final text. Each retry starts a fresh attempt after success or failure.
+Only the current generation supplies preview and final text. Failures expose their reason and malformed output. Each retry clears the previous result.
 
 **Authority:** README selection rewrite and retry workflow
 
-**Limits:** Two attempts, including late progress from each settled attempt.
+**Limits:** Two settled attempts and a third cancelled by closing Rewrite, including duplicate submits and late progress.
 
 **Case 1**
 
@@ -1742,15 +1743,44 @@ History
 Model prediction
 
 ````text
-[ { checkpoint: 'progress', value: [ 'generating', '0', null ] },
+[ { checkpoint: 'open Rewrite', value: true },
+  { checkpoint: 'warning', value: 'Please select the text again' },
+  { checkpoint: 'active attempts', value: 1 },
+  { checkpoint: 'previous failure cleared', value: true },
+  { checkpoint: 'submitted request',
+    value:
+     { destination: 'thread',
+       effort: 'high',
+       instructionIncluded: true,
+       model: 'chosen-model',
+       requestsReplacement: true } },
+  { checkpoint: 'generating', value: true },
+  { checkpoint: 'reasoning', value: true },
+  { checkpoint: 'writing', value: true },
+  { checkpoint: 'progress', value: [ 'generating', '0', null ] },
   { checkpoint: 'settlement', value: [ 'preview', '', 'replacement 0' ] },
+  { checkpoint: 'progress status cleared', value: true },
+  { checkpoint: 'active attempts', value: 2 },
+  { checkpoint: 'previous failure cleared', value: true },
+  { checkpoint: 'submitted request',
+    value:
+     { destination: 'thread',
+       effort: 'high',
+       instructionIncluded: true,
+       model: 'chosen-model',
+       requestsReplacement: true } },
+  { checkpoint: 'generating', value: true },
+  { checkpoint: 'reasoning', value: true },
+  { checkpoint: 'writing', value: true },
   { checkpoint: 'progress', value: [ 'generating', '1', null ] },
-  { checkpoint: 'settlement', value: [ 'preview', '', 'replacement 1' ] } ]
+  { checkpoint: 'settlement', value: [ 'preview', '', 'replacement 1' ] },
+  { checkpoint: 'progress status cleared', value: true },
+  { checkpoint: 'closing cancels generation', value: true } ]
 ````
 
 ```mermaid
 flowchart TD
-    s0["progress"] --> s1["settlement"] --> s2["progress"] --> s3["settlement"]
+    s0["open Rewrite"] --> s1["warning"] --> s2["active attempts"] --> s3["previous failure cleared"] --> s4["submitted request"] --> s5["generating"] --> s6["reasoning"] --> s7["writing"] --> s8["progress"] --> s9["settlement"] --> s10["progress status cleared"] --> s11["active attempts"] --> s12["previous failure cleared"] --> s13["submitted request"] --> s14["generating"] --> s15["reasoning"] --> s16["writing"] --> s17["progress"] --> s18["settlement"] --> s19["progress status cleared"] --> s20["closing cancels generation"]
 ```
 
 **Faults used for calibration**
@@ -1872,8 +1902,28 @@ History
 Model prediction
 
 ````text
-{ disconnects: 1, outcome: [ 'fulfilled', '{"ok":true}' ], progress: [] }
+[ { checkpoint: 'start requested', value: true },
+  { checkpoint: 'reply',
+    value:
+     { disconnects: 0,
+       outcome: [ 'pending' ],
+       progress: [ 'reasoning-activity', 'starting preview', 'working preview' ] } },
+  { checkpoint: 'completion',
+    value:
+     { disconnects: 1,
+       outcome: [ 'fulfilled', '{"ok":true}' ],
+       progress: [ 'reasoning-activity', 'starting preview', 'working preview' ] } },
+  { checkpoint: 'abort',
+    value:
+     { disconnects: 1,
+       outcome: [ 'fulfilled', '{"ok":true}' ],
+       progress: [ 'reasoning-activity', 'starting preview', 'working preview' ] } } ]
 ````
+
+```mermaid
+flowchart TD
+    s0["start requested"] --> s1["reply"] --> s2["completion"] --> s3["abort"]
+```
 
 **Faults used for calibration**
 
@@ -2726,7 +2776,7 @@ Archiving retires only that row, and its late generation cannot replace a live e
 
 **Authority:** Thread list editor ownership
 
-**Limits:** Late generated success or rejection.
+**Limits:** Late generated success or rejection, and manual save after a current generation fails.
 
 **Case 1**
 
@@ -2756,7 +2806,7 @@ flowchart TD
 
 ## title.generation-ownership
 
-A manual rename or archival supersedes generated title work for that thread; unrelated threads keep their work.
+A manual title or archival prevents automatic naming for that thread. Clearing the title or restoring an unnamed thread permits naming again. Unrelated threads keep their pending work.
 
 **Authority:** docs/design.md — Which state wins
 

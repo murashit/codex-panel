@@ -12,6 +12,7 @@ type TurnStartResponse = ClientResponseByMethod["turn/start"];
 
 oracleProperty({
   ...definition,
+  check: definition.check,
   owns: ["src/app-server/services/ephemeral-structured-turn.ts"],
   async driver({ entries, completionFirst }, observe) {
     const items = entries.map(({ kind, text }, i) =>
@@ -21,8 +22,17 @@ oracleProperty({
       const fake = structuredTurnServer();
       const reply = deferred<TurnStartResponse>();
       fake.rpc["turn/start"].mockReturnValue(reply.promise);
-      const running = fake.run();
-      await fake.structuredTurnStarted;
+      const controller = new AbortController();
+      let result: unknown = { pending: true };
+      void fake.run({ signal: controller.signal }).then(
+        (value) => {
+          result = value;
+        },
+        () => {
+          result = { failed: true };
+        },
+      );
+      await new Promise<void>((resolve) => setImmediate(resolve));
       const acknowledge = () => reply.resolve({ turn: turn([], { status: "inProgress" }) });
       if (!completionFirst) {
         acknowledge();
@@ -35,7 +45,9 @@ oracleProperty({
       fake.emit(turnCompletedNotification("thread", turn(streamed ? [] : items)));
       if (completionFirst) acknowledge();
 
-      observe(streamed ? "streamed" : "snapshot", await running);
+      await new Promise<void>((resolve) => setImmediate(resolve));
+      observe(streamed ? "streamed" : "snapshot", result);
+      controller.abort();
     }
   },
 });

@@ -1,9 +1,10 @@
 import { vi } from "vitest";
+import type { ThreadTitleContext } from "../../../../src/domain/threads/title";
 import { createThreadAutoTitleWork } from "../../../../src/features/threads/workflows/thread-auto-title-work";
 import type { ThreadMutationCommands } from "../../../../src/features/threads/workflows/thread-mutation-commands";
 
-export function workFixture(generate: () => Promise<string | null>) {
-  const generateTitle = vi.fn((_context, _signal: AbortSignal) => generate());
+export function workFixture(generate: (context: ThreadTitleContext) => Promise<string | null>) {
+  const generateTitle = vi.fn((context: ThreadTitleContext, _signal: AbortSignal) => generate(context));
   const renameThread = vi.fn<ThreadMutationCommands["renameThread"]>().mockResolvedValue(undefined);
   const work = createThreadAutoTitleWork({
     titlePort: {

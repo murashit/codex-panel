@@ -1,7 +1,6 @@
 // @vitest-environment jsdom
 
 import { oracleProperty } from "@tanstack/oracles";
-import { vi } from "vitest";
 import type { ClientResponseByMethod } from "../../../src/app-server/connection/client";
 import { appServerAgentMessageFixture as agentMessage, appServerCompletedTurnFixture as turn } from "../../support/app-server-records";
 import { deferred } from "../../support/async";
@@ -13,17 +12,36 @@ type TurnStartResponse = ClientResponseByMethod["turn/start"];
 
 oracleProperty({
   ...definition,
+  check: definition.check,
   owns: ["src/app-server/services/ephemeral-structured-turn.ts"],
   async driver({ order }, observe) {
     const controller = new AbortController();
     const reply = deferred<TurnStartResponse>();
-    const progress = vi.fn();
+    const progress: string[] = [];
     const answer = agentMessage("answer", '{"ok":true}');
     const fake = structuredTurnServer();
     fake.rpc["turn/start"].mockImplementation(() => reply.promise);
-    const running = fake.run({ signal: controller.signal, onProgress: progress });
-    const outcome = Promise.allSettled([running]);
-    await fake.structuredTurnStarted;
+    const running = fake.run({
+      signal: controller.signal,
+      onProgress: (event) => progress.push(event.type === "agent-message-delta" ? event.delta : event.type),
+    });
+    let outcome: readonly unknown[] = ["pending"];
+    void running.then(
+      (value) => {
+        outcome = ["fulfilled", value];
+      },
+      (error: unknown) => {
+        outcome = ["rejected", error instanceof Error ? error.message : String(error)];
+      },
+    );
+    await new Promise<void>((resolve) => setImmediate(resolve));
+    observe("start requested", fake.rpc["turn/start"].mock.calls.length > 0);
+    fake.emit(turnCompletedNotification("foreign thread", turn([agentMessage("other answer", "unrelated")])));
+    fake.emit({
+      method: "item/reasoning/textDelta",
+      params: { threadId: "thread", turnId: "turn", itemId: "reasoning", contentIndex: 0, delta: "thinking" },
+    });
+    fake.emit(agentDeltaNotification("thread", "turn", "starting preview"));
     for (const event of order) {
       switch (event) {
         case "reply":
@@ -39,14 +57,10 @@ oracleProperty({
           break;
       }
       await new Promise<void>((resolve) => setImmediate(resolve));
+      fake.emit(agentDeltaNotification("foreign thread", "turn", "unrelated preview"));
+      if (event === "reply") fake.emit(agentDeltaNotification("thread", "foreign turn", "unrelated preview"));
+      fake.emit(agentDeltaNotification("thread", "turn", "working preview"));
+      observe(event, { outcome, progress: [...progress], disconnects: fake.disconnect.mock.calls.length });
     }
-
-    const [result] = await outcome;
-    if (!result) throw new Error("Missing result");
-    observe("settled", {
-      outcome: result.status === "fulfilled" ? [result.status, result.value] : [result.status, String(result.reason.message)],
-      progress: progress.mock.calls,
-      disconnects: fake.disconnect.mock.calls.length,
-    });
   },
 });
