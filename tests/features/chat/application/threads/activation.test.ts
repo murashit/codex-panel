@@ -311,7 +311,7 @@ describe("ThreadActivation", () => {
       await resume.promise;
       adopt(activation(id, { initialHistoryPage: historyPage({ turn: [userDialogueFixture("new-prompt", "New")] }) }));
     });
-    const oldRead = host.history.loadLatest();
+    const oldRead = host.history.loadLatest("old", "refresh");
     const opening = commands.activate("new");
     try {
       await waitForAsyncWork(() => expect(resumeThread).toHaveBeenCalledOnce());

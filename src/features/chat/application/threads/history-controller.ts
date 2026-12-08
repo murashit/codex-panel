@@ -1,7 +1,7 @@
 import { errorMessage } from "../../../../domain/text/error-message";
 import type { HistoryReadMode, ThreadHistoryPage } from "../../domain/thread-stream/history";
 import { type ChatSessionActor, sessionReply } from "../state/actor";
-import { activeThreadId, historySourceThreadId } from "../state/model";
+import { historySourceThreadId } from "../state/model";
 export interface ThreadHistorySource {
   readHistoryPage(threadId: string, cursor: string | null, limit: number): Promise<ThreadHistoryPage | null>;
 }
@@ -20,8 +20,7 @@ export class HistoryController {
     return this.host.sessionActor.getSnapshot();
   }
 
-  loadLatest(threadId = activeThreadId(this.state), mode: "refresh" | "restore" = "refresh"): Promise<void> {
-    if (!threadId) return Promise.resolve();
+  loadLatest(threadId: string, mode: "refresh" | "restore"): Promise<void> {
     return this.loadPage(threadId, null, mode);
   }
 
