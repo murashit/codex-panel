@@ -21,6 +21,7 @@ type MutationScope = "hooks" | "archivedThreads";
 
 const resourceLabels = { hooks: "hooks", archivedThreads: "archived threads", models: "models" } as const;
 export class SettingsTabResources {
+  readonly deleteConfirmation = signal<string | null>(null);
   private readonly lifetime = new OwnerLifetime();
   private autoLoadStarted = false;
 
@@ -29,12 +30,12 @@ export class SettingsTabResources {
     hooks: signal<ObservedResult<HookCatalog> | null>(null),
     archivedThreads: signal<ObservedResult<readonly Thread[]> | null>(null),
   };
-  private readonly mutations = { hooks: signal<symbol | null>(null), archivedThreads: signal<symbol | null>(null) };
+  private readonly mutations = { hooks: signal(false), archivedThreads: signal(false) };
   private observations: (() => void)[] = [];
   readonly models = computed(() => sortedModelMetadata(this.results.models.value?.value ?? []));
 
   constructor(
-    private resources: SettingsResources,
+    private readonly resources: SettingsResources,
     private readonly notify: (message: string) => void,
   ) {}
 
@@ -57,17 +58,14 @@ export class SettingsTabResources {
     });
   }
 
-  replaceResources(next: SettingsResources): void {
-    if (next === this.resources) return;
-    this.unsubscribe();
-    this.resources = next;
-    this.autoLoadStarted = false;
-    batch(() => {
-      this.mutations.hooks.value = null;
-      this.mutations.archivedThreads.value = null;
-      if (!this.lifetime.signal.aborted) this.activate();
-      else for (const result of Object.values(this.results)) result.value = null;
-    });
+  replaceResources(next: SettingsResources): SettingsTabResources {
+    if (next === this.resources) return this;
+    const displayed = this.observations.length > 0;
+    this.dispose();
+    const replacement = new SettingsTabResources(next, this.notify);
+    if (displayed) replacement.activate();
+    else replacement.dispose();
+    return replacement;
   }
 
   maybeAutoLoad(): void {
@@ -77,6 +75,7 @@ export class SettingsTabResources {
 
   dispose(): void {
     this.lifetime.dispose();
+    this.deleteConfirmation.value = null;
     this.autoLoadStarted = false;
     this.unsubscribe();
   }
@@ -92,7 +91,7 @@ export class SettingsTabResources {
       try {
         await load();
       } catch {
-        if (failureNotified || lifetime.aborted || this.resources !== resources) return;
+        if (failureNotified || lifetime.aborted) return;
         failureNotified = true;
         this.notify("Could not refresh all Codex details.");
       }
@@ -142,18 +141,18 @@ export class SettingsTabResources {
   }
 
   private async runOperation(scope: MutationScope, label: string, write: (r: SettingsResources) => Promise<unknown>) {
-    if (scope === "archivedThreads" && this.lifetime.signal.aborted) return;
+    const isDisplayed = () => !this.lifetime.signal.aborted;
+    if (!isDisplayed()) return;
     const pending = this.mutations[scope];
-    if (this.results[scope].value?.isFetching || pending.value) return;
+    if (this.results[scope].peek()?.isFetching || pending.peek()) return;
     const resources = this.resources;
-    const operation = Symbol();
-    pending.value = operation;
+    pending.value = true;
     try {
       await write(resources);
     } catch (error) {
-      if (pending.peek() === operation && !this.lifetime.signal.aborted) this.notify(`Could not ${label}: ${errorMessage(error)}`);
+      if (isDisplayed()) this.notify(`Could not ${label}: ${errorMessage(error)}`);
     } finally {
-      if (pending.peek() === operation) pending.value = null;
+      pending.value = false;
     }
   }
   lifecycle(id: keyof typeof resourceLabels): SettingsResourceLifecycleState {
