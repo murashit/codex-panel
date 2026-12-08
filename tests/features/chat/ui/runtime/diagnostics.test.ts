@@ -153,14 +153,14 @@ describe("connection diagnostics", () => {
       marketplaceLoadErrors: [],
     });
 
-    const result = await readInstalledPluginInventory({ request }, "/vault");
+    const plugins = await readInstalledPluginInventory({ request }, "/vault");
 
     expect(request.mock.calls).toEqual([["plugin/installed", { cwds: ["/vault"] }]]);
     const sections = toolInventoryDiagnosticSections(
-      { plugins: result.plugins, pluginsError: null, mcpServers: [], mcpDiagnostics: [], mcpError: null },
+      { plugins, pluginsError: null, mcpServers: [], mcpDiagnostics: [], mcpError: null },
       { value: [], probe: diagnosticProbeOk("0 skills", 1) },
     );
-    expect(result.plugins.map(({ name, unavailableReason }) => ({ name, unavailableReason }))).toEqual([
+    expect(plugins.map(({ name, unavailableReason }) => ({ name, unavailableReason }))).toEqual([
       { name: "disabled_by_admin", unavailableReason: "admin" },
       { name: "fallback", unavailableReason: "admin" },
       { name: "local-plugin", unavailableReason: null },

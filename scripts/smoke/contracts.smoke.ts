@@ -6,9 +6,12 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { json } from "node:stream/consumers";
 import { isDeepStrictEqual } from "node:util";
+import { signal } from "@preact/signals";
 import { expect, it, vi } from "vitest";
 import { AppServerClient } from "../../src/app-server/connection/client";
 import { codexPanelAppServerInitializeParams } from "../../src/app-server/connection/client-profile";
+import { AppServerQueryScope } from "../../src/app-server/query/query-scope";
+import { AppServerToolInventoryQueries } from "../../src/app-server/query/tool-inventory-queries";
 import { listHookCatalog, listSkillCatalog, setHookItemEnabled, trustHookItem } from "../../src/app-server/services/catalog";
 import { runEphemeralStructuredTurn } from "../../src/app-server/services/ephemeral-structured-turn";
 import { readEffectiveConfig } from "../../src/app-server/services/runtime-metadata";
@@ -30,6 +33,7 @@ import {
 import { interruptTurn, startTurn, steerTurn } from "../../src/app-server/services/turns";
 import { createChatAppServerGateway } from "../../src/features/chat/app-server/session-gateway";
 import { executePanelDynamicTool } from "../../src/features/chat/application/dynamic-tools";
+import { observeToolInventoryResource, resourceFor } from "../../src/features/chat/host/shell/display-resources";
 import { generateThreadTitleWithCodex } from "../../src/features/threads/app-server/thread-title-generation";
 
 interface ModelRequest {
@@ -487,4 +491,39 @@ test("steers and interrupts an active turn", async ({ profile: { client, cwd, ho
   finish();
   await waitForTurn(turnId, "interrupted");
   expect(await listThreads(client, cwd)).toEqual([]);
+});
+
+test("the tool status view follows the active thread when switched or reopened", async ({ profile: { binary, client, cwd } }) => {
+  async function threadWithDisabledProvider(name: string) {
+    const { thread } = await client.request("thread/start", {
+      cwd,
+      ephemeral: true,
+      config: { mcp_servers: { [name]: { command: process.execPath, enabled: false } } },
+    });
+    return thread.id;
+  }
+
+  const first = await threadWithDisabledProvider("panel_fixture_first");
+  const second = await threadWithDisabledProvider("panel_fixture_second");
+  const scope = new AppServerQueryScope({ codexPath: binary, vaultPath: cwd }, { withClient: (run) => run(client) });
+  const inventory = new AppServerToolInventoryQueries(scope);
+  const target = signal<string | undefined>(first);
+  const view = resourceFor(target, (id) => observeToolInventoryResource(inventory, id));
+  const rows = () =>
+    view.value?.mcpServers?.filter((server) => server.name.startsWith("panel_fixture_")).map((s) => [s.name, s.connectionStatus]);
+  const stop = view.subscribe(() => {});
+  try {
+    await expect.poll(rows).toEqual([["panel_fixture_first", "disabled"]]);
+    await expect.poll(() => view.value?.plugins).toBeInstanceOf(Array);
+    target.value = second;
+    expect(rows() ?? []).not.toContainEqual(["panel_fixture_first", "disabled"]);
+    await expect.poll(rows).toEqual([["panel_fixture_second", "disabled"]]);
+    target.value = undefined;
+    expect(view.value).toBeNull();
+    target.value = first;
+    expect(rows()).toEqual([["panel_fixture_first", "disabled"]]);
+  } finally {
+    stop();
+    scope.dispose();
+  }
 });
