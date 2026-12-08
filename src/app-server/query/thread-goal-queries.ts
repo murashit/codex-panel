@@ -4,7 +4,7 @@ import type { ThreadGoal } from "../../domain/threads/goal";
 import type { ServerNotification } from "../connection/rpc-messages";
 import { threadGoalFromAppServerGoal } from "../protocol/thread-goal";
 import { readThreadGoal } from "../services/threads";
-import type { AppServerQueryOptions, AppServerQueryScope } from "./query-scope";
+import type { AppServerQueryScope } from "./query-scope";
 
 type ThreadGoalNotification = Extract<ServerNotification, { method: "thread/goal/updated" | "thread/goal/cleared" }>;
 
@@ -22,7 +22,10 @@ export class AppServerThreadGoalQueries {
 
   observe(threadId: string, listener: (goal: ThreadGoal | null, error: string | null) => void): () => void {
     this.scope.assertUsable();
-    const observer = new QueryObserver(this.scope.client, { ...this.queryOptions(threadId), enabled: true });
+    const observer = new QueryObserver(this.scope.client, {
+      queryKey: threadGoalQueryKey(threadId),
+      queryFn: () => this.scope.runWithClient((client) => readThreadGoal(client, threadId)),
+    });
     const emit = (): void => {
       const result = observer.getCurrentResult();
       listener(result.data ?? null, result.error ? errorMessage(result.error) : null);
@@ -43,22 +46,11 @@ export class AppServerThreadGoalQueries {
   applyNotification(notification: ThreadGoalNotification): void {
     const threadId = notification.params.threadId;
     const goal = notification.method === "thread/goal/updated" ? threadGoalFromAppServerGoal(notification.params.goal) : null;
-    this.applyGoal(threadId, goal);
-  }
-
-  private applyGoal(threadId: string, goal: ThreadGoal | null): void {
     this.scope.assertUsable();
     const previous = this.snapshot(threadId) ?? null;
     void this.scope.client.cancelQueries({ queryKey: threadGoalQueryKey(threadId), exact: true });
     this.scope.client.setQueryData(threadGoalQueryKey(threadId), goal);
     for (const listener of this.changeListeners) listener(threadId, previous, goal);
-  }
-
-  private queryOptions(threadId: string): AppServerQueryOptions<ThreadGoal | null> {
-    return {
-      queryKey: threadGoalQueryKey(threadId),
-      queryFn: () => this.scope.runWithClient((client) => readThreadGoal(client, threadId)),
-    };
   }
 }
 
