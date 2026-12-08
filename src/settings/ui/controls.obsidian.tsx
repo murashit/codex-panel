@@ -66,6 +66,7 @@ export function ObsidianCommitTextInput({
   onCommit: (value: string) => void;
 }): UiNode {
   const ref = useRef<HTMLSpanElement | null>(null);
+  const savedValue = useLatestRef(value);
   const normalizeValueRef = useLatestRef(normalizeValue);
   const onCommitRef = useLatestRef(onCommit);
   const textRef = useRef<TextComponent | null>(null);
@@ -74,12 +75,25 @@ export function ObsidianCommitTextInput({
     if (!container) return;
     const text = new TextComponent(container);
     textRef.current = text;
+    let savedAtEdit = savedValue.current;
     const commit = () => {
+      if (text.inputEl.value === text.inputEl.defaultValue) {
+        if (savedValue.current !== savedAtEdit) {
+          text.inputEl.defaultValue = savedValue.current;
+          text.setValue(savedValue.current);
+        }
+        return;
+      }
+      savedAtEdit = savedValue.current;
       const committedValue = normalizeValueRef.current(text.inputEl.value);
+      text.inputEl.defaultValue = committedValue;
       text.inputEl.value = committedValue;
       onCommitRef.current(committedValue);
     };
     return disposeDomListeners(
+      listenDomEvent(text.inputEl, "focus", () => {
+        savedAtEdit = savedValue.current;
+      }),
       listenDomEvent(text.inputEl, "blur", commit),
       listenDomEvent(text.inputEl, "keydown", (event) => {
         if (event.key !== "Enter" || event.isComposing) return;
@@ -91,12 +105,15 @@ export function ObsidianCommitTextInput({
         container.empty();
       },
     );
-  }, [normalizeValueRef, onCommitRef]);
+  }, [normalizeValueRef, onCommitRef, savedValue]);
   useLayoutEffect(() => {
     const text = textRef.current;
     if (!text) return;
     text.setPlaceholder(placeholder);
-    if (text.inputEl !== text.inputEl.ownerDocument.activeElement) text.setValue(value);
+    if (text.inputEl !== text.inputEl.ownerDocument.activeElement) {
+      text.inputEl.defaultValue = value;
+      text.setValue(value);
+    }
   }, [placeholder, value]);
 
   return <span ref={ref} />;
