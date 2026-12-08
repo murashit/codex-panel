@@ -2,7 +2,8 @@ import { errorMessage } from "../../../domain/text/error-message";
 import { normalizeExplicitThreadName } from "../../../domain/threads/model";
 import type { ThreadTranscript } from "../../../domain/threads/transcript";
 import { createKeyedOperationCoordinator } from "../../../shared/async/keyed-operation-coordinator";
-import { type ArchiveExportDestination, type ArchiveExportSettings, exportArchivedThreadMarkdown } from "./archive-export";
+import type { VaultMarkdownDestination } from "../../../shared/vault/write-operations";
+import { type ArchiveExportSettings, exportArchivedThreadMarkdown } from "./archive-export";
 import type { ThreadMutationPort } from "./ports";
 
 export type ArchiveThreadResult =
@@ -17,7 +18,7 @@ export interface ThreadMutationCommandsHost {
     vaultPath: string;
     vaultConfigDir: string;
   };
-  archiveDestination(): ArchiveExportDestination;
+  archiveDestination(): VaultMarkdownDestination;
   threadIsBusy(threadId: string): boolean;
   archiveActivityChanged: () => void;
 }
@@ -78,11 +79,10 @@ export function createThreadMutationCommands(
   };
 }
 
-async function saveArchiveMarkdown(host: ThreadMutationCommandsHost, thread: ThreadTranscript): Promise<string> {
-  const { path } = await exportArchivedThreadMarkdown(
+function saveArchiveMarkdown(host: ThreadMutationCommandsHost, thread: ThreadTranscript): Promise<string> {
+  return exportArchivedThreadMarkdown(
     thread,
     { ...host.archiveExport.settings(), vaultPath: host.archiveExport.vaultPath, vaultConfigDir: host.archiveExport.vaultConfigDir },
     host.archiveDestination(),
   );
-  return path;
 }
