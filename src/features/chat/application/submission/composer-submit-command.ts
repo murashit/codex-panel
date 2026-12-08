@@ -102,7 +102,10 @@ async function executeCommand(
     return { kind: "failed" };
   }
   if (!claim.isCurrent()) return { kind: "failed" };
-  if (!result) return { kind: id ? "failed" : "accepted" };
+  if (!result) {
+    // /refer only succeeds by preparing the question; a failed lookup leaves it editable.
+    return { kind: command.command === "refer" || id !== undefined ? "failed" : "accepted" };
+  }
   if ("composerDraft" in result) return { kind: "accepted", replacementDraft: result.composerDraft };
   if (!current()) return { kind: "failed" };
   if (!id) host.showLatest();
