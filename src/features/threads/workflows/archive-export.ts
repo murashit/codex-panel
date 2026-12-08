@@ -12,23 +12,17 @@ import {
 } from "../../../shared/vault/write-operations";
 import { type ArchiveMarkdownOptions, archivedThreadMarkdown } from "./archive-markdown";
 
-export interface ArchiveExportResult {
-  path: string;
-}
-
 export interface ArchiveExportSettings extends ArchiveMarkdownOptions {
   archiveExportFolderTemplate: string;
   archiveExportFilenameTemplate: string;
 }
 
-export type ArchiveExportDestination = VaultMarkdownDestination;
-
 export async function exportArchivedThreadMarkdown(
   thread: ThreadTranscript,
   settings: ArchiveExportSettings,
-  destination: ArchiveExportDestination,
+  destination: VaultMarkdownDestination,
   now = new Date(),
-): Promise<ArchiveExportResult> {
+): Promise<string> {
   const normalizePath = (path: string): string => destination.normalizePath(path);
   const folder = folderPath(settings.archiveExportFolderTemplate, normalizePath);
   const filename = filenameFromTemplate(settings.archiveExportFilenameTemplate, thread, now, normalizePath);
@@ -36,7 +30,7 @@ export async function exportArchivedThreadMarkdown(
     await ensureVaultFolder(destination, folder);
     const path = await uniqueVaultPath(destination, folder, filename);
     await destination.createMarkdownFile(path, archivedThreadMarkdown(thread, now, settings));
-    return { path };
+    return path;
   });
 }
 

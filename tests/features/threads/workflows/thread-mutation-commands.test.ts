@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import type { AppServerClient } from "../../../../src/app-server/connection/client";
 import type { AppServerClientAccess } from "../../../../src/app-server/connection/client-access";
 import { createThreadAutoTitleWork } from "../../../../src/features/threads/workflows/thread-auto-title-work";
+import { appServerAgentMessageFixture, appServerTurnFixture } from "../../../support/app-server-records";
 import { deferred, expectPending, waitForAsyncWork } from "../../../support/async";
 import { archivedThread, clientMock, operationsFixture, threadId } from "./thread-mutation-commands.fixture";
 
@@ -112,6 +113,40 @@ describe("ThreadMutationCommands", () => {
     connected.resolve();
     await expect(operation).resolves.toEqual({ kind: "blocked", reason: "thread-busy", exportedPath: null });
     expect(client.request).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    { enabled: true, saveMarkdown: undefined, writesNote: true },
+    { enabled: false, saveMarkdown: undefined, writesNote: false },
+    { enabled: true, saveMarkdown: false, writesNote: false },
+    { enabled: false, saveMarkdown: true, writesNote: true },
+  ])(
+    "archives with note=$writesNote for preference=$enabled and explicit choice=$saveMarkdown",
+    async ({ enabled, saveMarkdown, writesNote }) => {
+      const { mutations, archiveDestination, client } = operationsFixture({ archiveExportEnabled: enabled });
+      const result = await mutations.archiveThread(threadId, saveMarkdown === undefined ? undefined : { saveMarkdown });
+      expect(result.kind).toBe("archived");
+      expect(archiveDestination.createMarkdownFile).toHaveBeenCalledTimes(writesNote ? 1 : 0);
+      expect(client.request).toHaveBeenCalledWith("thread/archive", { threadId });
+    },
+  );
+
+  it("saves ordinary vault links as note links but leaves links to the configured metadata folder as paths", async () => {
+    const client = clientMock();
+    const turn = appServerTurnFixture({
+      id: "answered",
+      status: "completed",
+      itemsView: "full",
+      items: [appServerAgentMessageFixture("answer", "[Guide](/vault/Docs/Guide.md) and [config](/vault/vault-config/config.json)")],
+    });
+    client.request.mockImplementation(async (method) =>
+      method === "thread/read" ? { thread: { ...archivedThread(), turns: [turn] } } : {},
+    );
+    const { mutations, archiveDestination } = operationsFixture({ client });
+    await mutations.archiveThread(threadId, { saveMarkdown: true });
+    const note = archiveDestination.createMarkdownFile.mock.calls[0]?.[1];
+    expect(note).toContain("[Guide](Docs/Guide.md)");
+    expect(note).toContain("config (`/vault/vault-config/config.json`)");
   });
 
   it("does not switch an archive to a replacement connection after exporting", async () => {
