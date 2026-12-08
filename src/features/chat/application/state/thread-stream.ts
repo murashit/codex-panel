@@ -2,11 +2,14 @@ import { threadStreamUserRoles } from "../../domain/thread-stream/conversation";
 import {
   type HistoryReadMode,
   historyHasPriorTurns,
+  type PromptContext,
+  pendingPromptReferences,
+  promptContext,
   readHistoryWithContext,
   type ThreadHistoryPage,
 } from "../../domain/thread-stream/history";
 import type { ThreadStreamItem, UserThreadStreamDialogueItem } from "../../domain/thread-stream/items";
-import { matchesOptimisticUserDialogue } from "../../domain/thread-stream/local-dialogue-ids";
+import { isOptimisticUserDialogue, matchesOptimisticUserDialogue } from "../../domain/thread-stream/local-dialogue-ids";
 import {
   appendDialogueDelta,
   appendTextStreamingDelta,
@@ -14,6 +17,7 @@ import {
   streamedItemOutputThreadStreamItem,
 } from "../../domain/thread-stream/streaming-items";
 import { ThreadTranscript } from "../../domain/thread-stream/transcript";
+import type { PendingSteer } from "../../domain/thread-stream/turn-snapshot";
 import { completeReasoningItems, mergeThreadStreamItem, userDialogueWithLocalContext } from "../../domain/thread-stream/updates";
 import type { StreamUpdate } from "../turns/runtime-facts";
 import { patchObject } from "./patch";
@@ -27,9 +31,9 @@ interface ChatThreadStreamActiveSegment {
 
 export interface ChatThreadStreamState {
   readonly activeSegment: ChatThreadStreamActiveSegment | null;
-  readonly pendingSteers: readonly UserThreadStreamDialogueItem[];
+  readonly pendingSteers: readonly PendingSteer[];
   readonly history: ThreadTranscript;
-  readonly offPageContext: readonly UserThreadStreamDialogueItem[];
+  readonly offPageContext: readonly PromptContext[];
   readonly historyCursor: string | null;
   readonly hasPriorTurns: boolean;
   readonly reportedLogs: ReadonlySet<string>;
@@ -62,7 +66,7 @@ export function initialChatThreadStreamState(
   history = new ThreadTranscript(),
   page?: ThreadHistoryPage | null,
   hadPriorTurns = false,
-  offPageContext: readonly UserThreadStreamDialogueItem[] = [],
+  offPageContext: readonly PromptContext[] = [],
 ): ChatThreadStreamState {
   return {
     activeSegment: null,
@@ -148,11 +152,22 @@ export function reduceThreadStreamSlice(state: ChatThreadStreamState, action: Th
       });
     case "thread-stream.item-upserted":
       return upsertThreadStreamItem(state, action.item);
-    case "thread-stream.pending-steer-added":
+    case "thread-stream.pending-steer-added": {
       if (!action.item.clientId) return state;
-      return state.pendingSteers.some((item) => item.clientId === action.item.clientId)
-        ? state
-        : patchObject(state, { pendingSteers: [...state.pendingSteers, action.item] });
+      if (state.pendingSteers.some((item) => item.clientId === action.item.clientId)) return state;
+      const precedingUserIds = new Set(
+        (state.activeSegment?.items ?? [])
+          .filter((item): boolean => item.kind === "dialogue" && item.role === "user" && !isOptimisticUserDialogue(item))
+          .map((item) => item.id),
+      );
+      const steer = precedingUserIds.size ? { ...action.item, precedingUserIds } : action.item;
+      // Keep the link targets even if the connection drops before Codex echoes this follow-up.
+      const notes = promptContext([steer], true);
+      return patchObject(state, {
+        pendingSteers: [...state.pendingSteers, steer],
+        offPageContext: notes.length ? [...state.offPageContext, ...notes] : state.offPageContext,
+      });
+    }
     case "thread-stream.pending-steer-removed":
       return removePendingSteer(state, action.clientId);
     case "thread-stream.user-message-observed":
@@ -209,22 +224,36 @@ function replaceThreadStreamContent(state: ChatThreadStreamState, history: Threa
 
 function removePendingSteer(state: ChatThreadStreamState, clientId: string): ChatThreadStreamState {
   const pendingSteers = state.pendingSteers.filter((item) => item.clientId !== clientId);
-  return pendingSteers.length === state.pendingSteers.length ? state : patchObject(state, { pendingSteers });
+  const offPageContext = state.offPageContext.filter((context) => context.source !== "unconfirmed steer" || context.clientId !== clientId);
+  return pendingSteers.length === state.pendingSteers.length && offPageContext.length === state.offPageContext.length
+    ? state
+    : patchObject(state, { pendingSteers, offPageContext });
 }
 
 function observeUserMessage(state: ChatThreadStreamState, item: UserThreadStreamDialogueItem): ChatThreadStreamState {
   const sameTurn = (candidate: ThreadStreamItem) => !candidate.turnId || !item.turnId || candidate.turnId === item.turnId;
-  const pending = item.clientId
-    ? state.pendingSteers.find((candidate) => candidate.clientId === item.clientId && sameTurn(candidate))
-    : undefined;
   const displayedItems = threadStreamItems(state);
+  const existing = displayedItems.find(
+    (candidate): candidate is UserThreadStreamDialogueItem =>
+      candidate.kind === "dialogue" && candidate.role === "user" && candidate.id === item.id,
+  );
+  const clientId = item.clientId ?? existing?.clientId;
+  const identified = clientId ? { ...item, clientId } : item;
+  const pending = clientId ? state.pendingSteers.find((candidate) => candidate.clientId === clientId && sameTurn(candidate)) : undefined;
   const local =
-    displayedItems.find(
-      (candidate): candidate is UserThreadStreamDialogueItem =>
-        candidate.kind === "dialogue" && candidate.dialogueKind === "user" && candidate.id === item.id,
-    ) ?? displayedItems.find((candidate): candidate is UserThreadStreamDialogueItem => matchesOptimisticUserDialogue(candidate, item));
-  const canonical = userDialogueWithLocalContext(item, local, pending);
-  const next = pending ? patchObject(state, { pendingSteers: state.pendingSteers.filter((candidate) => candidate !== pending) }) : state;
+    existing ??
+    displayedItems.find((candidate): candidate is UserThreadStreamDialogueItem => matchesOptimisticUserDialogue(candidate, identified));
+  const notes = pendingPromptReferences(state.offPageContext);
+  const remembered = notes.take(identified);
+  const canonical = userDialogueWithLocalContext(
+    remembered ? userDialogueWithLocalContext(identified, remembered) : identified,
+    local,
+    pending,
+  );
+  const next = patchObject(state, {
+    offPageContext: notes.remaining(),
+    pendingSteers: pending ? state.pendingSteers.filter((candidate) => candidate !== pending) : state.pendingSteers,
+  });
   if (local && next.history.items.includes(local)) {
     return patchObject(next, { history: next.history.replaceItem(local, canonical) });
   }

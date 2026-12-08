@@ -70,13 +70,28 @@ export function reconcileHistory(
   return new ThreadTranscript([...entries, ...appended]);
 }
 
-// Keep only context-bearing messages while paging through the same conversation.
-// They decorate matching server rows without determining which turns appear.
-export function promptContext(items: readonly ThreadStreamItem[]): UserThreadStreamDialogueItem[] {
-  return items.filter(
-    (item): item is UserThreadStreamDialogueItem =>
-      item.kind === "dialogue" && item.role === "user" && Boolean(item.referencedFiles?.length || item.contextAttachments?.length),
-  );
+// Keep identities and note references in this panel while the same conversation is open.
+// A partial response can omit a confirmed row even on its last page. Context never adds a visible row.
+export interface PromptContext
+  extends Pick<UserThreadStreamDialogueItem, "id" | "turnId" | "clientId" | "referencedFiles" | "contextAttachments"> {
+  readonly source: "canonical" | "optimistic" | "unconfirmed steer";
+}
+
+export function promptContext(items: readonly ThreadStreamItem[], unconfirmedSteers = false): PromptContext[] {
+  return items.flatMap((item) => {
+    if (item.kind !== "dialogue" || item.role !== "user" || !(item.referencedFiles?.length || item.contextAttachments?.length)) return [];
+    const { id, turnId, clientId, referencedFiles, contextAttachments } = item;
+    return [
+      {
+        id,
+        ...(turnId !== undefined && { turnId }),
+        ...(clientId !== undefined && { clientId }),
+        ...(referencedFiles && { referencedFiles }),
+        ...(contextAttachments && { contextAttachments }),
+        source: unconfirmedSteers ? "unconfirmed steer" : isOptimisticUserDialogue(item) ? "optimistic" : "canonical",
+      },
+    ];
+  });
 }
 
 export function readHistoryWithContext(
@@ -84,26 +99,48 @@ export function readHistoryWithContext(
   page: ThreadHistoryPage,
   atStart: ThreadTranscript,
   mode: HistoryReadMode,
-  offPage: readonly UserThreadStreamDialogueItem[],
+  offPage: readonly PromptContext[],
 ) {
   const candidates = mode === "refresh" ? [...offPage, ...promptContext(atStart.items)] : offPage;
+  const notes = pendingPromptReferences(candidates);
+  const turns = candidates.length ? page.turns.map((turn) => ({ ...turn, items: turn.items.map(notes.restore) })) : page.turns;
+  return {
+    history: reconcileHistory(current, turns, atStart, mode),
+    offPageContext: notes.remaining(),
+  };
+}
+
+// A history page, a live item and a completed turn may each be the first canonical echo.
+export function pendingPromptReferences(candidates: readonly PromptContext[]) {
   const contexts = new Map(candidates.map((item) => [item.id, item]));
-  const optimistic = [...contexts.values()].filter(isOptimisticUserDialogue);
-  const turns = contexts.size
-    ? page.turns.map((turn) => ({
-        ...turn,
-        items: turn.items.map((item) => {
-          if (item.kind !== "dialogue" || item.role !== "user") return item;
-          const prior = contexts.get(item.id);
-          const local =
-            prior && prior.turnId === item.turnId && (!prior.clientId || !item.clientId || prior.clientId === item.clientId)
-              ? prior
-              : optimistic.find((candidate) => matchesOptimisticUserDialogue(candidate, item));
-          if (!local) return item;
-          contexts.delete(local.id);
-          return userDialogueWithLocalContext(item, local);
-        }),
-      }))
-    : page.turns;
-  return { history: reconcileHistory(current, turns, atStart, mode), offPageContext: page.nextCursor ? [...contexts.values()] : [] };
+  const byClientId = new Map(
+    [...contexts.values()].filter((context) => context.source !== "canonical").map((context) => [context.clientId ?? context.id, context]),
+  );
+  function take(item: UserThreadStreamDialogueItem) {
+    const prior = contexts.get(item.id);
+    const byClient = item.clientId ? byClientId.get(item.clientId) : undefined;
+    const local =
+      prior &&
+      prior.source !== "unconfirmed steer" &&
+      prior.turnId === item.turnId &&
+      (!prior.clientId || !item.clientId || prior.clientId === item.clientId)
+        ? prior
+        : byClient && (byClient.turnId === item.turnId || (byClient.source === "optimistic" && (!byClient.turnId || !item.turnId)))
+          ? byClient
+          : undefined;
+    if (!local) return undefined;
+    contexts.delete(local.id);
+    if (byClient && byClient.turnId === item.turnId) contexts.delete(byClient.id);
+    byClientId.delete(local.clientId ?? local.id);
+    return local;
+  }
+  return {
+    take,
+    restore: (item: ThreadStreamItem) => {
+      if (item.kind !== "dialogue" || item.role !== "user") return item;
+      const local = take(item);
+      return local ? userDialogueWithLocalContext(item, local) : item;
+    },
+    remaining: () => (contexts.size === candidates.length ? candidates : [...contexts.values()]),
+  };
 }

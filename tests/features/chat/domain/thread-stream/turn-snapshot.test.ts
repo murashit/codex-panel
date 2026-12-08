@@ -17,10 +17,13 @@ describe("reconcileTurnSnapshot", () => {
       ],
     );
 
-    expect(items).toEqual([{ ...first, referencedFiles }, second]);
+    expect(items).toEqual([
+      { ...first, clientId: "local-user-first", referencedFiles },
+      { ...second, clientId: "local-steer-second" },
+    ]);
   });
 
-  it.each([false, true])("uses text fallback only for snapshots without client IDs (identified message present: %s)", (identified) => {
+  it.each([false, true])("matches a unique anonymous echo when a neighboring message has a client ID: %s", (identified) => {
     const completedTurnOptimistic = {
       ...userDialogue("local-user-completed", "same text", "completed"),
       contextAttachments: [{ label: "Completed context", detail: "completed" }],
@@ -31,10 +34,7 @@ describe("reconcileTurnSnapshot", () => {
 
     const next = reconcileTurnSnapshot(identified ? [server, identifiedMessage] : [server], [completedTurnOptimistic]);
 
-    expect(next).toEqual(
-      identified
-        ? [completedTurnOptimistic, server, identifiedMessage]
-        : [{ ...server, contextAttachments: completedTurnOptimistic.contextAttachments }],
-    );
+    const confirmed = { ...server, clientId: completedTurnOptimistic.id, contextAttachments: completedTurnOptimistic.contextAttachments };
+    expect(next).toEqual(identified ? [confirmed, identifiedMessage] : [confirmed]);
   });
 });
