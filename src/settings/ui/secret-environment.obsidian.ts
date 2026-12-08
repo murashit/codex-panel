@@ -63,6 +63,7 @@ export function renderSecretEnvironment(
     list.setAttribute("role", "region");
     list.setAttribute("aria-label", "Linked environment variables");
     list.tabIndex = 0;
+    const restored: { editButton?: HTMLButtonElement } = {};
     for (const row of [...rows].sort((left, right) => left.name.localeCompare(right.name))) {
       const setting = new Setting(list).setClass("codex-panel-settings__secret-row");
       setting
@@ -73,7 +74,7 @@ export function renderSecretEnvironment(
           iconButton(button, "pencil", "Edit variable").onClick(() => {
             edit(button, { row, setting });
           });
-          if (restore?.editedName === row.name) button.buttonEl.focus({ preventScroll: true });
+          if (restore?.editedName === row.name) restored.editButton = button.buttonEl;
         })
         .addButton((button) => {
           actions.push(button);
@@ -83,6 +84,7 @@ export function renderSecretEnvironment(
         });
     }
     if (restore?.scrollTop !== undefined) list.scrollTop = restore.scrollTop;
+    restored.editButton?.focus();
   }
 
   function edit(trigger: ButtonComponent, target?: { row: SecretVariable; setting: Setting }): void {

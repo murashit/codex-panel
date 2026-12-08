@@ -81,7 +81,7 @@ const smokeSecretValue = "dummy-secret-value-for-panel-desktop-smoke";
 const mappingStorageKey = "codex-panel:secret-environment";
 const nameField = 'input[aria-label="Environment variable name"]';
 const secretField = 'select[aria-label="Existing Obsidian secret"]';
-const mappings = ".codex-panel-settings__secret-list";
+const mappings = '[role="region"][aria-label="Linked environment variables"]';
 const clickSettingsButton = (evaluate, label) =>
   evaluate(`[...${settingsPage}.querySelectorAll("button")].find(el => el.ariaLabel === ${JSON.stringify(label)}).click()`);
 async function openSecretSettings(evaluate) {
@@ -304,6 +304,29 @@ async function runProbe() {
         })()`),
         true,
         "Unlinking removes the mapping without deleting its Obsidian secret",
+      );
+      await clickRowAction("Edit variable");
+      await setInputValue(evaluate, editName, "AAA_RENAMED");
+      const topBeforeSave = await evaluate(`(() => {
+        const list = ${settingsPage}.querySelector(${JSON.stringify(mappings)});
+        const top = list.getBoundingClientRect().top;
+        ${actionInRow("Save changes")}.click();
+        return top;
+      })()`);
+      const renamedFocus = await evaluate(`(() => {
+        const list = ${settingsPage}.querySelector(${JSON.stringify(mappings)});
+        const focus = list.ownerDocument.activeElement;
+        const row = focus?.closest(".setting-item");
+        const bounds = list.getBoundingClientRect();
+        const rect = focus?.getBoundingClientRect();
+        return { name: row?.querySelector(".setting-item-name")?.textContent, action: focus?.ariaLabel,
+          visible: !!rect && rect.top >= bounds.top && rect.bottom <= bounds.bottom,
+          pageStayedPut: Math.abs(bounds.top - ${topBeforeSave}) <= 1 };
+      })()`);
+      assert.deepEqual(
+        renamedFocus,
+        { name: "AAA_RENAMED", action: "Edit variable", visible: true, pageStayedPut: true },
+        "After re-sorting a long list, keyboard focus remains on the renamed mapping where the user can see it",
       );
       return;
     }
