@@ -10,7 +10,7 @@ Each statement links to the histories, predictions and limits of its model.
 
 - [archive.export-retry](#archiveexport-retry) — After export succeeds and archive fails, the reported note contains the conversation. Retrying preserves the user's edits. Saving again exports another copy; archive alone creates no note.
 - [catalog.outstanding-resumes](#catalogoutstanding-resumes) — A confirmed name or pin change supersedes that field in later resume replies. Archived threads stay removed and other threads still publish.
-- [catalog.replace](#catalogreplace) — Each replacement releases its own queued facts; independent publications may finish in either order.
+- [catalog.replace](#catalogreplace) — Each replacement releases its own queued facts; independent publications may finish in either order. A refresh shows the source until its child is published, then selects the child.
 - [composer.attachment-ownership](#composerattachment-ownership) — After navigation only the current draft's attachment may populate the draft, settle its pending flag or notify an error.
 - [composer.citation-identity](#composercitation-identity) — Distinct captures survive rearrangement; damaged citation labels never select another source.
 - [composer.draft-claim](#composerdraft-claim) — Only the current claim may restore text. Failed current submissions restore the claimed text ahead of subsequent typing.
@@ -19,6 +19,7 @@ Each statement links to the histories, predictions and limits of its model.
 - [connection.startup-guidance](#connectionstartup-guidance) — When startup fails, a recognized configuration problem directs the user to the affected Codex setting. An unexplained exit directs the user to reconnect.
 - [connection.transport-generation](#connectiontransport-generation) — Connect callers share one generation. Only its running transport can deliver, a retired initialization cannot succeed, and reconnection survives old exits.
 - [conversation.activation](#conversationactivation) — Only the most recently requested open may adopt a conversation and its history. If it fails, earlier replies still cannot take its place. Every successful resume records its shared thread fact.
+- [conversation.archive-and-resume](#conversationarchive-and-resume) — Saving and archiving a conversation keeps its transcript in the vault and moves it to the archived list. A failed restore can be retried there. After restoration the same conversation opens with its history and accepts the next message without altering the saved note.
 - [conversation.reconnect](#conversationreconnect) — A reconnect preserves distinct submissions, their note references, canonical identities and streamed text through late history and completion.
 - [conversation.turn-isolation](#conversationturn-isolation) — Each resumed conversation accepts only its current turn's deltas and terminal event.
 - [goals.cache-notification](#goalscache-notification) — A goal notification is authoritative over an already pending read, including a rejected read.
@@ -47,6 +48,7 @@ Each statement links to the histories, predictions and limits of its model.
 - [stream.viewport](#streamviewport) — A pinned reader follows new content; scrolling away preserves the reading position.
 - [submission.fork-retry](#submissionfork-retry) — A rejected first turn retains the created fork. Retrying publishes only one fork and archives its source exactly once after acceptance.
 - [subscriptions.convergence](#subscriptionsconvergence) — Serialize subscription updates across activation and reset. Successful replies converge to current panel demand without extra RPCs.
+- [threads.find-and-continue](#threadsfind-and-continue) — A conversation beyond the first page can be found by title or by loading another page. A failed page leaves the current rows available. Opening the result restores its history and sends the next message to that conversation. With an unsent draft in the current panel, the Threads list and Ctrl+Enter use an available panel and preserve the draft. Enter in the picker opens the result in the current panel. Choosing a row from a panel’s own toolbar opens it in that panel.
 - [threads.initial-list](#threadsinitial-list) — The open threads view shows loading until the first catalog reply, then shows the returned rows or the empty state.
 - [threads.visible-pagination](#threadsvisible-pagination) — The catalog visits each cursor once, preserves the server order of visible interactive threads and reports cycles.
 - [title.editor-generation](#titleeditor-generation) — Archiving retires only that row, and its late generation cannot replace a live editor.
@@ -62,7 +64,7 @@ After export succeeds and archive fails, the reported note contains the conversa
 
 **Authority:** Threads view save-and-archive and archive-without-saving actions
 
-**Limits:** One failed archive, one user edit to the exported note, then either retry action.
+**Limits:** Legacy and paginated histories, a page failure, a turn starting before or during export, and both retry actions after a user edit.
 
 **Case 1**
 
@@ -75,8 +77,15 @@ true
 Model prediction
 
 ````text
-[ { checkpoint: 'archive failed after export', value: [ 'failed', true, false ] },
-  { checkpoint: 'retry', value: [ 'archived', true, true, 2, true ] } ]
+[ { checkpoint: 'archive failed after export',
+    value: { archiveConfirmed: false, containsConversation: true, result: 'failed', savedInChosenFolder: true } },
+  { checkpoint: 'retry',
+    value:
+     { archiveConfirmed: true,
+       editPreserved: true,
+       noteCount: 2,
+       reportedExportMatchesChoice: true,
+       result: 'archived' } } ]
 ````
 
 ```mermaid
@@ -177,11 +186,11 @@ flowchart TD
 
 ## catalog.replace
 
-Each replacement releases its own queued facts; independent publications may finish in either order.
+Each replacement releases its own queued facts; independent publications may finish in either order. A refresh shows the source until its child is published, then selects the child.
 
 **Authority:** docs/design.md — Which state wins
 
-**Limits:** All six orders of two finishes and one batch renaming both children.
+**Limits:** Two concurrent replacements, or one replacement while its source is refreshed, renamed or restored.
 
 **Case 1**
 
@@ -613,6 +622,47 @@ flowchart TD
 - older selection overwrites the newer history
 
 [Law and model](../tests/features/chat/application/threads/activation.model.ts) · [Oracle test](../tests/features/chat/application/threads/activation.oracle.test.ts)
+
+## conversation.archive-and-resume
+
+Saving and archiving a conversation keeps its transcript in the vault and moves it to the archived list. A failed restore can be retried there. After restoration the same conversation opens with its history and accepts the next message without altering the saved note.
+
+**Authority:** README — archived conversations and Save and archive thread.
+
+**Limits:** One named conversation, one unrelated conversation, and either an immediate successful restore or one failed restore followed by a retry.
+
+**Case 1**
+
+History
+
+````text
+'restore immediately'
+````
+
+Model prediction
+
+````text
+[ { checkpoint: 'saved and archived',
+    value: { active: [ 'Unrelated' ], archived: [ 'Research' ], savedTranscript: true } },
+  { checkpoint: 'restored', value: { active: [ 'Research', 'Unrelated' ], archived: [] } },
+  { checkpoint: 'continue research',
+    value:
+     { nextSend: [ [ 'research', 'Continue research' ] ],
+       previousAnswer: true,
+       savedNotePreserved: true,
+       thread: 'research' } } ]
+````
+
+```mermaid
+flowchart TD
+    s0["saved and archived"] --> s1["restored"] --> s2["continue research"]
+```
+
+**Faults used for calibration**
+
+- restoring opens a different conversation
+
+[Law and model](../tests/archive-conversation.model.ts) · [Oracle test](../tests/archive-conversation.oracle.obsidian.test.ts)
 
 ## conversation.reconnect
 
@@ -2030,6 +2080,44 @@ Model prediction
 - handoff lost the release between panel owners
 
 [Law and model](../tests/app-server/connection/thread-subscriptions.model.ts) · [Oracle test](../tests/app-server/connection/thread-subscriptions.oracle.test.ts)
+
+## threads.find-and-continue
+
+A conversation beyond the first page can be found by title or by loading another page. A failed page leaves the current rows available. Opening the result restores its history and sends the next message to that conversation. With an unsent draft in the current panel, the Threads list and Ctrl+Enter use an available panel and preserve the draft. Enter in the picker opens the result in the current panel. Choosing a row from a panel’s own toolbar opens it in that panel.
+
+**Authority:** Maintainer-approved Open thread search and retry from the Threads view.
+
+**Limits:** Two conversations on separate pages and two panels. The retry route has one rejected expansion.
+
+**Case 1**
+
+History
+
+````text
+'search'
+````
+
+Model prediction
+
+````text
+[ { checkpoint: 'first page', value: [] },
+  { checkpoint: 'search results', value: [ 'Older research' ] },
+  { checkpoint: 'chosen panel and remaining draft',
+    value: { opened: 'A', panels: [ [ 'older', '' ], [ null, '' ] ] } },
+  { checkpoint: 'continue',
+    value: { opened: 'older', restored: true, sent: [ [ 'older', 'Continue the research' ] ] } } ]
+````
+
+```mermaid
+flowchart TD
+    s0["first page"] --> s1["search results"] --> s2["chosen panel and remaining draft"] --> s3["continue"]
+```
+
+**Faults used for calibration**
+
+- the older conversation opens but the message goes to the recent one
+
+[Law and model](../tests/find-conversation.model.ts) · [Oracle test](../tests/find-conversation.oracle.obsidian.test.ts)
 
 ## threads.initial-list
 

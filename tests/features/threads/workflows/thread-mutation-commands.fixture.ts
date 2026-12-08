@@ -14,6 +14,7 @@ export const threadId = "abcdef12-9999";
 
 export function operationsFixture(
   options: {
+    archiveFolder?: string;
     clientAccess?: AppServerClientAccess;
     client?: MockClient;
     threadIsBusy?: (threadId: string) => boolean;
@@ -33,7 +34,7 @@ export function operationsFixture(
     archiveExport: {
       settings: () => ({
         archiveExportEnabled: false,
-        archiveExportFolderTemplate: "Archive",
+        archiveExportFolderTemplate: options.archiveFolder ?? "Archive",
         archiveExportFilenameTemplate: "{{title}} {{shortId}}",
         archiveExportTags: DEFAULT_SETTINGS.archiveExportTags,
       }),
@@ -55,13 +56,18 @@ type MockClient = ReturnType<typeof clientMock>;
 
 export function clientMock() {
   return {
-    request: vi.fn((method: string, _params: { threadId?: string; name?: string }) => {
-      if (method === "thread/name/set") return Promise.resolve({});
-      if (method === "thread/section/move") return Promise.resolve({});
-      if (method === "thread/read") return Promise.resolve({ thread: archivedThread() });
-      if (method === "thread/archive") return Promise.resolve({});
-      throw new Error(`Unexpected app-server request: ${method}`);
-    }),
+    request: vi.fn(
+      (
+        method: string,
+        _params: { threadId?: string; name?: string; cursor?: string | null; sortDirection?: "asc" | "desc"; includeTurns?: boolean },
+      ) => {
+        if (method === "thread/name/set") return Promise.resolve({});
+        if (method === "thread/section/move") return Promise.resolve({});
+        if (method === "thread/read") return Promise.resolve({ thread: archivedThread() });
+        if (method === "thread/archive") return Promise.resolve({});
+        throw new Error(`Unexpected app-server request: ${method}`);
+      },
+    ),
   };
 }
 
