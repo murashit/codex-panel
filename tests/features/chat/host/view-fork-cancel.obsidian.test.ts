@@ -60,6 +60,24 @@ describe("fork cancellation", () => {
     await view.onClose();
   });
 
+  it("explains what discarding the edited draft changes before the reader decides", async () => {
+    const dialog = mountedDiscardDialog();
+    const { view, button } = await setup("edited prompt");
+    try {
+      button.click();
+      const { contentEl } = await vi.waitFor(dialog);
+      // Check the warning the user reads, not the title or the button labels.
+      const explanation = [...contentEl.querySelectorAll("p")].map((p) => p.textContent).join(" ");
+      expect(explanation).toMatch(/unsent|unsaved|draft/i);
+      expect(explanation).toMatch(/edits|changes|text/i);
+      expect(explanation).toMatch(/attachment/i);
+      expect(explanation).toMatch(/discard|lost|removed/i);
+      expect(explanation).toMatch(/(?:source|original) (?:thread|conversation)[^.]*?(?:not (?:be )?changed|unchanged|unaffected|intact)/i);
+    } finally {
+      await view.onClose();
+    }
+  });
+
   it.each(["Keep editing", "Discard and return", "dismiss"])("protects edited input until the user chooses %s", async (choice) => {
     const dialog = mountedDiscardDialog();
     const { host, view, button } = await setup("edited prompt");

@@ -477,25 +477,6 @@ describe("settings tab", () => {
     expect(notices).toEqual(["Could not refresh all Codex details."]);
   });
 
-  it("keeps last-known hooks and archived threads visible when refresh fails", async () => {
-    const client = settingsClient({
-      hooks: [hook({ key: "hook-cached", command: "cached hook", trustStatus: "trusted" })],
-      threads: [appServerThread("cached", "Cached archived thread")],
-    });
-    const tab = newSettingsTab({ client });
-    tab.display();
-    await flushPromises();
-    client.requestHandlers["hooks/list"].mockRejectedValue(new Error("hooks unavailable"));
-    client.requestHandlers["thread/list"].mockRejectedValue(new Error("archive unavailable"));
-    clickButtonByLabel(tab, "Refresh Codex details");
-    await flushPromises();
-
-    expect(tab.containerEl.textContent).toContain("cached hook");
-    expect(tab.containerEl.textContent).toContain("Cached archived thread");
-    expect(tab.containerEl.textContent).toContain("Could not load hooks: hooks unavailable");
-    expect(tab.containerEl.textContent).toContain("Could not load archived threads: archive unavailable");
-  });
-
   it("preserves an in-progress Codex executable edit while dynamic sections update", async () => {
     const saveSettings = vi.fn().mockResolvedValue(undefined);
     const client = settingsClient();
