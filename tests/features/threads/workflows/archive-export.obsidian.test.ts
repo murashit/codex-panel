@@ -50,15 +50,15 @@ describe("archive export workflow", () => {
     expect(secondNote).toContain("Second transcript");
   });
 
-  it("expands local date and time tokens into one sanitized Markdown filename", async () => {
+  it("expands the full thread ID and local date and time into one sanitized Markdown filename", async () => {
     const { vault } = await fileVault();
     const result = await exportArchivedThreadMarkdown(
       thread({ name: "Review" }),
-      { archiveExportFolderTemplate: "Exports", archiveExportFilenameTemplate: "{{title}}/{{date}}-{{time}}.MD" },
+      { archiveExportFolderTemplate: "Exports", archiveExportFilenameTemplate: "{{title}}/{{date}}-{{time}} {{id}}.MD" },
       createObsidianVaultMarkdownDestination(vault),
       new Date(2026, 0, 2, 3, 4, 5),
     );
-    expect(result.path).toBe("Exports/Review-2026-01-02-030405.MD");
+    expect(result.path).toBe("Exports/Review-2026-01-02-030405 019e0182-cb70-7a72-ab48-8bc9d0b0d781.MD");
   });
 
   it.each([
