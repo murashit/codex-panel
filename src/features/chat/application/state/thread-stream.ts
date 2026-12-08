@@ -9,7 +9,7 @@ import {
   type ThreadHistoryPage,
 } from "../../domain/thread-stream/history";
 import type { ThreadStreamItem, UserThreadStreamDialogueItem } from "../../domain/thread-stream/items";
-import { isOptimisticUserDialogue, matchesOptimisticUserDialogue } from "../../domain/thread-stream/local-dialogue-ids";
+import { matchesOptimisticUserDialogue } from "../../domain/thread-stream/local-dialogue-ids";
 import {
   appendDialogueDelta,
   appendTextStreamingDelta,
@@ -17,7 +17,6 @@ import {
   streamedCommandOutputItem,
 } from "../../domain/thread-stream/streaming-items";
 import { ThreadTranscript } from "../../domain/thread-stream/transcript";
-import type { PendingSteer } from "../../domain/thread-stream/turn-snapshot";
 import { completeReasoningItems, mergeThreadStreamItem, userDialogueWithLocalContext } from "../../domain/thread-stream/updates";
 import type { StreamUpdate } from "../turns/runtime-facts";
 import { patchObject } from "./patch";
@@ -31,7 +30,7 @@ interface ChatThreadStreamActiveSegment {
 
 export interface ChatThreadStreamState {
   readonly activeSegment: ChatThreadStreamActiveSegment | null;
-  readonly pendingSteers: readonly PendingSteer[];
+  readonly pendingSteers: readonly UserThreadStreamDialogueItem[];
   readonly history: ThreadTranscript;
   readonly offPageContext: readonly PromptContext[];
   readonly historyCursor: string | null;
@@ -155,16 +154,10 @@ export function reduceThreadStreamSlice(state: ChatThreadStreamState, action: Th
     case "thread-stream.pending-steer-added": {
       if (!action.item.clientId) return state;
       if (state.pendingSteers.some((item) => item.clientId === action.item.clientId)) return state;
-      const precedingUserIds = new Set(
-        (state.activeSegment?.items ?? [])
-          .filter((item): boolean => item.kind === "dialogue" && item.role === "user" && !isOptimisticUserDialogue(item))
-          .map((item) => item.id),
-      );
-      const steer = precedingUserIds.size ? { ...action.item, precedingUserIds } : action.item;
       // Keep the link targets even if the connection drops before Codex echoes this follow-up.
-      const notes = promptContext([steer], true);
+      const notes = promptContext([action.item], true);
       return patchObject(state, {
-        pendingSteers: [...state.pendingSteers, steer],
+        pendingSteers: [...state.pendingSteers, action.item],
         offPageContext: notes.length ? [...state.offPageContext, ...notes] : state.offPageContext,
       });
     }
@@ -243,11 +236,7 @@ function observeUserMessage(state: ChatThreadStreamState, item: UserThreadStream
     displayedItems.find((candidate): candidate is UserThreadStreamDialogueItem => matchesOptimisticUserDialogue(candidate, identified));
   const notes = pendingPromptReferences(state.offPageContext);
   const remembered = notes.take(identified);
-  const canonical = userDialogueWithLocalContext(
-    remembered ? userDialogueWithLocalContext(identified, remembered) : identified,
-    local,
-    pending,
-  );
+  const canonical = userDialogueWithLocalContext(identified, remembered, local, pending);
   const next = patchObject(state, {
     offPageContext: notes.remaining(),
     pendingSteers: pending ? state.pendingSteers.filter((candidate) => candidate !== pending) : state.pendingSteers,
