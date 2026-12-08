@@ -1,7 +1,42 @@
+import { queryObjects } from "node:v8";
 import * as fc from "fast-check";
 import { describe, expect, it } from "vitest";
 
-import { uniqueVaultPath, type VaultPathDestination } from "../../../src/shared/vault/write-operations";
+import { uniqueVaultPath, type VaultPathDestination, withVaultWriteLock } from "../../../src/shared/vault/write-operations";
+
+describe("vault write locks", () => {
+  it("does not keep accumulating retired vaults across equal batches of successful and refused writes", async () => {
+    // Count only this run’s vaults.
+    class RetiredVault {}
+    async function finishWrites() {
+      for (let i = 0; i < 8; i++) {
+        await withVaultWriteLock(
+          {
+            writeLockKey: new RetiredVault(),
+            normalizePath: (path) => path,
+            exists: async () => false,
+            createFolder: async () => undefined,
+          },
+          async () => {
+            if (i % 2) throw new Error("write refused");
+          },
+        ).catch((error: unknown) => {
+          if (!(error instanceof Error) || error.message !== "write refused") throw error;
+        });
+      }
+    }
+    let previousCount = 0;
+    let count = 0;
+    for (let batch = 0; batch < 6; batch++) {
+      await finishWrites();
+      await new Promise<void>((resolve) => setImmediate(resolve));
+      previousCount = count;
+      count = queryObjects(RetiredVault, { format: "count" });
+    }
+    // These snapshots are a finite heap regression, not an exact GC or memory bound.
+    expect(count).toBeLessThanOrEqual(previousCount);
+  });
+});
 
 describe("vault write paths", () => {
   it.each([
