@@ -15,17 +15,10 @@ type NotificationRouteKind =
   | "requestResolved"
   | "diagnosticStatus"
   | "userVisibleNotice";
-type NotificationDescriptor<M extends ServerNotificationMethod> =
-  | {
-      readonly kind: NotificationRouteKind;
-      readonly delivery: "activeScope";
-      readonly scope: (notification: RoutedNotification<M>) => AppServerRouteScope;
-    }
-  | {
-      readonly kind: NotificationRouteKind;
-      readonly delivery: "threadCatalog";
-      readonly scope: null;
-    };
+type NotificationDescriptor<M extends ServerNotificationMethod> = {
+  readonly kind: NotificationRouteKind;
+  readonly scope: "threadCatalog" | ((notification: RoutedNotification<M>) => AppServerRouteScope);
+};
 type NotificationRegistry = Partial<{
   [Method in ServerNotificationMethod]: NotificationDescriptor<Method>;
 }>;
@@ -40,46 +33,43 @@ export type ServerNotificationRoute =
   | { kind: "ignored" }
   | { kind: "inactive"; notification: ServerNotification; scope: AppServerRouteScope };
 
-const ACTIVE_SCOPE_DELIVERY: { readonly delivery: "activeScope" } = { delivery: "activeScope" };
-const THREAD_CATALOG_DELIVERY = { delivery: "threadCatalog", scope: null } as const;
-
 const SERVER_NOTIFICATION_REGISTRY = {
-  "thread/started": { ...THREAD_CATALOG_DELIVERY, kind: "threadLifecycle" },
-  "thread/settings/updated": { ...ACTIVE_SCOPE_DELIVERY, kind: "threadLifecycle", scope: threadOnlyNotificationScope },
+  "thread/started": { kind: "threadLifecycle", scope: "threadCatalog" },
+  "thread/settings/updated": { kind: "threadLifecycle", scope: threadOnlyNotificationScope },
 
-  "item/agentMessage/delta": { ...ACTIVE_SCOPE_DELIVERY, kind: "streamUpdate", scope: threadTurnNotificationScope },
-  "item/plan/delta": { ...ACTIVE_SCOPE_DELIVERY, kind: "streamUpdate", scope: threadTurnNotificationScope },
-  "turn/plan/updated": { ...ACTIVE_SCOPE_DELIVERY, kind: "streamUpdate", scope: threadTurnNotificationScope },
-  "item/reasoning/summaryTextDelta": { ...ACTIVE_SCOPE_DELIVERY, kind: "streamUpdate", scope: threadTurnNotificationScope },
-  "item/reasoning/textDelta": { ...ACTIVE_SCOPE_DELIVERY, kind: "streamUpdate", scope: threadTurnNotificationScope },
-  "item/reasoning/summaryPartAdded": { ...ACTIVE_SCOPE_DELIVERY, kind: "streamUpdate", scope: threadTurnNotificationScope },
-  "item/started": { ...ACTIVE_SCOPE_DELIVERY, kind: "streamUpdate", scope: threadTurnNotificationScope },
-  "item/completed": { ...ACTIVE_SCOPE_DELIVERY, kind: "streamUpdate", scope: threadTurnNotificationScope },
-  "item/commandExecution/outputDelta": { ...ACTIVE_SCOPE_DELIVERY, kind: "streamUpdate", scope: threadTurnNotificationScope },
-  "item/fileChange/patchUpdated": { ...ACTIVE_SCOPE_DELIVERY, kind: "streamUpdate", scope: threadTurnNotificationScope },
-  "hook/started": { ...ACTIVE_SCOPE_DELIVERY, kind: "streamUpdate", scope: threadTurnNotificationScope },
-  "hook/completed": { ...ACTIVE_SCOPE_DELIVERY, kind: "streamUpdate", scope: threadTurnNotificationScope },
-  "item/mcpToolCall/progress": { ...ACTIVE_SCOPE_DELIVERY, kind: "streamUpdate", scope: threadTurnNotificationScope },
-  "item/autoApprovalReview/started": { ...ACTIVE_SCOPE_DELIVERY, kind: "streamUpdate", scope: threadTurnNotificationScope },
-  "item/autoApprovalReview/completed": { ...ACTIVE_SCOPE_DELIVERY, kind: "streamUpdate", scope: threadTurnNotificationScope },
-  "modelProvider/authRecoveryStarted": { ...ACTIVE_SCOPE_DELIVERY, kind: "streamUpdate", scope: threadTurnNotificationScope },
-  "modelProvider/authRecoveryCompleted": { ...ACTIVE_SCOPE_DELIVERY, kind: "streamUpdate", scope: threadTurnNotificationScope },
-  guardianWarning: { ...ACTIVE_SCOPE_DELIVERY, kind: "streamUpdate", scope: threadOnlyNotificationScope },
+  "item/agentMessage/delta": { kind: "streamUpdate", scope: threadTurnNotificationScope },
+  "item/plan/delta": { kind: "streamUpdate", scope: threadTurnNotificationScope },
+  "turn/plan/updated": { kind: "streamUpdate", scope: threadTurnNotificationScope },
+  "item/reasoning/summaryTextDelta": { kind: "streamUpdate", scope: threadTurnNotificationScope },
+  "item/reasoning/textDelta": { kind: "streamUpdate", scope: threadTurnNotificationScope },
+  "item/reasoning/summaryPartAdded": { kind: "streamUpdate", scope: threadTurnNotificationScope },
+  "item/started": { kind: "streamUpdate", scope: threadTurnNotificationScope },
+  "item/completed": { kind: "streamUpdate", scope: threadTurnNotificationScope },
+  "item/commandExecution/outputDelta": { kind: "streamUpdate", scope: threadTurnNotificationScope },
+  "item/fileChange/patchUpdated": { kind: "streamUpdate", scope: threadTurnNotificationScope },
+  "hook/started": { kind: "streamUpdate", scope: threadTurnNotificationScope },
+  "hook/completed": { kind: "streamUpdate", scope: threadTurnNotificationScope },
+  "item/mcpToolCall/progress": { kind: "streamUpdate", scope: threadTurnNotificationScope },
+  "item/autoApprovalReview/started": { kind: "streamUpdate", scope: threadTurnNotificationScope },
+  "item/autoApprovalReview/completed": { kind: "streamUpdate", scope: threadTurnNotificationScope },
+  "modelProvider/authRecoveryStarted": { kind: "streamUpdate", scope: threadTurnNotificationScope },
+  "modelProvider/authRecoveryCompleted": { kind: "streamUpdate", scope: threadTurnNotificationScope },
+  guardianWarning: { kind: "streamUpdate", scope: threadOnlyNotificationScope },
 
-  "turn/started": { ...ACTIVE_SCOPE_DELIVERY, kind: "turnLifecycle", scope: turnNotificationScope },
-  "turn/completed": { ...ACTIVE_SCOPE_DELIVERY, kind: "turnLifecycle", scope: turnNotificationScope },
+  "turn/started": { kind: "turnLifecycle", scope: turnNotificationScope },
+  "turn/completed": { kind: "turnLifecycle", scope: turnNotificationScope },
 
-  "serverRequest/resolved": { ...ACTIVE_SCOPE_DELIVERY, kind: "requestResolved", scope: threadOnlyNotificationScope },
+  "serverRequest/resolved": { kind: "requestResolved", scope: threadOnlyNotificationScope },
 
-  "thread/tokenUsage/updated": { ...ACTIVE_SCOPE_DELIVERY, kind: "diagnosticStatus", scope: threadTurnNotificationScope },
+  "thread/tokenUsage/updated": { kind: "diagnosticStatus", scope: threadTurnNotificationScope },
 
-  "model/rerouted": { ...ACTIVE_SCOPE_DELIVERY, kind: "userVisibleNotice", scope: threadTurnNotificationScope },
-  deprecationNotice: { ...ACTIVE_SCOPE_DELIVERY, kind: "userVisibleNotice", scope: unscopedNotificationScope },
-  error: { ...ACTIVE_SCOPE_DELIVERY, kind: "userVisibleNotice", scope: threadTurnNotificationScope },
-  warning: { ...ACTIVE_SCOPE_DELIVERY, kind: "userVisibleNotice", scope: threadOnlyNotificationScope },
-  configWarning: { ...ACTIVE_SCOPE_DELIVERY, kind: "userVisibleNotice", scope: unscopedNotificationScope },
-  "windows/worldWritableWarning": { ...ACTIVE_SCOPE_DELIVERY, kind: "userVisibleNotice", scope: unscopedNotificationScope },
-  "windowsSandbox/setupCompleted": { ...ACTIVE_SCOPE_DELIVERY, kind: "userVisibleNotice", scope: unscopedNotificationScope },
+  "model/rerouted": { kind: "userVisibleNotice", scope: threadTurnNotificationScope },
+  deprecationNotice: { kind: "userVisibleNotice", scope: unscopedNotificationScope },
+  error: { kind: "userVisibleNotice", scope: threadTurnNotificationScope },
+  warning: { kind: "userVisibleNotice", scope: threadOnlyNotificationScope },
+  configWarning: { kind: "userVisibleNotice", scope: unscopedNotificationScope },
+  "windows/worldWritableWarning": { kind: "userVisibleNotice", scope: unscopedNotificationScope },
+  "windowsSandbox/setupCompleted": { kind: "userVisibleNotice", scope: unscopedNotificationScope },
 } satisfies NotificationRegistry;
 
 type RegisteredNotificationMethod = keyof typeof SERVER_NOTIFICATION_REGISTRY & ServerNotificationMethod;
@@ -87,14 +77,6 @@ type MethodsForKind<Kind extends NotificationRouteKind> = {
   [Method in RegisteredNotificationMethod]: (typeof SERVER_NOTIFICATION_REGISTRY)[Method] extends { readonly kind: Kind } ? Method : never;
 }[RegisteredNotificationMethod];
 type NotificationForKind<Kind extends NotificationRouteKind> = RoutedNotification<Extract<MethodsForKind<Kind>, ServerNotificationMethod>>;
-type RegisteredNotification = {
-  readonly kind: NotificationRouteKind;
-  readonly notification: ServerNotification;
-} & (
-  | { readonly delivery: "threadCatalog"; readonly scope: null }
-  | { readonly delivery: "activeScope"; readonly scope: AppServerRouteScope }
-);
-
 export type StreamUpdateNotification = NotificationForKind<"streamUpdate">;
 export type TurnLifecycleNotification = NotificationForKind<"turnLifecycle">;
 export type ThreadLifecycleNotification = NotificationForKind<"threadLifecycle">;
@@ -111,50 +93,20 @@ export function isStreamOrTurnLifecycleNotification(
 }
 
 export function routeServerNotification(notification: ServerNotification, scope: ActiveRouteScope): ServerNotificationRoute {
-  const registered = registeredNotification(notification);
-  if (registered === null) return { kind: "ignored" };
-
-  switch (registered.delivery) {
-    case "threadCatalog":
-      return registeredRoute(registered);
-    case "activeScope": {
-      const routeScope = registered.scope;
-      if (!isAppServerRouteScopeInActiveRouteScope(routeScope, scope)) return { kind: "inactive", notification, scope: routeScope };
-      if (isTurnScopedAppServerRouteForIdlePanelTurn(routeScope, scope) && registered.kind === "streamUpdate") {
-        return { kind: "inactive", notification, scope: routeScope };
-      }
-
-      return registeredRoute(registered);
-    }
-    default:
-      throw new Error("Unhandled server notification delivery policy");
-  }
-}
-
-function registeredRoute(notification: RegisteredNotification): ServerNotificationRoute {
-  // eslint-disable-next-line @typescript-eslint/no-unsafe-type-assertion -- The satisfies-checked registry pairs each route kind with its method's payload; restore that correlation only when publishing the route.
-  return { kind: notification.kind, notification: notification.notification } as ServerNotificationRoute;
-}
-
-function registeredNotification<M extends ServerNotificationMethod>(notification: RoutedNotification<M>): RegisteredNotification | null {
-  if (!isRegisteredNotificationMethod(notification.method)) return null;
-  // eslint-disable-next-line @typescript-eslint/no-unsafe-type-assertion -- The descriptor is selected using this notification's method; TypeScript loses the generic payload/scope correlation during indexed lookup.
-  const descriptor = SERVER_NOTIFICATION_REGISTRY[notification.method] as NotificationDescriptor<M>;
-  if (descriptor.delivery === "threadCatalog") {
-    return {
-      kind: descriptor.kind,
-      delivery: descriptor.delivery,
-      notification,
-      scope: null,
-    };
+  if (!isRegisteredNotificationMethod(notification.method)) return { kind: "ignored" };
+  // eslint-disable-next-line @typescript-eslint/no-unsafe-type-assertion -- The method used for lookup selects exactly the scope function that accepts this notification.
+  const descriptor = SERVER_NOTIFICATION_REGISTRY[notification.method] as NotificationDescriptor<ServerNotificationMethod>;
+  if (descriptor.scope !== "threadCatalog") {
+    const routeScope = descriptor.scope(notification);
+    if (
+      !isAppServerRouteScopeInActiveRouteScope(routeScope, scope) ||
+      (descriptor.kind === "streamUpdate" && isTurnScopedAppServerRouteForIdlePanelTurn(routeScope, scope))
+    )
+      return { kind: "inactive", notification, scope: routeScope };
   }
 
-  return {
-    kind: descriptor.kind,
-    delivery: descriptor.delivery,
-    notification,
-    scope: descriptor.scope(notification),
-  };
+  // eslint-disable-next-line @typescript-eslint/no-unsafe-type-assertion -- The registry pairs each method with its route kind; indexed lookup does not preserve that relationship.
+  return { kind: descriptor.kind, notification } as ServerNotificationRoute;
 }
 
 function isRegisteredNotificationMethod(method: ServerNotificationMethod): method is RegisteredNotificationMethod {
