@@ -6,7 +6,8 @@ import { definition } from "./optional-deadline.model";
 
 oracleProperty({
   ...definition,
-  owns: ["src/features/chat/host/thread-stream/pending-request-actions.ts"],
+  check: definition.check,
+  owns: ["src/features/chat/application/state/session-machine.ts", "src/features/chat/host/thread-stream/pending-request-actions.ts"],
   driver(steps, observe) {
     vi.useFakeTimers();
     vi.stubGlobal("window", globalThis);

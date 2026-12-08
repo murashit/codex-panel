@@ -28,7 +28,8 @@ Each statement links to the histories, predictions and limits of its model.
 - [goals.cache-notification](#goalscache-notification) — A goal notification is authoritative over an already pending read, including a rejected read.
 - [goals.pending-save](#goalspending-save) — A successful save closes only the editor that submitted an unchanged draft; later edits, reopened editors and failed saves keep their draft.
 - [history.refresh](#historyrefresh) — A stale history page cannot publish its cursor, report an obsolete failure, or displace a live completion. After a refresh fails, the reader can retry the older page without losing their place.
-- [inbound.child-answer](#inboundchild-answer) — Respond once to the original child request and attach the visible result to its original parent turn, including when newer work starts.
+- [inbound.child-answer](#inboundchild-answer) — Respond once to the original child request and attach the visible result to its original parent turn, including when newer work starts. A request resolved by the server disappears without a local answer.
+- [inbound.concurrent-answers](#inboundconcurrent-answers) — Answering, skipping or cancelling a displayed request settles only that request once. Another open request retains its own answer and remains actionable.
 - [inventory.thread-scope](#inventorythread-scope) — Each thread receives its own MCP registrations, including when another panel's overlapping read completes first.
 - [metadata.provider-model-cache](#metadataprovider-model-cache) — Concurrent model reads return and cache the catalog for each requested provider regardless of completion order.
 - [receipts.revision-ownership](#receiptsrevision-ownership) — Older reads and acknowledgements preserve the newest receipt. A successful acknowledgement of that revision marks it read.
@@ -1280,7 +1281,7 @@ flowchart TD
 
 ## inbound.child-answer
 
-Respond once to the original child request and attach the visible result to its original parent turn, including when newer work starts.
+Respond once to the original child request and attach the visible result to its original parent turn, including when newer work starts. A request resolved by the server disappears without a local answer.
 
 **Authority:** Conversation turn and subagent request ownership
 
@@ -1321,6 +1322,48 @@ flowchart TD
 - answer moves into newer turn
 
 [Law and model](../tests/features/chat/app-server/inbound/handler.model.ts) · [Oracle test](../tests/features/chat/app-server/inbound/handler.oracle.test.ts)
+
+## inbound.concurrent-answers
+
+Answering, skipping or cancelling a displayed request settles only that request once. Another open request retains its own answer and remains actionable.
+
+**Authority:** Maintainer decision on concurrent questions, command approvals and MCP forms.
+
+**Limits:** Two requests of the same kind in one conversation. Both forms use the same field name. Each offered decision is exercised.
+
+**Case 1**
+
+History
+
+````text
+{ choice: 'Submit', kind: 'question', laterFirst: false }
+````
+
+Model prediction
+
+````text
+[ { checkpoint: 'first decision',
+    value:
+     { first: [ { answers: { note: { answers: [ 'first answer' ] } } } ],
+       remaining: [ 'Request B' ],
+       second: [] } },
+  { checkpoint: 'second decision',
+    value:
+     { first: [ { answers: { note: { answers: [ 'first answer' ] } } } ],
+       remaining: [],
+       second: [ { answers: { note: { answers: [ 'second answer' ] } } } ] } } ]
+````
+
+```mermaid
+flowchart TD
+    s0["first decision"] --> s1["second decision"]
+```
+
+**Faults used for calibration**
+
+- a first decision also settles the second request
+
+[Law and model](../tests/features/chat/host/thread-stream/concurrent-requests.model.ts) · [Oracle test](../tests/features/chat/host/thread-stream/concurrent-requests.oracle.obsidian.test.ts)
 
 ## inventory.thread-scope
 

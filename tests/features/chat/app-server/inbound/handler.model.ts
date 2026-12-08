@@ -1,7 +1,18 @@
+// The child request retains its original reply channel and parent turn. Starting more work must not
+// redirect either the answer or the displayed result.
 import { differs, pass } from "@tanstack/oracles";
 import type { OracleDefinition } from "../../../../support/oracle-definition";
 
-export function expectedHistory() {
+const law = {
+  statement:
+    "Respond once to the original child request and attach the visible result to its original parent turn, including when newer work starts. A request resolved by the server disappears without a local answer.",
+  authority: "Conversation turn and subagent request ownership",
+  limits: "An old answer delivered during the next running turn or a subsequent optimistic start.",
+};
+
+export function expectedHistory(phase: string) {
+  if (phase === "resolved by server")
+    return [{ checkpoint: "server resolved the request", value: { pending: 0, replies: 0, visibleResults: 0 } }];
   return [
     { checkpoint: "visible result turns", value: ["turn-active"] },
     { checkpoint: "waiting", value: ["turn-active-prompt", "turn-active-answer", "approvalResult"] },
@@ -14,13 +25,8 @@ export function expectedHistory() {
 
 export const definition = {
   id: "inbound.child-answer",
-  law: {
-    statement:
-      "Respond once to the original child request and attach the visible result to its original parent turn, including when newer work starts.",
-    authority: "Conversation turn and subagent request ownership",
-    limits: "An old answer delivered during the next running turn or a subsequent optimistic start.",
-  },
-  histories: ["running", "starting"],
+  law,
+  histories: ["running", "starting", "resolved by server"],
   model: expectedHistory,
   check: (_, trace, expected) => differs("answer", "parent", trace, expected) ?? pass,
   calibrations: [
@@ -43,4 +49,4 @@ export const definition = {
         ),
     },
   ],
-} satisfies OracleDefinition;
+} satisfies OracleDefinition<string>;

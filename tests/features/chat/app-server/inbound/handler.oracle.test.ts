@@ -13,21 +13,35 @@ import { handlerForState } from "./handler-fixture";
 
 oracleProperty({
   ...definition,
+  check: definition.check,
   owns: ["src/features/chat/app-server/inbound/handler.ts"],
   driver(phase, observe) {
     const respondToServerRequest = vi.fn();
-    const handler = handlerForState(activeRunningState(), { respondToServerRequest });
+    const rejectServerRequest = vi.fn();
+    const handler = handlerForState(activeRunningState(), { respondToServerRequest, rejectServerRequest });
     const { sessionActor } = handler;
     trackDirectSubagent(handler, "child", "child-turn");
     handler.handleServerRequest(
       commandApprovalRequestFixture(81, {
         threadId: "child",
         turnId: "child-turn",
-        kind: "humanCommand",
+        kind: phase === "resolved by server" ? "command" : "humanCommand",
         availableDecisions: ["accept"],
       }),
     );
     const action = commandApprovalAction(handler, 81, "accept");
+    if (phase === "resolved by server") {
+      handler.handleNotification({ method: "serverRequest/resolved", params: { threadId: "child", requestId: 81 } });
+      handler.pendingRequests.resolveApproval(81, action);
+      handler.clearServerRequests("disconnect");
+      const state = sessionActor.getSnapshot();
+      observe("server resolved the request", {
+        pending: state.context.requests.approvals.length,
+        replies: respondToServerRequest.mock.calls.length + rejectServerRequest.mock.calls.length,
+        visibleResults: sessionStreamItems(state).filter((row) => row.kind === "approvalResult").length,
+      });
+      return;
+    }
     const completeParent = (turnId: string) =>
       handler.handleNotification({
         method: "turn/completed",
