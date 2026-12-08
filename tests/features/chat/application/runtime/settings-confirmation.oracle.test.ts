@@ -11,9 +11,36 @@ import { definition } from "./settings-confirmation.model";
 
 oracleProperty({
   ...definition,
+  check: definition.check,
   owns: ["src/features/chat/application/runtime/settings-commands.ts"],
-  async driver({ ackFirst, afterMatch }, observe) {
+  async driver(history, observe) {
     const store = createChatSessionActor(sessionFixture({ activeThread: { id: "thread" } }));
+    if ("outcome" in history) {
+      const messages: string[] = [];
+      const modelUpdates: (string | null | undefined)[] = [];
+      try {
+        const port = settingsPortFixture({
+          updateThreadSettings: async (_thread, patch) => {
+            modelUpdates.push(patch.model);
+            if (modelUpdates.length === 1)
+              return history.outcome === "rejected" ? { kind: "rejected", message: "Restricted model" } : { kind: "unknown" };
+            applySettingsNotification(store, { model: "requested" });
+            return { kind: "accepted" };
+          },
+        });
+        const commands = runtimeCommandsFixture(store, port, messages);
+        await commands.requestModel("requested");
+        const keptSelection = store.getSnapshot().context.runtime.pending.model.kind === "set";
+        const explained = messages.some((message) =>
+          history.outcome === "rejected" ? message.includes("Restricted model") : /retried/i.test(message),
+        );
+        observe("settled", { keptSelection, explained, appliedBeforeSending: await commands.applyPendingThreadSettings(), modelUpdates });
+      } finally {
+        store.stop();
+      }
+      return;
+    }
+    const { ackFirst, afterMatch } = history;
     const sent = deferred<void>();
     const ack = deferred<RuntimeSettingsUpdateResult>();
     const port = settingsPortFixture({
