@@ -1,8 +1,17 @@
 import { type App, Modal, Setting } from "obsidian";
 
-export function confirmForkDiscard(app: App): Promise<boolean> {
+export function confirmForkDiscard(app: App, lifetime: AbortSignal): Promise<boolean> {
+  if (lifetime.aborted) return Promise.resolve(false);
   return new Promise((resolve) => {
-    new ForkDiscardModal(app, resolve).open();
+    const close = () => {
+      modal.close();
+    };
+    const modal = new ForkDiscardModal(app, (discard) => {
+      lifetime.removeEventListener("abort", close);
+      resolve(discard);
+    });
+    lifetime.addEventListener("abort", close, { once: true });
+    modal.open();
   });
 }
 
