@@ -10,16 +10,26 @@ import { definition } from "./thread-goal-queries.model";
 
 oracleProperty({
   ...definition,
+  check: definition.check,
   owns: ["src/app-server/query/thread-goal-queries.ts"],
   async driver(history, observe) {
     const { notification, staleRead } = history;
     const pending = deferred<{ goal: ThreadGoal | null }>();
-    const reads = vi.fn(() => pending.promise);
+    const neighbor = deferred<{ goal: ThreadGoal | null }>();
+    const reads = vi.fn((params: unknown) =>
+      (params as { threadId?: string }).threadId === "thread" ? pending.promise : neighbor.promise,
+    );
     const scope = queryScopeWithHandlers({ "thread/goal/get": reads });
     const queries = new AppServerThreadGoalQueries(scope);
     const listener = vi.fn();
     const unsubscribe = queries.observe("thread", listener);
     await vi.waitFor(() => expect(reads).toHaveBeenCalledOnce());
+    const otherGoal = threadGoalFixture({ threadId: "other", objective: "Neighboring conversation" });
+    const stopOther = queries.observe("other", () => {});
+    const timeline: string[] = [];
+    const stopChanges = queries.observeChanges((threadId, previous, next) => {
+      if (threadId === "thread") timeline.push(next?.objective ?? (previous ? "cleared" : "no goal"));
+    });
     const current = threadGoalFixture({ objective: "Current notification" });
     queries.applyNotification(
       notification === "updated"
@@ -31,9 +41,18 @@ oracleProperty({
     );
     if (staleRead === "rejects") pending.reject(new Error("stale goal unavailable"));
     else pending.resolve({ goal: threadGoalFixture({ objective: "Stale read" }) });
+    neighbor.resolve({ goal: otherGoal });
     await nextEventLoopTurn();
-
+    observe("neighbor read", queries.snapshot("other")?.objective ?? null);
     observe("settled", [queries.snapshot("thread"), listener.mock.calls.at(-1)]);
+    queries.applyNotification({ method: "thread/goal/cleared", params: { threadId: "thread" } });
+    stopChanges();
+    queries.applyNotification({
+      method: "thread/goal/updated",
+      params: { threadId: "thread", turnId: null, goal: { ...current, objective: "Changed after close", createdAt: 1, updatedAt: 2 } },
+    });
+    observe("goal changes before closing", timeline);
+    stopOther();
     unsubscribe();
     scope.dispose();
   },

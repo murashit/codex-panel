@@ -1,4 +1,5 @@
 import { oracleProperty } from "@tanstack/oracles";
+import { onTestFinished, vi } from "vitest";
 import { AppServerMetadataQueries } from "../../../src/app-server/query/metadata-queries";
 import { deferred } from "../../support/async";
 import { catalogModel } from "./provider-cache.fixture";
@@ -7,8 +8,45 @@ import { queryScopeWithHandlers } from "./query-scope-fixture";
 
 oracleProperty({
   ...definition,
+  check: definition.check,
   owns: ["src/app-server/query/metadata-queries.ts"],
   async driver(first, observe) {
+    vi.useFakeTimers();
+    onTestFinished(() => {
+      vi.useRealTimers();
+    });
+    if (first === "replace during subscription" || first === "replace before reply") {
+      const oldReply = deferred<void>();
+      const oldNotifications: Array<string[] | null> = [];
+      let replaced = false;
+      const replace = () => {
+        replaced = true;
+        oldScope.dispose();
+      };
+      const oldScope = queryScopeWithHandlers({
+        "model/list": async () => {
+          if (first === "replace during subscription") replace();
+          await oldReply.promise;
+          return { data: [catalogModel("original-model")], nextCursor: null };
+        },
+      });
+      new AppServerMetadataQueries(oldScope).observeModelsResource("alpha", (resource) => {
+        if (replaced) oldNotifications.push(resource?.value?.map((model) => model.id) ?? null);
+      });
+      if (first === "replace before reply") replace();
+      const currentScope = queryScopeWithHandlers({
+        "model/list": async () => ({ data: [catalogModel("replacement-model")], nextCursor: null }),
+      });
+      let current: string[] | null = null;
+      new AppServerMetadataQueries(currentScope).observeModelsResource("alpha", (resource) => {
+        current = resource?.value?.map((model) => model.id) ?? null;
+      });
+      await vi.runAllTimersAsync();
+      oldReply.resolve();
+      await vi.runAllTimersAsync();
+      observe("old reply after replacement", { oldNotifications, current });
+      return;
+    }
     const replies = { alpha: deferred<void>(), beta: deferred<void>() };
     const scope = queryScopeWithHandlers({
       "model/list": async (params) => {
@@ -19,18 +57,46 @@ oracleProperty({
       },
     });
     const queries = new AppServerMetadataQueries(scope);
-    const requests = { alpha: queries.fetchModels("alpha"), beta: queries.fetchModels("beta") };
-    const snapshots = () =>
-      (["alpha", "beta"] as const).map((provider) => queries.modelsResourceSnapshot(provider).value?.map((model) => model.id) ?? null);
+    const providers = ["alpha", "beta"] as const;
+    const received = new Map<string, string[] | null>();
+    const stopObserving = providers.map((provider) =>
+      queries.observeModelsResource(provider, (resource) => {
+        received.set(provider, resource?.value?.map((model) => model.id) ?? null);
+      }),
+    );
+    // One client explicitly reads the catalog while the other panel relies on its subscription to load it.
+    const read = (provider: typeof first) =>
+      queries.fetchModels(provider).then(
+        (models) => models?.map((model) => model.id) ?? null,
+        () => null,
+      );
+    const other = first === "alpha" ? "beta" : "alpha";
+    const explicit = read(other);
+    const snapshots = () => ({
+      cached: providers.map((provider) => queries.modelsResourceSnapshot(provider).value?.map((model) => model.id) ?? null),
+      published: providers.map((provider) => received.get(provider) ?? null),
+    });
     replies[first].resolve();
-    await requests[first];
+    // The other response remains withheld even if a cache-key regression coalesced both reads.
+    await vi.runAllTimersAsync();
     observe("first reply", snapshots());
-    replies[first === "alpha" ? "beta" : "alpha"].resolve();
-    const results = await Promise.all([requests.alpha, requests.beta]);
+    replies[other].resolve();
+    await vi.runAllTimersAsync();
     observe("both replies", snapshots());
+    const fromCache = await read(first);
+    const concurrent = await explicit;
+    observe("caller results", first === "alpha" ? [fromCache, concurrent] : [concurrent, fromCache]);
+    for (const stop of stopObserving) stop();
+    const reopened = new Map<string, string[] | null>();
+    for (const provider of providers) {
+      queries.observeModelsResource(provider, (resource) => {
+        reopened.set(provider, resource?.value?.map((model) => model.id) ?? null);
+      });
+    }
+    await vi.runAllTimersAsync();
     observe(
-      "caller results",
-      results.map((models) => models.map((model) => model.id)),
+      "panels reopened",
+      providers.map((provider) => reopened.get(provider) ?? null),
     );
   },
 });
