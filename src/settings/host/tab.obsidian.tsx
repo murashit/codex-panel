@@ -1,4 +1,4 @@
-import { computed, signal } from "@preact/signals";
+import { computed, type Signal, signal } from "@preact/signals";
 import {
   type App,
   Notice,
@@ -35,21 +35,23 @@ import type { SettingsTabHost } from "./contracts";
 import { SettingsTabResources } from "./tab-resources";
 
 export class CodexPanelSettingTab extends PluginSettingTab {
-  private readonly resources: SettingsTabResources;
+  private readonly resourceView: Signal<SettingsTabResources>;
+  private get resources(): SettingsTabResources {
+    return this.resourceView.value;
+  }
   private displayed = false;
   private settingsRefreshNeeded = false;
   private settingsMutationQueue: Promise<void> = Promise.resolve();
-  private readonly archivedDeleteConfirmThreadId = signal<string | null>(null);
   private disposeOutsidePointer: (() => void) | null = null;
   private readonly cancelArchivedDeleteConfirmOnOutsidePointer = (event: PointerEvent): void => {
-    if (!this.archivedDeleteConfirmThreadId.value) return;
+    if (!this.resources.deleteConfirmation.value) return;
     const target = event.target;
     const viewWindow = this.containerEl.ownerDocument.defaultView;
     if (viewWindow && target instanceof viewWindow.Element) {
       const deleteConfirm = target.closest(".codex-panel-settings__archived-row--delete-confirming");
       if (deleteConfirm && this.containerEl.contains(deleteConfirm)) return;
     }
-    this.archivedDeleteConfirmThreadId.value = null;
+    this.resources.deleteConfirmation.value = null;
   };
 
   constructor(
@@ -58,9 +60,11 @@ export class CodexPanelSettingTab extends PluginSettingTab {
     private readonly plugin: SettingsTabHost,
   ) {
     super(app, owner);
-    this.resources = new SettingsTabResources(plugin.resources, (message) => {
-      new Notice(message);
-    });
+    this.resourceView = signal(
+      new SettingsTabResources(plugin.resources, (message) => {
+        new Notice(message);
+      }),
+    );
   }
 
   override getSettingDefinitions(): SettingDefinitionItem[] {
@@ -242,7 +246,6 @@ export class CodexPanelSettingTab extends PluginSettingTab {
 
     this.disposeOutsidePointer?.();
     this.disposeOutsidePointer = null;
-    this.archivedDeleteConfirmThreadId.value = null;
     this.resources.dispose();
     unmountUiRoot(this.containerEl);
     super.hide();
@@ -296,32 +299,34 @@ export class CodexPanelSettingTab extends PluginSettingTab {
   }
 
   private archivedThreadsViewModel(): ArchivedThreadsViewModel {
-    const state = this.resources.archivedThreads();
+    const resources = this.resources;
+    const state = resources.archivedThreads();
     return {
       threads: state.threads,
       ...displayLifecycle(state),
-      deleteConfirmThreadId: this.archivedDeleteConfirmThreadId.value,
+      deleteConfirmThreadId: resources.deleteConfirmation.value,
       onRestore: (threadId) => {
-        this.archivedDeleteConfirmThreadId.value = null;
-        void this.resources.restoreArchivedThread(threadId);
+        resources.deleteConfirmation.value = null;
+        void resources.restoreArchivedThread(threadId);
       },
       onStartDelete: (threadId) => {
-        this.archivedDeleteConfirmThreadId.value = threadId;
+        resources.deleteConfirmation.value = threadId;
       },
       onDelete: (threadId) => {
-        this.archivedDeleteConfirmThreadId.value = null;
-        void this.resources.deleteArchivedThread(threadId);
+        resources.deleteConfirmation.value = null;
+        void resources.deleteArchivedThread(threadId);
       },
     };
   }
 
   private codexHooksViewModel(): CodexHooksViewModel {
-    const state = this.resources.hooks();
+    const resources = this.resources;
+    const state = resources.hooks();
     return {
       catalog: state.catalog,
       ...displayLifecycle(state),
-      onTrust: (hook) => void this.resources.trustHook(hook),
-      onToggleEnabled: (hook, enabled) => void this.resources.setHookEnabled(hook, enabled),
+      onTrust: (hook) => void resources.trustHook(hook),
+      onToggleEnabled: (hook, enabled) => void resources.setHookEnabled(hook, enabled),
     };
   }
 
@@ -383,7 +388,7 @@ export class CodexPanelSettingTab extends PluginSettingTab {
           if (previous !== this.plugin.settings.peek()) this.settingsRefreshNeeded = true;
         }
         if (replacementResources) {
-          this.resources.replaceResources(replacementResources);
+          this.resourceView.value = this.resources.replaceResources(replacementResources);
           if (this.displayed) this.resources.maybeAutoLoad();
         }
       } catch (error) {

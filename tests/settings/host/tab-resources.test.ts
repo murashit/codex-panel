@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, onTestFinished } from "vitest";
 import { deferred, expectPending, waitForAsyncWork } from "../../support/async";
 import { appServerThread, hook, model } from "../test-support";
 import { controllerFixture, resourceFixture } from "./tab-resources.fixture";
@@ -72,7 +72,8 @@ describe("SettingsTabResources", () => {
   it.each(["hooks", "archivedThreads"] as const)(
     "keeps replacement %s data and its pending operation when an old write fails",
     async (kind) => {
-      const { controller, client, notify } = controllerFixture();
+      const { controller: initial, client, notify } = controllerFixture();
+      let controller = initial;
       const replacement = resourceFixture({ hooks: [hook({ key: "replacement" })], threads: [appServerThread("replacement")] });
       const method = kind === "hooks" ? "config/batchWrite" : "thread/unarchive";
       const mutate = (key: string) =>
@@ -80,7 +81,8 @@ describe("SettingsTabResources", () => {
       const oldWrite = deferred<void>();
       client.requestHandlers[method].mockReturnValueOnce(oldWrite.promise);
       const old = mutate("old");
-      controller.replaceResources(replacement.resources);
+      controller = controller.replaceResources(replacement.resources);
+      onTestFinished(() => controller.dispose());
       await controller.refresh();
       const currentWrite = deferred<unknown>();
       replacement.client.requestHandlers[method].mockReturnValueOnce(currentWrite.promise);
