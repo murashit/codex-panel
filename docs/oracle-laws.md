@@ -65,7 +65,7 @@ Each statement links to the histories, predictions and limits of its model.
 - [title.editor-generation](#titleeditor-generation) — Archiving retires only that row, and its late generation cannot replace a live editor.
 - [title.generation-ownership](#titlegeneration-ownership) — A manual title or archival prevents automatic naming for that thread. Clearing the title or restoring an unnamed thread permits naming again. Unrelated threads keep their pending work.
 - [title.restored-eligibility](#titlerestored-eligibility) — Restoring a thread permits automatic naming only when it has no confirmed title.
-- [vault.write-lock](#vaultwrite-lock) — A pending write excludes its vault only. Success or failure releases the next writer.
+- [vault.write-lock](#vaultwrite-lock) — A pending write excludes its vault only. Success or failure releases the next writer. Repeatedly opening, writing to and closing vaults does not keep growing the collection of retained vaults.
 - [workspace.panel-lifetime](#workspacepanel-lifetime) — Workspace repair retains exactly one persistent owner. Restoring the workspace reopens its saved panels while it is live. If one cannot open immediately, another is usable before the failed panel is retried. After activation and reveal the original panel receives focus unless the user has moved to another panel to type.
 - [workspace.persistent-owner](#workspacepersistent-owner) — Duplicate repair selects only panels that share a persistent thread. Prefer an attached owner, then the active leaf. Equally ranked leaves can keep either owner.
 
@@ -2869,11 +2869,11 @@ flowchart TD
 
 ## vault.write-lock
 
-A pending write excludes its vault only. Success or failure releases the next writer.
+A pending write excludes its vault only. Success or failure releases the next writer. Repeatedly opening, writing to and closing vaults does not keep growing the collection of retained vaults.
 
 **Authority:** Vault write lock public contract
 
-**Limits:** Two vaults and two writes to the first; implicit and shared explicit keys.
+**Limits:** Two vaults and three writes to the first; implicit and shared explicit keys. Six batches of eight retired vaults mix successful and refused writes. The final batch can retain as many vaults as the previous batch. Growth beyond this finite sample is unobserved.
 
 **Case 1**
 
@@ -2887,12 +2887,13 @@ Model prediction
 
 ````text
 [ { checkpoint: 'independent', value: [ 'independent', [] ] },
-  { checkpoint: 'settled', value: [ 'failed', 'next', [ 'next' ] ] } ]
+  { checkpoint: 'second writing', value: [ 'next' ] },
+  { checkpoint: 'settled', value: [ 'failed', 'next', 'third', [ 'next', 'third' ] ] } ]
 ````
 
 ```mermaid
 flowchart TD
-    s0["independent"] --> s1["settled"]
+    s0["independent"] --> s1["second writing"] --> s2["settled"]
 ```
 
 **Faults used for calibration**
