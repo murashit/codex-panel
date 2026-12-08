@@ -5,8 +5,6 @@ import type { ReferencedThreadTranscriptPage, ReferencedThreadTurn } from "../..
 const REFERENCED_THREAD_CONTEXT_MAX_BYTES = 18_000;
 const REFERENCED_TURN_MESSAGE_LIMIT = 128;
 
-type ReferencedThreadMessage = ReferencedThreadTurn["messages"][number];
-
 interface LabeledReferencedThreadMessage {
   label: string;
   text: string;
@@ -14,18 +12,17 @@ interface LabeledReferencedThreadMessage {
 
 export function referencedThreadContext(thread: Thread, transcript: ReferencedThreadTranscriptPage): string {
   const { turns } = transcript;
-  const rendered = turns.map((turn, index) => renderedReferenceTurn(turn, index + 1));
   const included: string[] = [];
   let bytes = 0;
-  for (let index = rendered.length - 1; index >= 0; index -= 1) {
-    const value = rendered[index];
-    if (value === undefined) continue;
+  for (let index = turns.length - 1; index >= 0; index -= 1) {
+    const turn = turns[index];
+    if (!turn) continue;
+    const prefix = `Included turn ${String(index + 1)}:\n`;
+    const messages = labeledReferenceMessages(turn);
+    const value = prefix + messages.map(({ label, text }) => `${label}:\n${text}\n`).join("") + "\n";
     const nextBytes = utf8ByteLength(value) + (included.length ? 1 : 0);
     if (bytes + nextBytes > REFERENCED_THREAD_CONTEXT_MAX_BYTES) {
-      if (included.length === 0) {
-        const turn = turns[index];
-        if (turn) included.unshift(truncatedReferenceTurn(turn, index + 1, REFERENCED_THREAD_CONTEXT_MAX_BYTES));
-      }
+      if (included.length === 0) included.unshift(truncatedReferenceTurn(messages, prefix));
       break;
     }
     included.unshift(value);
@@ -43,43 +40,27 @@ export function referencedThreadContext(thread: Thread, transcript: ReferencedTh
   ].join("\n");
 }
 
-function renderedReferenceTurn(turn: ReferencedThreadTurn, index: number): string {
-  const lines = [`Included turn ${String(index)}:`];
-  for (const message of labeledReferenceMessages(turn)) lines.push(`${message.label}:\n${message.text}`);
-  return `${lines.join("\n")}\n\n`;
-}
-
 function labeledReferenceMessages(turn: ReferencedThreadTurn): LabeledReferencedThreadMessage[] {
-  const messages: LabeledReferencedThreadMessage[] = [];
-  let userMessageIndex = 0;
-  for (const message of turn.messages) {
-    if (message.kind === "user") userMessageIndex += 1;
-    messages.push({ label: referenceMessageLabel(message, userMessageIndex), text: message.text });
-  }
-  return messages;
+  let seenUser = false;
+  return turn.messages.map(({ kind, text }) => {
+    if (kind !== "user") return { label: kind === "plan" ? "Codex plan" : "Codex", text };
+    const label = seenUser ? "User follow-up" : "User";
+    seenUser = true;
+    return { label, text };
+  });
 }
 
-function referenceMessageLabel(message: ReferencedThreadMessage, userMessageIndex: number): string {
-  if (message.kind === "user") return userMessageIndex === 1 ? "User" : "User follow-up";
-  return message.kind === "plan" ? "Codex plan" : "Codex";
-}
-
-function truncatedReferenceTurn(turn: ReferencedThreadTurn, index: number, maxBytes: number): string {
-  const prefix = `Included turn ${String(index)}:\n`;
+function truncatedReferenceTurn(labeled: readonly LabeledReferencedThreadMessage[], prefix: string): string {
   const suffix = "[Turn dialogue truncated]\n\n";
-  const labeled = labeledReferenceMessages(turn);
-  const bounded = boundedReferenceMessages(labeled);
+  const bounded =
+    labeled.length <= REFERENCED_TURN_MESSAGE_LIMIT
+      ? labeled
+      : [...labeled.slice(0, 1), ...labeled.slice(1 - REFERENCED_TURN_MESSAGE_LIMIT)];
   const omitted = labeled.length - bounded.length;
   const omissionNotice = omitted > 0 ? `[${String(omitted)} dialogue messages omitted from the middle]\n` : "";
   const fixed = [prefix, omissionNotice, suffix, ...bounded.map((message) => `${message.label}:\n\n`)].join("");
-  const textBudget = Math.max(maxBytes - utf8ByteLength(fixed), 0);
+  const textBudget = Math.max(REFERENCED_THREAD_CONTEXT_MAX_BYTES - utf8ByteLength(fixed), 0);
   const perMessageBudget = bounded.length > 0 ? Math.floor(textBudget / bounded.length) : 0;
   const messages = bounded.map((message) => `${message.label}:\n${truncateUtf8(message.text, perMessageBudget)}\n`);
   return `${prefix}${messages[0] ?? ""}${omissionNotice}${messages.slice(1).join("")}${suffix}`;
-}
-
-function boundedReferenceMessages(messages: readonly LabeledReferencedThreadMessage[]): LabeledReferencedThreadMessage[] {
-  if (messages.length <= REFERENCED_TURN_MESSAGE_LIMIT) return [...messages];
-  const first = messages[0];
-  return first ? [first, ...messages.slice(-(REFERENCED_TURN_MESSAGE_LIMIT - 1))] : [];
 }

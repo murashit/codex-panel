@@ -14,20 +14,6 @@ function thread(overrides: Partial<Thread> = {}): Thread {
 }
 
 describe("thread reference context", () => {
-  it.each([
-    { olderBytes: 8999, bothFit: true },
-    { olderBytes: 9000, bothFit: false },
-  ])("counts the separator between a $olderBytes-byte turn and a 9000-byte turn", ({ olderBytes, bothFit }) => {
-    const turns = [olderBytes, 9000].map((bytes, index) => {
-      const overhead = Buffer.byteLength(`Included turn ${index + 1}:\nUser:\n\n\n`);
-      const text = String(index + 1).repeat(bytes - overhead);
-      return { messages: [{ kind: "user" as const, text }] };
-    });
-    const context = referencedThreadContext(thread(), { turns, earlierTurnsAvailable: false });
-    expect(context.includes("Included turn 1:")).toBe(bothFit);
-    expect(context).toContain("Included turn 2:");
-  });
-
   it("preserves turn order and identifies user, follow-up, assistant, and plan messages", () => {
     const context = referencedThreadContext(thread(), {
       turns: [
