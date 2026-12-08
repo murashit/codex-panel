@@ -13,12 +13,13 @@ import { definition } from "./input-attachments.model";
 
 oracleProperty({
   ...definition,
+  check: definition.check,
   owns: ["src/features/chat/application/composer/attachment-transfers.ts"],
-  driver: async ({ threadId, outcome }, observe) => {
+  driver: async ({ threadId, outcome, current: currentOutcome, edit: selectionEdit }, observe) => {
     const earlier = deferred<ComposerAttachmentSaveResult>();
     const current = deferred<ComposerAttachmentSaveResult>();
     const onAttachmentError = vi.fn();
-    const { input, sessionActor } = createInput({
+    const { input, sessionActor, select, edit, view } = createInput({
       sessionActor: createChatSessionActor(sessionFixture({ activeThread: { id: "original-thread" } })),
       attachmentHandler: {
         saveFiles: vi
@@ -32,8 +33,22 @@ oracleProperty({
     input.transferAttachments([new File(["old image"], "earlier.png")]);
     resumeComposerThread(sessionActor, "another-thread");
     if (threadId === "original-thread") resumeComposerThread(sessionActor, threadId);
-    input.setDraft("Current draft");
-    input.transferAttachments([new File(["current image"], "current.png")]);
+    const editSeparator = selectionEdit === "before" || selectionEdit === "after";
+    const multiline = selectionEdit === "line";
+    input.setDraft(editSeparator ? "Current draft continued" : multiline ? "First line\nselected\nLast line" : "Current draft");
+    if (multiline) select(11, 19);
+    else if (selectionEdit) select(8, 13);
+    const currentFiles = [new File(["current image"], "current.png")];
+    if (currentOutcome === "partial") currentFiles.push(new File(["another image"], "broken.png"));
+    input.transferAttachments(currentFiles);
+    if (selectionEdit) {
+      if (editSeparator) {
+        const index = selectionEdit === "before" ? input.draft.indexOf("\n") : input.draft.lastIndexOf("\n");
+        edit(input.draft.slice(0, index) + "~" + input.draft.slice(index + 1));
+      }
+      edit(input.draft + " follow-up");
+      select(input.draft.length - 2, input.draft.length);
+    }
     const pendingDraft = input.draft;
     if (outcome === "resolved") {
       earlier.resolve({ attachments: [attachmentFixture("earlier")], failures: [{ name: "broken.txt", message: "Write failed" }] });
@@ -43,13 +58,23 @@ oracleProperty({
     await settle();
     observe("old transfer", [onAttachmentError.mock.calls, sessionActor.getSnapshot().context.composer.attachmentSavePending]);
     observe("draft before current save", [input.draft === pendingDraft, input.captureInputSnapshot().attachments]);
-    current.resolve(attachmentSaveResult([attachmentFixture("current")]));
+    if (currentOutcome === "rejected") current.reject(new Error("Current save failed"));
+    else if (currentOutcome === "partial")
+      current.resolve({ attachments: [attachmentFixture("current")], failures: [{ name: "broken.png", message: "Write failed" }] });
+    else current.resolve(attachmentSaveResult([attachmentFixture("current")]));
     await settle();
     observe("current transfer", [
       input.captureInputSnapshot().attachments,
       input.draft,
       sessionActor.getSnapshot().context.composer.attachmentSavePending,
-      onAttachmentError.mock.calls,
+      onAttachmentError.mock.calls.map(
+        ([message]) => typeof message === "string" && message.includes(currentOutcome === "partial" ? "broken.png" : "Current save failed"),
+      ),
     ]);
+    if (selectionEdit) {
+      const selection = view.selection();
+      edit(input.draft.slice(0, selection.start) + "on" + input.draft.slice(selection.end));
+      observe("edit the selected suffix", input.draft.endsWith("follow-on"));
+    }
   },
 });

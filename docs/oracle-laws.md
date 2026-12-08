@@ -12,8 +12,8 @@ Each statement links to the histories, predictions and limits of its model.
 - [catalog.outstanding-resumes](#catalogoutstanding-resumes) — A confirmed name or pin change supersedes that field in later resume replies. Archived threads stay removed and other threads still publish.
 - [catalog.replace](#catalogreplace) — Each replacement releases its own queued facts; independent publications may finish in either order. A refresh shows the source until its child is published, then selects the child.
 - [composer.attachment-ownership](#composerattachment-ownership) — After navigation only the current draft's attachment may populate the draft, settle its pending flag or notify an error.
-- [composer.citation-identity](#composercitation-identity) — Distinct captures survive rearrangement; damaged citation labels never select another source.
-- [composer.draft-claim](#composerdraft-claim) — Only the current claim may restore text. Failed current submissions restore the claimed text ahead of subsequent typing.
+- [composer.citation-identity](#composercitation-identity) — Distinct captures survive rearrangement; damaged citation labels never select another source. Identical editor excerpts retain their original paragraph after reordering. Reading view keeps a known source section when the same section is selected again; a capture with uncertain provenance cannot claim another paragraph’s coordinates.
+- [composer.draft-claim](#composerdraft-claim) — Sending preserves subsequent typing. An unconfirmed follow-up stays out of the next send and appears once when echoed. If the current send is refused, its text returns ahead of the new draft. A command can supply replacement text or carry the draft into its intended conversation.
 - [connection.context-generation](#connectioncontext-generation) — An initialization retired by invalidation cannot publish status or metadata over its successor. The panel reports whether the current connection is starting, connected or failed.
 - [connection.request-routing](#connectionrequest-routing) — Live panels receive logs and notifications left unhandled by the context. The first claiming live panel answers an inbound request. A reply from a closed connection cannot settle a request in the replacement process, even when its ID is reused. With no claimant, command, file-change and permission approvals stay pending for Codex to replay. Other valid unclaimed requests receive a method-not-found error. Malformed approval and MCP elicitation parameters receive an invalid-params reply without reaching a panel.
 - [connection.startup-guidance](#connectionstartup-guidance) — When startup fails, a recognized configuration problem directs the user to the affected Codex setting. An unexplained exit directs the user to reconnect.
@@ -232,7 +232,7 @@ After navigation only the current draft's attachment may populate the draft, set
 History
 
 ````text
-{ outcome: 'resolved', threadId: 'another-thread' }
+{ current: 'saved', outcome: 'resolved', threadId: 'another-thread' }
 ````
 
 Model prediction
@@ -265,11 +265,11 @@ flowchart TD
 
 ## composer.citation-identity
 
-Distinct captures survive rearrangement; damaged citation labels never select another source.
+Distinct captures survive rearrangement; damaged citation labels never select another source. Identical editor excerpts retain their original paragraph after reordering. Reading view keeps a known source section when the same section is selected again; a capture with uncertain provenance cannot claim another paragraph’s coordinates.
 
 **Authority:** Composer selection reference contract
 
-**Limits:** Up to six distinct excerpts from one source with common prefixes.
+**Limits:** Two to six excerpts from one note, a second note with the same name, and identical text selected in two editor paragraphs and in Reading view.
 
 **shortest first**
 
@@ -282,8 +282,21 @@ History
 Model prediction
 
 ````text
-[ 'foo"bar', 'foo' ]
+[ { checkpoint: 'selected sources in sent message',
+    value:
+     { excerpts: [ { path: 'Note.md', text: 'foo"bar' }, { path: 'Note.md', text: 'foo' } ],
+       paths: [ 'Note.md' ] } },
+  { checkpoint: 'matches',
+    value:
+     [ { path: 'Other/Note.md', text: 'foo' },
+       { path: 'Note.md', text: 'foo"bar' },
+       { path: 'Note.md', text: 'foo' } ] } ]
 ````
+
+```mermaid
+flowchart TD
+    s0["selected sources in sent message"] --> s1["matches"]
+```
 
 **Faults used for calibration**
 
@@ -293,11 +306,11 @@ Model prediction
 
 ## composer.draft-claim
 
-Only the current claim may restore text. Failed current submissions restore the claimed text ahead of subsequent typing.
+Sending preserves subsequent typing. An unconfirmed follow-up stays out of the next send and appears once when echoed. If the current send is refused, its text returns ahead of the new draft. A command can supply replacement text or carry the draft into its intended conversation.
 
 **Authority:** Composer draft ownership and recovery contract
 
-**Limits:** Two claims and a stale settle between them.
+**Limits:** Two overlapping claims, accepted or refused sends, /goal edit, /rollback, and /resume opening the intended or a different conversation.
 
 **Case 1**
 

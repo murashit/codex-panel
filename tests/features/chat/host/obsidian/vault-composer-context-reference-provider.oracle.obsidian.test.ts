@@ -11,6 +11,7 @@ setupVaultComposerContextReferenceProvider();
 
 oracleProperty({
   ...definition,
+  check: definition.check,
   owns: ["src/features/chat/host/obsidian/selection-binding.obsidian.ts"],
   async driver(history, observe) {
     const fixture = editorFixture();

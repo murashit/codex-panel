@@ -1,5 +1,13 @@
+// Each panel remembers its own selection. Switch the foreground panel before closing one to reveal who
+// should paint or release the highlight.
 import { differs, pass } from "@tanstack/oracles";
 import type { OracleDefinition } from "../../../../support/oracle-definition";
+
+const law = {
+  statement: "Only the foreground panel paints its retained editor selection. Closing a panel releases its own highlight.",
+  authority: "Panel ownership and Obsidian editor selection contract",
+  limits: "Two retained selections, foreground switches and both owner lifetimes.",
+};
 
 export function expectedHistory(refocus: boolean) {
   return [
@@ -15,11 +23,7 @@ export function expectedHistory(refocus: boolean) {
 
 export const definition = {
   id: "selection.editor-ownership",
-  law: {
-    statement: "Only the foreground panel paints its retained editor selection. Closing a panel releases its own highlight.",
-    authority: "Panel ownership and Obsidian editor selection contract",
-    limits: "Two retained selections, foreground switches and both owner lifetimes.",
-  },
+  law,
   histories: [true, false],
   model: expectedHistory,
   check: (_, trace, expected) => differs("trace", "selection.editor-ownership", trace, expected) ?? pass,
