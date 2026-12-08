@@ -121,7 +121,19 @@ export class ChatPanelSession implements ChatPanelHandle {
     this.environment.obsidian.requestWorkspaceLayoutSave();
     const text = initialMessage?.trim();
     if (!text) return true;
-    return this.runtime.turn.sendText(text);
+    if (preparation.draft.kind !== "side-chat") return this.runtime.turn.sendText(text);
+    // Closing this child must release the command in the parent even if Codex is still creating the fork.
+    return new Promise<boolean>((resolve, reject) => {
+      const stop = listenDomEvent(
+        this.lifetime.signal,
+        "abort",
+        () => {
+          resolve(false);
+        },
+        { once: true },
+      );
+      void this.runtime.turn.sendText(text).then(resolve, reject).finally(stop);
+    });
   }
 
   private async cancelForkDraft(): Promise<void> {
