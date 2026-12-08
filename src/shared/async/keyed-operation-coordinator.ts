@@ -3,20 +3,18 @@ export interface KeyedOperationCoordinator<K> {
 }
 
 export function createKeyedOperationCoordinator<K>(): KeyedOperationCoordinator<K> {
-  const pendingByKey = new Map<K, Promise<void>>();
+  const pendingByKey = new Map<K, Promise<unknown>>();
   return {
     async run(key, operation) {
       const previous = pendingByKey.get(key) ?? Promise.resolve();
-      const result = previous.then(operation);
-      const pending = result.then(
-        () => undefined,
-        () => undefined,
-      );
-      pendingByKey.set(key, pending);
+      // A failed predecessor releases the key just like a successful one.
+      const start = () => operation();
+      const result = previous.then(start, start);
+      pendingByKey.set(key, result);
       try {
         return await result;
       } finally {
-        if (pendingByKey.get(key) === pending) pendingByKey.delete(key);
+        if (pendingByKey.get(key) === result) pendingByKey.delete(key);
       }
     },
   };
