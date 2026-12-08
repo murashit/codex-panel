@@ -22,6 +22,8 @@ Each statement links to the histories, predictions and limits of its model.
 - [conversation.archive-and-resume](#conversationarchive-and-resume) — Saving and archiving a conversation keeps its transcript in the vault and moves it to the archived list. A failed restore can be retried there. After restoration the same conversation opens with its history and accepts the next message without altering the saved note.
 - [conversation.continue-after-interrupt](#conversationcontinue-after-interrupt) — A follow-up during a response steers the active turn. Interrupting it lets the same conversation accept a new message after its completion. A late completion for the old turn cannot interrupt or replace the new answer.
 - [conversation.reconnect](#conversationreconnect) — A reconnect preserves distinct submissions, their note references, canonical identities and streamed text through late history and completion.
+- [conversation.reference](#conversationreference) — Referencing another conversation attaches that conversation's recent exchange to the question sent in the current one. A failed lookup sends no question. If the name is missing or ambiguous, the question stays editable and correcting the name sends it once in the original conversation.
+- [conversation.side-chat](#conversationside-chat) — A /btw question and its answer stay in their temporary conversation. Closing it leaves the parent available for the next message. The child uses the parent's permissions and the vault working directory. Closing it while the fork is pending releases the child and leaves the parent usable. The temporary conversation stays out of saved history.
 - [conversation.turn-isolation](#conversationturn-isolation) — Each resumed conversation accepts only its current turn's deltas and terminal event.
 - [goals.cache-notification](#goalscache-notification) — A goal notification is authoritative over an already pending read, including a rejected read.
 - [goals.pending-save](#goalspending-save) — A successful save closes only the editor that submitted an unchanged draft; later edits, reopened editors and failed saves keep their draft.
@@ -999,6 +1001,94 @@ flowchart TD
 - submitted prompt loses its note reference on canonical acknowledgement
 
 [Law and model](../tests/features/chat/application/threads/conversation-lifecycle.model.ts) · [Oracle test](../tests/features/chat/application/threads/conversation-lifecycle.oracle.obsidian.test.ts)
+
+## conversation.reference
+
+Referencing another conversation attaches that conversation's recent exchange to the question sent in the current one. A failed lookup sends no question. If the name is missing or ambiguous, the question stays editable and correcting the name sends it once in the original conversation.
+
+**Authority:** README /refer workflow and maintainer decision
+
+**Limits:** The current conversation and up to two reference candidates. Reads the recent page, including a partial page. A failed read, an empty conversation, or a lost connection leaves the current question unsent.
+
+**Case 3**
+
+History
+
+````text
+'unavailable'
+````
+
+Model prediction
+
+````text
+[ { checkpoint: 'read from', value: [ 'B' ] },
+  { checkpoint: 'sent from current conversation', value: [] },
+  { checkpoint: 'visible question cites Research', value: false },
+  { checkpoint: 'lookup failure explained', value: true },
+  { checkpoint: 'submission completed', value: true },
+  { checkpoint: 'open conversation', value: 'A' } ]
+````
+
+```mermaid
+flowchart TD
+    s0["read from"] --> s1["sent from current conversation"] --> s2["visible question cites Research"] --> s3["lookup failure explained"] --> s4["submission completed"] --> s5["open conversation"]
+```
+
+**Faults used for calibration**
+
+- a failed lookup sends an ungrounded question
+
+[Law and model](../tests/features/chat/application/submission/thread-reference.model.ts) · [Oracle test](../tests/features/chat/application/submission/thread-reference.oracle.test.ts)
+
+## conversation.side-chat
+
+A /btw question and its answer stay in their temporary conversation. Closing it leaves the parent available for the next message. The child uses the parent's permissions and the vault working directory. Closing it while the fork is pending releases the child and leaves the parent usable. The temporary conversation stays out of saved history.
+
+**Authority:** README — side chats and temporary conversations.
+
+**Limits:** One parent and one temporary fork, with a child notification before or after the parent's next answer, or closure while the server is preparing the fork.
+
+**Case 1**
+
+History
+
+````text
+'late child before parent reply'
+````
+
+Model prediction
+
+````text
+[ { checkpoint: 'side conversation access',
+    value:
+     { approval: 'on-request',
+       configDirectory: '/vault',
+       cwd: '/vault',
+       permission: 'research',
+       reviewer: 'auto_review' } },
+  { checkpoint: 'side answer',
+    value: { childShowsAnswer: true, parentShowsSideAnswer: false, parentThread: 'parent' } },
+  { checkpoint: 'after the first late delivery',
+    value: { parentAnswer: false, sideAnswer: false, waitingForParent: true } },
+  { checkpoint: 'continue in parent',
+    value:
+     { destinations: [ [ 'child', 'Side question' ], [ 'parent', 'Continue the original' ] ],
+       ephemeralFork: true,
+       parentAnswer: true,
+       savedThreads: [ 'parent' ],
+       sideTextInParent: false } } ]
+````
+
+```mermaid
+flowchart TD
+    s0["side conversation access"] --> s1["side answer"] --> s2["after the first late delivery"] --> s3["continue in parent"]
+```
+
+**Faults used for calibration**
+
+- a child reply appears in the parent
+
+[Law and model](../tests/side-chat.model.ts) · [Oracle test](../tests/side-chat.oracle.obsidian.test.ts)
 
 ## conversation.turn-isolation
 
@@ -2094,16 +2184,12 @@ History
 Model prediction
 
 ````text
-[ { checkpoint: 'retry', value: [ 'forked', null, [], [ false ] ] },
-  { checkpoint: 'retry', value: [ 'forked', null, [], [ false ] ] },
-  { checkpoint: 'awaiting acceptance', value: 0 },
+[ { checkpoint: 'retry', value: [ 'forked', null, [], [ 'forked', 'source' ] ] },
+  { checkpoint: 'retry', value: [ 'forked', null, [], [ 'forked', 'source' ] ] },
+  { checkpoint: 'awaiting acceptance', value: { archived: 0, visiblePrompt: true } },
   { checkpoint: 'accepted',
     value:
-     [ true,
-       1,
-       [ 'forked', 'forked', 'forked' ],
-       [ [ 'source', 'create' ], [ 'source', 'retry' ], [ 'source', 'retry' ] ],
-       [ [ 'source', false ] ] ] } ]
+     [ true, 1, [ 'forked', 'forked', 'forked' ], [ 'revised prompt' ], [ 'forked' ], [ [ 'source', false ] ] ] } ]
 ````
 
 ```mermaid
