@@ -50,7 +50,8 @@ export function turnUserItemText(item: Extract<TurnItem, { type: "userMessage" }
 export function lastAgentMessageText(items: readonly TurnItem[]): string | null {
   for (let index = items.length - 1; index >= 0; index--) {
     const item = items[index];
-    if (item?.type === "agentMessage" && item.text.trim()) return item.text.trim();
+    // Codex also treats an unclassified message as a possible final answer for legacy providers.
+    if (item?.type === "agentMessage" && (item.phase === "final_answer" || item.phase == null) && item.text.trim()) return item.text.trim();
   }
   return null;
 }
