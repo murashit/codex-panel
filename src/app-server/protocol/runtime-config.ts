@@ -4,25 +4,10 @@ import type { RuntimeApprovalPolicy, RuntimePermissionState, RuntimeSandboxPolic
 import type { ReasoningSummary, RuntimeConfigSnapshot, Verbosity } from "../../domain/runtime/settings";
 import { approvalsReviewerOrNull, parseServiceTier } from "../../domain/runtime/settings";
 
-interface ConfigLayerRecord {
-  name: { type: string; profile?: unknown; [key: string]: unknown };
-  config: unknown;
-  [key: string]: unknown;
-}
-
-export interface ConfigReadResult {
-  config: unknown;
-  origins?: unknown;
-  layers: readonly ConfigLayerRecord[] | null;
-  [key: string]: unknown;
-}
-
-export function runtimeConfigSnapshotFromAppServerConfig(response: ConfigReadResult): RuntimeConfigSnapshot {
-  const rawConfig = response.config;
+export function runtimeConfigSnapshotFromAppServerConfig({ config: rawConfig }: { config: unknown }): RuntimeConfigSnapshot {
   const config = isObjectValue(rawConfig) ? rawConfig : {};
   const effort = config["model_reasoning_effort"];
   return {
-    profile: selectedConfigProfile(response.layers),
     model: nonEmptyStringOrNull(config["model"]),
     modelProvider: nonEmptyStringOrNull(config["model_provider"]),
     reasoningEffort: normalizeReasoningEffort(effort),
@@ -80,18 +65,6 @@ function approvalPolicyOrNull(value: unknown): RuntimeApprovalPolicy | null {
       mcp_elicitations: granularRecord["mcp_elicitations"] === true,
     },
   };
-}
-
-function selectedConfigProfile(layers: ConfigReadResult["layers"]): string | null {
-  let selected: string | null = null;
-  if (!layers) return null;
-  for (const layer of layers) {
-    const name = layer.name;
-    if (name.type === "user" && typeof name.profile === "string" && name.profile.length > 0) {
-      selected = name.profile;
-    }
-  }
-  return selected;
 }
 
 function nonEmptyStringOrNull(value: unknown): string | null {

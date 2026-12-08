@@ -17,10 +17,8 @@ describe("runtime config protocol mapping", () => {
           model_context_window: 200_000,
           model_auto_compact_token_limit: 180_000,
         },
-        layers: [{ name: { type: "user", profile: "work" }, config: {} }],
       }),
     ).toMatchObject({
-      profile: "work",
       model: "gpt-5.6",
       modelProvider: "openai",
       reasoningEffort: "high",

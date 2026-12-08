@@ -27,7 +27,6 @@ export type ReasoningSummary = "auto" | "concise" | "detailed" | "none";
 export type Verbosity = "low" | "medium" | "high";
 
 export interface RuntimeConfigSnapshot {
-  readonly profile: string | null;
   readonly model: string | null;
   readonly modelProvider: string | null;
   readonly reasoningEffort: ReasoningEffort | null;
@@ -43,7 +42,6 @@ export interface RuntimeConfigSnapshot {
 
 function emptyRuntimeConfigSnapshot(): RuntimeConfigSnapshot {
   return {
-    profile: null,
     model: null,
     modelProvider: null,
     reasoningEffort: null,
