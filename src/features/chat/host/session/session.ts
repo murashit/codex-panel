@@ -34,9 +34,10 @@ export class ChatPanelSession implements ChatPanelHandle {
   private readonly stopObservingEphemeralDefault: () => void;
   private readonly appServerWarmup: DeferredTask;
   private readonly threadStreamScrollBinding: ChatThreadStreamScrollBinding = createChatThreadStreamScrollBinding();
-  private phase: "created" | "open" | "closed" = "created";
+  private opened = false;
+  private readonly lifetime = new AbortController();
   private get closing() {
-    return this.phase === "closed";
+    return this.lifetime.signal.aborted;
   }
   private activitySubscription?: { unsubscribe(): void };
   private stopObservingCatalog?: () => void;
@@ -137,7 +138,10 @@ export class ChatPanelSession implements ChatPanelHandle {
     });
     if (!(await receipt.afterDispatch((accepted) => accepted)) || !isCurrent()) return;
     try {
-      if (state.context.composer.draft !== (draft.initialPrompt ?? "") && !(await confirmForkDiscard(this.environment.obsidian.app)))
+      if (
+        state.context.composer.draft !== (draft.initialPrompt ?? "") &&
+        !(await confirmForkDiscard(this.environment.obsidian.app, this.lifetime.signal))
+      )
         return;
       if (
         !isCurrent() ||
@@ -181,8 +185,8 @@ export class ChatPanelSession implements ChatPanelHandle {
   }
 
   open(): void {
-    if (this.phase !== "created") return;
-    this.phase = "open";
+    if (this.opened || this.closing) return;
+    this.opened = true;
     let previous = panelActivity(this.state);
     this.activitySubscription = this.sessionActor.subscribe((state) => {
       const next = panelActivity(state);
@@ -216,7 +220,7 @@ export class ChatPanelSession implements ChatPanelHandle {
 
   async close(): Promise<void> {
     if (this.closing) return;
-    this.phase = "closed";
+    this.lifetime.abort();
     this.stopObservingEphemeralDefault();
     this.activitySubscription?.unsubscribe();
     this.stopObservingCatalog?.();
@@ -270,7 +274,7 @@ export class ChatPanelSession implements ChatPanelHandle {
   }
 
   private scheduleWarmup(): void {
-    const shouldWarmup = (): boolean => this.phase === "open" && !this.runtime.connection.manager.isConnected();
+    const shouldWarmup = (): boolean => this.opened && !this.closing && !this.runtime.connection.manager.isConnected();
     if (!shouldWarmup()) return;
 
     this.appServerWarmup.schedule(() => {

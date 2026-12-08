@@ -130,8 +130,10 @@ describe("fork cancellation", () => {
     const { host, view, button } = await setup("edited prompt");
     button.click();
     const modal = await vi.waitFor(dialog);
+    const discard = dialogButton(modal, "Discard and return");
     await view.onClose();
-    dialogButton(modal, "Discard and return").click();
+    expect(modal.contentEl.textContent).toBe("");
+    discard.click();
     await Promise.resolve();
     expect(host.workspace.returnFromForkDraft).not.toHaveBeenCalled();
   });
