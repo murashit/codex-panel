@@ -1,0 +1,135 @@
+// @vitest-environment jsdom
+import { oracleProperty } from "@tanstack/oracles";
+import { Modal } from "obsidian";
+import { vi } from "vitest";
+import { sideChatDraft } from "../src/features/chat/application/threads/fork-draft";
+import { CodexPanelSettingTab } from "../src/settings/host/tab.obsidian";
+import { definition } from "./execution-environment.model";
+import { connectedClient, resumedThread } from "./features/chat/host/view-connection-harness";
+import {
+  attachTestPanel,
+  connectServer,
+  currentChatHost,
+  resumeThreadId,
+  setupPluginRuntimeIntegration,
+} from "./plugin-runtime.integration.fixture";
+import { flushPromises } from "./settings/test-support";
+import { installObsidianDomShims } from "./support/dom";
+import { leaf, pluginWithLeaves } from "./support/plugin-fixtures";
+import { threadListRecord } from "./support/thread-catalog";
+
+installObsidianDomShims();
+setupPluginRuntimeIntegration();
+
+oracleProperty({
+  ...definition,
+  check: definition.check,
+  owns: [
+    "src/plugin-runtime.ts#CodexPanelRuntime.applySettings",
+    "src/features/chat/host/session/session.ts#ChatPanelSession.cancelForkDraft",
+    "src/workspace/panel-coordinator.ts#WorkspacePanelCoordinator.returnFromForkDraftScoped",
+    "src/workspace/panel-coordinator.ts#WorkspacePanelCoordinator.openThreadAtLeaf",
+    "src/features/chat/host/composer/confirm-fork-discard.obsidian.ts",
+    "src/settings/host/tab.obsidian.tsx#CodexPanelSettingTab.queueSettingsUpdate",
+  ],
+  async driver(history, observe) {
+    const navigated: string[] = [];
+    const deletions: string[] = [];
+    connectServer.mockImplementation((path: string) =>
+      connectedClient({
+        "thread/list": vi.fn(async () => ({ data: [threadListRecord({ id: "same", name: path + " archive" })], nextCursor: null })),
+        "thread/resume": vi.fn(async (params: unknown) => {
+          const id = resumeThreadId(params);
+          navigated.push(id);
+          return resumedThread(id);
+        }),
+        "thread/delete": vi.fn(async () => {
+          deletions.push(path);
+          return {};
+        }),
+      }),
+    );
+    const target = leaf();
+    const plugin = await pluginWithLeaves([target]);
+    const panel = attachTestPanel(plugin, target);
+    const tab = new CodexPanelSettingTab(plugin.app, plugin, plugin.runtime.settingTabHost());
+    const original = currentChatHost(plugin).workspace;
+    const originalOpen = Modal.prototype.open;
+    let modal: Modal | undefined;
+    const mount = vi.spyOn(Modal.prototype, "open").mockImplementation(function (this: Modal) {
+      modal = this;
+      document.body.append(this.contentEl);
+      originalOpen.call(this);
+    });
+    const originalClose = Modal.prototype.close;
+    const unmount = vi.spyOn(Modal.prototype, "close").mockImplementation(function (this: Modal) {
+      originalClose.call(this);
+      this.contentEl.remove();
+    });
+    const dialogOpen = () =>
+      !!modal?.contentEl.isConnected &&
+      Array.from(modal.contentEl.querySelectorAll("button")).some(
+        (button) => button.textContent === "Discard and return" && !button.disabled,
+      );
+    const confirming = () => !!tab.containerEl.querySelector(".codex-panel-settings__archived-delete-confirm");
+    try {
+      await panel.onOpen();
+      tab.display();
+      await flushPromises();
+      tab.containerEl.querySelector<HTMLElement>('[aria-label="Delete thread"]')?.click();
+      const openDiscard = async (source: string) => {
+        await panel.surface.applyForkDraft(sideChatDraft(source, "Source"));
+        panel.surface.setComposerText("unsent note");
+        await flushPromises();
+        panel.containerEl.querySelector<HTMLButtonElement>(".codex-panel__cancel-fork")?.click();
+        await flushPromises();
+        return Array.from(modal?.contentEl.querySelectorAll("button") ?? []).find((button) => button.textContent === "Discard and return");
+      };
+      const originalDiscard = await openDiscard("source");
+      observe("fork and archive both await confirmation", { forkDialogOpen: dialogOpen(), archiveConfirming: confirming() });
+      const switchEnvironment = history === "switch environment";
+      if (switchEnvironment) {
+        vi.spyOn(plugin, "loadData").mockResolvedValue({ ...plugin.preferences.peek(), codexPath: "codex-next" });
+        await tab.reloadSettings();
+      } else if (history === "unchanged environment") {
+        vi.spyOn(plugin, "loadData").mockResolvedValue({
+          ...plugin.preferences.peek(),
+          showToolbar: !plugin.preferences.peek().showToolbar,
+        });
+        await tab.reloadSettings();
+      } else {
+        await panel.onClose();
+      }
+      await flushPromises();
+      observe("pending actions after the transition", {
+        forkDialogOpen: dialogOpen(),
+        archiveConfirming: confirming(),
+        archivedConversation: tab.containerEl.querySelector(".codex-panel-settings__archived-row .setting-item-name")?.textContent,
+        deleteRequests: [...deletions],
+        returnedToSource: navigated.includes("source"),
+      });
+      originalDiscard?.click();
+      await flushPromises();
+      observe("act on original fork confirmation", navigated.includes("source"));
+      if (switchEnvironment) {
+        const currentDiscard = await openDiscard("replacement-source");
+        currentDiscard?.click();
+        await flushPromises();
+        observe("confirm a new draft in the replacement", panel.surface.openPanelSnapshot().threadId);
+        const viewId = panel.surface.openPanelSnapshot().viewId;
+        await original.openThreadFromPanel("retired", viewId, true);
+        await currentChatHost(plugin).workspace.openThreadFromPanel("fresh", viewId, true);
+        observe("navigation from both environments", {
+          retiredNavigationSent: navigated.includes("retired"),
+          currentPanelThread: panel.surface.openPanelSnapshot().threadId,
+        });
+      }
+    } finally {
+      modal?.close();
+      modal?.contentEl.remove();
+      mount.mockRestore();
+      unmount.mockRestore();
+      tab.hide();
+    }
+  },
+});

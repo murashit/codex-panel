@@ -44,12 +44,14 @@ Each statement links to the histories, predictions and limits of its model.
 - [rpc.structured-result](#rpcstructured-result) — The final nonblank agent answer is identical whether delivered as items or a completion snapshot, including completion before acknowledgement.
 - [rpc.structured-turn-settlement](#rpcstructured-turn-settlement) — Result delivery requires both an accepted start and completion before abort. Settlement disconnects exactly once and suppresses late progress.
 - [runtime.intent-ownership](#runtimeintent-ownership) — A reply for a retired incarnation cannot settle a newer settings intent, even after returning to the same thread.
+- [runtime.pending-user-actions](#runtimepending-user-actions) — An open decision belongs to the environment and panel that presented it. Replacing the execution environment retires old navigation and confirmations, shows the new environment's conversations, and accepts new actions there. Closing just the panel retires its dialog and preserves the settings page's confirmation.
 - [runtime.reviewer-policy](#runtimereviewer-policy) — The shield and /auto-review can enable automatic approval review when permitted. When requirements forbid it, both controls leave the thread’s reviewer unchanged.
-- [runtime.settings-confirmation](#runtimesettings-confirmation) — An acknowledged change consumes its intent only if the connection has remained live and the latest settings still match when the caller resumes.
+- [runtime.settings-confirmation](#runtimesettings-confirmation) — An acknowledged change consumes its intent only if the connection has remained live and the latest settings still match when the caller resumes. An unconfirmed change is retried before sending. A rejected change reports the reason and is discarded.
 - [selection.editor-ownership](#selectioneditor-ownership) — Only the foreground panel paints its retained editor selection. Closing a panel releases its own highlight.
 - [settings.concurrent-edits](#settingsconcurrent-edits) — Concurrent external reload and local edits to distinct preferences preserve every confirmed field in memory and storage.
-- [settings.focused-input](#settingsfocused-input) — A focused native input preserves the unsaved draft across external changes; unmount releases its commit listeners.
-- [settings.hook-view](#settingshook-view) — A pending hook write notifies only a reopened view of the same resource generation.
+- [settings.environment-actions](#settingsenvironment-actions) — Deleting an archived conversation requires confirmation for that conversation in its current Codex environment. Changing an unrelated preference preserves the pending confirmation. Retired archive and hook controls cannot perform actions in the replacement environment.
+- [settings.focused-input](#settingsfocused-input) — Leaving a preference untouched preserves an external update. A focused preference field preserves its edited draft across external changes. Committing saves the chosen field, and reopening shows the saved value. A closed field ignores later edits.
+- [settings.hook-view](#settingshook-view) — A pending hook write reports to a reopened view of the same environment. If refreshing hooks fails, the last hook list stays visible while other settings sections update. Retrying shows the current hooks.
 - [settings.secret-edit](#settingssecret-edit) — A corrupt mapping is recoverable. Linking validates the selected secret again at commit time and saves only its ID.
 - [stream.chunk-boundaries](#streamchunk-boundaries) — Assistant, plan and tool text preserve every chunk in arrival order, without changing their established identities.
 - [stream.snapshot-identity](#streamsnapshot-identity) — Canonical echoes replace their own optimistic send, retain its context, and applying the same snapshot twice preserves all rows. When repeated text leaves the match uncertain, notes stay on the original sends.
@@ -1907,6 +1909,51 @@ Model prediction
 
 [Law and model](../tests/features/chat/application/runtime/settings-commands.model.ts) · [Oracle test](../tests/features/chat/application/runtime/settings-commands.oracle.test.ts)
 
+## runtime.pending-user-actions
+
+An open decision belongs to the environment and panel that presented it. Replacing the execution environment retires old navigation and confirmations, shows the new environment's conversations, and accepts new actions there. Closing just the panel retires its dialog and preserves the settings page's confirmation.
+
+**Authority:** Execution runtime and panel lifetimes in docs/design.md and the maintainer-approved settings and fork confirmation contracts.
+
+**Limits:** A chat panel and the archive settings stay open during one environment switch or panel close. Both environments contain an archived thread with the same ID.
+
+**Case 1**
+
+History
+
+````text
+'switch environment'
+````
+
+Model prediction
+
+````text
+[ { checkpoint: 'fork and archive both await confirmation',
+    value: { archiveConfirming: true, forkDialogOpen: true } },
+  { checkpoint: 'pending actions after the transition',
+    value:
+     { archiveConfirming: false,
+       archivedConversation: 'codex-next archive',
+       deleteRequests: [],
+       forkDialogOpen: false,
+       returnedToSource: false } },
+  { checkpoint: 'act on original fork confirmation', value: false },
+  { checkpoint: 'confirm a new draft in the replacement', value: 'replacement-source' },
+  { checkpoint: 'navigation from both environments',
+    value: { currentPanelThread: 'fresh', retiredNavigationSent: false } } ]
+````
+
+```mermaid
+flowchart TD
+    s0["fork and archive both await confirmation"] --> s1["pending actions after the transition"] --> s2["act on original fork confirmation"] --> s3["confirm a new draft in the replacement"] --> s4["navigation from both environments"]
+```
+
+**Faults used for calibration**
+
+- a retired dialog remains actionable
+
+[Law and model](../tests/execution-environment.model.ts) · [Oracle test](../tests/execution-environment.oracle.obsidian.test.ts)
+
 ## runtime.reviewer-policy
 
 The shield and /auto-review can enable automatic approval review when permitted. When requirements forbid it, both controls leave the thread’s reviewer unchanged.
@@ -1937,7 +1984,7 @@ Model prediction
 
 ## runtime.settings-confirmation
 
-An acknowledged change consumes its intent only if the connection has remained live and the latest settings still match when the caller resumes.
+An acknowledged change consumes its intent only if the connection has remained live and the latest settings still match when the caller resumes. An unconfirmed change is retried before sending. A rejected change reports the reason and is discarded.
 
 **Authority:** Thread settings confirmation and retry contract
 
@@ -2008,7 +2055,7 @@ Concurrent external reload and local edits to distinct preferences preserve ever
 
 **Authority:** af7a667e, external settings update contract
 
-**Limits:** Two disjoint UI edits and one external read in all six orders.
+**Limits:** An external reload alone, or interleaved with pairs of disjoint UI edits before or after the reload.
 
 **Case 1**
 
@@ -2021,8 +2068,27 @@ History
 Model prediction
 
 ````text
-[ { codexPath: 'external-codex', newConversationsEphemeral: true, showToolbar: false },
-  { codexPath: 'external-codex', newConversationsEphemeral: true, showToolbar: false } ]
+[ { archiveExportEnabled: false,
+    codexPath: 'external-codex',
+    newConversationsEphemeral: true,
+    referenceActiveNoteOnSend: false,
+    scrollThreadFromComposerEdges: false,
+    sendShortcut: 'enter',
+    showToolbar: false },
+  { archiveExportEnabled: false,
+    codexPath: 'external-codex',
+    newConversationsEphemeral: true,
+    referenceActiveNoteOnSend: false,
+    scrollThreadFromComposerEdges: false,
+    sendShortcut: 'enter',
+    showToolbar: false },
+  { archiveExportEnabled: false,
+    codexPath: 'external-codex',
+    newConversationsEphemeral: true,
+    referenceActiveNoteOnSend: false,
+    scrollThreadFromComposerEdges: false,
+    sendShortcut: 'enter',
+    showToolbar: false } ]
 ````
 
 **Faults used for calibration**
@@ -2031,9 +2097,46 @@ Model prediction
 
 [Law and model](../tests/settings/external-reload.model.ts) · [Oracle test](../tests/settings/external-reload.oracle.obsidian.test.ts)
 
+## settings.environment-actions
+
+Deleting an archived conversation requires confirmation for that conversation in its current Codex environment. Changing an unrelated preference preserves the pending confirmation. Retired archive and hook controls cannot perform actions in the replacement environment.
+
+**Authority:** Archive settings permanently delete the selected conversation after confirmation; execution context lifetime in docs/design.md.
+
+**Limits:** Two environments expose different archived conversations with the same ID. The settings view stays open across a preference reload.
+
+**Case 1**
+
+History
+
+````text
+{ editing: false, scenario: 'replace environment' }
+````
+
+Model prediction
+
+````text
+[ { checkpoint: 'first click', value: [ true, true, true, 0, 0 ] },
+  { checkpoint: 'after reload', value: [ true, false ] },
+  { checkpoint: 'retired row actions', value: [ 0, 0 ] },
+  { checkpoint: 'next click', value: [ 0, 0 ] },
+  { checkpoint: 'confirm new conversation', value: [ 0, 1 ] } ]
+````
+
+```mermaid
+flowchart TD
+    s0["first click"] --> s1["after reload"] --> s2["retired row actions"] --> s3["next click"] --> s4["confirm new conversation"]
+```
+
+**Faults used for calibration**
+
+- confirmation transfers to another conversation with the same ID
+
+[Law and model](../tests/settings/host/environment-actions.model.ts) · [Oracle test](../tests/settings/host/environment-actions.oracle.obsidian.test.ts)
+
 ## settings.focused-input
 
-A focused native input preserves the unsaved draft across external changes; unmount releases its commit listeners.
+Leaving a preference untouched preserves an external update. A focused preference field preserves its edited draft across external changes. Committing saves the chosen field, and reopening shows the saved value. A closed field ignores later edits.
 
 **Authority:** Settings editing contract
 
@@ -2052,12 +2155,13 @@ Model prediction
 ````text
 [ { checkpoint: 'editing', value: [ ' draft ', [] ] },
   { checkpoint: 'commit', value: [ 'draft', [ 'draft' ] ] },
+  { checkpoint: 'unfocused input', value: 'external after commit' },
   { checkpoint: 'retired', value: [ 'draft' ] } ]
 ````
 
 ```mermaid
 flowchart TD
-    s0["editing"] --> s1["commit"] --> s2["retired"]
+    s0["editing"] --> s1["commit"] --> s2["unfocused input"] --> s3["retired"]
 ```
 
 **Faults used for calibration**
@@ -2068,7 +2172,7 @@ flowchart TD
 
 ## settings.hook-view
 
-A pending hook write notifies only a reopened view of the same resource generation.
+A pending hook write reports to a reopened view of the same environment. If refreshing hooks fails, the last hook list stays visible while other settings sections update. Retrying shows the current hooks.
 
 **Authority:** Settings view and execution context lifetimes
 
@@ -2085,12 +2189,14 @@ History
 Model prediction
 
 ````text
-[ { checkpoint: 'pending', value: 'idle' }, { checkpoint: 'settled', value: [ [], 'idle' ] } ]
+[ { checkpoint: 'pending', value: 'idle' },
+  { checkpoint: 'settled', value: [ [], 'loading' ] },
+  { checkpoint: 'new write settled', value: 'idle' } ]
 ````
 
 ```mermaid
 flowchart TD
-    s0["pending"] --> s1["settled"]
+    s0["pending"] --> s1["settled"] --> s2["new write settled"]
 ```
 
 **Faults used for calibration**
@@ -2105,20 +2211,22 @@ A corrupt mapping is recoverable. Linking validates the selected secret again at
 
 **Authority:** Obsidian keychain mapping editor contract
 
-**Limits:** Secret stays available or disappears and is replaced while the editor is open.
+**Limits:** Secret stays available or disappears during linking. Cancel, unlink, or a locked keychain while editing one of two mappings.
 
 **Case 1**
 
 History
 
 ````text
-true
+'removed'
 ````
 
 Model prediction
 
 ````text
 [ { checkpoint: 'reset', value: [] },
+  { checkpoint: 'incomplete link', value: true },
+  { checkpoint: 'complete link', value: true },
   { checkpoint: 'first save', value: [] },
   { checkpoint: 'failure shown', value: true },
   { checkpoint: 'saved', value: [ { name: 'TOKEN', secretId: 'second' } ] } ]
@@ -2126,7 +2234,7 @@ Model prediction
 
 ```mermaid
 flowchart TD
-    s0["reset"] --> s1["first save"] --> s2["failure shown"] --> s3["saved"]
+    s0["reset"] --> s1["incomplete link"] --> s2["complete link"] --> s3["first save"] --> s4["failure shown"] --> s5["saved"]
 ```
 
 **Faults used for calibration**

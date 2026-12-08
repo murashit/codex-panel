@@ -1,21 +1,35 @@
+// Close and reopen the hook view during a write. A view may receive that completion only if it represents
+// the same resource generation.
 import { differs, pass } from "@tanstack/oracles";
 import type { OracleDefinition } from "../../support/oracle-definition";
 
-export function expectedHistory({ reopened, replaced }: { reopened: boolean; replaced: boolean }) {
+const law = {
+  statement:
+    "A pending hook write reports to a reopened view of the same environment. If refreshing hooks fails, the last hook list stays visible while other settings sections update. Retrying shows the current hooks.",
+  authority: "Settings view and execution context lifetimes",
+  limits: "Hidden or reopened view with or without resource replacement.",
+};
+
+type History = { reopened: boolean; replaced: boolean } | { refresh: true };
+export function expectedHistory(history: History) {
+  if ("refresh" in history)
+    return [
+      { checkpoint: "first visit", value: ["first hook", "first-model", "first archive"] },
+      { checkpoint: "hook refresh failed", value: ["first hook", "next-model", "next archive", true] },
+      { checkpoint: "retry", value: ["next hook", "next-model", "next archive", "idle"] },
+    ];
+  const { reopened, replaced } = history;
   return [
     { checkpoint: "pending", value: replaced ? "idle" : "loading" },
-    { checkpoint: "settled", value: [reopened && !replaced ? [true] : [], "idle"] },
+    { checkpoint: "settled", value: [reopened && !replaced ? [true] : [], reopened && replaced ? "loading" : "idle"] },
+    ...(reopened && replaced ? [{ checkpoint: "new write settled", value: "idle" }] : []),
   ];
 }
 
 export const definition = {
   id: "settings.hook-view",
-  law: {
-    statement: "A pending hook write notifies only a reopened view of the same resource generation.",
-    authority: "Settings view and execution context lifetimes",
-    limits: "Hidden or reopened view with or without resource replacement.",
-  },
-  histories: [true, false].flatMap((reopened) => [true, false].map((replaced) => ({ reopened, replaced }))),
+  law,
+  histories: [...[true, false].flatMap((reopened) => [true, false].map((replaced) => ({ reopened, replaced }))), { refresh: true }],
   model: expectedHistory,
   check: (_, trace, expected) => differs("trace", "settings.hook-view", trace, expected) ?? pass,
   calibrations: [
