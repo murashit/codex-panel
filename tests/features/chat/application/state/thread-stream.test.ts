@@ -151,16 +151,12 @@ describe("thread stream state", () => {
       itemId: "cmd",
       turnId: "turn",
       delta: "one",
-      kind: "command",
-      fallbackText: "Command running",
     });
     state = reduceThreadStreamSlice(state, {
       type: "thread-stream.item-output-appended",
       itemId: "cmd",
       turnId: "turn",
       delta: "two",
-      kind: "command",
-      fallbackText: "Command running",
     });
 
     expect(threadStreamItems(state)).toEqual([expect.objectContaining({ id: "cmd", output: "onetwo" })]);
