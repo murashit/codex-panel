@@ -2,7 +2,7 @@ import type { ThreadStreamFileChange, ThreadStreamItem, UserThreadStreamDialogue
 
 export function userDialogueWithLocalContext(
   item: UserThreadStreamDialogueItem,
-  local: UserThreadStreamDialogueItem | undefined,
+  local: Pick<UserThreadStreamDialogueItem, "referencedFiles" | "contextAttachments"> | undefined,
   pending?: UserThreadStreamDialogueItem,
 ): UserThreadStreamDialogueItem {
   const contextAttachments = item.contextAttachments ?? local?.contextAttachments ?? pending?.contextAttachments;
