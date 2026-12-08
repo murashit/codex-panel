@@ -64,6 +64,20 @@ function activeRequestState(): ChatSessionSnapshot {
 }
 
 describe("ChatInboundHandler", () => {
+  it("shows distinct app-server errors once, without surfacing ordinary log lines", () => {
+    const handler = handlerForState();
+    const line = (level: "ERROR" | "INFO", message: string) => JSON.stringify({ level, target: "codex", fields: { message } });
+    handler.handleAppServerLog(line("ERROR", "Could not load history"));
+    handler.handleAppServerLog(line("INFO", "Trying again"));
+    handler.handleAppServerLog(line("ERROR", "Could not load thread details"));
+    handler.handleAppServerLog(line("ERROR", "Could not load history"));
+
+    expect(projectedTextViews(handler).map((view) => view.body)).toEqual([
+      expect.stringContaining("Could not load history"),
+      expect.stringContaining("Could not load thread details"),
+    ]);
+  });
+
   describe("active turn routing", () => {
     it("offers the completed assistant response as a fork target after streaming", () => {
       const handler = handlerForState(activeRunningState());
