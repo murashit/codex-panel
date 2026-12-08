@@ -370,7 +370,6 @@ describe("CodexChatView workspace restoration", () => {
       });
       expect(client.request).toHaveBeenCalledWith("turn/start", {
         threadId: "thread-1",
-        cwd: "/vault",
         input: [{ type: "text", text: "hello", text_elements: [] }],
         additionalContext: {},
         clientUserMessageId: expect.any(String),

@@ -23,6 +23,7 @@ import {
   readThreadReceipt,
   renameThread,
   restoreArchivedThread,
+  resumeThread,
   setThreadPinned,
   startThread,
 } from "../../src/app-server/services/threads";
@@ -165,7 +166,7 @@ command = "echo panel-smoke"
         client,
         waitForTurn: (id, status = "completed") => expect.poll(() => completedTurns.get(id), { timeout: 10000 }).toBe(status),
         sendText: async (threadId, text) => {
-          const { turn } = await startTurn(client, { cwd, threadId, clientUserMessageId: randomUUID(), input: [{ type: "text", text }] });
+          const { turn } = await startTurn(client, { threadId, clientUserMessageId: randomUUID(), input: [{ type: "text", text }] });
           return turn.id;
         },
         modelRequest: () => lastModelRequest,
@@ -337,7 +338,7 @@ test.for(["new turn", "steer"] as const)(
       finish();
       await profile.waitForTurn(first.turn.id);
     } else {
-      const plain = await startTurn(client, { cwd, threadId: thread.id, input, clientUserMessageId: crypto.randomUUID() });
+      const plain = await startTurn(client, { threadId: thread.id, input, clientUserMessageId: crypto.randomUUID() });
       await profile.waitForTurn(plain.turn.id);
     }
     expect(attachedMessages()).toHaveLength(1);
@@ -422,6 +423,47 @@ test.for(["named", "sandbox"] as const)(
   },
 );
 
+test("lists only sessions rooted at the vault and preserves the resumed session directory", async ({
+  profile: { client, cwd, modelRequest, sendText, waitForTurn },
+}) => {
+  const nested = join(cwd, "nested");
+  await mkdir(nested);
+  const { thread } = await startThread(client, { cwd });
+  await waitForTurn(await sendText(thread.id, "Initial question."));
+  const { thread: nestedThread } = await startThread(client, { cwd: nested });
+  await waitForTurn(await sendText(nestedThread.id, "Question in another directory."));
+  expect((await listThreads(client, cwd)).map(({ id }) => id)).toEqual([thread.id]);
+  await resumeThread(client, thread.id, cwd);
+  await waitForTurn(await sendText(thread.id, "Continue the conversation."));
+  const context = modelRequest()
+    .input?.filter((item) => JSON.stringify(item).includes("<environment_context>"))
+    .at(-1);
+  expect(JSON.stringify(context)).toContain(`<cwd>${cwd}</cwd>`);
+});
+
+test("history identifies Panel sends without claiming same-text input submitted without a client id", async ({ profile }) => {
+  const { client, cwd } = profile;
+  const { thread } = await startThread(client, { cwd });
+  const input = [{ type: "text" as const, text: "Repeat", text_elements: [] }];
+  const pending = profile.holdNextResponse();
+  const { turn } = await startTurn(client, { threadId: thread.id, input, clientUserMessageId: "panel-prompt" });
+  const finish = await pending;
+  try {
+    // A legal app-server client, unlike Panel, can submit the same words without claiming a client id.
+    await client.request("turn/steer", { threadId: thread.id, expectedTurnId: turn.id, input });
+    const local = steerTurn(client, thread.id, turn.id, input, "panel-follow-up");
+    if (local.kind === "not-dispatched") throw local.error;
+    await local.completion;
+  } finally {
+    finish();
+  }
+  await profile.waitForTurn(turn.id);
+  const page = await client.request("thread/turns/list", { threadId: thread.id, sortDirection: "asc", itemsView: "full" });
+  const users = page.data.flatMap((entry) => entry.items.filter((item) => item.type === "userMessage"));
+  expect(users.map((item) => item.clientId)).toEqual(["panel-prompt", null, "panel-follow-up"]);
+  expect(new Set(users.map((item) => item.id)).size).toBe(3);
+});
+
 test("steers and interrupts an active turn", async ({ profile: { client, cwd, holdNextResponse, sendText, waitForTurn } }) => {
   const pending = holdNextResponse();
   const recordThreadSubscription = vi.fn();
@@ -437,6 +479,7 @@ test("steers and interrupts an active turn", async ({ profile: { client, cwd, ho
   expect(recordThreadSubscription).toHaveBeenCalledExactlyOnceWith(thread.id, client);
   const turnId = await sendText(thread.id, "Wait for more instructions");
   const finish = await pending;
+  await expect(interruptTurn(client, thread.id, randomUUID())).rejects.toThrow();
   const steering = steerTurn(client, thread.id, turnId, [{ type: "text", text: "Stop here" }], crypto.randomUUID());
   if (steering.kind === "not-dispatched") throw steering.error;
   await expect(steering.completion).resolves.toMatchObject({ turnId });

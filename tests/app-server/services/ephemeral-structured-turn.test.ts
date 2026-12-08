@@ -214,6 +214,7 @@ describe("runEphemeralStructuredTurn", () => {
 
     await fake.run();
 
+    expect(fake.request.mock.calls.find(([method]) => method === "turn/start")?.[1]).not.toHaveProperty("cwd");
     expect(fake.request).toHaveBeenCalledWith("config/read", { cwd: "/vault", includeLayers: false });
     expect(fake.request).toHaveBeenCalledWith(
       "thread/start",
