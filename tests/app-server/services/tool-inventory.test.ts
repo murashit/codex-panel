@@ -23,13 +23,13 @@ describe("tool inventory", () => {
       .fn()
       .mockResolvedValueOnce({ data: [apps], nextCursor: "next" })
       .mockResolvedValueOnce({ data: [github], nextCursor: null });
-    const result = await readMcpServerInventory({ request }, "thread");
+    const servers = await readMcpServerInventory({ request }, "thread");
 
     expect(request.mock.calls).toEqual([
       ["mcpServerStatus/list", { detail: "toolsAndAuthOnly", cursor: null, limit: 100, threadId: "thread" }],
       ["mcpServerStatus/list", { detail: "toolsAndAuthOnly", cursor: "next", limit: 100, threadId: "thread" }],
     ]);
-    expect(result.servers).toEqual([
+    expect(servers).toEqual([
       expect.objectContaining({ name: "codex_apps", connectionStatus: "connected", toolCount: 4, codexAppIds: ["apple_music", "github"] }),
       {
         name: "github",
