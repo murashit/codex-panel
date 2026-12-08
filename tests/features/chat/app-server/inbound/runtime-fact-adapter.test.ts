@@ -87,7 +87,7 @@ describe("app-server turn runtime fact adapter", () => {
       },
       () => "unused",
     );
-    expect(fact).toMatchObject({ type: "turn.completed", turnItems: [], completedTurnTranscriptSummary: null });
+    expect(fact).toMatchObject({ type: "turn.completed", turnItems: [] });
   });
 
   it("keeps a failed turn reason when the completed notification omits history items", () => {

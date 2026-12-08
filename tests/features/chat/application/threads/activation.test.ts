@@ -204,7 +204,6 @@ describe("ThreadActivation", () => {
             turnId: "turn",
             outcome: "completed",
             turnItems: [prompt, answer],
-            completedTurnTranscriptSummary: null,
           });
           for (const action of completion.events) sessionActor.send(action);
         },

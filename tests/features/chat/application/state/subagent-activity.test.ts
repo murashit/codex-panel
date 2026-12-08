@@ -28,7 +28,6 @@ describe("subagent activity state", () => {
         turnId: "child-turn",
         turnItems: [],
         outcome,
-        completedTurnTranscriptSummary: null,
       },
     });
     for (const update of ["started", "interrupted", "completed"] as const) {

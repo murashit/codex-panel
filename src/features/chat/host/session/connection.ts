@@ -79,12 +79,12 @@ export function createSessionConnection(host: SessionConnectionHost, input: Sess
   const inboundHandler = createChatInboundHandler(
     sessionActor,
     {
-      maybeNameThread: (threadId, turnId, completedTurnTranscriptSummary) => {
+      maybeNameThread: (threadId, turnId) => {
         if (environment.plugin.threadCatalog.activeThreadsSnapshot()?.some((thread) => thread.id === threadId && thread.name?.trim()))
           return;
         const state = sessionActor.getSnapshot();
-        const items = activeThreadId(state) === threadId ? threadStreamItems(state.context.threadStream) : [];
-        const context = completedTurnTitleContext(turnId, items, completedTurnTranscriptSummary);
+        if (activeThreadId(state) !== threadId) return;
+        const context = completedTurnTitleContext(turnId, threadStreamItems(state.context.threadStream));
         if (context) environment.plugin.threadAutoTitleWork.submit(threadId, context);
       },
       executeDynamicTool: (call) =>

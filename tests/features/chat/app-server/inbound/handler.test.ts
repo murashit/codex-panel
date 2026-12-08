@@ -1045,7 +1045,7 @@ describe("ChatInboundHandler", () => {
         turnNotification("turn/completed", { itemsView: "summary", items: [appServerAgentMessageFixture("a2", "second done")] }),
       );
 
-      expect(maybeNameThread).toHaveBeenCalledWith("thread-active", "turn-active", null);
+      expect(maybeNameThread).toHaveBeenCalledWith("thread-active", "turn-active");
       expect(sessionStreamItems(handler.currentState())).toMatchObject([
         { id: "local-user-1", text: "start" },
         { id: "a1", text: "first partial" },
@@ -1074,16 +1074,14 @@ describe("ChatInboundHandler", () => {
           const turn = appServerTurnFixture({
             id,
             status,
-            itemsView: "full",
-            items: [appServerUserMessageFixture("u1", "hello"), appServerAgentMessageFixture("a1", "answer")],
+            itemsView: "summary",
+            items: [appServerAgentMessageFixture("a1", "answer")],
           });
           handler.handleNotification(turnNotification("turn/started", { ...turn, status: "inProgress", items: [] }));
           handler.handleNotification(turnNotification("turn/completed", turn));
         }
 
-        expect(maybeNameThread.mock.calls).toEqual(
-          firstOutcome === "completed" ? [["thread-active", "turn-active", { userText: "hello", assistantText: "answer" }]] : [],
-        );
+        expect(maybeNameThread.mock.calls).toEqual(firstOutcome === "completed" ? [["thread-active", "turn-active"]] : []);
       },
     );
 

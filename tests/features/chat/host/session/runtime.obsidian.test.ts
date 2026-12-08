@@ -18,7 +18,6 @@ import type { ChatPanelEnvironment, CodexChatHost } from "../../../../../src/fea
 import { createChatPanelSessionRuntime } from "../../../../../src/features/chat/host/session/runtime";
 import { createChatThreadStreamScrollBinding } from "../../../../../src/features/chat/host/thread-stream/scroll-binding";
 import { readPersistedTitleContext } from "../../../../../src/features/threads/app-server/workflow-adapters";
-import { createThreadAutoTitleWork } from "../../../../../src/features/threads/workflows/thread-auto-title-work";
 import type { ArchiveThreadResult } from "../../../../../src/features/threads/workflows/thread-mutation-commands";
 import { type CodexPanelSettings, DEFAULT_SETTINGS } from "../../../../../src/settings/preferences";
 import { DeferredTask } from "../../../../../src/shared/async/deferred-task";
@@ -275,14 +274,8 @@ describe("chat panel session runtime", () => {
     },
   );
 
-  it("keeps existing titles and lets first-turn naming finish after the panel switches", async () => {
-    const generatedTitle = deferred<string | null>();
-    const generateTitle = vi.fn(() => generatedTitle.promise);
-    const renameThread = vi.fn().mockResolvedValue(undefined);
-    const sharedTitleWork = createThreadAutoTitleWork({
-      titlePort: { persistedContext: vi.fn().mockResolvedValue(null), generateTitle },
-      mutations: { renameThread },
-    });
+  it("does not automatically title a first turn whose conversation already has a catalog name", async () => {
+    const submit = vi.fn();
     const client = { request: vi.fn().mockResolvedValue({}) } as unknown as AppServerClient;
     const contextConnection = contextConnectionHarness({ currentClient: () => client });
     const { runtime, sessionActor } = sessionRuntimeFixture({
@@ -290,38 +283,29 @@ describe("chat panel session runtime", () => {
         plugin: {
           appServerConnection: contextConnection.connection,
           threadCatalog: { activeThreadsSnapshot: () => [threadFixture({ id: "named", name: "Manual title" })] },
-          threadAutoTitleWork: sharedTitleWork,
+          threadAutoTitleWork: { submit },
         },
       },
     });
-    await runtime.connection.coordinator.ensureConnected();
-    const completeFirstTurn = (threadId: string) => {
-      sessionActor.send({ type: "active-thread.created", ...threadActivationFixture(threadFixture({ id: threadId })) });
-      sessionActor.send({ type: "turn.started", threadId, turnId: "turn" });
+    try {
+      await runtime.connection.coordinator.ensureConnected();
+      sessionActor.send({ type: "active-thread.created", ...threadActivationFixture(threadFixture({ id: "named" })) });
+      sessionActor.send({ type: "turn.started", threadId: "named", turnId: "turn" });
+      contextConnection.notify({
+        method: "item/completed",
+        params: { threadId: "named", turnId: "turn", item: appServerUserMessageFixture("user", "Orchard"), completedAtMs: 1 },
+      });
       contextConnection.notify({
         method: "turn/completed",
         params: {
-          threadId,
-          turn: appServerCompletedTurnFixture([
-            appServerUserMessageFixture("user", "Capture this context."),
-            appServerAgentMessageFixture("answer", "Continue after the panel moves on."),
-          ]),
+          threadId: "named",
+          turn: appServerCompletedTurnFixture([appServerAgentMessageFixture("answer", "Harvest")], { itemsView: "summary" }),
         },
       });
-    };
-    completeFirstTurn("named");
-    expect(generateTitle).not.toHaveBeenCalled();
-    runtime.thread.identity.clearActiveThreadIdentity();
-    completeFirstTurn("thread");
-
-    await waitForAsyncWork(() => expect(generateTitle).toHaveBeenCalledOnce());
-
-    runtime.thread.identity.clearActiveThreadIdentity();
-    generatedTitle.resolve("Shared runtime title");
-
-    await waitForAsyncWork(() => expect(renameThread).toHaveBeenCalledWith("thread", "Shared runtime title", expect.any(AbortSignal)));
-    await runtime.dispose(() => undefined);
-    sharedTitleWork.dispose();
+      expect(submit).not.toHaveBeenCalled();
+    } finally {
+      await runtime.dispose(() => undefined);
+    }
   });
 
   it("resets objective expansion only when a goal presentation changes", () => {
