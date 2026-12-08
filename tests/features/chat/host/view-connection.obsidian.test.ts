@@ -71,8 +71,7 @@ describe("CodexChatView connection lifecycle", () => {
     shield()?.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, cancelable: true }));
     expect(document.activeElement).toBe(input);
     expect(shield()?.classList.contains("is-active")).toBe(false);
-    input.value = "/auto-review";
-    input.dispatchEvent(new Event("input", { bubbles: true }));
+    changeInputValue(input, "/auto-review");
     input.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
     await submitComposerByEnter(view);
     expect(shield()?.classList.contains("is-active")).toBe(false);

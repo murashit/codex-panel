@@ -28,10 +28,7 @@ export function textContents(element: ParentNode, selector: string): (string | n
 }
 
 export function changeInputValue(input: HTMLInputElement | HTMLTextAreaElement, value: string): void {
-  const prototype = input instanceof HTMLTextAreaElement ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
-  const valueDescriptor = Object.getOwnPropertyDescriptor(prototype, "value");
-  if (!valueDescriptor?.set) throw new Error("Missing input value setter");
-  valueDescriptor.set.call(input, value);
+  input.value = value;
   input.dispatchEvent(new Event("input", { bubbles: true }));
 }
 
