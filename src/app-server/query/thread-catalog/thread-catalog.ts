@@ -114,8 +114,8 @@ export class ThreadCatalog {
     const pending = this.replacementFor(threadId);
     if (pending?.childId !== threadId) return threadId;
     const replacementVisible = visibleThreads.some((thread) => thread.id === threadId);
-    const sourceVisible = visibleThreads.some((thread) => thread.id === pending.sourceThreadId);
-    return !replacementVisible && sourceVisible ? pending.sourceThreadId : threadId;
+    // Both views match the selected ID against their own rendered rows.
+    return replacementVisible ? threadId : pending.sourceThreadId;
   }
 
   beginReplacement(sourceThreadId: string, mode: "create" | "retry" = "create") {
@@ -372,14 +372,11 @@ export class ThreadCatalog {
         signal.throwIfAborted();
         const page = await this.scope.runWithClient(async (client) => {
           if (pageParam !== null) {
-            return readThreadPage(client, this.scope.context.vaultPath, {
-              cursor: pageParam,
-              archived: false,
-            });
+            return readThreadPage(client, this.scope.context.vaultPath, { cursor: pageParam });
           }
           const [pinnedThreads, firstPage] = await Promise.all([
-            listPinnedThreads(client, this.scope.context.vaultPath, { archived: false, signal }),
-            readThreadPage(client, this.scope.context.vaultPath, { archived: false }),
+            listPinnedThreads(client, this.scope.context.vaultPath, { signal }),
+            readThreadPage(client, this.scope.context.vaultPath),
           ]);
           const threads = [...pinnedThreads, ...firstPage.threads];
           return {
