@@ -9,6 +9,7 @@ import { definition } from "./goal-commands.model";
 
 oracleProperty({
   ...definition,
+  check: definition.check,
   owns: ["src/features/chat/application/threads/goal-commands.ts"],
   async driver(scenario, observe) {
     const sessionActor = createChatSessionActor(sessionFixture({ activeThread: { id: "thread" } }));
@@ -23,10 +24,15 @@ oracleProperty({
       commands.closeEditor();
       commands.startEditing("Draft A");
     }
-    saving.resolve(scenario === "failed" ? { kind: "not-started" } : completed(undefined));
-    await pending;
+    if (scenario === "rejected") saving.reject(new Error("Goal save failed"));
+    else saving.resolve(scenario === "not started" ? { kind: "not-started" } : completed(undefined));
+    const saved = await pending;
 
-    observe("editor", sessionActor.getSnapshot().context.ui.goalEditor);
+    observe("editor", {
+      saved,
+      writes: vi.mocked(effects.setThreadGoal).mock.calls,
+      editor: sessionActor.getSnapshot().context.ui.goalEditor,
+    });
     sessionActor.stop();
   },
 });

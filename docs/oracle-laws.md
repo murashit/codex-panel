@@ -14,6 +14,7 @@ Each statement links to the histories, predictions and limits of its model.
 - [composer.attachment-ownership](#composerattachment-ownership) — After navigation only the current draft's attachment may populate the draft, settle its pending flag or notify an error.
 - [composer.citation-identity](#composercitation-identity) — Distinct captures survive rearrangement; damaged citation labels never select another source. Identical editor excerpts retain their original paragraph after reordering. Reading view keeps a known source section when the same section is selected again; a capture with uncertain provenance cannot claim another paragraph’s coordinates.
 - [composer.draft-claim](#composerdraft-claim) — Sending preserves subsequent typing. An unconfirmed follow-up stays out of the next send and appears once when echoed. If the current send is refused, its text returns ahead of the new draft. A command can supply replacement text or carry the draft into its intended conversation.
+- [composer.live-skills](#composerlive-skills) — A skill added while the composer is open becomes selectable from the current suggestion list without retyping or reconnecting.
 - [connection.context-generation](#connectioncontext-generation) — An initialization retired by invalidation cannot publish status or metadata over its successor. The panel reports whether the current connection is starting, connected or failed.
 - [connection.request-routing](#connectionrequest-routing) — Live panels receive logs and notifications left unhandled by the context. The first claiming live panel answers an inbound request. A reply from a closed connection cannot settle a request in the replacement process, even when its ID is reused. With no claimant, command, file-change and permission approvals stay pending for Codex to replay. Other valid unclaimed requests receive a method-not-found error. Malformed approval and MCP elicitation parameters receive an invalid-params reply without reaching a panel.
 - [connection.startup-guidance](#connectionstartup-guidance) — When startup fails, a recognized configuration problem directs the user to the affected Codex setting. An unexplained exit directs the user to reconnect.
@@ -26,12 +27,15 @@ Each statement links to the histories, predictions and limits of its model.
 - [conversation.side-chat](#conversationside-chat) — A /btw question and its answer stay in their temporary conversation. Closing it leaves the parent available for the next message. The child uses the parent's permissions and the vault working directory. Closing it while the fork is pending releases the child and leaves the parent usable. The temporary conversation stays out of saved history.
 - [conversation.turn-isolation](#conversationturn-isolation) — Each resumed conversation accepts only its current turn's deltas and terminal event.
 - [goals.cache-notification](#goalscache-notification) — A goal notification is authoritative over an already pending read, including a rejected read.
+- [goals.empty-panel](#goalsempty-panel) — Submitting /goal set in an empty panel saves the objective on the newly created conversation. Opening another conversation while connection is pending keeps that conversation free of the earlier goal.
 - [goals.pending-save](#goalspending-save) — A successful save closes only the editor that submitted an unchanged draft; later edits, reopened editors and failed saves keep their draft.
 - [history.refresh](#historyrefresh) — A stale history page cannot publish its cursor, report an obsolete failure, or displace a live completion. After a refresh fails, the reader can retry the older page without losing their place.
 - [inbound.child-answer](#inboundchild-answer) — Respond once to the original child request and attach the visible result to its original parent turn, including when newer work starts. A request resolved by the server disappears without a local answer.
 - [inbound.concurrent-answers](#inboundconcurrent-answers) — Answering, skipping or cancelling a displayed request settles only that request once. Another open request retains its own answer and remains actionable.
-- [inventory.thread-scope](#inventorythread-scope) — Each thread receives its own MCP registrations, including when another panel's overlapping read completes first.
-- [metadata.provider-model-cache](#metadataprovider-model-cache) — Concurrent model reads return and cache the catalog for each requested provider regardless of completion order.
+- [inventory.partial-refresh](#inventorypartial-refresh) — A partial refresh shows the new inventory from the successful source and the previous inventory and error from the failed source. A successful retry updates both lists and clears the error.
+- [inventory.thread-scope](#inventorythread-scope) — Each thread receives its own MCP registrations, including when another panel's overlapping read completes first. A new startup failure belongs to that conversation and remains visible when an older inventory read finishes.
+- [metadata.partial-refresh](#metadatapartial-refresh) — Permission choices and the usage meter update independently. A failed refresh retains that resource’s last displayed value until recovery.
+- [metadata.provider-model-cache](#metadataprovider-model-cache) — Concurrent model reads return, publish and cache the catalog for each requested provider regardless of completion order. Replacing the connection stops the old catalog from publishing into the new environment.
 - [receipts.revision-ownership](#receiptsrevision-ownership) — Older reads and acknowledgements preserve the newest receipt. A successful acknowledgement of that revision marks it read.
 - [requests.optional-deadline](#requestsoptional-deadline) — Only edits extend the displayed deadline. Timeout replies once through the latest responder and discards the expired draft.
 - [rewrite.editor-target](#rewriteeditor-target) — Changing or replacing the selected file or editing the target retires the proposal permanently. A fresh selection may be rewritten.
@@ -40,6 +44,7 @@ Each statement links to the histories, predictions and limits of its model.
 - [rpc.structured-result](#rpcstructured-result) — The final nonblank agent answer is identical whether delivered as items or a completion snapshot, including completion before acknowledgement.
 - [rpc.structured-turn-settlement](#rpcstructured-turn-settlement) — Result delivery requires both an accepted start and completion before abort. Settlement disconnects exactly once and suppresses late progress.
 - [runtime.intent-ownership](#runtimeintent-ownership) — A reply for a retired incarnation cannot settle a newer settings intent, even after returning to the same thread.
+- [runtime.reviewer-policy](#runtimereviewer-policy) — The shield and /auto-review can enable automatic approval review when permitted. When requirements forbid it, both controls leave the thread’s reviewer unchanged.
 - [runtime.settings-confirmation](#runtimesettings-confirmation) — An acknowledged change consumes its intent only if the connection has remained live and the latest settings still match when the caller resumes.
 - [selection.editor-ownership](#selectioneditor-ownership) — Only the foreground panel paints its retained editor selection. Closing a panel releases its own highlight.
 - [settings.concurrent-edits](#settingsconcurrent-edits) — Concurrent external reload and local edits to distinct preferences preserve every confirmed field in memory and storage.
@@ -344,6 +349,41 @@ flowchart TD
 - old claim restores text while the newer claim still owns the draft
 
 [Law and model](../tests/features/chat/application/composer/input.model.ts) · [Oracle test](../tests/features/chat/application/composer/input.oracle.test.ts)
+
+## composer.live-skills
+
+A skill added while the composer is open becomes selectable from the current suggestion list without retyping or reconnecting.
+
+**Authority:** Maintainer-approved skill picker workflow and Codex skills/changed notification
+
+**Limits:** One addition while a matching skill prefix is typed, with zero or one previous match.
+
+**Case 1**
+
+History
+
+````text
+'already matching'
+````
+
+Model prediction
+
+````text
+[ { checkpoint: 'before installation', value: [ '$oracle-first' ] },
+  { checkpoint: 'after notification', value: [ '$oracle-first', '$oracle-next' ] },
+  { checkpoint: 'selected in composer', value: 'Use $oracle-next' } ]
+````
+
+```mermaid
+flowchart TD
+    s0["before installation"] --> s1["after notification"] --> s2["selected in composer"]
+```
+
+**Faults used for calibration**
+
+- open picker stays on the old skill list
+
+[Law and model](../tests/skill-suggestions.model.ts) · [Oracle test](../tests/skill-suggestions.oracle.obsidian.test.ts)
 
 ## connection.context-generation
 
@@ -1158,7 +1198,8 @@ History
 Model prediction
 
 ````text
-[ { checkpoint: 'settled',
+[ { checkpoint: 'neighbor read', value: 'Neighboring conversation' },
+  { checkpoint: 'settled',
     value:
      [ { objective: 'Current notification',
          status: 'active',
@@ -1172,14 +1213,49 @@ Model prediction
            timeUsedSeconds: 0,
            tokenBudget: null,
            tokensUsed: 0 },
-         null ] ] } ]
+         null ] ] },
+  { checkpoint: 'goal changes before closing', value: [ 'Current notification', 'cleared' ] } ]
 ````
+
+```mermaid
+flowchart TD
+    s0["neighbor read"] --> s1["settled"] --> s2["goal changes before closing"]
+```
 
 **Faults used for calibration**
 
 - late read resurrects prior goal
 
 [Law and model](../tests/app-server/query/thread-goal-queries.model.ts) · [Oracle test](../tests/app-server/query/thread-goal-queries.oracle.test.ts)
+
+## goals.empty-panel
+
+Submitting /goal set in an empty panel saves the objective on the newly created conversation. Opening another conversation while connection is pending keeps that conversation free of the earlier goal.
+
+**Authority:** Maintainer-approved empty-panel goal workflow.
+
+**Limits:** One pending connection, one objective, with or without navigation before initialization.
+
+**Case 2**
+
+History
+
+````text
+'open another conversation'
+````
+
+Model prediction
+
+````text
+[ { checkpoint: 'after connecting',
+    value: { created: 0, goals: [], thread: 'other', visibleGoal: false } } ]
+````
+
+**Faults used for calibration**
+
+- a goal follows navigation into another conversation
+
+[Law and model](../tests/conversation-goal.model.ts) · [Oracle test](../tests/conversation-goal.oracle.obsidian.test.ts)
 
 ## goals.pending-save
 
@@ -1200,7 +1276,9 @@ History
 Model prediction
 
 ````text
-{ objectiveDraft: 'Draft A' }
+{ editor: { objectiveDraft: 'Draft A' },
+  saved: true,
+  writes: [ [ 'thread', { objective: 'Draft A' } ] ] }
 ````
 
 **Faults used for calibration**
@@ -1365,13 +1443,49 @@ flowchart TD
 
 [Law and model](../tests/features/chat/host/thread-stream/concurrent-requests.model.ts) · [Oracle test](../tests/features/chat/host/thread-stream/concurrent-requests.oracle.obsidian.test.ts)
 
+## inventory.partial-refresh
+
+A partial refresh shows the new inventory from the successful source and the previous inventory and error from the failed source. A successful retry updates both lists and clears the error.
+
+**Authority:** Maintainer-approved tool inventory refresh and recovery in the panel diagnostics.
+
+**Limits:** One open conversation, installed plugins and MCP registrations, with either source failing on the second read.
+
+**Case 1**
+
+History
+
+````text
+'plugins'
+````
+
+Model prediction
+
+````text
+[ { checkpoint: 'opened', value: { errors: [], mcp: 'server-1', plugin: 'plugin-1' } },
+  { checkpoint: 'partially refreshed',
+    value: { errors: [ 'plugins' ], mcp: 'server-2', plugin: 'plugin-1' } },
+  { checkpoint: 'retried', value: { errors: [], mcp: 'server-3', plugin: 'plugin-3' } } ]
+````
+
+```mermaid
+flowchart TD
+    s0["opened"] --> s1["partially refreshed"] --> s2["retried"]
+```
+
+**Faults used for calibration**
+
+- the error disappears while old plugins are still shown
+
+[Law and model](../tests/app-server/query/inventory-refresh.model.ts) · [Oracle test](../tests/app-server/query/inventory-refresh.oracle.test.ts)
+
 ## inventory.thread-scope
 
-Each thread receives its own MCP registrations, including when another panel's overlapping read completes first.
+Each thread receives its own MCP registrations, including when another panel's overlapping read completes first. A new startup failure belongs to that conversation and remains visible when an older inventory read finishes.
 
 **Authority:** Thread-scoped MCP status and independent panel diagnostics
 
-**Limits:** Two threads with different servers, both completion orders.
+**Limits:** Two threads with different servers, both completion orders and an OAuth login or a scoped startup failure before or during a refresh.
 
 **Case 1**
 
@@ -1386,7 +1500,10 @@ Model prediction
 ````text
 [ { checkpoint: 'first result', value: [ 'writing' ] },
   { checkpoint: 'second result', value: [ 'research' ] },
-  { checkpoint: 'both panels', value: [ [ 'writing' ], [ 'research' ] ] } ]
+  { checkpoint: 'both panels',
+    value:
+     [ { inventory: [ 'writing' ], registrations: [ 'writing' ] },
+       { inventory: [ 'research' ], registrations: [ 'research' ] } ] } ]
 ````
 
 ```mermaid
@@ -1400,13 +1517,48 @@ flowchart TD
 
 [Law and model](../tests/app-server/query/tool-inventory-queries.model.ts) · [Oracle test](../tests/app-server/query/tool-inventory-queries.oracle.test.ts)
 
+## metadata.partial-refresh
+
+Permission choices and the usage meter update independently. A failed refresh retains that resource’s last displayed value until recovery.
+
+**Authority:** Maintainer decision on permission suggestions and usage limits during a partial metadata refresh
+
+**Limits:** Two successful reads separated by one partial failure. Disallowed profiles never appear among the choices.
+
+**Case 1**
+
+History
+
+````text
+'permissions'
+````
+
+Model prediction
+
+````text
+[ { checkpoint: 'initial display', value: { choices: [ ':first' ], usage: '17%' } },
+  { checkpoint: 'partial refresh', value: { choices: [ ':first' ], usage: '43%' } },
+  { checkpoint: 'recovered', value: { choices: [ ':third' ], usage: '62%' } } ]
+````
+
+```mermaid
+flowchart TD
+    s0["initial display"] --> s1["partial refresh"] --> s2["recovered"]
+```
+
+**Faults used for calibration**
+
+- a failed permission refresh clears the previous choices
+
+[Law and model](../tests/app-server/query/metadata-refresh.model.ts) · [Oracle test](../tests/app-server/query/metadata-refresh.oracle.obsidian.test.ts)
+
 ## metadata.provider-model-cache
 
-Concurrent model reads return and cache the catalog for each requested provider regardless of completion order.
+Concurrent model reads return, publish and cache the catalog for each requested provider regardless of completion order. Replacing the connection stops the old catalog from publishing into the new environment.
 
 **Authority:** Provider-scoped model requests and snapshots
 
-**Limits:** Two providers with distinct catalogs in one execution scope.
+**Limits:** Two providers within one connection, or the same provider across two connections switched during subscription or before its reply.
 
 **Case 1**
 
@@ -1419,14 +1571,18 @@ History
 Model prediction
 
 ````text
-[ { checkpoint: 'first reply', value: [ [ 'alpha-model' ], null ] },
-  { checkpoint: 'both replies', value: [ [ 'alpha-model' ], [ 'beta-model' ] ] },
-  { checkpoint: 'caller results', value: [ [ 'alpha-model' ], [ 'beta-model' ] ] } ]
+[ { checkpoint: 'first reply',
+    value: { cached: [ [ 'alpha-model' ], null ], published: [ [ 'alpha-model' ], null ] } },
+  { checkpoint: 'both replies',
+    value:
+     { cached: [ [ 'alpha-model' ], [ 'beta-model' ] ], published: [ [ 'alpha-model' ], [ 'beta-model' ] ] } },
+  { checkpoint: 'caller results', value: [ [ 'alpha-model' ], [ 'beta-model' ] ] },
+  { checkpoint: 'panels reopened', value: [ [ 'alpha-model' ], [ 'beta-model' ] ] } ]
 ````
 
 ```mermaid
 flowchart TD
-    s0["first reply"] --> s1["both replies"] --> s2["caller results"]
+    s0["first reply"] --> s1["both replies"] --> s2["caller results"] --> s3["panels reopened"]
 ```
 
 **Faults used for calibration**
@@ -1750,6 +1906,34 @@ Model prediction
 - older reply clears the new intent
 
 [Law and model](../tests/features/chat/application/runtime/settings-commands.model.ts) · [Oracle test](../tests/features/chat/application/runtime/settings-commands.oracle.test.ts)
+
+## runtime.reviewer-policy
+
+The shield and /auto-review can enable automatic approval review when permitted. When requirements forbid it, both controls leave the thread’s reviewer unchanged.
+
+**Authority:** Maintainer decision on managed reviewer restrictions across both controls.
+
+**Limits:** An active conversation with human review selected. Each control is used once under each policy.
+
+**Case 2**
+
+History
+
+````text
+{ allowed: false, control: 'shield' }
+````
+
+Model prediction
+
+````text
+[ { checkpoint: 'reviewer selection', value: { active: false, updates: [] } } ]
+````
+
+**Faults used for calibration**
+
+- blocked reviewer sent to Codex
+
+[Law and model](../tests/app-server/query/reviewer-policy.model.ts) · [Oracle test](../tests/app-server/query/reviewer-policy.oracle.obsidian.test.ts)
 
 ## runtime.settings-confirmation
 
