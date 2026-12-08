@@ -196,11 +196,9 @@ export class JsonRpcClient {
 
   private suppressOrphanResponse(id: RequestId): void {
     this.suppressedOrphanResponses.add(id);
-    while (this.suppressedOrphanResponses.size > MAX_SUPPRESSED_ORPHAN_RESPONSES) {
-      for (const oldest of this.suppressedOrphanResponses) {
-        this.suppressedOrphanResponses.delete(oldest);
-        break;
-      }
+    if (this.suppressedOrphanResponses.size > MAX_SUPPRESSED_ORPHAN_RESPONSES) {
+      const oldest = this.suppressedOrphanResponses.values().next();
+      if (!oldest.done) this.suppressedOrphanResponses.delete(oldest.value);
     }
   }
 }
