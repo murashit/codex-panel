@@ -14,8 +14,9 @@ Each statement links to the histories, predictions and limits of its model.
 - [composer.attachment-ownership](#composerattachment-ownership) — After navigation only the current draft's attachment may populate the draft, settle its pending flag or notify an error.
 - [composer.citation-identity](#composercitation-identity) — Distinct captures survive rearrangement; damaged citation labels never select another source.
 - [composer.draft-claim](#composerdraft-claim) — Only the current claim may restore text. Failed current submissions restore the claimed text ahead of subsequent typing.
-- [connection.context-generation](#connectioncontext-generation) — An initialization retired by invalidation cannot publish metadata over its successor.
-- [connection.request-routing](#connectionrequest-routing) — Exactly the first claiming live panel answers an inbound request, and the context rejects unclaimed requests.
+- [connection.context-generation](#connectioncontext-generation) — An initialization retired by invalidation cannot publish status or metadata over its successor. The panel reports whether the current connection is starting, connected or failed.
+- [connection.request-routing](#connectionrequest-routing) — Live panels receive logs and notifications left unhandled by the context. The first claiming live panel answers an inbound request. A reply from a closed connection cannot settle a request in the replacement process, even when its ID is reused. With no claimant, command, file-change and permission approvals stay pending for Codex to replay. Other valid unclaimed requests receive a method-not-found error. Malformed approval and MCP elicitation parameters receive an invalid-params reply without reaching a panel.
+- [connection.startup-guidance](#connectionstartup-guidance) — When startup fails, a recognized configuration problem directs the user to the affected Codex setting. An unexplained exit directs the user to reconnect.
 - [connection.transport-generation](#connectiontransport-generation) — Connect callers share one generation. Only its running transport can deliver, a retired initialization cannot succeed, and reconnection survives old exits.
 - [conversation.activation](#conversationactivation) — Only the most recently requested open may adopt a conversation and its history. If it fails, earlier replies still cannot take its place. Every successful resume records its shared thread fact.
 - [conversation.reconnect](#conversationreconnect) — A reconnect preserves distinct submissions, their note references, canonical identities and streamed text through late history and completion.
@@ -30,7 +31,7 @@ Each statement links to the histories, predictions and limits of its model.
 - [requests.optional-deadline](#requestsoptional-deadline) — Only edits extend the displayed deadline. Timeout replies once through the latest responder and discards the expired draft.
 - [rewrite.editor-target](#rewriteeditor-target) — Changing or replacing the selected file or editing the target retires the proposal permanently. A fresh selection may be rewritten.
 - [rewrite.generation](#rewritegeneration) — Only the current generation supplies preview and final text. Each retry starts a fresh attempt after success or failure.
-- [rpc.request-settlement](#rpcrequest-settlement) — The first reply, deadline, or disconnect settles the caller. Only repeated replies on a live transport are reported as orphans.
+- [rpc.request-settlement](#rpcrequest-settlement) — The first reply, deadline, or disconnect settles the caller. A server error preserves the method, code and details. On success the response is adopted before subsequent notifications. Only repeated replies on a live transport are reported as orphans. After repeated deadlines the connection can still settle a new request.
 - [rpc.structured-result](#rpcstructured-result) — The final nonblank agent answer is identical whether delivered as items or a completion snapshot, including completion before acknowledgement.
 - [rpc.structured-turn-settlement](#rpcstructured-turn-settlement) — Result delivery requires both an accepted start and completion before abort. Settlement disconnects exactly once and suppresses late progress.
 - [runtime.intent-ownership](#runtimeintent-ownership) — A reply for a retired incarnation cannot settle a newer settings intent, even after returning to the same thread.
@@ -320,24 +321,25 @@ flowchart TD
 
 ## connection.context-generation
 
-An initialization retired by invalidation cannot publish metadata over its successor.
+An initialization retired by invalidation cannot publish status or metadata over its successor. The panel reports whether the current connection is starting, connected or failed.
 
 **Authority:** Runtime context ownership in docs/design.md
 
-**Limits:** Both reply orders for two contexts.
+**Limits:** Both settlement orders and success or failure for each context.
 
 **Case 1**
 
 History
 
 ````text
-true
+{ currentFails: false, currentFirst: true, obsoleteFails: false }
 ````
 
 Model prediction
 
 ````text
-[ { checkpoint: 'current', value: '/current' }, { checkpoint: 'obsolete', value: '/current' } ]
+[ { checkpoint: 'current', value: { home: '/current', status: 'connected' } },
+  { checkpoint: 'obsolete', value: { home: '/current', status: 'connected' } } ]
 ````
 
 ```mermaid
@@ -353,11 +355,11 @@ flowchart TD
 
 ## connection.request-routing
 
-Exactly the first claiming live panel answers an inbound request, and the context rejects unclaimed requests.
+Live panels receive logs and notifications left unhandled by the context. The first claiming live panel answers an inbound request. A reply from a closed connection cannot settle a request in the replacement process, even when its ID is reused. With no claimant, command, file-change and permission approvals stay pending for Codex to replay. Other valid unclaimed requests receive a method-not-found error. Malformed approval and MCP elicitation parameters receive an invalid-params reply without reaching a panel.
 
 **Authority:** App-server connection lease contract
 
-**Limits:** Two claimants, both connection orders and disconnect orders.
+**Limits:** Two claimants in both connection and disconnect orders, followed by replay to a new claimant. One reconnect reuses a request ID.
 
 **Case 1**
 
@@ -370,14 +372,22 @@ History
 Model prediction
 
 ````text
-[ { checkpoint: 'response', value: [ { answers: { note: { answers: [ 'b' ] } } } ] },
+[ { checkpoint: 'live panel deliveries',
+    value: { a: [ 'thread/name/updated', 'runtime message' ], b: [ 'thread/name/updated', 'runtime message' ] } },
   { checkpoint: 'response', value: [ { answers: { note: { answers: [ 'b' ] } } } ] },
-  { checkpoint: 'response', value: [ { code: -32601, unclaimed: true } ] } ]
+  { checkpoint: 'live panel deliveries',
+    value: { a: [], b: [ 'thread/name/updated', 'runtime message' ] } },
+  { checkpoint: 'response', value: [ { answers: { note: { answers: [ 'b' ] } } } ] },
+  { checkpoint: 'live panel deliveries', value: { a: [], b: [] } },
+  { checkpoint: 'response', value: [ { code: -32601, unclaimed: true } ] },
+  { checkpoint: 'approvals without a claimant', value: [] },
+  { checkpoint: 'replayed approvals',
+    value: [ { decision: 'decline' }, { decision: 'decline' }, { permissions: {}, scope: 'turn' } ] } ]
 ````
 
 ```mermaid
 flowchart TD
-    s0["response"] --> s1["response"] --> s2["response"]
+    s0["live panel deliveries"] --> s1["response"] --> s2["live panel deliveries"] --> s3["response"] --> s4["live panel deliveries"] --> s5["response"] --> s6["approvals without a claimant"] --> s7["replayed approvals"]
 ```
 
 **Faults used for calibration**
@@ -385,6 +395,34 @@ flowchart TD
 - both claimants answer
 
 [Law and model](../tests/app-server/connection/context-connection.model.ts) · [Oracle test](../tests/app-server/connection/context-connection.oracle.test.ts)
+
+## connection.startup-guidance
+
+When startup fails, a recognized configuration problem directs the user to the affected Codex setting. An unexplained exit directs the user to reconnect.
+
+**Authority:** Maintainer decision on actionable startup guidance and supported Codex startup diagnostics.
+
+**Limits:** One failed initialization. An unrecognized diagnostic may contain text resembling a known cause.
+
+**Case 1**
+
+History
+
+````text
+'no permitted login'
+````
+
+Model prediction
+
+````text
+[ { checkpoint: 'recovery advice', value: 'sign-in' } ]
+````
+
+**Faults used for calibration**
+
+- ask the user to reconnect with the same blocking policy
+
+[Law and model](../tests/app-server/connection/startup-guidance.model.ts) · [Oracle test](../tests/app-server/connection/startup-guidance.oracle.obsidian.test.ts)
 
 ## connection.transport-generation
 
@@ -411,25 +449,75 @@ Model prediction
 
 ````text
 [ { checkpoint: 'boundary',
-    value: { addedByDuplicate: 0, current: 'none', deliveryDelta: 0, generation: 1, live: 1, running: false } },
+    value:
+     { addedByDuplicate: 0,
+       current: 'none',
+       deliveryDelta: 0,
+       generation: 1,
+       interruptedRequest: null,
+       live: 1,
+       running: false } },
   { checkpoint: 'boundary',
-    value: { addedByDuplicate: 0, current: 'none', deliveryDelta: 0, generation: 1, live: 0, running: true } },
+    value:
+     { addedByDuplicate: 0,
+       current: 'none',
+       deliveryDelta: 0,
+       generation: 1,
+       interruptedRequest: null,
+       live: 0,
+       running: true } },
   { checkpoint: 'boundary',
-    value: { addedByDuplicate: 0, current: 'none', deliveryDelta: 0, generation: 2, live: 1, running: false } },
+    value:
+     { addedByDuplicate: 0,
+       current: 'none',
+       deliveryDelta: 0,
+       generation: 2,
+       interruptedRequest: null,
+       live: 1,
+       running: false } },
   { checkpoint: 'boundary',
-    value: { addedByDuplicate: 0, current: 'latest', deliveryDelta: 0, generation: 2, live: 1, running: true } },
+    value:
+     { addedByDuplicate: 0,
+       current: 'latest',
+       deliveryDelta: 0,
+       generation: 2,
+       interruptedRequest: null,
+       live: 1,
+       running: true } },
   { checkpoint: 'boundary',
-    value: { addedByDuplicate: 0, current: 'latest', deliveryDelta: 0, generation: 2, live: 1, running: false } },
+    value:
+     { addedByDuplicate: 0,
+       current: 'latest',
+       deliveryDelta: 0,
+       generation: 2,
+       interruptedRequest: null,
+       live: 1,
+       running: false } },
   { checkpoint: 'boundary',
-    value: { addedByDuplicate: 0, current: 'latest', deliveryDelta: 1, generation: 2, live: 1, running: true } },
+    value:
+     { addedByDuplicate: 0,
+       current: 'latest',
+       deliveryDelta: 1,
+       generation: 2,
+       interruptedRequest: null,
+       live: 1,
+       running: true } },
   { checkpoint: 'callers', value: [ 'stale', 'stale', '/tmp/connection-2', '/tmp/connection-2' ] },
-  { checkpoint: 'recovered', value: [ '/tmp/recovered', true, true, true, 0 ] },
+  { checkpoint: 'recovered',
+    value:
+     [ { codexHome: '/tmp/recovered', platformFamily: 'unix', platformOs: 'linux', userAgent: 'panel-runtime' },
+       true,
+       true,
+       true,
+       true,
+       0 ] },
+  { checkpoint: 'closed during delivery', value: { handled: true, logsAfterClose: 0 } },
   { checkpoint: 'closed', value: 0 } ]
 ````
 
 ```mermaid
 flowchart TD
-    s0["boundary"] --> s1["boundary"] --> s2["boundary"] --> s3["boundary"] --> s4["boundary"] --> s5["boundary"] --> s6["callers"] --> s7["recovered"] --> s8["closed"]
+    s0["boundary"] --> s1["boundary"] --> s2["boundary"] --> s3["boundary"] --> s4["boundary"] --> s5["boundary"] --> s6["callers"] --> s7["recovered"] --> s8["closed during delivery"] --> s9["closed"]
 ```
 
 **disconnect between initialization continuations**
@@ -444,17 +532,39 @@ Model prediction
 
 ````text
 [ { checkpoint: 'boundary',
-    value: { addedByDuplicate: 0, current: 'none', deliveryDelta: 0, generation: 1, live: 1, running: false } },
+    value:
+     { addedByDuplicate: 0,
+       current: 'none',
+       deliveryDelta: 0,
+       generation: 1,
+       interruptedRequest: null,
+       live: 1,
+       running: false } },
   { checkpoint: 'boundary',
-    value: { addedByDuplicate: 0, current: 'none', deliveryDelta: 0, generation: 1, live: 0, running: true } },
+    value:
+     { addedByDuplicate: 0,
+       current: 'none',
+       deliveryDelta: 0,
+       generation: 1,
+       interruptedRequest: null,
+       live: 0,
+       running: true } },
   { checkpoint: 'callers', value: [ 'stale', 'stale' ] },
-  { checkpoint: 'recovered', value: [ '/tmp/recovered', true, true, true, 0 ] },
+  { checkpoint: 'recovered',
+    value:
+     [ { codexHome: '/tmp/recovered', platformFamily: 'unix', platformOs: 'linux', userAgent: 'panel-runtime' },
+       true,
+       true,
+       true,
+       true,
+       0 ] },
+  { checkpoint: 'closed during delivery', value: { handled: true, logsAfterClose: 0 } },
   { checkpoint: 'closed', value: 0 } ]
 ````
 
 ```mermaid
 flowchart TD
-    s0["boundary"] --> s1["boundary"] --> s2["callers"] --> s3["recovered"] --> s4["closed"]
+    s0["boundary"] --> s1["boundary"] --> s2["callers"] --> s3["recovered"] --> s4["closed during delivery"] --> s5["closed"]
 ```
 
 **Faults used for calibration**
@@ -1233,31 +1343,32 @@ flowchart TD
 
 ## rpc.request-settlement
 
-The first reply, deadline, or disconnect settles the caller. Only repeated replies on a live transport are reported as orphans.
+The first reply, deadline, or disconnect settles the caller. A server error preserves the method, code and details. On success the response is adopted before subsequent notifications. Only repeated replies on a live transport are reported as orphans. After repeated deadlines the connection can still settle a new request.
 
 **Authority:** JSON-RPC client response and transport lifetime contract
 
-**Limits:** One request with a 10 ms deadline, a repeated reply, and an unrelated request pending until disconnect. Events begin at 9 ms and cover all six orderings.
+**Limits:** One request with a 10 ms deadline, a repeated reply, and an unrelated request pending until disconnect. Events begin at 9 ms and cover all six orderings. A separate history expires a batch of outstanding requests before a new read.
 
 **Case 1**
 
 History
 
 ````text
-{ order: [ 'reply', 'deadline', 'disconnect' ] }
+{ order: [ 'reply', 'deadline', 'disconnect' ], serverError: false }
 ````
 
 Model prediction
 
 ````text
 [ { checkpoint: 'before disconnect', value: true },
+  { checkpoint: 'adopted responses at notification', value: [ [ 'ZmlsZQ==' ] ] },
   { checkpoint: 'settled',
-    value: [ [ 'fulfilled', { dataBase64: 'ZmlsZQ==' } ], [ 'orphan' ], 'disconnected' ] } ]
+    value: [ [ 'fulfilled', { dataBase64: 'ZmlsZQ==' } ], [ 'orphan', 'orphan' ], 'disconnected' ] } ]
 ````
 
 ```mermaid
 flowchart TD
-    s0["before disconnect"] --> s1["settled"]
+    s0["before disconnect"] --> s1["adopted responses at notification"] --> s2["settled"]
 ```
 
 **Case 3**
@@ -1265,19 +1376,20 @@ flowchart TD
 History
 
 ````text
-{ order: [ 'deadline', 'reply', 'disconnect' ] }
+{ order: [ 'deadline', 'reply', 'disconnect' ], serverError: false }
 ````
 
 Model prediction
 
 ````text
 [ { checkpoint: 'before disconnect', value: true },
+  { checkpoint: 'adopted responses at notification', value: [ [] ] },
   { checkpoint: 'settled', value: [ [ 'rejected', 'timeout' ], [ 'orphan' ], 'disconnected' ] } ]
 ````
 
 ```mermaid
 flowchart TD
-    s0["before disconnect"] --> s1["settled"]
+    s0["before disconnect"] --> s1["adopted responses at notification"] --> s2["settled"]
 ```
 
 **Faults used for calibration**

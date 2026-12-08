@@ -17,6 +17,8 @@ export function contextFixture(
     return async (request) => {
       switch (request.method) {
         case "initialize":
+          if (typeof request.params?.clientInfo?.name !== "string" || typeof request.params?.clientInfo?.version !== "string")
+            throw new Error("initialize requires a client name and version");
           await options.initialize;
           return { codexHome: "/tmp/codex", platformFamily: "unix", platformOs: "linux", userAgent: "test" };
         case "thread/resume":
@@ -57,4 +59,49 @@ export function leaseHandlers(overrides: Partial<AppServerContextConnectionLease
     onLog: vi.fn(overrides.onLog),
     onExit: vi.fn(overrides.onExit),
   };
+}
+
+/** Request parameters at the Panel/Codex protocol boundary, before generated types apply. */
+export function wireRequestExamples() {
+  const form = {
+    threadId: "thread",
+    turnId: null,
+    environmentId: null,
+    serverName: "notes",
+    _meta: null,
+    message: "Select a note",
+    mode: "form",
+    requestedSchema: { type: "object", properties: {} },
+  };
+  const url = { ...form, mode: "url", turnId: "turn", environmentId: "tools", url: "https://example.org", elicitationId: "authorize" };
+  const mcp = (params: unknown) => ({ method: "mcpServer/elicitation/request", params });
+  const valid = [form, url, { ...form, mode: "openai/form" }, { ...form, mode: "openaiForm" }].map(mcp);
+  const invalid = [
+    null,
+    [],
+    ...["threadId", "turnId", "environmentId", "serverName", "message"].map((field) => ({ ...form, [field]: 42 })),
+    { ...form, _meta: undefined },
+    { ...form, mode: "other" },
+    { ...form, requestedSchema: null },
+    { ...form, requestedSchema: { type: "string", properties: {} } },
+    { ...form, requestedSchema: { type: "object", properties: [] } },
+    { ...form, mode: "openai/form", requestedSchema: undefined },
+    { ...form, mode: "openaiForm", requestedSchema: undefined },
+    { ...url, url: undefined },
+    { ...url, elicitationId: undefined },
+  ].map(mcp);
+  for (const method of [
+    "item/commandExecution/requestApproval",
+    "item/fileChange/requestApproval",
+    "item/tool/requestUserInput",
+    "execCommandApproval",
+    "applyPatchApproval",
+  ]) {
+    const params = method.startsWith("item/")
+      ? { threadId: "thread", turnId: "turn", itemId: "item" }
+      : { conversationId: "thread", callId: "call" };
+    valid.push({ method, params });
+    invalid.push({ method, params: null }, ...Object.keys(params).map((field) => ({ method, params: { ...params, [field]: 42 } })));
+  }
+  return { valid, invalid };
 }
