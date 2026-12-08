@@ -6,6 +6,7 @@ import { definition, type History, ids } from "./outstanding-resumes.model";
 
 oracleProperty({
   ...definition,
+  check: definition.check,
   owns: ["src/app-server/query/thread-catalog/thread-catalog.ts"],
   async driver({ second, target, fact, order, duringFirstReply }, observe) {
     function apply(change: History["fact"]) {

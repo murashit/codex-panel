@@ -1,8 +1,11 @@
+import { setImmediate as nextTask } from "node:timers/promises";
 import { oracleProperty } from "@tanstack/oracles";
+import { vi } from "vitest";
 import type { AppServerClient } from "../../../src/app-server/connection/client";
 import { StaleConnectionError } from "../../../src/app-server/connection/connection-manager";
 import { ThreadSubscriptions } from "../../../src/app-server/connection/thread-subscriptions";
 import { type Deferred, deferred } from "../../support/async";
+import { contextFixture, leaseHandlers } from "./context-connection.fixture";
 import { definition, type Event, type History, type SubscriptionObservation } from "./thread-subscriptions.model";
 
 interface PendingUpdate {
@@ -25,9 +28,87 @@ interface Activation {
 
 oracleProperty({
   ...definition,
-  owns: ["src/app-server/connection/thread-subscriptions.ts"],
+  check: definition.check,
+  owns: [
+    "src/app-server/connection/thread-subscriptions.ts",
+    "src/app-server/connection/context-connection.ts#autoAttachedThreadId",
+    "src/app-server/connection/context-connection.ts#AppServerContextConnection.createLease",
+    "src/app-server/connection/context-connection.ts#AppServerContextConnection.managerHandlers",
+  ],
   async driver(history: History, observe) {
-    const fixture = subscriptionInterleavings();
+    if (typeof history === "string") {
+      vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+      vi.stubGlobal("window", globalThis);
+      const server = contextFixture();
+      const first = server.connection.createLease();
+      const second = server.connection.createLease();
+      const wireMethods = () =>
+        server.transport.sent.flatMap((message) =>
+          "method" in message &&
+          (message.method === "thread/resume" || message.method === "thread/unsubscribe") &&
+          message.params.threadId === "a"
+            ? [message.method]
+            : [],
+        );
+      const violations: string[] = [];
+      try {
+        const connecting = first
+          .connect(
+            leaseHandlers({
+              onNotification: () => {
+                if (history !== "created without a panel") first.updateThreadSubscriptions([{ threadId: "a", canResume: true }]);
+              },
+            }),
+          )
+          .then(
+            () => true,
+            () => false,
+          );
+        await vi.runAllTimersAsync();
+        if (!(await Promise.race([connecting, Promise.resolve(false)]))) {
+          observe("transport", "the first panel could not open a subscription");
+          return;
+        }
+        await second.connect(leaseHandlers());
+        if (history === "created without a panel") {
+          server.transport.emitLine({ method: "thread/started", params: { thread: { id: "a", ephemeral: false } } });
+        } else {
+          const item = {
+            type: "subAgentActivity",
+            kind: history === "child interaction" ? "interacted" : "started",
+            agentThreadId: "a",
+            agentPath: "/child",
+            id: "spawn",
+            model: null,
+            reasoningEffort: null,
+          };
+          const params = { threadId: "parent", turnId: "turn", item };
+          server.transport.emitLine(
+            history === "completed child item"
+              ? { method: "item/completed", params: { ...params, completedAtMs: 1 } }
+              : { method: "item/started", params: { ...params, startedAtMs: 1 } },
+          );
+          second.updateThreadSubscriptions([{ threadId: "a", canResume: true }]);
+          first.disconnect();
+          await nextTask();
+          if (wireMethods().includes("thread/unsubscribe")) violations.push("released while second panel still subscribed");
+        }
+        second.disconnect();
+        await nextTask();
+        const methods = wireMethods();
+        observe("transport", { attached: [methods.at(-1) !== "thread/unsubscribe", false], methods: [methods, []], violations });
+      } finally {
+        server.connection.dispose();
+        vi.unstubAllGlobals();
+        vi.useRealTimers();
+        vi.restoreAllMocks();
+      }
+      return;
+    }
+    // An upstream-only presentation can already be receiving updates from Codex.
+    const first = history[0];
+    const initialAttachments = first?.kind === "interest" && first.mode === "upstream" ? [first.thread] : [];
+    const fixture = subscriptionInterleavings(initialAttachments);
     try {
       for (const event of history) await fixture.apply(event);
       await fixture.converge();
@@ -38,7 +119,7 @@ oracleProperty({
   },
 });
 
-function subscriptionInterleavings() {
+function subscriptionInterleavings(initialAttachments: string[]) {
   let epoch = 0;
   const panels = [new Map<string, boolean>(), new Map<string, boolean>()];
   const updates: PendingUpdate[] = [];
@@ -46,7 +127,7 @@ function subscriptionInterleavings() {
   const violations: string[] = [];
   const failures: string[] = [];
   const clients: AppServerClient[] = [];
-  let attached = new Set<string>();
+  let attached = new Set(initialAttachments);
   const required = () => panels.flatMap((panel) => [...panel].map(([threadId, canResume]) => ({ threadId, canResume })));
   const activeScopes = () => activations.filter((activation) => activation.epoch === epoch && !activation.finished);
 
@@ -89,17 +170,29 @@ function subscriptionInterleavings() {
   async function complete(update: PendingUpdate, success: boolean): Promise<void> {
     update.settled = true;
     const failuresBefore = failures.length;
+    const updatesBefore = updates.length;
     if (success) {
       if (update.method === "thread/resume") update.attached.add(update.threadId);
       else update.attached.delete(update.threadId);
       update.reply.resolve({});
     } else update.reply.reject(new Error("generated transport failure"));
     await waitForNextEventLoopTurn();
+    if (!success && update.epoch === epoch) {
+      if (
+        !activations.some((scope) => scope.epoch === epoch && scope.threadId === update.threadId) &&
+        updates.slice(updatesBefore).some((next) => next.epoch === epoch && next.threadId === update.threadId)
+      )
+        violations.push("failed update retried without new demand");
+      const message = failures.at(-1) ?? "";
+      if (!message.includes(update.threadId) || !message.includes("generated transport failure"))
+        violations.push("subscription failure lost its thread or cause");
+    }
     if (failures.length - failuresBefore !== Number(!success && update.epoch === epoch))
       violations.push("incorrect transport failure count");
   }
 
   function beginActivation(threadId: string | null): void {
+    const result = `activation-${activations.length}`;
     const activation: Activation = { epoch, threadId, gate: deferred<void>(), entered: false, finished: false, done: Promise.resolve() };
     activations.push(activation);
     activation.done = subscriptions
@@ -109,10 +202,11 @@ function subscriptionInterleavings() {
         if (updates.some((update) => update.epoch === epoch && update.threadId === threadId && !update.settled)) {
           violations.push("activation overtook a preceding update");
         }
-        return activation.gate.promise;
+        return activation.gate.promise.then(() => result);
       })
       .then(
-        () => {
+        (value) => {
+          if (value !== result) violations.push("activation returned the wrong operation result");
           activation.finished = true;
           if (!activation.entered) violations.push("activation succeeded without running its operation");
         },
@@ -190,7 +284,7 @@ function subscriptionInterleavings() {
       for (const activation of activations) finish(activation);
       await waitForNextEventLoopTurn();
       // Retry earlier failures once. After that, successful replies alone must converge to the final demand.
-      subscriptions.reconcile();
+      if (failures.length > 0) subscriptions.reconcile();
       const budget = updates.length + activations.length + 10;
       for (let attempt = 0; attempt < budget; attempt += 1) {
         const pending = updates.find((update) => !update.settled);

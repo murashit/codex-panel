@@ -53,7 +53,7 @@ Each statement links to the histories, predictions and limits of its model.
 - [title.generation-ownership](#titlegeneration-ownership) — A manual rename or archival supersedes generated title work for that thread; unrelated threads keep their work.
 - [title.restored-eligibility](#titlerestored-eligibility) — Restoring a thread permits automatic naming only when it has no confirmed title.
 - [vault.write-lock](#vaultwrite-lock) — A pending write excludes its vault only. Success or failure releases the next writer.
-- [workspace.panel-lifetime](#workspacepanel-lifetime) — Workspace repair retains exactly one persistent owner. Focus is delivered only to the original panel after activation and reveal.
+- [workspace.panel-lifetime](#workspacepanel-lifetime) — Workspace repair retains exactly one persistent owner. Restoring the workspace reopens its saved panels while it is live. If one cannot open immediately, another is usable before the failed panel is retried. After activation and reveal the original panel receives focus unless the user has moved to another panel to type.
 - [workspace.persistent-owner](#workspacepersistent-owner) — Duplicate repair selects only panels that share a persistent thread. Prefer an attached owner, then the active leaf. Equally ranked leaves can keep either owner.
 
 ## archive.export-retry
@@ -598,12 +598,14 @@ Model prediction
 [ { checkpoint: 'reply', value: [ true, 'a-0', [ 'reply-2' ] ] },
   { checkpoint: 'reply', value: [ false, 'a-0', [ 'reply-2' ] ] },
   { checkpoint: 'reply', value: [ false, 'a-0', [ 'reply-2' ] ] },
+  { checkpoint: 'join and focus', value: [ true, true ] },
+  { checkpoint: 'reopen selected thread', value: true },
   { checkpoint: 'shared resumes', value: [ 'a-0', 'a-0' ] } ]
 ````
 
 ```mermaid
 flowchart TD
-    s0["reply"] --> s1["reply"] --> s2["reply"] --> s3["shared resumes"]
+    s0["reply"] --> s1["reply"] --> s2["reply"] --> s3["join and focus"] --> s4["reopen selected thread"] --> s5["shared resumes"]
 ```
 
 **Faults used for calibration**
@@ -2236,11 +2238,11 @@ flowchart TD
 
 ## workspace.panel-lifetime
 
-Workspace repair retains exactly one persistent owner. Focus is delivered only to the original panel after activation and reveal.
+Workspace repair retains exactly one persistent owner. Restoring the workspace reopens its saved panels while it is live. If one cannot open immediately, another is usable before the failed panel is retried. After activation and reveal the original panel receives focus unless the user has moved to another panel to type.
 
 **Authority:** docs/design.md — independent working surfaces
 
-**Limits:** All six orders of materialization and repair and all six orders of activation, reveal and replacement.
+**Limits:** All six orders of materialization and repair and all six orders of activation, reveal and replacement, plus typing in a second panel during a resume and retrying an unavailable saved panel.
 
 **Case 1**
 
@@ -2253,10 +2255,8 @@ History
 Model prediction
 
 ````text
-[ [ { checkpoint: 'owners', value: [ 'first' ] },
-    { checkpoint: 'repair again', value: [ [ 'first' ], 1 ] } ],
-  [ { checkpoint: 'owners', value: [ 'second' ] },
-    { checkpoint: 'repair again', value: [ [ 'second' ], 1 ] } ] ]
+[ [ { checkpoint: 'owners', value: [ 'first' ] }, { checkpoint: 'repair again', value: [ 'first' ] } ],
+  [ { checkpoint: 'owners', value: [ 'second' ] }, { checkpoint: 'repair again', value: [ 'second' ] } ] ]
 ````
 
 **Faults used for calibration**

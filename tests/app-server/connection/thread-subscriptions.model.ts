@@ -1,7 +1,16 @@
+// Panel demand can change while a resume or unsubscribe awaits its reply. Once outstanding calls settle,
+// compare attachment with the owners still interested.
 import { differs, pass } from "@tanstack/oracles";
 import * as fc from "fast-check";
 import { eventOrders } from "../../support/event-orders";
 import type { OracleDefinition } from "../../support/oracle-definition";
+
+const law = {
+  statement:
+    "Serialize subscription updates across activation and reset. Successful replies converge to current panel demand without extra RPCs.",
+  authority: "Thread subscription interleavings and six two-panel handoffs in the merged subscription contract.",
+  limits: "Two panels, two thread IDs, at most 60 generated events, upstream-only interest permits either attachment state.",
+};
 
 const thread = fc.constantFrom("a", "b");
 export const events = fc.array(
@@ -25,7 +34,9 @@ export const events = fc.array(
 export type Event = (typeof events extends fc.Arbitrary<infer Sequence> ? Sequence : never)[number];
 
 type Handoff = "release-first" | "claim-second" | "resume-reply";
-export type History = Event[];
+export const wireHistories = ["created without a panel", "spawn already attached", "child interaction", "completed child item"] as const;
+type WireHistory = (typeof wireHistories)[number];
+export type History = Event[] | WireHistory;
 
 export const handoffs = eventOrders("release-first", "claim-second", "resume-reply").map(({ order }) => {
   const steps: Record<Handoff, Event> = {
@@ -40,6 +51,10 @@ export const handoffs = eventOrders("release-first", "claim-second", "resume-rep
 });
 
 export function owedSubscriptions(events: History) {
+  if (typeof events === "string") {
+    const resumes = events === "child interaction" || events === "completed child item";
+    return { required: [false, false], methods: [[...(resumes ? ["thread/resume"] : []), "thread/unsubscribe"], []] };
+  }
   const interest = new Map<string, string>();
   for (const event of events) {
     if (event.kind === "reset") interest.clear();
@@ -54,7 +69,7 @@ export function owedSubscriptions(events: History) {
 
 // A completed slot addresses the shared pending queue. Only prescribe an exact
 // per-thread trace when that choice is independent of cross-thread scheduling.
-function expectedMethods(events: History) {
+function expectedMethods(events: Event[]) {
   const threads = new Set(events.flatMap((event) => (event.kind === "interest" ? [event.thread] : [])));
   if (
     events.some(
@@ -104,17 +119,50 @@ export interface SubscriptionObservation {
 
 export const definition = {
   id: "subscriptions.convergence",
-  law: {
-    statement:
-      "Serialize subscription updates across activation and reset. Successful replies converge to current panel demand without extra RPCs.",
-    authority: "Thread subscription interleavings and six two-panel handoffs in the merged subscription contract.",
-    limits: "Two panels, two thread IDs, at most 60 generated events, upstream-only interest permits either attachment state.",
-  },
+  law,
   histories: {
-    arbitrary: events,
+    arbitrary: fc.oneof({ weight: 8, arbitrary: events }, { weight: 1, arbitrary: fc.constantFrom(...wireHistories) }),
+    states: ["owner released before pending resume settles"],
+    constructed: [
+      {
+        name: "owner released before pending resume settles",
+        enters: ["owner released before pending resume settles"],
+        build: (history) => [
+          { kind: "interest", panel: 0, thread: "a", mode: "resume" },
+          { kind: "interest", panel: 0, thread: "a", mode: "none" },
+          { kind: "complete", slot: 0, success: true },
+          ...(Array.isArray(history) ? history.slice(0, 57) : []),
+        ],
+      },
+    ],
     runs: 200,
     fixedSeeds: [20261206],
     fixed: [
+      ...wireHistories.map((history) => ({ name: history, history })),
+      {
+        name: "failed resume awaits renewed demand",
+        history: [
+          { kind: "interest", panel: 0, thread: "a", mode: "resume" },
+          { kind: "complete", slot: 0, success: false },
+        ],
+      },
+      {
+        name: "creation finishes after its last panel leaves",
+        history: [
+          { kind: "activate", thread: null },
+          { kind: "interest", panel: 0, thread: "a", mode: "upstream" },
+          { kind: "record", thread: "a", retired: false },
+          { kind: "interest", panel: 0, thread: "a", mode: "none" },
+          { kind: "finish", slot: 0 },
+        ],
+      },
+      {
+        name: "last panel leaves a thread attached by the server",
+        history: [
+          { kind: "interest", panel: 0, thread: "a", mode: "upstream" },
+          { kind: "interest", panel: 0, thread: "a", mode: "none" },
+        ],
+      },
       ...handoffs,
       ...handoffs.map(({ name, history }) => ({
         name: `${name} with reconciliation`,
@@ -123,6 +171,18 @@ export const definition = {
       { name: "single resumable owner", history: [{ kind: "interest", panel: 0, thread: "b", mode: "resume" }] },
     ],
   },
+  reached: (history) =>
+    Array.isArray(history) &&
+    history[0]?.kind === "interest" &&
+    history[0].mode === "resume" &&
+    history[1]?.kind === "interest" &&
+    history[1].panel === history[0].panel &&
+    history[1].thread === history[0].thread &&
+    history[1].mode === "none" &&
+    history[2]?.kind === "complete" &&
+    history[2].success
+      ? ["owner released before pending resume settles"]
+      : [],
   model: owedSubscriptions,
   check: (_history, trace, expected) => {
     const result = trace[0]?.value as SubscriptionObservation | undefined;

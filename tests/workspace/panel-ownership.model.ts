@@ -1,6 +1,15 @@
+// Group panels by persistent thread. Attachment and active status determine eligible survivors, including
+// ties where either leaf is valid.
 import { differs, pass } from "@tanstack/oracles";
 import * as fc from "fast-check";
 import type { OracleDefinition } from "../support/oracle-definition";
+
+const law = {
+  statement:
+    "Duplicate repair selects only panels that share a persistent thread. Prefer an attached owner, then the active leaf. Equally ranked leaves can keep either owner.",
+  authority: "docs/design.md — independent working surfaces and existing workspace repair contract.",
+  limits: "Layout of up to 30 panels, three persistent threads.",
+};
 
 interface Panel {
   threadId: string | null;
@@ -30,14 +39,20 @@ const attached = { threadId: "a", attached: true };
 
 export const definition = {
   id: "workspace.persistent-owner",
-  law: {
-    statement:
-      "Duplicate repair selects only panels that share a persistent thread. Prefer an attached owner, then the active leaf. Equally ranked leaves can keep either owner.",
-    authority: "docs/design.md — independent working surfaces and existing workspace repair contract.",
-    limits: "Layout of up to 30 panels, three persistent threads.",
-  },
+  law,
   histories: {
     arbitrary: fc.record({ panels: fc.array(panel, { maxLength: 30 }), activeIndex: fc.nat({ max: 30 }) }),
+    states: ["equally ranked attached owners"],
+    constructed: [
+      {
+        name: "two attached owners with no active preference",
+        enters: ["equally ranked attached owners"],
+        build: ({ panels }) => ({
+          panels: [attached, attached, ...panels.slice(0, 28)],
+          activeIndex: 30,
+        }),
+      },
+    ],
     runs: 100,
     fixedSeeds: [20261206],
     fixed: [
@@ -48,6 +63,9 @@ export const definition = {
       },
     ],
   },
+  // Any tied owner can survive. Classify the input independently of which leaf survived.
+  reached: ({ panels }, _trace, eligible) =>
+    eligible.some((group) => group.length > 1 && group.some((index) => panels[index]?.attached)) ? ["equally ranked attached owners"] : [],
   model: eligibleOwners,
   check: (_, trace, eligible) => {
     const kept = trace[0]?.value;

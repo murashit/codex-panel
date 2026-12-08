@@ -1,6 +1,15 @@
+// A resume reports an earlier snapshot. Track confirmed changes separately per field so a late name cannot
+// undo a pin or hide a different thread.
 import { differs, pass } from "@tanstack/oracles";
 import { eventOrders } from "../../../support/event-orders";
 import type { OracleDefinition } from "../../../support/oracle-definition";
+
+const law = {
+  statement:
+    "A confirmed name or pin change supersedes that field in later resume replies. Archived threads stay removed and other threads still publish.",
+  authority: "docs/design.md — Which state wins; cbcd8366.",
+  limits: "Two outstanding reads and up to two later facts, including a fact delivered during publication, two thread IDs.",
+};
 
 type Step = "first reply" | "second reply" | "fact" | "rename" | "pin";
 export type History = {
@@ -58,12 +67,7 @@ histories.push(
 
 export const definition = {
   id: "catalog.outstanding-resumes",
-  law: {
-    statement:
-      "A confirmed name or pin change supersedes that field in later resume replies. Archived threads stay removed and other threads still publish.",
-    authority: "docs/design.md — Which state wins; cbcd8366.",
-    limits: "Two outstanding reads and up to two later facts, including a fact delivered during publication, two thread IDs.",
-  },
+  law,
   histories,
   label: ({ second, target, fact, order, duringFirstReply }: History) =>
     [fact, second, target, ...(duringFirstReply ? ["during publication"] : []), ...order].join("/"),
