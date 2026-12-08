@@ -203,7 +203,7 @@ describe("ThreadActivation", () => {
             threadId,
             turnId: "turn",
             outcome: "completed",
-            turnItems: [prompt, answer],
+            turnItems: [answer],
           });
           for (const action of completion.events) sessionActor.send(action);
         },

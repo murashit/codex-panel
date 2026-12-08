@@ -71,7 +71,7 @@ describe("chat panel projection integration", () => {
       type: "turn.completed",
       turnId: "turn",
       outcome: "completed",
-      turnItems: [{ ...prompt, turnId: "turn" }, assistantDialogueFixture("assistant", "Finished", { turnId: "turn" })],
+      turnItems: [assistantDialogueFixture("assistant", "Finished", { turnId: "turn" })],
     });
     expect(blocks()).toMatchObject([
       { kind: "text", key: "item:local-user-1", view: { body: "Start this work" } },

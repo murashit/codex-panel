@@ -2,7 +2,7 @@ import { runtimePermissionStateOrDefault } from "../../../../domain/runtime/perm
 import { threadMeaningfulTitle } from "../../../../domain/threads/title";
 import { type ActiveThreadRuntimeState, initialChatRuntimeState } from "../../domain/runtime/state";
 import { turnOutcomeLabel } from "../../domain/runtime/turn-outcome";
-import { pendingPromptReferences, promptContext } from "../../domain/thread-stream/history";
+import { promptContext } from "../../domain/thread-stream/history";
 import { reconcileTurnSnapshot } from "../../domain/thread-stream/turn-snapshot";
 import { completeReasoningItems } from "../../domain/thread-stream/updates";
 import { initialChatRequestState, resolveChatRequest } from "../pending-requests/state";
@@ -151,9 +151,7 @@ export function reduceTurnCompletedTransition(state: SessionContext, action: Eve
     threadTranscript(state.threadStream).entries.find((entry) => entry.id === action.turnId)?.items ??
     state.threadStream.activeSegment?.items ??
     [];
-  const pendingSteers = state.threadStream.pendingSteers.filter((item) => item.turnId === action.turnId);
-  const notes = pendingPromptReferences(state.threadStream.offPageContext);
-  const items = reconcileTurnSnapshot(action.turnItems.map(notes.restore), segment, [], pendingSteers).map((item) => {
+  const items = reconcileTurnSnapshot(action.turnItems, segment).map((item) => {
     const source = item.provenance;
     return !item.turnId && source?.source === "localUser" && source.channel === "optimistic" && source.interaction === "prompt"
       ? { ...item, turnId: action.turnId }
@@ -166,7 +164,6 @@ export function reduceTurnCompletedTransition(state: SessionContext, action: Eve
         state.threadStream,
         state.threadStream.history.withEntry({ id: action.turnId, items: completeReasoningItems(items, action.turnId) }),
       ),
-      offPageContext: notes.remaining(),
       hasPriorTurns: true,
     },
     connection: { ...state.connection, statusText: turnOutcomeLabel(action.outcome) },

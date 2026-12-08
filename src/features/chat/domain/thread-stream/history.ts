@@ -110,7 +110,8 @@ export function readHistoryWithContext(
   };
 }
 
-// A history page, a live item and a completed turn may each be the first canonical echo.
+// A history page or a live user item can supply the first canonical echo.
+// A completion summary contains no user items.
 export function pendingPromptReferences(candidates: readonly PromptContext[]) {
   const contexts = new Map(candidates.map((item) => [item.id, item]));
   const byClientId = new Map(
