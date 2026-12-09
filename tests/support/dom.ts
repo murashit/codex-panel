@@ -8,7 +8,7 @@ export function installObsidianDomShims(): void {
     const prototype = HTMLElement.prototype;
     const originalScroll = Object.getOwnPropertyDescriptor(prototype, "scrollIntoView");
     prototype.scrollIntoView = vi.fn();
-    vi.stubGlobal("createDiv", (options: ObsidianElementOptions = {}) => document.body.createDiv(options));
+    vi.stubGlobal("createDiv", (options: ObsidianElementOptions = {}) => document.createDocumentFragment().createDiv(options));
     return () => {
       if (originalScroll) Object.defineProperty(prototype, "scrollIntoView", originalScroll);
       else Reflect.deleteProperty(prototype, "scrollIntoView");
