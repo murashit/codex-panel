@@ -129,6 +129,24 @@ describe("settings tab", () => {
     expect(input.value).toBe(value);
   });
 
+  it("distinguishes different last-update years for the same archived conversation without depending on locale formatting", async () => {
+    const sameRow = appServerThread("thread-archived", "Release notes");
+    const description = async (year: number) => {
+      const client = settingsClient({ threads: [{ ...sameRow, updatedAt: Date.UTC(year, 5, 15, 12) / 1000 }] });
+      const tab = newSettingsTab({ client });
+      try {
+        tab.display();
+        await flushPromises();
+        const row = tab.containerEl.querySelector(".codex-panel-settings__archived-row");
+        expect(row?.textContent).toContain("Release notes");
+        return row?.querySelector(".setting-item-description")?.textContent;
+      } finally {
+        tab.hide();
+      }
+    };
+    expect(await description(2026)).not.toEqual(await description(2002));
+  });
+
   it("restores a thread through the declarative archived threads callback", async () => {
     const client = settingsClient();
     const tab = newSettingsTab({ client });
