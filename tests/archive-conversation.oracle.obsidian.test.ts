@@ -19,6 +19,7 @@ oracleProperty({
   ...definition,
   check: definition.check,
   owns: [
+    "src/features/chat/host/thread-stream/markdown-renderer.obsidian.ts#ThreadStreamMarkdownRenderer.renderObsidianMarkdown",
     "src/features/threads/workflows/thread-mutation-commands.ts",
     "src/features/threads/app-server/workflow-adapters.ts#createThreadMutationAdapter",
     "src/app-server/query/thread-catalog/thread-catalog.ts#ThreadCatalog.watchArchivedThreads",
