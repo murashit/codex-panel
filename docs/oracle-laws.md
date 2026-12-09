@@ -21,14 +21,14 @@ Each statement links to the histories, predictions and limits of its model.
 - [conversation.activation](#conversationactivation) — Only the most recently requested open may adopt a conversation and its history. If it fails, earlier replies still cannot take its place. Every successful resume records its shared thread fact.
 - [conversation.archive-and-resume](#conversationarchive-and-resume) — Saving and archiving a conversation keeps its transcript in the vault and moves it to the archived list. A failed restore can be retried there. After restoration the same conversation opens with its history and accepts the next message without altering the saved note.
 - [conversation.continue-after-interrupt](#conversationcontinue-after-interrupt) — A follow-up during a response steers the active turn. Interrupting it lets the same conversation accept a new message after its completion. A late completion for the old turn cannot interrupt or replace the new answer. A refused interrupt is reported without releasing the active turn.
-- [conversation.reconnect](#conversationreconnect) — A reconnect preserves distinct submissions, their note references, canonical identities and streamed text through late history and completion.
+- [conversation.reconnect](#conversationreconnect) — A reconnect preserves distinct submissions, their note references, their order and streamed text through late history and completion. After reopening a completed turn, a follow-up still appears as steering in its work details even if the initial question is missing; the initial question alone is not steering.
 - [conversation.reference](#conversationreference) — Referencing another conversation attaches that conversation's recent exchange to the question sent in the current one. A failed lookup sends no question. The current conversation cannot reference itself. A different conversation with the same title can be referenced. If the target is invalid or ambiguous, Panel explains why without adding an unrelated error. The question stays editable and correcting it sends it once in the original conversation.
 - [conversation.side-chat](#conversationside-chat) — A /btw question and its answer stay in their temporary conversation. Closing it leaves the parent available for the next message. The child uses the parent's permissions and the vault working directory. Closing it while the fork is pending releases the child and leaves the parent usable. The temporary conversation stays out of saved history.
 - [conversation.turn-isolation](#conversationturn-isolation) — Each resumed conversation accepts only its current turn's deltas and terminal event.
 - [goals.cache-notification](#goalscache-notification) — A failed goal read reports its cause until a notification updates or clears the goal. A read that settles after the notification cannot overwrite it.
 - [goals.empty-panel](#goalsempty-panel) — Submitting /goal set in an empty panel saves the objective on the newly created conversation. Opening another conversation while connection is pending keeps that conversation free of the earlier goal.
 - [goals.pending-save](#goalspending-save) — A successful save closes only the editor that submitted an unchanged draft; later edits, reopened editors and failed saves keep their draft.
-- [history.refresh](#historyrefresh) — A stale history page cannot publish its cursor, report an obsolete failure, or displace a live completion. After a refresh fails, the reader can retry the older page without losing their place.
+- [history.refresh](#historyrefresh) — A stale history page cannot publish its cursor, report an obsolete failure, or displace a live completion. Restoring overlapping history keeps a session notice in its original place between or after the surrounding answers. Answers recorded before an in-flight live completion precede it, and a subsequent successful refresh removes text no longer recorded in a retained turn. After a refresh fails, the reader can retry the older page without losing their place.
 - [history.unsent-fork](#historyunsent-fork) — Before sending anything in a fork, the reader can page back through the source conversation from the chosen turn. Later source turns stay out, and reading does not create the fork.
 - [inbound.child-answer](#inboundchild-answer) — Respond once to the original child request and attach the visible result to its original parent turn, including when newer work starts. A request resolved by the server disappears without a local answer; a different request pending in the same panel remains answerable on its original channel. A failed delivery is reported rather than shown as answered; a retry, or a replay after closure, can still settle the child request once.
 - [inbound.concurrent-answers](#inboundconcurrent-answers) — Answering, skipping or cancelling a displayed request settles only that request once. Another open request retains its own answer and remains actionable.
@@ -57,9 +57,9 @@ Each statement links to the histories, predictions and limits of its model.
 - [settings.hook-view](#settingshook-view) — A pending hook write remains busy across reopening. A failed write reports to an open view of its own environment, never a hidden view or a replacement; it cannot settle a different environment’s pending write.
 - [settings.secret-edit](#settingssecret-edit) — A corrupt mapping is recoverable. Renaming preserves the selected secret. Linking validates the selection at commit time and saves only its ID. The order of stored mappings is immaterial.
 - [stream.chunk-boundaries](#streamchunk-boundaries) — Assistant, plan and tool text preserve every chunk in arrival order, without changing their established identities.
-- [stream.snapshot-identity](#streamsnapshot-identity) — Canonical echoes replace their own optimistic send, retain its context, and applying the same snapshot twice preserves all rows. When repeated text leaves the match uncertain, notes stay on the original sends.
+- [stream.snapshot-identity](#streamsnapshot-identity) — A recorded message replaces a Panel send and carries its notes only when their identities match, never just because their text or order matches. Replaying history or receiving a partial completion preserves already observed messages and their sources. When paging, a previously confirmed source follows its recorded message ID; an unconfirmed source follows its own submission receipt.
 - [stream.upsert](#streamupsert) — An upsert preserves row order and unrelated item values and retains partial output when completion omits it.
-- [stream.viewport](#streamviewport) — A pinned reader follows new content; scrolling away preserves the reading position.
+- [stream.viewport](#streamviewport) — A pinned reader follows new content. A reader who has scrolled away keeps the same line in view when new content is appended or the last page of older history replaces the load-older control.
 - [submission.fork-retry](#submissionfork-retry) — The first accepted turn commits one replacement fork, even after retries. Archive the unchanged source only after acceptance. If the source advanced, could not be checked, or could not be archived, keep both conversations available and explain why.
 - [subscriptions.convergence](#subscriptionsconvergence) — Serialize subscription updates across activation and reset. Successful replies converge to current panel demand without extra RPCs.
 - [threads.find-and-continue](#threadsfind-and-continue) — A conversation beyond the first page can be found by title or by loading another page. A failed page leaves the current rows available. Opening the result restores its history and sends the next message to that conversation. With an unsent draft in the current panel, the Threads list and Ctrl+Enter use an available panel and preserve the draft. Enter in the picker opens the result in the current panel. Choosing a row from a panel’s own toolbar opens it in that panel.
@@ -807,11 +807,35 @@ flowchart TD
 
 ## conversation.reconnect
 
-A reconnect preserves distinct submissions, their note references, canonical identities and streamed text through late history and completion.
+A reconnect preserves distinct submissions, their note references, their order and streamed text through late history and completion. After reopening a completed turn, a follow-up still appears as steering in its work details even if the initial question is missing; the initial question alone is not steering.
 
 **Authority:** docs/design.md: keep conversation items recognizable as they move from a live response into history; PRs #386 and #387.
 
-**Limits:** Two equal-text submissions, late receipts and completion, partial then complete history on reconnect, and the same dialogue opened in another conversation.
+**Limits:** Two equal-text submissions, separate item receipts and completion summaries, partial then complete history on reconnect, the same dialogue opened in another conversation, and a fresh panel with only one of the two submissions visible in completed history.
+
+**only the follow-up is confirmed before disconnect**
+
+History
+
+````text
+'only the follow-up is confirmed before disconnect'
+````
+
+Model prediction
+
+````text
+[ { checkpoint: 'before reconnect', value: [ [ 'First/Target.md' ], [ 'Second/Target.md' ] ] },
+  { checkpoint: 'after reading a partial history', value: [ [ 'Second/Target.md' ] ] },
+  { checkpoint: 'after opening the conversation again',
+    value: [ [ 'First/Target.md' ], [ 'Second/Target.md' ] ] },
+  { checkpoint: 'matching text in another conversation', value: [ [], [] ] },
+  { checkpoint: 'steering in reopened work details', value: [ 'Inspect [[Target]]' ] } ]
+````
+
+```mermaid
+flowchart TD
+    s0["before reconnect"] --> s1["after reading a partial history"] --> s2["after opening the conversation again"] --> s3["matching text in another conversation"] --> s4["steering in reopened work details"]
+```
 
 **history then refresh, start notification late**
 
@@ -825,247 +849,62 @@ Model prediction
 
 ````text
 [ { checkpoint: 'submitted',
-    value:
-     [ { attachments: [],
-         client: 'send',
-         copy: 'Repeat',
-         files: [ { name: 'Design', path: 'Projects/Design.md' } ],
-         id: 'local-user-1',
-         role: 'user',
-         text: 'Repeat',
-         turn: null } ] },
+    value: [ { files: [ 'Projects/Design.md' ], speaker: 'user', text: 'Repeat' } ] },
   { checkpoint: 'first receipt',
     value:
-     [ { attachments: [],
-         client: 'prior',
-         copy: 'Repeat',
-         files: [],
-         id: 'previous',
-         role: 'user',
-         text: 'Repeat',
-         turn: 'previous-turn' },
-       { attachments: [],
-         client: 'send',
-         copy: 'Repeat',
-         files: [ { name: 'Design', path: 'Projects/Design.md' } ],
-         id: 'server',
-         role: 'user',
-         text: 'Repeat',
-         turn: 'turn' },
-       { attachments: [],
-         client: null,
-         copy: null,
-         files: [],
-         id: 'summary',
-         role: 'assistant',
-         text: 'Summary',
-         turn: 'turn' } ] },
+     [ { files: [], speaker: 'user', text: 'Repeat' },
+       { files: [ 'Projects/Design.md' ], speaker: 'user', text: 'Repeat' },
+       { files: [], speaker: 'assistant', text: 'Summary' } ] },
   { checkpoint: 'both receipts',
     value:
-     [ { attachments: [],
-         client: 'prior',
-         copy: 'Repeat',
-         files: [],
-         id: 'previous',
-         role: 'user',
-         text: 'Repeat',
-         turn: 'previous-turn' },
-       { attachments: [],
-         client: 'send',
-         copy: 'Repeat',
-         files: [ { name: 'Design', path: 'Projects/Design.md' } ],
-         id: 'server',
-         role: 'user',
-         text: 'Repeat',
-         turn: 'turn' },
-       { attachments: [],
-         client: null,
-         copy: null,
-         files: [],
-         id: 'summary',
-         role: 'assistant',
-         text: 'Summary',
-         turn: 'turn' } ] },
+     [ { files: [], speaker: 'user', text: 'Repeat' },
+       { files: [ 'Projects/Design.md' ], speaker: 'user', text: 'Repeat' },
+       { files: [], speaker: 'assistant', text: 'Summary' } ] },
   { checkpoint: 'streaming',
     value:
-     [ { attachments: [],
-         client: 'prior',
-         copy: 'Repeat',
-         files: [],
-         id: 'previous',
-         role: 'user',
-         text: 'Repeat',
-         turn: 'previous-turn' },
-       { attachments: [],
-         client: 'send',
-         copy: 'Repeat',
-         files: [ { name: 'Design', path: 'Projects/Design.md' } ],
-         id: 'server',
-         role: 'user',
-         text: 'Repeat',
-         turn: 'turn' },
-       { attachments: [],
-         client: null,
-         copy: null,
-         files: [],
-         id: 'summary',
-         role: 'assistant',
-         text: 'Summary',
-         turn: 'turn' },
-       { attachments: [],
-         client: null,
-         copy: null,
-         files: [],
-         id: 'answer',
-         role: 'assistant',
-         text: 'A',
-         turn: 'turn' } ] },
+     [ { files: [], speaker: 'user', text: 'Repeat' },
+       { files: [ 'Projects/Design.md' ], speaker: 'user', text: 'Repeat' },
+       { files: [], speaker: 'assistant', text: 'Summary' },
+       { files: [], speaker: 'assistant', text: 'A' } ] },
   { checkpoint: 'disconnected',
     value:
-     [ { attachments: [],
-         client: 'prior',
-         copy: 'Repeat',
-         files: [],
-         id: 'previous',
-         role: 'user',
-         text: 'Repeat',
-         turn: 'previous-turn' },
-       { attachments: [],
-         client: 'send',
-         copy: 'Repeat',
-         files: [ { name: 'Design', path: 'Projects/Design.md' } ],
-         id: 'server',
-         role: 'user',
-         text: 'Repeat',
-         turn: 'turn' },
-       { attachments: [],
-         client: null,
-         copy: null,
-         files: [],
-         id: 'summary',
-         role: 'assistant',
-         text: 'Summary',
-         turn: 'turn' },
-       { attachments: [],
-         client: null,
-         copy: null,
-         files: [],
-         id: 'answer',
-         role: 'assistant',
-         text: 'A',
-         turn: 'turn' } ] },
+     [ { files: [], speaker: 'user', text: 'Repeat' },
+       { files: [ 'Projects/Design.md' ], speaker: 'user', text: 'Repeat' },
+       { files: [], speaker: 'assistant', text: 'Summary' },
+       { files: [], speaker: 'assistant', text: 'A' } ] },
   { checkpoint: 'restored', value: true },
   { checkpoint: 'older page available on restore', value: true },
   { checkpoint: 'obsolete read',
     value:
      { loading: true,
        rows:
-        [ { attachments: [],
-            client: 'prior',
-            copy: 'Repeat',
-            files: [],
-            id: 'previous',
-            role: 'user',
-            text: 'Repeat',
-            turn: 'previous-turn' },
-          { attachments: [],
-            client: 'send',
-            copy: 'Repeat',
-            files: [ { name: 'Design', path: 'Projects/Design.md' } ],
-            id: 'server',
-            role: 'user',
-            text: 'Repeat',
-            turn: 'turn' },
-          { attachments: [],
-            client: null,
-            copy: null,
-            files: [],
-            id: 'summary',
-            role: 'assistant',
-            text: 'Summary',
-            turn: 'turn' },
-          { attachments: [],
-            client: null,
-            copy: null,
-            files: [],
-            id: 'answer',
-            role: 'assistant',
-            text: 'A',
-            turn: 'turn' } ] } },
+        [ { files: [], speaker: 'user', text: 'Repeat' },
+          { files: [ 'Projects/Design.md' ], speaker: 'user', text: 'Repeat' },
+          { files: [], speaker: 'assistant', text: 'Summary' },
+          { files: [], speaker: 'assistant', text: 'A' } ] } },
   { checkpoint: 'first settlement',
     value:
      { active: 'turn',
        rows:
-        [ { attachments: [],
-            client: 'prior',
-            copy: 'Repeat',
-            files: [],
-            id: 'previous',
-            role: 'user',
-            text: 'Repeat',
-            turn: 'previous-turn' },
-          { attachments: [],
-            client: 'send',
-            copy: 'Repeat',
-            files: [ { name: 'Design', path: 'Projects/Design.md' } ],
-            id: 'server',
-            role: 'user',
-            text: 'Repeat',
-            turn: 'turn' },
-          { attachments: [],
-            client: null,
-            copy: null,
-            files: [],
-            id: 'summary',
-            role: 'assistant',
-            text: 'Summary',
-            turn: 'turn' },
-          { attachments: [],
-            client: null,
-            copy: null,
-            files: [],
-            id: 'answer',
-            role: 'assistant',
-            text: 'AB',
-            turn: 'turn' } ] } },
+        [ { files: [], speaker: 'user', text: 'Repeat' },
+          { files: [ 'Projects/Design.md' ], speaker: 'user', text: 'Repeat' },
+          { files: [], speaker: 'assistant', text: 'Summary' },
+          { files: [], speaker: 'assistant', text: 'AB' } ] } },
   { checkpoint: 'settled',
     value:
      { active: null,
        rows:
-        [ { attachments: [],
-            client: 'prior',
-            copy: 'Repeat',
-            files: [],
-            id: 'previous',
-            role: 'user',
-            text: 'Repeat',
-            turn: 'previous-turn' },
-          { attachments: [],
-            client: 'send',
-            copy: 'Repeat',
-            files: [ { name: 'Design', path: 'Projects/Design.md' } ],
-            id: 'server',
-            role: 'user',
-            text: 'Repeat',
-            turn: 'turn' },
-          { attachments: [],
-            client: null,
-            copy: null,
-            files: [],
-            id: 'summary',
-            role: 'assistant',
-            text: 'Summary',
-            turn: 'turn' },
-          { attachments: [],
-            client: null,
-            copy: null,
-            files: [],
-            id: 'answer',
-            role: 'assistant',
-            text: 'AB',
-            turn: 'turn' } ] } },
+        [ { files: [], speaker: 'user', text: 'Repeat' },
+          { files: [ 'Projects/Design.md' ], speaker: 'user', text: 'Repeat' },
+          { files: [], speaker: 'assistant', text: 'Summary' },
+          { files: [], speaker: 'assistant', text: 'AB' } ] } },
   { checkpoint: 'older page after reconnect',
-    value: [ 'old-answer', 'previous', 'server', 'summary', 'answer' ] } ]
+    value:
+     [ { files: [], speaker: 'assistant', text: 'Earlier answer' },
+       { files: [], speaker: 'user', text: 'Repeat' },
+       { files: [ 'Projects/Design.md' ], speaker: 'user', text: 'Repeat' },
+       { files: [], speaker: 'assistant', text: 'Summary' },
+       { files: [], speaker: 'assistant', text: 'AB' } ] } ]
 ````
 
 ```mermaid
@@ -1075,6 +914,7 @@ flowchart TD
 
 **Faults used for calibration**
 
+- the first visible response-time follow-up is mistaken for the opening question
 - equal-text submissions incorrectly coalesced
 - submitted prompt loses its note reference on canonical acknowledgement
 
@@ -1387,11 +1227,26 @@ Model prediction
 
 ## history.refresh
 
-A stale history page cannot publish its cursor, report an obsolete failure, or displace a live completion. After a refresh fails, the reader can retry the older page without losing their place.
+A stale history page cannot publish its cursor, report an obsolete failure, or displace a live completion. Restoring overlapping history keeps a session notice in its original place between or after the surrounding answers. Answers recorded before an in-flight live completion precede it, and a subsequent successful refresh removes text no longer recorded in a retained turn. After a refresh fails, the reader can retry the older page without losing their place.
 
 **Authority:** Conversation history and refresh contract
 
-**Limits:** All orders of two successful replies and a live completion, plus both orders of an older page failure and a refresh failure before retry.
+**Limits:** All orders of two successful replies and a live completion, plus both orders of an older page failure and a refresh failure before retry; an overlapping restore with a notice before or after the latest live answer; one partial restore followed by an authoritative refresh.
+
+**Case 9**
+
+History
+
+````text
+{ notice: 'before reply' }
+````
+
+Model prediction
+
+````text
+[ { checkpoint: 'restored reading order',
+    value: [ 'Earlier', 'Previous answer', 'Session notice', 'Hello' ] } ]
+````
 
 **Case 5**
 
@@ -1450,6 +1305,7 @@ flowchart TD
 
 **Faults used for calibration**
 
+- restoring both turns pushes an intervening notice below the later answer
 - obsolete page temporarily removes the live answer
 - stale refresh publishes an old cursor
 
@@ -2899,140 +2755,71 @@ flowchart TD
 
 ## stream.snapshot-identity
 
-Canonical echoes replace their own optimistic send, retain its context, and applying the same snapshot twice preserves all rows. When repeated text leaves the match uncertain, notes stay on the original sends.
+A recorded message replaces a Panel send and carries its notes only when their identities match, never just because their text or order matches. Replaying history or receiving a partial completion preserves already observed messages and their sources. When paging, a previously confirmed source follows its recorded message ID; an unconfirmed source follows its own submission receipt.
 
-**Authority:** README conversation stream, clientId reconciliation
+**Authority:** README conversation stream; Panel sends and steers supply clientUserMessageId, and Codex permits independent untagged input.
 
-**Limits:** Up to twenty sends including repeated text and pending web inputs.
+**Limits:** Up to twenty same-turn submissions, including web inputs, foreign untagged messages, repeated text, and empty or last-answer-only completion summaries. History may page out and later restore a confirmed note or web source, or first contain an unrelated prompt before the matching web follow-up arrives.
 
-**three identical texts**
+**confirmed web source returns on an older page**
 
 History
 
 ````text
-[ { observed: true, pending: false, text: 'same' },
-  { observed: true, pending: true, text: 'same' },
-  { observed: false, pending: false, text: 'same' } ]
+{ confirmedSource: 'web page' }
 ````
 
 Model prediction
 
 ````text
-[ { checkpoint: 'first',
-    value:
-     [ { contextAttachments: [ { detail: 'same', label: 'Context 0' } ],
-         copyText: 'same',
-         id: 'server-0',
-         referencedFiles: [ { name: 'Note 0', path: '0.md' } ],
-         role: 'user',
-         text: 'same' },
-       { contextAttachments: [ { detail: 'same', label: 'Context 1' } ],
-         copyText: 'same',
-         id: 'server-1',
-         referencedFiles: [ { name: 'Note 1', path: '1.md' } ],
-         role: 'user',
-         text: 'same' },
-       { contextAttachments: [ { detail: 'same', label: 'Context 2' } ],
-         copyText: 'same',
-         id: 'local-user-2',
-         referencedFiles: [ { name: 'Note 2', path: '2.md' } ],
-         role: 'user',
-         text: 'same' },
-       { role: 'assistant', text: 'done' } ] },
-  { checkpoint: 'replayed',
-    value:
-     [ { contextAttachments: [ { detail: 'same', label: 'Context 0' } ],
-         copyText: 'same',
-         id: 'server-0',
-         referencedFiles: [ { name: 'Note 0', path: '0.md' } ],
-         role: 'user',
-         text: 'same' },
-       { contextAttachments: [ { detail: 'same', label: 'Context 1' } ],
-         copyText: 'same',
-         id: 'server-1',
-         referencedFiles: [ { name: 'Note 1', path: '1.md' } ],
-         role: 'user',
-         text: 'same' },
-       { contextAttachments: [ { detail: 'same', label: 'Context 2' } ],
-         copyText: 'same',
-         id: 'local-user-2',
-         referencedFiles: [ { name: 'Note 2', path: '2.md' } ],
-         role: 'user',
-         text: 'same' },
-       { role: 'assistant', text: 'done' } ] },
-  { checkpoint: 'live echo before completion',
-    value:
-     [ { contextAttachments: [ { detail: 'same', label: 'Context 0' } ],
-         copyText: 'same',
-         id: 'server-0',
-         referencedFiles: [ { name: 'Note 0', path: '0.md' } ],
-         role: 'user',
-         text: 'same' },
-       { contextAttachments: [ { detail: 'same', label: 'Context 1' } ],
-         copyText: 'same',
-         id: 'server-1',
-         referencedFiles: [ { name: 'Note 1', path: '1.md' } ],
-         role: 'user',
-         text: 'same' },
-       { contextAttachments: [ { detail: 'same', label: 'Context 2' } ],
-         copyText: 'same',
-         id: 'local-user-2',
-         referencedFiles: [ { name: 'Note 2', path: '2.md' } ],
-         role: 'user',
-         text: 'same' },
-       { role: 'assistant', text: 'done' } ] },
-  { checkpoint: 'echo between sends',
-    value:
-     [ { contextAttachments: [ { detail: 'same', label: 'Context 0' } ],
-         copyText: 'same',
-         id: 'server-0',
-         referencedFiles: [ { name: 'Note 0', path: '0.md' } ],
-         role: 'user',
-         text: 'same' },
-       { contextAttachments: [ { detail: 'same', label: 'Context 1' } ],
-         copyText: 'same',
-         id: 'server-1',
-         referencedFiles: [ { name: 'Note 1', path: '1.md' } ],
-         role: 'user',
-         text: 'same' },
-       { contextAttachments: [ { detail: 'same', label: 'Context 2' } ],
-         copyText: 'same',
-         id: 'local-user-2',
-         referencedFiles: [ { name: 'Note 2', path: '2.md' } ],
-         role: 'user',
-         text: 'same' },
-       { role: 'assistant', text: 'done' } ] },
-  { checkpoint: 'snapshot returns after more text streams',
-    value:
-     [ { contextAttachments: [ { detail: 'same', label: 'Context 0' } ],
-         copyText: 'same',
-         id: 'server-0',
-         referencedFiles: [ { name: 'Note 0', path: '0.md' } ],
-         role: 'user',
-         text: 'same' },
-       { contextAttachments: [ { detail: 'same', label: 'Context 1' } ],
-         copyText: 'same',
-         id: 'server-1',
-         referencedFiles: [ { name: 'Note 1', path: '1.md' } ],
-         role: 'user',
-         text: 'same' },
-       { contextAttachments: [ { detail: 'same', label: 'Context 2' } ],
-         copyText: 'same',
-         id: 'local-user-2',
-         referencedFiles: [ { name: 'Note 2', path: '2.md' } ],
-         role: 'user',
-         text: 'same' },
-       { role: 'assistant', text: 'done with details' } ] } ]
+[ { checkpoint: 'confirmed source', value: [ [ 'saved', [ 'https://example.org/article' ] ] ] },
+  { checkpoint: 'different prompt on the latest page', value: [ [ 'other', [] ] ] },
+  { checkpoint: 'source on the older page',
+    value: [ [ 'saved', [ 'https://example.org/article' ] ], [ 'other', [] ] ] } ]
 ````
 
 ```mermaid
 flowchart TD
-    s0["first"] --> s1["replayed"] --> s2["live echo before completion"] --> s3["echo between sends"] --> s4["snapshot returns after more text streams"]
+    s0["confirmed source"] --> s1["different prompt on the latest page"] --> s2["source on the older page"]
+```
+
+**same words do not transfer an unrelated note**
+
+History
+
+````text
+{ sends:
+   [ { receipt: 'own', text: 'Repeat', web: false },
+     { receipt: 'other', text: 'Repeat', web: true },
+     { receipt: 'none', text: 'Repeat', web: false } ] }
+````
+
+Model prediction
+
+````text
+[ { checkpoint: 'first: notes by message',
+    value: [ [ 'local-user-2', '2.md' ], [ 'server-0', '0.md' ], [ 'server-1', null ], [ 'web-1', '1.md' ] ] },
+  { checkpoint: 'first: local send order', value: [ '0.md', '1.md', '2.md' ] },
+  { checkpoint: 'first: reply', value: [ 'Answer' ] },
+  { checkpoint: 'replay: notes by message',
+    value: [ [ 'local-user-2', '2.md' ], [ 'server-0', '0.md' ], [ 'server-1', null ], [ 'web-1', '1.md' ] ] },
+  { checkpoint: 'replay: local send order', value: [ '0.md', '1.md', '2.md' ] },
+  { checkpoint: 'replay: reply', value: [ 'Answer' ] },
+  { checkpoint: 'after live receipts: notes by message',
+    value: [ [ 'local-user-2', '2.md' ], [ 'server-0', '0.md' ], [ 'server-1', null ], [ 'web-1', '1.md' ] ] },
+  { checkpoint: 'after live receipts: local send order', value: [ '0.md', '1.md', '2.md' ] },
+  { checkpoint: 'after live receipts: reply', value: [ 'Newer answer' ] } ]
+````
+
+```mermaid
+flowchart TD
+    s0["first#58; notes by message"] --> s1["first#58; local send order"] --> s2["first#58; reply"] --> s3["replay#58; notes by message"] --> s4["replay#58; local send order"] --> s5["replay#58; reply"] --> s6["after live receipts#58; notes by message"] --> s7["after live receipts#58; local send order"] --> s8["after live receipts#58; reply"]
 ```
 
 **Faults used for calibration**
 
-- identical sends coalesced
+- the restored message loses its page source when its client ID is absent
+- two senders’ rows coalesced
 
 [Law and model](../tests/features/chat/domain/thread-stream/turn-snapshot.model.ts) · [Oracle test](../tests/features/chat/domain/thread-stream/turn-snapshot.oracle.test.ts)
 
@@ -3066,18 +2853,38 @@ Model prediction
 
 ## stream.viewport
 
-A pinned reader follows new content; scrolling away preserves the reading position.
+A pinned reader follows new content. A reader who has scrolled away keeps the same line in view when new content is appended or the last page of older history replaces the load-older control.
 
 **Authority:** docs/design.md — preserve the reader’s place
 
-**Limits:** Two append heights and both reading modes.
+**Limits:** Two append heights and both reading modes, plus a final history page either taller or shorter than the control it replaces.
+
+**Case 6**
+
+History
+
+````text
+{ height: 180, kind: 'last page' }
+````
+
+Model prediction
+
+````text
+[ { checkpoint: 'reading the current response', value: -28 },
+  { checkpoint: 'after the final page of older history', value: -28 } ]
+````
+
+```mermaid
+flowchart TD
+    s0["reading the current response"] --> s1["after the final page of older history"]
+```
 
 **Case 2**
 
 History
 
 ````text
-{ height: 120, pinned: false }
+{ height: 120, kind: 'append', pinned: false }
 ````
 
 Model prediction
@@ -3093,6 +2900,7 @@ flowchart TD
 
 **Faults used for calibration**
 
+- the final history page shifts the response away from the current reading position
 - unpinned reader forced to bottom
 
 [Law and model](../tests/features/chat/ui/thread-stream/flow-scroll.model.ts) · [Oracle test](../tests/features/chat/ui/thread-stream/flow-scroll.oracle.test.ts)

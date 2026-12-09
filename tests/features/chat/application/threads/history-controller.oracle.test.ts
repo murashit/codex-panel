@@ -9,8 +9,75 @@ import { definition } from "./history-controller.model";
 oracleProperty({
   ...definition,
   check: definition.check,
-  owns: ["src/features/chat/application/threads/history-controller.ts"],
+  owns: [
+    "src/features/chat/application/threads/history-controller.ts",
+    "src/features/chat/domain/thread-stream/history.ts#reconcileHistory",
+  ],
   async driver(history, observe) {
+    if ("restoreThenRefresh" in history) {
+      const previous = message("previous", "Previous", "prior");
+      const middle = message("middle", "Middle", "middle-turn");
+      const replaced = message("replaced", "Old paragraph", "middle-turn");
+      const restored = deferred<ThreadHistoryPage>();
+      const { loader, sessionActor } = historyFixture(
+        vi
+          .fn<HistoryPageReader>()
+          .mockResolvedValueOnce(historyPage({ prior: [previous] }))
+          .mockReturnValueOnce(restored.promise)
+          .mockResolvedValueOnce(
+            historyPage({ prior: [previous], "middle-turn": [middle], running: [message("answer", "Hello", "running")] }),
+          ),
+      );
+      try {
+        await loader.loadLatest("thread", "refresh");
+        const inFlight = loader.loadLatest("thread", "restore");
+        completeLiveTurn(sessionActor);
+        restored.resolve(historyPage({ prior: [previous], "middle-turn": [middle, replaced] }));
+        await inFlight;
+        const reading = () => sessionStreamItems(sessionActor.getSnapshot()).map((item) => ("text" in item ? item.text : null));
+        observe("restored older answers before live completion", reading());
+        await loader.loadLatest("thread", "refresh");
+        observe("refreshed middle answer", reading());
+      } finally {
+        sessionActor.stop();
+      }
+      return;
+    }
+    if ("notice" in history) {
+      const previous = message("previous", "Previous answer", "previous-turn");
+      const read = vi
+        .fn<HistoryPageReader>()
+        .mockResolvedValueOnce(historyPage({ "previous-turn": [previous] }))
+        .mockResolvedValueOnce(
+          historyPage({
+            earlier: [message("earlier", "Earlier", "earlier")],
+            "previous-turn": [previous],
+            running: [message("answer", "Hello", "running")],
+          }),
+        );
+      const { loader, sessionActor } = historyFixture(read);
+      try {
+        await loader.loadLatest("thread", "refresh");
+        const notice = () =>
+          sessionActor.send({
+            type: "thread-stream.system-item-added",
+            item: { id: "notice", kind: "system", role: "system", text: "Session notice" },
+          });
+        if (history.notice === "before reply") notice();
+        completeLiveTurn(sessionActor);
+        if (history.notice === "after reply") notice();
+        await loader.loadLatest("thread", "restore");
+        observe(
+          "restored reading order",
+          sessionStreamItems(sessionActor.getSnapshot()).map((item) =>
+            item.kind === "dialogue" || item.kind === "system" ? item.text : null,
+          ),
+        );
+      } finally {
+        sessionActor.stop();
+      }
+      return;
+    }
     if ("failures" in history) {
       const older = deferred<ThreadHistoryPage>();
       const refresh = deferred<ThreadHistoryPage>();
@@ -24,7 +91,7 @@ oracleProperty({
       const { loader, sessionActor, addSystemMessage, showLatestPageAtBottom } = historyFixture(read, { historyCursor: "older" });
       try {
         completeLiveTurn(sessionActor);
-        const loads = { older: loader.loadOlder(), refresh: loader.loadLatest() };
+        const loads = { older: loader.loadOlder(), refresh: loader.loadLatest("thread", "refresh") };
         const visible = () => ({
           messages: addSystemMessage.mock.calls.map(([text]) => text),
           reading: sessionStreamItems(sessionActor.getSnapshot()).map((item) => ("text" in item ? item.text : null)),
@@ -49,7 +116,7 @@ oracleProperty({
     const { loader, sessionActor, showLatestPageAtBottom } = historyFixture(
       vi.fn<HistoryPageReader>().mockReturnValueOnce(first.promise).mockReturnValueOnce(latest.promise),
     );
-    const loads = { first: loader.loadLatest(), latest: loader.loadLatest("thread", "restore") };
+    const loads = { first: loader.loadLatest("thread", "refresh"), latest: loader.loadLatest("thread", "restore") };
 
     for (const event of order) {
       if (event === "live") completeLiveTurn(sessionActor);

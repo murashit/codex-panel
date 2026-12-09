@@ -27,6 +27,7 @@ oracleProperty({
     "src/app-server/services/turns.ts#startTurn",
     "src/app-server/services/turns.ts#steerTurn",
     "src/features/chat/domain/thread-stream/local-dialogue-ids.ts#matchesOptimisticUserDialogue",
+    "src/features/chat/domain/thread-stream/local-dialogue-ids.ts#isLocalSteerDialogueClientId",
     "src/features/chat/domain/thread-stream/history.ts",
     "src/features/chat/application/state/transitions.ts#activateThread",
     "src/features/chat/application/state/transitions.ts#reduceTurnCompletedTransition",
@@ -41,12 +42,14 @@ oracleProperty({
   ],
   driver: async (history, observe) => {
     if (typeof history === "string") {
-      const { beforeReconnect, partialHistory, liveRows, reconnected, otherConversation } = await replayReferencedSubmissions(history);
+      const { beforeReconnect, partialHistory, liveRows, reconnected, otherConversation, replayedSteering } =
+        await replayReferencedSubmissions(history);
       observe("before reconnect", beforeReconnect);
       observe("after reading a partial history", partialHistory);
       if (liveRows) observe("live confirmation", liveRows);
       observe("after opening the conversation again", reconnected);
       observe("matching text in another conversation", otherConversation);
+      if (replayedSteering) observe("steering in reopened work details", replayedSteering);
       return;
     }
     const { announceFirst, firstReceipt, firstSettlement } = history;
@@ -71,22 +74,17 @@ oracleProperty({
       sessionStreamItems(sessionActor.getSnapshot()).map((item) =>
         item.kind === "dialogue"
           ? {
-              id: item.id,
+              speaker: item.role,
               text: item.text,
-              turn: item.turnId ?? null,
-              client: item.clientId ?? null,
-              role: item.role,
-              copy: item.role === "user" ? (item.copyText ?? null) : null,
-              files: item.referencedFiles ?? [],
-              attachments: item.contextAttachments ?? [],
+              files: item.referencedFiles?.map((file) => file.path) ?? [],
             }
-          : { id: item.id, kind: item.kind },
+          : { kind: item.kind },
       );
     try {
       sessionActor.send(resumedThreadFixture("thread"));
       const initial = deferred<ThreadHistoryPage>();
       readHistoryPage.mockReturnValueOnce(initial.promise);
-      const loading = host.history.loadLatest();
+      const loading = host.history.loadLatest("thread", "refresh");
       const target = { threadId: "thread", revision: sessionActor.getSnapshot().context.panelTargetRevision };
       const item = localUserDialogueItemFromInput({
         id: "local-user-1",
@@ -125,7 +123,7 @@ oracleProperty({
 
       const obsolete = deferred<ThreadHistoryPage>();
       readHistoryPage.mockReturnValueOnce(obsolete.promise);
-      const oldRead = host.history.loadLatest();
+      const oldRead = host.history.loadLatest("thread", "refresh");
       sessionActor.send({ type: "connection.scoped-cleared" });
       observe("disconnected", rows());
       observe("restored", await commands.ensureRestoredThreadLoaded());
@@ -137,7 +135,7 @@ oracleProperty({
       observe("older page available on restore", readHistoryPage.mock.lastCall?.[1] === "older");
       const pending = deferred<ThreadHistoryPage>();
       readHistoryPage.mockReturnValueOnce(pending.promise);
-      const refresh = host.history.loadLatest();
+      const refresh = host.history.loadLatest("thread", "refresh");
       obsolete.resolve(historyPage({}));
       await oldRead;
       await nextTask();
@@ -161,10 +159,7 @@ oracleProperty({
           : null,
       );
       await host.history.loadOlder();
-      observe(
-        "older page after reconnect",
-        rows().map((row) => row.id),
-      );
+      observe("older page after reconnect", rows());
     } finally {
       sessionActor.stop();
     }
