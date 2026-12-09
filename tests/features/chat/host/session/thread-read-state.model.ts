@@ -4,14 +4,17 @@ import { differs, pass } from "@tanstack/oracles";
 import type { OracleDefinition } from "../../../../support/oracle-definition";
 
 const law = {
-  statement: "Older reads and acknowledgements preserve the newest receipt. A successful acknowledgement of that revision marks it read.",
+  statement:
+    "Background activity stays unread on the server until the panel is foregrounded. Only acknowledgement of the newest revision marks it read.",
   authority: "Read receipt state contract",
-  limits: "Two notifications and two stale completions, including an unread later notification.",
+  limits: "A background notification, panel activation and two stale completions, including an unread later notification.",
 };
 
 export function expectedHistory(unread: boolean) {
   return [
     { checkpoint: "read", value: { revision: "newer", unread: true } },
+    { checkpoint: "background acknowledgements", value: [] },
+    { checkpoint: "foreground acknowledgements", value: ["newer"] },
     { checkpoint: "ack", value: { revision: "newest", unread } },
     { checkpoint: "latest receipt", value: { revision: "newest", unread: false } },
   ];
@@ -24,6 +27,13 @@ export const definition = {
   model: expectedHistory,
   check: (_, trace, expected) => differs("trace", "receipts.revision-ownership", trace, expected) ?? pass,
   calibrations: [
+    {
+      name: "background panel marks unread activity as read on the server",
+      law: "receipts.revision-ownership",
+      history: { enumerated: 0 },
+      corrupt: (trace) =>
+        trace.map((entry) => (entry.checkpoint === "background acknowledgements" ? { ...entry, value: ["newer"] } : entry)),
+    },
     {
       name: "stale acknowledgement replaces the newer receipt",
       law: "receipts.revision-ownership",

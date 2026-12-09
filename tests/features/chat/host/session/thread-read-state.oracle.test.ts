@@ -19,10 +19,12 @@ oracleProperty({
     f.setClient(null);
     const ack = deferred<unknown>();
     const latestAck = deferred<unknown>();
+    const acknowledged: string[] = [];
     f.request.mockImplementation(async (method: string, params: Partial<ThreadReadStateUpdateParams>) => {
       if (params.threadId !== "thread") throw new Error("Unknown conversation");
       if (method === "thread/read") return refresh.promise;
       if (method === "thread/readState/update" && params.operation?.type === "read") {
+        acknowledged.push(params.expectedRevision ?? "");
         if (params.expectedRevision === "newer") return ack.promise;
         if (params.expectedRevision === "newest") return latestAck.promise;
       }
@@ -34,8 +36,10 @@ oracleProperty({
     await flush();
 
     observe("read", f.sessionActor.getSnapshot().context.threadReadReceipt);
+    observe("background acknowledgements", [...acknowledged]);
     f.setForeground();
     f.owner.activate();
+    observe("foreground acknowledgements", [...acknowledged]);
 
     f.notify("newest", unread);
     ack.resolve({ readState: receipt("old-ack", false) });
