@@ -23,7 +23,7 @@ Each statement links to the histories, predictions and limits of its model.
 - [conversation.continue-after-interrupt](#conversationcontinue-after-interrupt) — A follow-up during a response steers the active turn. Interrupting it lets the same conversation accept a new message after its completion. A late completion for the old turn cannot interrupt or replace the new answer. A refused interrupt is reported without releasing the active turn.
 - [conversation.reconnect](#conversationreconnect) — A reconnect preserves distinct submissions, their note references, their order and streamed text through late history and completion. After reopening a completed turn, a follow-up still appears as steering in its work details even if the initial question is missing; the initial question alone is not steering.
 - [conversation.reference](#conversationreference) — Referencing another conversation attaches that conversation's recent exchange to the question sent in the current one. A failed lookup sends no question. The current conversation cannot reference itself. A different conversation with the same title can be referenced. If the target is invalid or ambiguous, Panel explains why without adding an unrelated error. The question stays editable and correcting it sends it once in the original conversation.
-- [conversation.side-chat](#conversationside-chat) — A /btw question and its answer stay in their temporary conversation. Closing it leaves the parent available for the next message. The child uses the parent's permissions and the vault working directory. Closing it while the fork is pending releases the child and leaves the parent usable. The temporary conversation stays out of saved history.
+- [conversation.side-chat](#conversationside-chat) — A /btw question and its answer stay in their temporary conversation. Closing it leaves the parent available for the next message. Panel requests the parent’s active model, reasoning effort, service tier and permissions for the child in the vault working directory. An unconfirmed parent setting stays with the parent for its next retry. A side question from a parent in Plan mode waits for that mode; when the parent reports no mode, Panel does not invent one. Closing it while the fork is pending releases the child and leaves the parent usable. The temporary conversation stays out of saved history. Before sending the side question, Panel marks inherited history as reference only in the child conversation and adds side-chat instructions without replacing the vault’s developer instructions.
 - [conversation.turn-isolation](#conversationturn-isolation) — Each resumed conversation accepts only its current turn's deltas and terminal event.
 - [goals.cache-notification](#goalscache-notification) — A failed goal read reports its cause until a notification updates or clears the goal. A read that settles after the notification cannot overwrite it.
 - [goals.empty-panel](#goalsempty-panel) — Submitting /goal set in an empty panel saves the objective on the newly created conversation. Opening another conversation while connection is pending keeps that conversation free of the earlier goal.
@@ -984,11 +984,11 @@ flowchart TD
 
 ## conversation.side-chat
 
-A /btw question and its answer stay in their temporary conversation. Closing it leaves the parent available for the next message. The child uses the parent's permissions and the vault working directory. Closing it while the fork is pending releases the child and leaves the parent usable. The temporary conversation stays out of saved history.
+A /btw question and its answer stay in their temporary conversation. Closing it leaves the parent available for the next message. Panel requests the parent’s active model, reasoning effort, service tier and permissions for the child in the vault working directory. An unconfirmed parent setting stays with the parent for its next retry. A side question from a parent in Plan mode waits for that mode; when the parent reports no mode, Panel does not invent one. Closing it while the fork is pending releases the child and leaves the parent usable. The temporary conversation stays out of saved history. Before sending the side question, Panel marks inherited history as reference only in the child conversation and adds side-chat instructions without replacing the vault’s developer instructions.
 
 **Authority:** README — side chats and temporary conversations.
 
-**Limits:** One parent and one temporary fork, with a child notification before or after the parent's next answer, or closure while the server is preparing the fork.
+**Limits:** One parent and one temporary fork, with a child notification before or after the parent's next answer, closure while the server is preparing the fork, a parent model change that Codex could not confirm, or a side question awaiting Plan mode confirmation. The driver observes the boundary delivered to Codex, not how a model follows it.
 
 **Case 1**
 
@@ -1004,17 +1004,24 @@ Model prediction
 [ { checkpoint: 'side conversation access',
     value:
      { approval: 'on-request',
-       configDirectory: '/vault',
        cwd: '/vault',
+       effort: 'high',
+       hasSideChatBoundary: true,
+       inheritsVaultInstructions: true,
+       model: 'research-model',
        permission: 'research',
-       reviewer: 'auto_review' } },
+       reviewer: 'auto_review',
+       tier: 'fast' } },
+  { checkpoint: 'side setup before sending',
+    value: { boundary: 'marks inherited history as reference', destination: 'child', sent: false } },
   { checkpoint: 'side answer',
     value: { childShowsAnswer: true, parentShowsSideAnswer: false, parentThread: 'parent' } },
   { checkpoint: 'after the first late delivery',
     value: { parentAnswer: false, sideAnswer: false, waitingForParent: true } },
   { checkpoint: 'continue in parent',
     value:
-     { destinations: [ [ 'child', 'Side question' ], [ 'parent', 'Continue the original' ] ],
+     { childModeChanges: [],
+       destinations: [ [ 'child', 'Side question' ], [ 'parent', 'Continue the original' ] ],
        ephemeralFork: true,
        parentAnswer: true,
        savedThreads: [ 'parent' ],
@@ -1023,11 +1030,81 @@ Model prediction
 
 ```mermaid
 flowchart TD
-    s0["side conversation access"] --> s1["side answer"] --> s2["after the first late delivery"] --> s3["continue in parent"]
+    s0["side conversation access"] --> s1["side setup before sending"] --> s2["side answer"] --> s3["after the first late delivery"] --> s4["continue in parent"]
+```
+
+**Case 6**
+
+History
+
+````text
+'side question in plan mode'
+````
+
+Model prediction
+
+````text
+[ { checkpoint: 'side conversation access',
+    value:
+     { approval: 'on-request',
+       cwd: '/vault',
+       effort: 'high',
+       hasSideChatBoundary: true,
+       inheritsVaultInstructions: true,
+       model: 'research-model',
+       permission: 'research',
+       reviewer: 'auto_review',
+       tier: 'fast' } },
+  { checkpoint: 'pending child plan confirmation',
+    value: { requested: [ [ 'child', 'plan' ] ], sent: false } },
+  { checkpoint: 'child question after plan confirmation', value: [ [ 'child', 'Side question' ] ] } ]
+````
+
+```mermaid
+flowchart TD
+    s0["side conversation access"] --> s1["pending child plan confirmation"] --> s2["child question after plan confirmation"]
+```
+
+**Case 5**
+
+History
+
+````text
+'unconfirmed parent model'
+````
+
+Model prediction
+
+````text
+[ { checkpoint: 'side conversation access',
+    value:
+     { approval: 'on-request',
+       cwd: '/vault',
+       effort: 'high',
+       hasSideChatBoundary: true,
+       inheritsVaultInstructions: true,
+       model: 'research-model',
+       permission: 'research',
+       reviewer: 'auto_review',
+       tier: 'fast' } },
+  { checkpoint: 'unconfirmed model after the child sends',
+    value:
+     { changes: [ [ 'parent', 'next-model' ], [ 'parent', 'next-model' ] ],
+       parentStillWaitingForConfirmation: true,
+       sideSent: true } } ]
+````
+
+```mermaid
+flowchart TD
+    s0["side conversation access"] --> s1["unconfirmed model after the child sends"]
 ```
 
 **Faults used for calibration**
 
+- the child switches to the default model although the parent selected another
+- the child sends the question before Plan mode takes effect
+- a pending parent-only setting is retried against the child
+- the side question is sent while the boundary is pending
 - a child reply appears in the parent
 
 [Law and model](../tests/side-chat.model.ts) · [Oracle test](../tests/side-chat.oracle.obsidian.test.ts)
