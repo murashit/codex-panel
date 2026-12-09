@@ -32,10 +32,10 @@ oracleProperty({
       if (method !== "thread/turns/list") throw new Error("Unknown method");
       if (history === "unavailable") throw new Error("Conversation unavailable");
       if (history === "no saved turns") return { data: [], nextCursor: null };
-      if (history === "two complete turns fit") {
-        // Two turns including their separator fill the existing 18 kB reference dialogue budget.
+      if (history === "two complete turns fit" || history === "two complete turns exceed the budget by one byte") {
+        // Count the separator against the 18 kB dialogue budget.
         const turns = ["First decision", "Final decision"].map((label, index) => {
-          const renderedBytes = index === 0 ? 8999 : 9000;
+          const renderedBytes = index === 0 && history === "two complete turns fit" ? 8999 : 9000;
           const overhead = Buffer.byteLength(`Included turn ${index + 1}:\nUser:\n\n\n`);
           const text = label.padEnd(renderedBytes - overhead, ".");
           return appServerCompletedTurnFixture([appServerUserMessageFixture(label, text)], { id: label });
@@ -87,21 +87,37 @@ oracleProperty({
       resumeComposerThread(sessionActor, "A");
       const submission = {
         ...host,
-        listedThreads: () => [panelThreadFixture({ id: "B", name: "Research" }), panelThreadFixture({ id: "C", name: "Resources" })],
+        listedThreads: () => [
+          panelThreadFixture({ id: "A", name: history === "complete reference" ? "Research" : "Current" }),
+          panelThreadFixture({ id: "B", name: "Research" }),
+          panelThreadFixture({ id: "C", name: "Resources" }),
+        ],
         referThread: createThreadReferenceResolver({
           currentClient: () => (history === "disconnected" ? null : { request: vi.fn().mockImplementation(lookup) }),
           resolveFileReference: () => null,
         }),
       };
-      if (history === "correct a missing reference" || history === "correct an ambiguous reference") {
-        const missing = history === "correct a missing reference";
-        const name = missing ? "LostTitle" : "Res";
+      if (
+        history === "correct a missing reference" ||
+        history === "correct an ambiguous reference" ||
+        history === "correct a reference to the current conversation"
+      ) {
+        const [name, explanation] =
+          history === "correct a missing reference"
+            ? ["LostTitle", /no matching thread/i]
+            : history === "correct an ambiguous reference"
+              ? ["Res", /multiple matching threads/i]
+              : ["Current", /current (?:thread|conversation)|itself/i];
         host.composer.setDraft(`/refer ${name} Use that decision`);
+        const previousNotices = vi.mocked(host.addSystemMessage).mock.calls.length;
         await submitComposer(submission);
-        const explanation = missing ? /no matching thread/i : /multiple matching threads/i;
+        const notices = vi
+          .mocked(host.addSystemMessage)
+          .mock.calls.slice(previousNotices)
+          .map(([message]) => message);
         observe("unresolved reference", {
           draft: host.composer.draft,
-          explained: vi.mocked(host.addSystemMessage).mock.calls.some(([message]) => explanation.test(message)),
+          explained: notices.length > 0 && notices.every((message) => explanation.test(message)),
           reads: lookup.mock.calls.length,
           sends: startTurn.mock.calls.length,
         });
@@ -153,7 +169,7 @@ oracleProperty({
             destination: request.threadId,
             question: input.some((item) => item.type === "text" && item.text.includes("Use that decision")),
             exchange:
-              history === "two complete turns fit"
+              history === "two complete turns fit" || history === "two complete turns exceed the budget by one byte"
                 ? messages.map(([, message]) => message?.replace(/\.+$/u, ""))
                 : oversized
                   ? {
