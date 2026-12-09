@@ -147,6 +147,15 @@ export const definition = {
         ],
       },
       {
+        name: "a passive observer does not cancel another panel’s pending recovery",
+        history: [
+          { kind: "interest", panel: 0, thread: "a", mode: "resume" },
+          { kind: "complete", slot: 0, success: false },
+          { kind: "interest", panel: 1, thread: "a", mode: "upstream" },
+          { kind: "complete", slot: 0, success: true },
+        ],
+      },
+      {
         name: "creation finishes after its last panel leaves",
         history: [
           { kind: "activate", thread: null },

@@ -33,7 +33,7 @@ oracleProperty({
     "src/app-server/connection/thread-subscriptions.ts",
     "src/app-server/connection/context-connection.ts#autoAttachedThreadId",
     "src/app-server/connection/context-connection.ts#AppServerContextConnection.createLease",
-    "src/app-server/connection/context-connection.ts#AppServerContextConnection.managerHandlers",
+    "src/app-server/connection/context-connection.ts#onNotification",
   ],
   async driver(history: History, observe) {
     if (typeof history === "string") {

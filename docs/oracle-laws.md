@@ -16,7 +16,7 @@ Each statement links to the histories, predictions and limits of its model.
 - [composer.draft-claim](#composerdraft-claim) — Sending preserves subsequent typing. An unconfirmed follow-up stays out of the next send and appears once when echoed. If the current send is refused, its text returns ahead of the new draft. A command can supply replacement text or carry the draft into its intended conversation.
 - [composer.live-skills](#composerlive-skills) — Without retyping or reconnecting, an open skill picker offers the matching skills in the refreshed Codex catalog. A removed or disabled skill is no longer offered; a remaining or newly available match can be inserted.
 - [connection.context-generation](#connectioncontext-generation) — An initialization retired by invalidation cannot publish status or metadata over its successor. The panel reports whether the current connection is starting, connected or failed.
-- [connection.request-routing](#connectionrequest-routing) — Live panels receive logs and notifications left unhandled by the context. The first claiming live panel answers an inbound request. A reply from a closed connection cannot settle a request in the replacement process, even when its ID is reused. With no claimant, command, file-change and permission approvals stay pending for Codex to replay. Other valid unclaimed requests receive a method-not-found error. Malformed approval and MCP elicitation parameters receive an invalid-params reply without reaching a panel.
+- [connection.request-routing](#connectionrequest-routing) — Live panels receive logs and notifications left unhandled by the context. Exactly one willing live panel answers an inbound request, without priority among equally eligible handlers. A reply from a closed connection cannot settle a request in the replacement process, even when its ID is reused. With no claimant, command, file-change and permission approvals stay pending for Codex to replay. Other valid unclaimed requests receive a method-not-found error.
 - [connection.transport-generation](#connectiontransport-generation) — Connect callers share one generation. Only its running transport can deliver, a retired initialization cannot succeed, and reconnection survives old exits.
 - [conversation.activation](#conversationactivation) — Only the most recently requested open may adopt a conversation and its history. If it fails, earlier replies still cannot take its place. Every successful resume records its shared thread fact.
 - [conversation.archive-and-resume](#conversationarchive-and-resume) — Saving and archiving a conversation keeps its transcript in the vault and moves it to the archived list. A failed restore can be retried there. After restoration the same conversation opens with its history and accepts the next message without altering the saved note.
@@ -40,7 +40,7 @@ Each statement links to the histories, predictions and limits of its model.
 - [requests.optional-deadline](#requestsoptional-deadline) — Only edits extend the displayed deadline. Timeout replies once through the latest responder and discards the expired draft.
 - [rewrite.editor-target](#rewriteeditor-target) — Rewrite is available for a nonblank selection in an open Markdown note. Changing or replacing the selected file or editing the target retires the proposal permanently. Surrounding edits preserve the chosen occurrence. Reopening Rewrite targets the new selection even if the previous request finishes later.
 - [rewrite.generation](#rewritegeneration) — Rewrite sends the whole selected passage, with nearby context and a visible indication when context is omitted. It asks Codex to preserve Obsidian markup unless the user requests a change. An unsupported server request gets a protocol error without interrupting the rewrite. Only the current generation supplies preview and final text; failures leave no applicable proposal, explain their cause, and allow retry.
-- [rpc.request-settlement](#rpcrequest-settlement) — The first reply, deadline, or disconnect settles the caller. A server error preserves the method, code and details. On success the response is adopted before subsequent notifications. Only repeated replies on a live transport are reported as orphans. After repeated deadlines the connection can still settle a new request.
+- [rpc.request-settlement](#rpcrequest-settlement) — The first reply, deadline, or disconnect settles the caller. A server error preserves the method, code and details. On success the response is adopted before subsequent notifications. The first late reply to a recent timeout is ignored; another reply to a settled request on a live transport is diagnosed. After repeated deadlines the connection can still settle a new request.
 - [rpc.structured-result](#rpcstructured-result) — A private title or rewrite receives the last nonblank final answer, including an unclassified legacy answer. Commentary and partial answers never become the result, whether streamed or supplied in a completion snapshot.
 - [rpc.structured-turn-settlement](#rpcstructured-turn-settlement) — Result delivery requires both an accepted start and completion before abort. Settlement disconnects exactly once and suppresses late progress.
 - [runtime.intent-ownership](#runtimeintent-ownership) — After leaving and revisiting the same thread, a late response cannot settle or report an error on the new selection. Selecting even the same model again can complete with the new response.
@@ -450,11 +450,11 @@ flowchart TD
 
 ## connection.request-routing
 
-Live panels receive logs and notifications left unhandled by the context. The first claiming live panel answers an inbound request. A reply from a closed connection cannot settle a request in the replacement process, even when its ID is reused. With no claimant, command, file-change and permission approvals stay pending for Codex to replay. Other valid unclaimed requests receive a method-not-found error. Malformed approval and MCP elicitation parameters receive an invalid-params reply without reaching a panel.
+Live panels receive logs and notifications left unhandled by the context. Exactly one willing live panel answers an inbound request, without priority among equally eligible handlers. A reply from a closed connection cannot settle a request in the replacement process, even when its ID is reused. With no claimant, command, file-change and permission approvals stay pending for Codex to replay. Other valid unclaimed requests receive a method-not-found error.
 
 **Authority:** App-server connection lease contract
 
-**Limits:** Two claimants in both connection and disconnect orders, followed by replay to a new claimant. One reconnect reuses a request ID.
+**Limits:** Two claimants in both connection and disconnect orders, followed by replay to a new claimant. One reconnect reuses a request ID. The outcome is fixed when zero or one handler can claim the request.
 
 **Case 1**
 
@@ -469,12 +469,12 @@ Model prediction
 ````text
 [ { checkpoint: 'live panel deliveries',
     value: { a: [ 'thread/name/updated', 'runtime message' ], b: [ 'thread/name/updated', 'runtime message' ] } },
-  { checkpoint: 'response', value: [ { answers: { note: { answers: [ 'b' ] } } } ] },
+  { checkpoint: 'response', value: 'one live claimant' },
   { checkpoint: 'live panel deliveries',
     value: { a: [], b: [ 'thread/name/updated', 'runtime message' ] } },
   { checkpoint: 'response', value: [ { answers: { note: { answers: [ 'b' ] } } } ] },
   { checkpoint: 'live panel deliveries', value: { a: [], b: [] } },
-  { checkpoint: 'response', value: [ { code: -32601, unclaimed: true } ] },
+  { checkpoint: 'response', value: [ { code: -32601 } ] },
   { checkpoint: 'approvals without a claimant', value: [] },
   { checkpoint: 'replayed approvals',
     value: [ { decision: 'decline' }, { decision: 'decline' }, { permissions: {}, scope: 'turn' } ] } ]
@@ -2067,7 +2067,7 @@ flowchart TD
 
 ## rpc.request-settlement
 
-The first reply, deadline, or disconnect settles the caller. A server error preserves the method, code and details. On success the response is adopted before subsequent notifications. Only repeated replies on a live transport are reported as orphans. After repeated deadlines the connection can still settle a new request.
+The first reply, deadline, or disconnect settles the caller. A server error preserves the method, code and details. On success the response is adopted before subsequent notifications. The first late reply to a recent timeout is ignored; another reply to a settled request on a live transport is diagnosed. After repeated deadlines the connection can still settle a new request.
 
 **Authority:** JSON-RPC client response and transport lifetime contract
 

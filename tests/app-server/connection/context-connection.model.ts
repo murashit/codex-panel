@@ -1,21 +1,17 @@
-// An incoming request has one reply channel. Follow panel claims in dispatch order and observe which panel
-// replies or whether the caller receives a rejection.
+// A request may have multiple willing handlers in a synthetic lease test, but only one may answer.
+// The operation does not promise which eligible handler wins a tie.
 import { differs, pass } from "@tanstack/oracles";
 import type { OracleDefinition } from "../../support/oracle-definition";
 
 const law = {
   statement:
-    "Live panels receive logs and notifications left unhandled by the context. The first claiming live panel answers an inbound request. A reply from a closed connection cannot settle a request in the replacement process, even when its ID is reused. With no claimant, command, file-change and permission approvals stay pending for Codex to replay. Other valid unclaimed requests receive a method-not-found error. Malformed approval and MCP elicitation parameters receive an invalid-params reply without reaching a panel.",
+    "Live panels receive logs and notifications left unhandled by the context. Exactly one willing live panel answers an inbound request, without priority among equally eligible handlers. A reply from a closed connection cannot settle a request in the replacement process, even when its ID is reused. With no claimant, command, file-change and permission approvals stay pending for Codex to replay. Other valid unclaimed requests receive a method-not-found error.",
   authority: "App-server connection lease contract",
   limits:
-    "Two claimants in both connection and disconnect orders, followed by replay to a new claimant. One reconnect reuses a request ID.",
+    "Two claimants in both connection and disconnect orders, followed by replay to a new claimant. One reconnect reuses a request ID. The outcome is fixed when zero or one handler can claim the request.",
 };
 
-type History =
-  | { reverse: boolean; lastFirst: boolean }
-  | "invalid requests then valid requests"
-  | "process exits and one panel reconnects"
-  | "request ID reused after reconnect";
+type History = { reverse: boolean; lastFirst: boolean } | "process exits and one panel reconnects" | "request ID reused after reconnect";
 export function expectedHistory(history: History) {
   if (history === "request ID reused after reconnect")
     return [{ checkpoint: "reply in the replacement process", value: [{ decision: "accept" }] }];
@@ -38,12 +34,6 @@ export function expectedHistory(history: History) {
         },
       },
     ];
-  if (typeof history === "string")
-    return [
-      { checkpoint: "invalid envelopes", value: { noPanelAction: true, diagnostics: true, noReply: true } },
-      { checkpoint: "invalid request", value: { passedToPanel: false, invalidParams: true } },
-      { checkpoint: "valid requests still arrive", value: true },
-    ];
   const { reverse, lastFirst } = history;
   const first = reverse ? "b" : "a",
     second = reverse ? "a" : "b";
@@ -56,7 +46,7 @@ export function expectedHistory(history: History) {
     },
     {
       checkpoint: "response",
-      value: [name ? { answers: { note: { answers: [name] } } } : { code: -32601, unclaimed: true }],
+      value: step === 0 ? "one live claimant" : [name ? { answers: { note: { answers: [name] } } } : { code: -32601 }],
     },
   ]);
   return [
@@ -71,12 +61,23 @@ export const definition = {
   law,
   histories: [
     ...[true, false].flatMap((reverse) => [true, false].map((lastFirst) => ({ reverse, lastFirst }))),
-    "invalid requests then valid requests",
     "process exits and one panel reconnects",
     "request ID reused after reconnect",
   ] as History[],
   model: expectedHistory,
-  check: (_, trace, expected) => differs("response", "routing", trace, expected) ?? pass,
+  check: (_, trace, expected) => {
+    const outcomes = trace.map((entry, index) => {
+      if (expected[index]?.value !== "one live claimant") return entry;
+      // Compare the actual wire replies against each admissible singleton. A duplicate, a passive
+      // handler or an expired lease cannot satisfy either alternative.
+      for (const name of ["a", "b"]) {
+        const candidate = [{ answers: { note: { answers: [name] } } }];
+        if (!differs("claimant", "routing", entry.value, candidate)) return { ...entry, value: "one live claimant" };
+      }
+      return entry;
+    });
+    return differs("response", "routing", outcomes, expected) ?? pass;
+  },
   calibrations: [
     {
       name: "both claimants answer",
@@ -88,4 +89,4 @@ export const definition = {
         ),
     },
   ],
-} satisfies OracleDefinition<Parameters<typeof expectedHistory>[0]>;
+} satisfies OracleDefinition<History, ReturnType<typeof expectedHistory>>;

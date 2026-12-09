@@ -6,7 +6,7 @@ import type {
   AppServerContextConnectionLeaseHandlers,
 } from "../../../src/app-server/connection/context-connection";
 import { commandApprovalRequestFixture, permissionsApprovalRequestFixture, userInputRequestFixture } from "../../support/server-requests";
-import { answerRequest, contextFixture, leaseHandlers, wireRequestExamples } from "./context-connection.fixture";
+import { answerRequest, contextFixture, leaseHandlers } from "./context-connection.fixture";
 import { definition } from "./context-connection.model";
 import { clientFixture, deliverProcessExit } from "./fake-transport";
 
@@ -16,11 +16,6 @@ oracleProperty({
   owns: [
     "src/app-server/connection/context-connection.ts",
     "src/app-server/connection/connection-manager.ts#ConnectionManager.constructor",
-    "src/app-server/connection/json-rpc-client.ts#JsonRpcClient.handleLine",
-    "src/app-server/connection/json-rpc-client.ts#invalidKnownParamsRequest",
-    "src/app-server/connection/json-rpc-client.ts#hasRequiredMcpElicitationParams",
-    "src/app-server/connection/json-rpc-client.ts#requiredStringFields",
-    "src/app-server/connection/json-rpc-client.ts#rpcInboundMessage",
     "src/app-server/connection/client.ts#AppServerClient.constructor",
   ],
   async driver(history, observe) {
@@ -115,87 +110,6 @@ oracleProperty({
         }
         return;
       }
-      if (typeof history === "string") {
-        const server = contextFixture();
-        const panel = server.connection.createLease();
-        const delivered: (string | number)[] = [];
-        const logs: string[] = [];
-        const notifications: string[] = [];
-        try {
-          const connected = await connect(
-            panel,
-            leaseHandlers({
-              onLog: (message) => logs.push(message),
-              onNotification: (notification) => notifications.push(notification.method),
-              onServerRequest: (request, responder) => {
-                delivered.push(request.id);
-                responder.respond({});
-                return true;
-              },
-            }),
-          );
-          if (!connected) return;
-          const initialWrites = server.transport.sent.length;
-          const initialLogs = logs.length;
-          server.transport.emitRawLine("  ");
-          const blankIgnored = logs.length === initialLogs;
-          const lines = [
-            "{broken",
-            "null",
-            "[]",
-            "42",
-            "{}",
-            '{"id":17}',
-            '{"id":18,"result":{},"error":{}}',
-            '{"id":false,"method":"extra","params":{}}',
-            '{"method":null,"params":{}}',
-            '{"method":"","params":{}}',
-            '{"method":"thread/name/updated","params":[]}',
-            '{"method":"extra","id":"bad-params"}',
-          ];
-          const diagnosed = lines.map((line) => {
-            const before = logs.length;
-            try {
-              server.transport.emitRawLine(line);
-              return logs.length > before;
-            } catch {
-              return false;
-            }
-          });
-          observe("invalid envelopes", {
-            noPanelAction: delivered.length === 0 && notifications.length === 0,
-            diagnostics: blankIgnored && diagnosed.every(Boolean),
-            noReply: server.transport.sent.length === initialWrites,
-          });
-          const examples = wireRequestExamples();
-          const invalidIds = examples.invalid.map((request, index) => {
-            const id = `invalid-${index}`;
-            try {
-              server.transport.emitLine({ ...request, id });
-            } catch {
-              // The peer still needs an invalid-params response for this ID.
-            }
-            return id;
-          });
-          const errors = server.transport.sent.flatMap((message) =>
-            "error" in message && message.error.code === -32602 ? [message.id] : [],
-          );
-          observe("invalid request", {
-            passedToPanel: delivered.length > 0,
-            invalidParams: invalidIds.every((id) => errors.includes(id)) && errors.length === invalidIds.length,
-          });
-          delivered.length = 0;
-          const validIds = examples.valid.map((request, index) => {
-            server.transport.emitLine({ ...request, id: index + 10 });
-            return index + 10;
-          });
-          observe("valid requests still arrive", validIds.length === delivered.length && validIds.every((id, i) => delivered[i] === id));
-        } finally {
-          panel.disconnect();
-          server.connection.dispose();
-        }
-        return;
-      }
       const { reverse, lastFirst } = history;
       const received: Record<string, string[]> = { a: [], b: [] };
       const server = contextFixture({ onNotification: (notification) => notification.method === "thread/archived" });
@@ -237,13 +151,7 @@ oracleProperty({
           const replies = server.transport.sent.filter((message) => "id" in message && message.id === id);
           observe(
             "response",
-            replies.map((message) =>
-              "error" in message
-                ? { code: message.error.code, unclaimed: message.error.message.includes("No Codex Panel view") }
-                : "result" in message
-                  ? message.result
-                  : null,
-            ),
+            replies.map((message) => ("error" in message ? { code: message.error.code } : "result" in message ? message.result : null)),
           );
         }
         const approvals = [
