@@ -60,8 +60,7 @@ Each statement links to the histories, predictions and limits of its model.
 - [submission.fork-retry](#submissionfork-retry) — A rejected first turn retains the created fork. Retrying publishes only one fork and archives its source exactly once after acceptance.
 - [subscriptions.convergence](#subscriptionsconvergence) — Serialize subscription updates across activation and reset. Successful replies converge to current panel demand without extra RPCs.
 - [threads.find-and-continue](#threadsfind-and-continue) — A conversation beyond the first page can be found by title or by loading another page. A failed page leaves the current rows available. Opening the result restores its history and sends the next message to that conversation. With an unsent draft in the current panel, the Threads list and Ctrl+Enter use an available panel and preserve the draft. Enter in the picker opens the result in the current panel. Choosing a row from a panel’s own toolbar opens it in that panel.
-- [threads.initial-list](#threadsinitial-list) — The open threads view shows loading until the first catalog reply, then shows the returned rows or the empty state.
-- [threads.visible-pagination](#threadsvisible-pagination) — The catalog visits each cursor once, preserves the server order of visible interactive threads and reports cycles.
+- [threads.visible-pagination](#threadsvisible-pagination) — The catalog visits each cursor once, preserves the server order of visible interactive threads and reports cycles. A pinned scan stays in the selected vault and pinned section on every page.
 - [title.editor-generation](#titleeditor-generation) — Archiving retires only that row, and its late generation cannot replace a live editor.
 - [title.generation-ownership](#titlegeneration-ownership) — A manual title or archival prevents automatic naming for that thread. Clearing the title or restoring an unnamed thread permits naming again. Unrelated threads keep their pending work.
 - [title.restored-eligibility](#titlerestored-eligibility) — Restoring a thread permits automatic naming only when it has no confirmed title.
@@ -2897,54 +2896,20 @@ flowchart TD
 
 [Law and model](../tests/find-conversation.model.ts) · [Oracle test](../tests/find-conversation.oracle.obsidian.test.ts)
 
-## threads.initial-list
-
-The open threads view shows loading until the first catalog reply, then shows the returned rows or the empty state.
-
-**Authority:** Thread list display on opening the view
-
-**Limits:** A successful first read while the same view stays open.
-
-**Case 2**
-
-History
-
-````text
-[ 'First thread' ]
-````
-
-Model prediction
-
-````text
-[ { checkpoint: 'pending', value: { empty: false, loading: true, titles: [] } },
-  { checkpoint: 'resolved', value: { empty: false, loading: false, titles: [ 'First thread' ] } } ]
-````
-
-```mermaid
-flowchart TD
-    s0["pending"] --> s1["resolved"]
-```
-
-**Faults used for calibration**
-
-- a populated reply renders as empty
-
-[Law and model](../tests/features/threads/view/initial-list.model.ts) · [Oracle test](../tests/features/threads/view/initial-list.oracle.obsidian.test.ts)
-
 ## threads.visible-pagination
 
-The catalog visits each cursor once, preserves the server order of visible interactive threads and reports cycles.
+The catalog visits each cursor once, preserves the server order of visible interactive threads and reports cycles. A pinned scan stays in the selected vault and pinned section on every page.
 
 **Authority:** Thread listing contract
 
-**Limits:** Two to eight sparse pages in active and archived inventories.
+**Limits:** Two to eight sparse pages in active and archived inventories, plus a pinned scan with another page.
 
 **empty intermediate page**
 
 History
 
 ````text
-{ archived: true, cycleIndex: 0, pages: [ [ 'interactive' ], [], [ 'subagent', 'interactive' ] ] }
+{ cycleIndex: 0, inventory: 'archived', pages: [ [ 'interactive' ], [], [ 'subagent', 'interactive' ] ] }
 ````
 
 Model prediction
