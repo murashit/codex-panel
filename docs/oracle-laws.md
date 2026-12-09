@@ -34,7 +34,7 @@ Each statement links to the histories, predictions and limits of its model.
 - [inbound.concurrent-answers](#inboundconcurrent-answers) — Answering, skipping or cancelling a displayed request settles only that request once. Another open request retains its own answer and remains actionable.
 - [inventory.partial-refresh](#inventorypartial-refresh) — A partial refresh shows the new inventory from the successful source and the previous inventory and error from the failed source. A successful retry updates both lists and clears the error.
 - [inventory.thread-scope](#inventorythread-scope) — Each thread receives its own MCP registrations, including when another panel's overlapping read completes first. A new startup failure belongs to that conversation and remains visible when an older inventory read finishes.
-- [metadata.partial-refresh](#metadatapartial-refresh) — Permission choices and the usage meter update independently. A failed refresh retains that resource’s last displayed value until recovery.
+- [metadata.partial-refresh](#metadatapartial-refresh) — Permission choices and the usage meter update independently. A failed refresh retains that resource’s last displayed values until recovery, including every previously reported usage window. A successful read replaces the set: windows no longer reported do not linger.
 - [metadata.provider-model-cache](#metadataprovider-model-cache) — Concurrent model reads return, publish and cache the catalog for each requested provider regardless of completion order. Replacing the connection stops the old catalog from publishing into the new environment.
 - [receipts.revision-ownership](#receiptsrevision-ownership) — Older reads and acknowledgements preserve the newest receipt. A successful acknowledgement of that revision marks it read.
 - [requests.optional-deadline](#requestsoptional-deadline) — Only edits extend the displayed deadline. Timeout replies once through the latest responder and discards the expired draft.
@@ -1639,11 +1639,35 @@ flowchart TD
 
 ## metadata.partial-refresh
 
-Permission choices and the usage meter update independently. A failed refresh retains that resource’s last displayed value until recovery.
+Permission choices and the usage meter update independently. A failed refresh retains that resource’s last displayed values until recovery, including every previously reported usage window. A successful read replaces the set: windows no longer reported do not linger.
 
 **Authority:** Maintainer decision on permission suggestions and usage limits during a partial metadata refresh
 
 **Limits:** Two successful reads separated by one partial failure. Disallowed profiles never appear among the choices.
+
+**Case 2**
+
+History
+
+````text
+'limits'
+````
+
+Model prediction
+
+````text
+[ { checkpoint: 'initial display',
+    value: { choices: [ ':first' ], usage: { '1w': '29%', '5h': '17%', monthly: '$9 / $100' } } },
+  { checkpoint: 'partial refresh',
+    value: { choices: [ ':second' ], usage: { '1w': '29%', '5h': '17%', monthly: '$9 / $100' } } },
+  { checkpoint: 'recovered',
+    value: { choices: [ ':third' ], usage: { '5h': '62%', monthly: '$54 / $100' } } } ]
+````
+
+```mermaid
+flowchart TD
+    s0["initial display"] --> s1["partial refresh"] --> s2["recovered"]
+```
 
 **Case 1**
 
@@ -1656,9 +1680,12 @@ History
 Model prediction
 
 ````text
-[ { checkpoint: 'initial display', value: { choices: [ ':first' ], usage: '17%' } },
-  { checkpoint: 'partial refresh', value: { choices: [ ':first' ], usage: '43%' } },
-  { checkpoint: 'recovered', value: { choices: [ ':third' ], usage: '62%' } } ]
+[ { checkpoint: 'initial display',
+    value: { choices: [ ':first' ], usage: { '1w': '29%', '5h': '17%', monthly: '$9 / $100' } } },
+  { checkpoint: 'partial refresh',
+    value: { choices: [ ':first' ], usage: { '1w': '51%', '5h': '43%', monthly: '$37 / $100' } } },
+  { checkpoint: 'recovered',
+    value: { choices: [ ':third' ], usage: { '5h': '62%', monthly: '$54 / $100' } } } ]
 ````
 
 ```mermaid
@@ -1668,6 +1695,7 @@ flowchart TD
 
 **Faults used for calibration**
 
+- a failed limits refresh silently drops the weekly window
 - a failed permission refresh clears the previous choices
 
 [Law and model](../tests/app-server/query/metadata-refresh.model.ts) · [Oracle test](../tests/app-server/query/metadata-refresh.oracle.obsidian.test.ts)

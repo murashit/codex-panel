@@ -40,7 +40,19 @@ oracleProperty({
       }),
       "account/rateLimits/read": vi.fn(async () => {
         if (round === 1 && failure === "limits") throw new Error("Limits offline");
-        return { rateLimits: appServerRateLimit([17, 43, 62][round] ?? 0), rateLimitsByLimitId: null };
+        return {
+          rateLimits: {
+            ...appServerRateLimit([17, 43, 62][round] ?? 0),
+            secondary: round === 2 ? null : { usedPercent: round === 0 ? 29 : 51, windowDurationMins: 10_080, resetsAt: null },
+            individualLimit: {
+              used: ["$9", "$37", "$54"][round],
+              limit: "$100",
+              remainingPercent: [91, 63, 46][round],
+              resetsAt: 1_800_000_000,
+            },
+          },
+          rateLimitsByLimitId: null,
+        };
       }),
     });
     const view = await openedChatView(client);
@@ -59,7 +71,12 @@ oracleProperty({
         }
         await vi.advanceTimersByTimeAsync(1);
         const choices = [...view.containerEl.querySelectorAll(".codex-panel__suggestion-label")].map((item) => item.textContent);
-        const usage = view.containerEl.querySelector(".codex-panel__limit-panel-value")?.textContent;
+        const usage = Object.fromEntries(
+          [...view.containerEl.querySelectorAll(".codex-panel__limit-panel-row")].map((row) => [
+            row.querySelector(".codex-panel__limit-panel-label")?.textContent,
+            row.querySelector(".codex-panel__limit-panel-value")?.textContent,
+          ]),
+        );
         observe(checkpoint, { choices, usage });
         round++;
       }
