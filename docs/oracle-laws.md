@@ -53,7 +53,7 @@ Each statement links to the histories, predictions and limits of its model.
 - [settings.environment-actions](#settingsenvironment-actions) — Deleting an archived conversation requires confirmation for that conversation in its current Codex environment. Changing an unrelated preference preserves the pending confirmation. Retired archive and hook controls cannot perform actions in the replacement environment.
 - [settings.focused-input](#settingsfocused-input) — Leaving a preference untouched preserves an external update. A focused preference field preserves its edited draft across external changes. Committing saves the chosen field, and reopening shows the saved value. A closed field ignores later edits.
 - [settings.hook-view](#settingshook-view) — A pending hook write reports to a reopened view of the same environment. If refreshing hooks fails, the last hook list stays visible while other settings sections update. Retrying shows the current hooks.
-- [settings.secret-edit](#settingssecret-edit) — A corrupt mapping is recoverable. Linking validates the selected secret again at commit time and saves only its ID.
+- [settings.secret-edit](#settingssecret-edit) — A corrupt mapping is recoverable. Renaming preserves the selected secret. Linking validates the selection at commit time and saves only its ID. The order of stored mappings is immaterial.
 - [stream.chunk-boundaries](#streamchunk-boundaries) — Assistant, plan and tool text preserve every chunk in arrival order, without changing their established identities.
 - [stream.snapshot-identity](#streamsnapshot-identity) — Canonical echoes replace their own optimistic send, retain its context, and applying the same snapshot twice preserves all rows. When repeated text leaves the match uncertain, notes stay on the original sends.
 - [stream.upsert](#streamupsert) — An upsert preserves row order and unrelated item values and retains partial output when completion omits it.
@@ -2576,11 +2576,11 @@ flowchart TD
 
 ## settings.secret-edit
 
-A corrupt mapping is recoverable. Linking validates the selected secret again at commit time and saves only its ID.
+A corrupt mapping is recoverable. Renaming preserves the selected secret. Linking validates the selection at commit time and saves only its ID. The order of stored mappings is immaterial.
 
 **Authority:** Obsidian keychain mapping editor contract
 
-**Limits:** Secret stays available or disappears during linking. Cancel, unlink, or a locked keychain while editing one of two mappings.
+**Limits:** Secret stays available or disappears during linking. Edit, cancel or unlink one of two mappings. A pending edit excludes conflicting row actions. A missing entry needs an explicit replacement. With an empty keychain the user can cancel, add a secret, and retry.
 
 **Case 1**
 

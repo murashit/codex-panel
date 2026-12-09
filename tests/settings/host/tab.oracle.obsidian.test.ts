@@ -4,7 +4,13 @@ import { onTestFinished } from "vitest";
 import { CodexPanelSettingTab } from "../../../src/settings/host/tab.obsidian";
 import { installObsidianDomShims } from "../../support/dom";
 import { settingsTabHost } from "../test-support";
-import { declarativeDefinitionByName, renderDeclarativeDefinition, setupTab } from "./tab.fixture";
+import {
+  declarativeDefinitionByName,
+  exerciseCompetingRows,
+  exerciseEmptyKeychain,
+  renderDeclarativeDefinition,
+  setupTab,
+} from "./tab.fixture";
 import { definition } from "./tab.model";
 
 installObsidianDomShims();
@@ -17,14 +23,26 @@ oracleProperty({
   owns: ["src/settings/ui/secret-environment.obsidian.ts"],
   async driver(history, observe) {
     const stored = new Map<string, unknown>([["codex-panel:secret-environment", "corrupt"]]);
-    const existing = ["existing mapping", "cancel then unlink", "keychain unavailable", "name collision then retry"].includes(history);
+    const renameMapped = history === "rename preserving secret" || history === "replace a missing saved secret";
+    const existing =
+      renameMapped ||
+      history === "another row during an edit" ||
+      ["existing mapping", "cancel then unlink", "keychain unavailable", "name collision then retry"].includes(history);
     let keychainAvailable = true;
     if (existing)
       stored.set("codex-panel:secret-environment", [
         { name: "TOKEN", secretId: "first" },
         { name: "OTHER", secretId: "stable" },
       ]);
-    const secrets = new Set(["first", "second", "stable"]);
+    const empty = history === "empty keychain then retry";
+    if (empty) stored.set("codex-panel:secret-environment", []);
+    const secrets = new Set(empty ? [] : ["first", "second", "stable"]);
+    if (history === "replace a missing saved secret") secrets.delete("first");
+    // Rows are rendered by name and the child receives a name→secret mapping; storage order has no consumer.
+    const mappings = () => {
+      const value = stored.get("codex-panel:secret-environment");
+      return Array.isArray(value) ? [...value].sort((a, b) => String(a.name).localeCompare(String(b.name))) : value;
+    };
     const app = {
       loadLocalStorage: (key: string) => stored.get(key),
       saveLocalStorage: (key: string, value: unknown) => stored.set(key, value),
@@ -39,17 +57,43 @@ oracleProperty({
     onTestFinished(() => tab.hide());
     const name = "Secret environment variable mappings";
     const page = renderDeclarativeDefinition(declarativeDefinitionByName(tab.getSettingDefinitions(), name), name);
+    if (history === "another row during an edit") {
+      exerciseCompetingRows(page, mappings, observe);
+      return;
+    }
+    if (empty) {
+      exerciseEmptyKeychain(page, () => secrets.add("second"), mappings, observe);
+      return;
+    }
     if (existing) {
       const row = Array.from(page.querySelectorAll(".setting-item")).find(
         (entry) => entry.querySelector(".setting-item-name")?.textContent === "TOKEN",
       );
       row?.querySelector<HTMLButtonElement>('[aria-label="Edit variable"]')?.click();
+      if (renameMapped) {
+        const field = page.querySelector<HTMLInputElement>('[aria-label="Environment variable name"]');
+        const selector = page.querySelector<HTMLSelectElement>('[aria-label="Existing Obsidian secret"]');
+        const save = () => page.querySelector<HTMLButtonElement>('[aria-label="Save changes"]')?.click();
+        if (!field || !selector) throw new Error("Missing mapping editor");
+        field.value = "RENAMED";
+        field.dispatchEvent(new Event("change"));
+        // Changing the name alone must not substitute a different keychain entry.
+        save();
+        observe("rename without reselecting a secret", mappings());
+        if (history === "replace a missing saved secret") {
+          observe("can choose a replacement", !selector.disabled);
+          selectSecret("second");
+          save();
+          observe("rename after explicit selection", mappings());
+        }
+        return;
+      }
       selectSecret("second");
       if (history === "cancel then unlink") {
         page.querySelector<HTMLButtonElement>('[aria-label="Cancel"]')?.click();
-        observe("cancel retained mappings", stored.get("codex-panel:secret-environment"));
+        observe("cancel retained mappings", mappings());
         row?.querySelector<HTMLButtonElement>('[aria-label="Unlink variable"]')?.click();
-        observe("unlink retained other mapping", stored.get("codex-panel:secret-environment"));
+        observe("unlink retained other mapping", mappings());
         return;
       }
       if (history === "name collision then retry") {
@@ -63,10 +107,10 @@ oracleProperty({
         rename("other");
         observe("duplicate name", {
           reported: !!page.querySelector('[role="status"]')?.textContent?.trim(),
-          mappings: stored.get("codex-panel:secret-environment"),
+          mappings: mappings(),
         });
         rename("NEW_TOKEN");
-        observe("corrected name", stored.get("codex-panel:secret-environment"));
+        observe("corrected name", mappings());
         return;
       }
       if (history === "keychain unavailable") {
@@ -74,22 +118,18 @@ oracleProperty({
         page.querySelector<HTMLButtonElement>('[aria-label="Save changes"]')?.click();
         observe("verification failed", {
           reported: !!page.querySelector('[role="status"]')?.textContent?.trim(),
-          mappings: stored.get("codex-panel:secret-environment"),
+          mappings: mappings(),
         });
         return;
       }
       page.querySelector<HTMLButtonElement>('[aria-label="Save changes"]')?.click();
-      const mappings = stored.get("codex-panel:secret-environment");
-      observe(
-        "edited mappings",
-        Array.isArray(mappings) ? [...mappings].sort((a, b) => String(a.name).localeCompare(String(b.name))) : mappings,
-      );
+      observe("edited mappings", mappings());
       return;
     }
     const reset = page.querySelector("button");
     if (!reset) throw new Error("Missing reset action for corrupt mappings");
     reset.click();
-    observe("reset", stored.get("codex-panel:secret-environment"));
+    observe("reset", mappings());
     page.querySelector<HTMLButtonElement>('[aria-label="Add variable"]')?.click();
     const input = page.querySelector("input");
     if (!input) throw new Error("Missing variable name input");
@@ -115,13 +155,13 @@ oracleProperty({
     const beforeSave = status();
     if (history === "removed") secrets.delete("first");
     confirm();
-    observe("first save", stored.get("codex-panel:secret-environment"));
+    observe("first save", mappings());
     if (history === "removed") {
       const feedback = status();
       observe("failure shown", feedback.length > 0 && feedback !== beforeSave);
       selectSecret("second");
       confirm();
     }
-    observe("saved", stored.get("codex-panel:secret-environment"));
+    observe("saved", mappings());
   },
 });

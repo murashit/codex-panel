@@ -4,16 +4,38 @@ import { differs, pass } from "@tanstack/oracles";
 import type { OracleDefinition } from "../../support/oracle-definition";
 
 const law = {
-  statement: "A corrupt mapping is recoverable. Linking validates the selected secret again at commit time and saves only its ID.",
+  statement:
+    "A corrupt mapping is recoverable. Renaming preserves the selected secret. Linking validates the selection at commit time and saves only its ID. The order of stored mappings is immaterial.",
   authority: "Obsidian keychain mapping editor contract",
-  limits: "Secret stays available or disappears during linking. Cancel, unlink, or a locked keychain while editing one of two mappings.",
+  limits:
+    "Secret stays available or disappears during linking. Edit, cancel or unlink one of two mappings. A pending edit excludes conflicting row actions. A missing entry needs an explicit replacement. With an empty keychain the user can cancel, add a secret, and retry.",
 };
 
 export function expectedHistory(scenario: string) {
   const saved = [
-    { name: "TOKEN", secretId: "first" },
     { name: "OTHER", secretId: "stable" },
+    { name: "TOKEN", secretId: "first" },
   ];
+  if (scenario === "empty keychain then retry")
+    return [
+      { checkpoint: "cannot link without any secrets", value: { unavailable: true, explanation: true, editors: 1 } },
+      { checkpoint: "cancel returns to mappings", value: { editors: 0, saved: [] } },
+      { checkpoint: "retry with a new secret", value: { ready: true, saved: [{ name: "NEW", secretId: "second" }], editing: false } },
+    ];
+  const renamed = (secretId: string) => [saved[0], { name: "RENAMED", secretId }];
+  if (scenario === "another row during an edit")
+    return [
+      { checkpoint: "still editing only the original name", value: ["RENAMED"] },
+      { checkpoint: "uncommitted mappings", value: saved },
+      { checkpoint: "confirmed across other row actions", value: renamed("first") },
+    ];
+  if (scenario === "rename preserving secret") return [{ checkpoint: "rename without reselecting a secret", value: renamed("first") }];
+  if (scenario === "replace a missing saved secret")
+    return [
+      { checkpoint: "rename without reselecting a secret", value: saved },
+      { checkpoint: "can choose a replacement", value: true },
+      { checkpoint: "rename after explicit selection", value: renamed("second") },
+    ];
   if (scenario === "cancel then unlink")
     return [
       { checkpoint: "cancel retained mappings", value: saved },
@@ -64,6 +86,10 @@ export const definition = {
     "cancel then unlink",
     "keychain unavailable",
     "name collision then retry",
+    "rename preserving secret",
+    "replace a missing saved secret",
+    "empty keychain then retry",
+    "another row during an edit",
   ],
   model: expectedHistory,
   check: (_, trace, expected) => differs("trace", "settings.secret-edit", trace, expected) ?? pass,
