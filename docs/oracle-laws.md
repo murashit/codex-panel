@@ -56,9 +56,9 @@ Each statement links to the histories, predictions and limits of its model.
 - [settings.helper-preferences](#settingshelper-preferences) — Refreshing the model catalog keeps a helper’s saved model and effort selected and keyboard focus in place. Models no longer offered disappear as alternatives. Choosing Codex default for effort clears only that preference, including after reopening.
 - [settings.hook-view](#settingshook-view) — A pending hook write remains busy across reopening. A failed write reports to an open view of its own environment, never a hidden view or a replacement; it cannot settle a different environment’s pending write.
 - [settings.secret-edit](#settingssecret-edit) — A corrupt mapping is recoverable. Renaming preserves the selected secret. Linking validates the selection at commit time and saves only its ID. The order of stored mappings is immaterial.
-- [stream.chunk-boundaries](#streamchunk-boundaries) — Assistant, plan and tool text preserve every chunk in arrival order, without changing their established identities.
+- [stream.chunk-boundaries](#streamchunk-boundaries) — Assistant, plan and tool text preserve every chunk in arrival order, without changing their established identities. Concurrent commands show only their own output in work details, even when a first chunk arrives before its start notification. Finishing one command does not mark its still-running neighbor complete.
 - [stream.snapshot-identity](#streamsnapshot-identity) — A recorded message replaces a Panel send and carries its notes only when their identities match, never just because their text or order matches. Replaying history or receiving a partial completion preserves already observed messages and their sources. When paging, a previously confirmed source follows its recorded message ID; an unconfirmed source follows its own submission receipt.
-- [stream.upsert](#streamupsert) — An upsert preserves row order and unrelated item values and retains partial output when completion omits it.
+- [stream.upsert](#streamupsert) — Completing a command updates its work details in place or appends a newly reported command. Neighboring commands keep their details and position. Missing final output does not erase streamed output.
 - [stream.viewport](#streamviewport) — A pinned reader follows new content. A reader who has scrolled away keeps the same line in view when new content is appended or the last page of older history replaces the load-older control.
 - [submission.fork-retry](#submissionfork-retry) — The first accepted turn commits one replacement fork, even after retries. Archive the unchanged source only after acceptance. If the source advanced, could not be checked, or could not be archived, keep both conversations available and explain why.
 - [subscriptions.convergence](#subscriptionsconvergence) — Serialize subscription updates across activation and reset. Successful replies converge to current panel demand without extra RPCs.
@@ -2698,11 +2698,11 @@ flowchart TD
 
 ## stream.chunk-boundaries
 
-Assistant, plan and tool text preserve every chunk in arrival order, without changing their established identities.
+Assistant, plan and tool text preserve every chunk in arrival order, without changing their established identities. Concurrent commands show only their own output in work details, even when a first chunk arrives before its start notification. Finishing one command does not mark its still-running neighbor complete.
 
 **Authority:** Conversation stream delivery contract
 
-**Limits:** Up to ten Unicode chunks per source.
+**Limits:** Up to ten Unicode chunks per source through app-server notifications, including interleaved output for two commands before their full command records.
 
 **split plan tag**
 
@@ -2717,39 +2717,36 @@ Model prediction
 ````text
 [ { checkpoint: 'chunk',
     value:
-     [ [ [ 'command', '<proposed_' ] ],
-       [ 'rendered-assistant', 'assistant', 'assistantResponse', 'turn', 'start<proposed_' ],
-       [ 'plan', 'plan', 'proposedPlan', 'turn', '<proposed_' ],
-       [ 'work', 'turn', 'Working: <proposed_' ],
-       [ 'tool', 'tool', 'turn', '<proposed_' ] ] },
+     [ [ [ 'command', '<proposed_' ], [ 'other-command', '.' ] ],
+       [ [ 'reply', 'assistantResponse', '<proposed_' ], [ 'plan', 'proposedPlan', '<proposed_' ] ],
+       [ [ 'tool', '<proposed_' ] ] ] },
   { checkpoint: 'chunk',
     value:
-     [ [ [ 'command', '<proposed_plan>\nWork' ] ],
-       [ 'rendered-assistant', 'assistant', 'assistantResponse', 'turn', 'start<proposed_plan>\nWork' ],
-       [ 'plan', 'plan', 'proposedPlan', 'turn', '<proposed_plan>\nWork' ],
-       [ 'work', 'turn', 'Working: <proposed_plan>\nWork' ],
-       [ 'tool', 'tool', 'turn', '<proposed_plan>\nWork' ] ] },
+     [ [ [ 'command', '<proposed_plan>\nWork' ], [ 'other-command', '..' ] ],
+       [ [ 'reply', 'assistantResponse', '<proposed_plan>\nWork' ],
+         [ 'plan', 'proposedPlan', '<proposed_plan>\nWork' ] ],
+       [ [ 'tool', '<proposed_plan>\nWork' ] ] ] },
   { checkpoint: 'chunk',
     value:
-     [ [ [ 'command', '<proposed_plan>\nWork\n</proposed_plan>' ] ],
-       [ 'rendered-assistant',
-         'assistant',
-         'assistantResponse',
-         'turn',
-         'start<proposed_plan>\nWork\n</proposed_plan>' ],
-       [ 'plan', 'plan', 'proposedPlan', 'turn', '<proposed_plan>\nWork\n</proposed_plan>' ],
-       [ 'work', 'turn', 'Working: <proposed_plan>\nWork\n</proposed_plan>' ],
-       [ 'tool', 'tool', 'turn', '<proposed_plan>\nWork\n</proposed_plan>' ] ] } ]
+     [ [ [ 'command', '<proposed_plan>\nWork\n</proposed_plan>' ], [ 'other-command', '...' ] ],
+       [ [ 'reply', 'assistantResponse', '<proposed_plan>\nWork\n</proposed_plan>' ],
+         [ 'plan', 'proposedPlan', '<proposed_plan>\nWork\n</proposed_plan>' ] ],
+       [ [ 'tool', '<proposed_plan>\nWork\n</proposed_plan>' ] ] ] },
+  { checkpoint: 'work before completion',
+    value: [ [ 'command', 'running' ], [ 'other-command', 'running' ] ] },
+  { checkpoint: 'work after completion',
+    value: [ [ 'command', 'completed' ], [ 'other-command', 'running' ] ] } ]
 ````
 
 ```mermaid
 flowchart TD
-    s0["chunk"] --> s1["chunk"] --> s2["chunk"]
+    s0["chunk"] --> s1["chunk"] --> s2["chunk"] --> s3["work before completion"] --> s4["work after completion"]
 ```
 
 **Faults used for calibration**
 
 - final chunk lost
+- other command marked completed too
 
 [Law and model](../tests/features/chat/domain/thread-stream/streaming-items.model.ts) · [Oracle test](../tests/features/chat/domain/thread-stream/streaming-items.oracle.test.ts)
 
@@ -2825,11 +2822,11 @@ flowchart TD
 
 ## stream.upsert
 
-An upsert preserves row order and unrelated item values and retains partial output when completion omits it.
+Completing a command updates its work details in place or appends a newly reported command. Neighboring commands keep their details and position. Missing final output does not erase streamed output.
 
 **Authority:** Conversation item update contract
 
-**Limits:** Up to twelve existing distinct IDs and one completion.
+**Limits:** Up to twelve commands with distinct IDs and one completion; no output may be represented as absent or empty.
 
 **completion omits output**
 
@@ -2842,7 +2839,7 @@ History
 Model prediction
 
 ````text
-{ rows: [ [ '1', 'Completed', 'completed', 'partial' ] ], unchanged: true }
+[ [ 'command 1', '/work/1', 'Completed', 'completed', 'partial' ] ]
 ````
 
 **Faults used for calibration**

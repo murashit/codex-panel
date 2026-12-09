@@ -5,26 +5,49 @@ import * as fc from "fast-check";
 import type { OracleDefinition } from "../../../../support/oracle-definition";
 
 const law = {
-  statement: "Assistant, plan and tool text preserve every chunk in arrival order, without changing their established identities.",
+  statement:
+    "Assistant, plan and tool text preserve every chunk in arrival order, without changing their established identities. Concurrent commands show only their own output in work details, even when a first chunk arrives before its start notification. Finishing one command does not mark its still-running neighbor complete.",
   authority: "Conversation stream delivery contract",
-  limits: "Up to ten Unicode chunks per source.",
+  limits:
+    "Up to ten Unicode chunks per source through app-server notifications, including interleaved output for two commands before their full command records.",
 };
 
 export function expectedHistory(chunks: string[]) {
   let text = "";
-  return chunks.map((chunk) => {
+  const history = chunks.map((chunk, index) => {
     text += chunk;
     return {
       checkpoint: "chunk",
       value: [
-        [["command", text]],
-        ["rendered-assistant", "assistant", "assistantResponse", "turn", `start${text}`],
-        ["plan", "plan", "proposedPlan", "turn", text],
-        ["work", "turn", `Working: ${text}`],
-        ["tool", "tool", "turn", text],
+        [
+          ["command", text],
+          ["other-command", ".".repeat(index + 1)],
+        ],
+        [
+          ["reply", "assistantResponse", text],
+          ["plan", "proposedPlan", text],
+        ],
+        [["tool", text]],
       ],
     };
   });
+  return [
+    ...history,
+    {
+      checkpoint: "work before completion",
+      value: [
+        ["command", "running"],
+        ["other-command", "running"],
+      ],
+    },
+    {
+      checkpoint: "work after completion",
+      value: [
+        ["command", "completed"],
+        ["other-command", "running"],
+      ],
+    },
+  ];
 }
 
 export const definition = {
@@ -58,7 +81,24 @@ export const definition = {
       name: "final chunk lost",
       law: "stream",
       history: { fixed: "split plan tag" },
-      corrupt: (t) => [...t.slice(0, -1), ...t.slice(1, 2)],
+      corrupt: (t) => t.filter((_row, index) => index !== t.length - 3),
+    },
+    {
+      name: "other command marked completed too",
+      law: "stream",
+      history: { fixed: "split plan tag" },
+      corrupt: (t) =>
+        t.map((row) =>
+          row.checkpoint === "work after completion"
+            ? {
+                ...row,
+                value: [
+                  ["command", "completed"],
+                  ["other-command", "completed"],
+                ],
+              }
+            : row,
+        ),
     },
   ],
 } satisfies OracleDefinition<string[]>;
