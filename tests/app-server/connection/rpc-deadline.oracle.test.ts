@@ -17,7 +17,7 @@ function failureKind(reason: unknown) {
 oracleProperty({
   ...definition,
   check: definition.check,
-  owns: ["src/app-server/connection/json-rpc-client.ts"],
+  owns: ["src/app-server/connection/json-rpc-client.ts", "src/app-server/connection/client.ts#AppServerClient.disconnect"],
   async driver(history, observe) {
     vi.useFakeTimers();
     vi.stubGlobal("window", globalThis);
