@@ -38,6 +38,23 @@ describe("thread history reconciliation", () => {
     expect(reconciled.map((item) => item.id)).toEqual(["u1", terminal.id]);
   });
 
+  it("retains a recorded prompt updated during a history request even if the returned turn omits it", () => {
+    const prompt = userDialogueFixture("prompt", "Continue", { turnId: "turn" });
+    const withNote = { ...prompt, referencedFiles: [{ name: "Plan", path: "Plan.md" }] };
+    const atStart = transcriptFromItems([prompt]);
+    const current = transcriptFromItems([withNote]);
+    const returned = [{ id: "turn", items: [message("answer", "turn")] }];
+    const merged = reconcileHistory(current, returned, atStart, "restore").items;
+    expect(merged).toMatchObject([{ id: "prompt", referencedFiles: withNote.referencedFiles }, { id: "answer" }]);
+  });
+
+  it("replaying a recorded failure retains the messages before its single terminal notice", () => {
+    const prompt = message("question", "turn-1");
+    const terminal = terminalError("Final detail.");
+    const page = [{ id: "turn-1", items: [prompt, terminal] }];
+    expect(reconcileHistoryItems([prompt, terminal], page).map((i) => i.id)).toEqual(["question", terminal.id]);
+  });
+
   it("keeps completed empty reasoning hidden across repeated history hydration", () => {
     const historyItem = threadStreamItemFromTurnItem({ type: "reasoning", id: "reasoning", summary: [], content: [] }, "turn");
     if (!historyItem) throw new Error("Expected a mapped reasoning item.");
