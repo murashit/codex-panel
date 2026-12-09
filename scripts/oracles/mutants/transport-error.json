@@ -1,7 +1,7 @@
 {
   "id": "transport-error",
   "source": "src/app-server/connection/client.ts",
-  "find": "this.failActiveTransport(transport, error);",
+  "find": "this.retireTransport(error)?.stop();\n        if (session.initialized) handlers.onExit(null, null);",
   "replace": "handlers.onLog(error.message);",
   "intent": "Leaves an outstanding model list request waiting after the active transport reports an error.",
   "author": "Panel oracle review",
