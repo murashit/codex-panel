@@ -2,12 +2,12 @@ import { vi } from "vitest";
 import type { AppServerClient } from "../../../../src/app-server/connection/client";
 import type { AppServerClientAccess } from "../../../../src/app-server/connection/client-access";
 import { createThreadMutationAdapter } from "../../../../src/features/threads/app-server/workflow-adapters";
-import type { ArchiveExportDestination } from "../../../../src/features/threads/workflows/archive-export";
 import {
   createThreadMutationCommands,
   type ThreadMutationCommandsHost,
 } from "../../../../src/features/threads/workflows/thread-mutation-commands";
 import { DEFAULT_SETTINGS } from "../../../../src/settings/preferences";
+import type { VaultMarkdownDestination } from "../../../../src/shared/vault/write-operations";
 import { threadListRecord } from "../../../support/thread-catalog";
 
 export const threadId = "abcdef12-9999";
@@ -15,6 +15,7 @@ export const threadId = "abcdef12-9999";
 export function operationsFixture(
   options: {
     archiveFolder?: string;
+    archiveExportEnabled?: boolean;
     clientAccess?: AppServerClientAccess;
     client?: MockClient;
     threadIsBusy?: (threadId: string) => boolean;
@@ -33,7 +34,7 @@ export function operationsFixture(
     ),
     archiveExport: {
       settings: () => ({
-        archiveExportEnabled: false,
+        archiveExportEnabled: options.archiveExportEnabled ?? false,
         archiveExportFolderTemplate: options.archiveFolder ?? "Archive",
         archiveExportFilenameTemplate: "{{title}} {{shortId}}",
         archiveExportTags: DEFAULT_SETTINGS.archiveExportTags,
@@ -71,14 +72,14 @@ export function clientMock() {
   };
 }
 
-function archiveDestinationMock(): ArchiveExportDestination & {
-  createMarkdownFile: ReturnType<typeof vi.fn<ArchiveExportDestination["createMarkdownFile"]>>;
+function archiveDestinationMock(): VaultMarkdownDestination & {
+  createMarkdownFile: ReturnType<typeof vi.fn<VaultMarkdownDestination["createMarkdownFile"]>>;
 } {
   return {
     normalizePath: (path) => path,
     exists: vi.fn().mockResolvedValue(false),
     createFolder: vi.fn().mockResolvedValue(undefined),
-    createMarkdownFile: vi.fn<ArchiveExportDestination["createMarkdownFile"]>().mockResolvedValue(undefined),
+    createMarkdownFile: vi.fn<VaultMarkdownDestination["createMarkdownFile"]>().mockResolvedValue(undefined),
   };
 }
 
