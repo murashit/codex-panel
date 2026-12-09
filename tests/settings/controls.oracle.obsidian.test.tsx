@@ -25,6 +25,7 @@ oracleProperty({
   async driver(history, observe) {
     const host = document.body.appendChild(document.createElement("div"));
     if (
+      history === "accept external value with Enter" ||
       history === "leave after reload" ||
       history === "leave untouched during reload" ||
       history === "choose original while save is queued"
@@ -57,11 +58,12 @@ oracleProperty({
           input.focus();
           changeInputValue(input, "original");
         }
-        if (history !== "leave after reload") input.blur();
+        if (history !== "leave after reload" && history !== "accept external value with Enter") input.blur();
         finish.resolve();
         await reloading;
         await flushPromises();
         if (history === "leave after reload") input.blur();
+        if (history === "accept external value with Enter") input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter" }));
         await flushPromises();
         observe("after external reload", [storage.settings.peek().codexPath, field().value]);
       } finally {

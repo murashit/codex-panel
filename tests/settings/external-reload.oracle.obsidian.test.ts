@@ -6,6 +6,7 @@ import { CodexPanelSettingTab } from "../../src/settings/host/tab.obsidian";
 import type { CodexPanelSettings } from "../../src/settings/preferences";
 import { installObsidianDomShims } from "../support/dom";
 import { pluginWithLeaves } from "../support/plugin-fixtures";
+import { retryFailedEdit } from "./external-reload.fixture";
 import { definition, edits, type Key, starting } from "./external-reload.model";
 import { declarativeDefinitionByName } from "./host/tab.fixture";
 
@@ -21,7 +22,9 @@ oracleProperty({
     "src/settings/host/tab.obsidian.tsx#CodexPanelSettingTab.reloadSettings",
     "src/main.ts#CodexPanelPlugin.onExternalSettingsChange",
   ],
-  async driver({ keys, before }, observe) {
+  async driver(history, observe) {
+    if ("rejected" in history) return retryFailedEdit(observe);
+    const { keys, before } = history;
     const plugin = await pluginWithLeaves([]);
     let stored: CodexPanelSettings = { ...plugin.preferences.peek(), ...starting };
     const register = vi.spyOn(plugin, "addSettingTab");

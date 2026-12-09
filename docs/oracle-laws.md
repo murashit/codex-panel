@@ -48,7 +48,7 @@ Each statement links to the histories, predictions and limits of its model.
 - [runtime.reviewer-policy](#runtimereviewer-policy) — The shield and /auto-review can enable automatic approval review when permitted. When requirements forbid it, both controls leave the thread’s reviewer unchanged.
 - [runtime.settings-confirmation](#runtimesettings-confirmation) — An acknowledged change consumes its intent only if the connection has remained live and the latest settings still match when the caller resumes. An unconfirmed change is retried before sending. A rejected change reports the reason and is discarded.
 - [selection.editor-ownership](#selectioneditor-ownership) — Only the foreground panel paints its retained editor selection. Closing a panel releases its own highlight.
-- [settings.concurrent-edits](#settingsconcurrent-edits) — Concurrent external reload and local edits to distinct preferences preserve every confirmed field in memory and storage.
+- [settings.concurrent-edits](#settingsconcurrent-edits) — Concurrent external reload and local edits to distinct preferences preserve every confirmed field in memory and storage. A rejected save reports its failure and rolls back only its own field; the user can retry it.
 - [settings.environment-actions](#settingsenvironment-actions) — Deleting an archived conversation requires confirmation for that conversation in its current Codex environment. Changing an unrelated preference preserves the pending confirmation. Retired archive and hook controls cannot perform actions in the replacement environment.
 - [settings.focused-input](#settingsfocused-input) — Leaving a preference untouched preserves an external update. A focused preference field preserves its edited draft across external changes. Committing saves the chosen field, and reopening shows the saved value. A closed field ignores later edits.
 - [settings.hook-view](#settingshook-view) — A pending hook write reports to a reopened view of the same environment. If refreshing hooks fails, the last hook list stays visible while other settings sections update. Retrying shows the current hooks.
@@ -2247,11 +2247,11 @@ flowchart TD
 
 ## settings.concurrent-edits
 
-Concurrent external reload and local edits to distinct preferences preserve every confirmed field in memory and storage.
+Concurrent external reload and local edits to distinct preferences preserve every confirmed field in memory and storage. A rejected save reports its failure and rolls back only its own field; the user can retry it.
 
 **Authority:** af7a667e, external settings update contract
 
-**Limits:** An external reload alone, or interleaved with pairs of disjoint UI edits before or after the reload.
+**Limits:** External reload and pairs of disjoint UI edits, including one rejected save before a queued edit.
 
 **Case 1**
 
@@ -2264,27 +2264,29 @@ History
 Model prediction
 
 ````text
-[ { archiveExportEnabled: false,
-    codexPath: 'external-codex',
-    newConversationsEphemeral: true,
-    referenceActiveNoteOnSend: false,
-    scrollThreadFromComposerEdges: false,
-    sendShortcut: 'enter',
-    showToolbar: false },
-  { archiveExportEnabled: false,
-    codexPath: 'external-codex',
-    newConversationsEphemeral: true,
-    referenceActiveNoteOnSend: false,
-    scrollThreadFromComposerEdges: false,
-    sendShortcut: 'enter',
-    showToolbar: false },
-  { archiveExportEnabled: false,
-    codexPath: 'external-codex',
-    newConversationsEphemeral: true,
-    referenceActiveNoteOnSend: false,
-    scrollThreadFromComposerEdges: false,
-    sendShortcut: 'enter',
-    showToolbar: false } ]
+[ { checkpoint: 'completed',
+    value:
+     [ { archiveExportEnabled: false,
+         codexPath: 'external-codex',
+         newConversationsEphemeral: true,
+         referenceActiveNoteOnSend: false,
+         scrollThreadFromComposerEdges: false,
+         sendShortcut: 'enter',
+         showToolbar: false },
+       { archiveExportEnabled: false,
+         codexPath: 'external-codex',
+         newConversationsEphemeral: true,
+         referenceActiveNoteOnSend: false,
+         scrollThreadFromComposerEdges: false,
+         sendShortcut: 'enter',
+         showToolbar: false },
+       { archiveExportEnabled: false,
+         codexPath: 'external-codex',
+         newConversationsEphemeral: true,
+         referenceActiveNoteOnSend: false,
+         scrollThreadFromComposerEdges: false,
+         sendShortcut: 'enter',
+         showToolbar: false } ] } ]
 ````
 
 **Faults used for calibration**

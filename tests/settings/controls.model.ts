@@ -19,7 +19,7 @@ export const textPreferences = [
 ] as const;
 
 export function expectedHistory(history: string) {
-  if (history === "leave after reload" || history === "leave untouched during reload")
+  if (history === "leave after reload" || history === "leave untouched during reload" || history === "accept external value with Enter")
     return [{ checkpoint: "after external reload", value: ["external", "external"] }];
   if (history === "choose original while save is queued")
     return [
@@ -49,6 +49,7 @@ export const definition = {
     "enter",
     "leave untouched during reload",
     "leave after reload",
+    "accept external value with Enter",
     "choose original while save is queued",
     ...textPreferences.map(({ label }) => label),
   ],
