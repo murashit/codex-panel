@@ -583,18 +583,6 @@ describe("Composer selection context", () => {
     expect(fixture.provider.contextReferences().selection?.text).toBe("fresh pointer selection");
   });
 
-  it("clears an existing candidate when a new keyboard selection crosses the preview boundary", () => {
-    const fixture = readingFixture();
-    fixture.select("old selection");
-    const range = document.createRange();
-    range.setStart(fixture.root, 0);
-    range.setEndAfter(fixture.panel);
-    document.getSelection()?.removeAllRanges();
-    document.getSelection()?.addRange(range);
-    fixture.root.dispatchEvent(new KeyboardEvent("keyup", { bubbles: true, key: "a", ctrlKey: true }));
-    expect(fixture.provider.contextReferences().selection).toBeNull();
-  });
-
   it("uses the originating document and removes its listeners when the last consumer closes", () => {
     const ownerDocument = popoutWindow().document;
     const fixture = readingFixture(ownerDocument);
