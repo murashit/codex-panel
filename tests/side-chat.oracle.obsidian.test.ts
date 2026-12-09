@@ -45,23 +45,35 @@ oracleProperty({
     const closingBeforeFork = history === "close while reading config";
     let sideCommandStarted = false;
     const named = history !== "late child after parent reply";
+    const vaultInstructions = "Use plain language in this vault.";
     const forkReply = deferred<void>();
+    const boundaryReply = deferred<void>();
+    let boundary: { destination: string; boundary: string } | undefined;
     const released: string[] = [];
+    const modelChanges: string[][] = [];
+    const childModeRequests: string[][] = [];
+    const planHistory = history === "side question in plan mode";
+    const planMode = {
+      mode: "plan",
+      settings: { model: "research-model", reasoning_effort: "high", developer_instructions: null },
+    } as const;
+    const planConfirmed = deferred<void>();
+    const unconfirmed = history === "unconfirmed parent model";
     let childAccess: unknown;
-    let configDirectory: string | null | undefined;
 
     const client = connectedClient({
       "config/read": vi.fn(async (raw: unknown) => {
         const params = raw as ClientRequestParams<"config/read">;
-        if (sideCommandStarted && !params.includeLayers) {
-          configDirectory = params.cwd;
-          if (closingBeforeFork) await forkReply.promise;
-        }
-        return { config: {}, layers: null };
+        if (closingBeforeFork && sideCommandStarted && !params.includeLayers) await forkReply.promise;
+        return { config: named && params.cwd === "/vault" ? { developer_instructions: vaultInstructions } : {}, layers: null };
       }),
       "thread/list": vi.fn((params: unknown) => list.request("thread/list", params as ClientRequestParams<"thread/list">)),
       "thread/resume": vi.fn(async () => ({
         ...resumedThread("parent"),
+        collaborationMode: planHistory ? planMode : null,
+        model: named ? "research-model" : "writing-model",
+        reasoningEffort: named ? "high" : "low",
+        serviceTier: named ? "fast" : "flex",
         approvalPolicy: "on-request",
         approvalsReviewer: "auto_review",
         sandbox: { type: "readOnly" },
@@ -77,17 +89,53 @@ oracleProperty({
         if (parent.historyMode === "paginated" && params.ephemeral && !params.excludeTurns)
           throw new Error("Full fork history unavailable");
         ephemeralFork = params.threadId === "parent" && params.ephemeral === true;
+        const instructions = params.developerInstructions ?? "";
         childAccess = {
           cwd: params.cwd,
-          configDirectory,
+          model: params.model,
+          effort: params.config?.["model_reasoning_effort"],
+          tier: params.serviceTier,
           approval: params.approvalPolicy,
           reviewer: params.approvalsReviewer,
           permission: params.permissions ?? params.sandbox,
+          inheritsVaultInstructions: instructions.includes(vaultInstructions),
+          hasSideChatBoundary: /inherited fork history is reference context only/iu.test(instructions),
         };
         if (closing) await forkReply.promise;
         forkExists = true;
         child.ephemeral = params.ephemeral === true;
-        return { thread: child };
+        return { thread: child, model: params.model, reasoningEffort: params.config?.["model_reasoning_effort"] };
+      }),
+      "thread/settings/update": vi.fn(async (raw: unknown) => {
+        const params = raw as ClientRequestParams<"thread/settings/update">;
+        if (params.collaborationMode) childModeRequests.push([params.threadId, params.collaborationMode.mode]);
+        if (planHistory) await planConfirmed.promise;
+        return {};
+      }),
+      "thread/inject_items": vi.fn(async (raw: unknown) => {
+        const { threadId, items } = raw as ClientRequestParams<"thread/inject_items">;
+        const text = items
+          .flatMap((item) => {
+            if (!item || typeof item !== "object" || Array.isArray(item) || item["type"] !== "message" || item["role"] !== "user")
+              return [];
+            const content = item["content"];
+            if (!Array.isArray(content)) return [];
+            return content.flatMap((part) =>
+              part && typeof part === "object" && !Array.isArray(part) && part["type"] === "input_text" && typeof part["text"] === "string"
+                ? [part["text"]]
+                : [],
+            );
+          })
+          .join(" ");
+        boundary = {
+          destination: threadId,
+          boundary:
+            /inherited history/iu.test(text) && /reference context only/iu.test(text)
+              ? "marks inherited history as reference"
+              : "does not mark inherited history as reference",
+        };
+        if (!closing) await boundaryReply.promise;
+        return {};
       }),
       "turn/start": vi.fn(async (raw: unknown) => {
         const params = raw as ClientRequestParams<"turn/start">;
@@ -126,11 +174,73 @@ oracleProperty({
     try {
       await source.onOpen();
       await source.surface.activateThread("parent");
+      if (unconfirmed) {
+        const send = transport.send.bind(transport);
+        vi.spyOn(transport, "send").mockImplementation((message) => {
+          if ("method" in message && message.method === "thread/settings/update" && message.params.model) {
+            modelChanges.push([message.params.threadId, message.params.model]);
+            throw new Error("Could not deliver settings change");
+          }
+          send(message);
+        });
+        source.surface.setComposerText("/model next-model");
+        await submitComposerByEnter(source);
+        await flushPromises();
+      }
       sideCommandStarted = true;
       source.surface.setComposerText("/btw Side question");
       await submitComposerByEnter(source);
       await flushPromises();
       if (!closingBeforeFork) observe("side conversation access", childAccess);
+      if (planHistory) {
+        boundaryReply.resolve();
+        await flushPromises();
+        observe("pending child plan confirmation", { requested: [...childModeRequests], sent: destinations.length > 0 });
+        transport.emitLine({
+          method: "thread/settings/updated",
+          params: {
+            threadId: "child",
+            threadSettings: {
+              disabledPluginIds: [],
+              environments: null,
+              cwd: "/vault",
+              approvalsReviewer: "auto_review",
+              sandboxPolicy: { type: "readOnly", networkAccess: false },
+              model: "research-model",
+              modelProvider: "openai",
+              serviceTier: "fast",
+              approvalPolicy: "on-request",
+              effort: "high",
+              summary: null,
+              collaborationMode: planMode,
+              activePermissionProfile: { id: "research", extends: null },
+              multiAgentMode: "explicitRequestOnly",
+              personality: null,
+            },
+          },
+        });
+        planConfirmed.resolve();
+        await flushPromises();
+        observe("child question after plan confirmation", destinations);
+        return;
+      }
+      if (unconfirmed) {
+        boundaryReply.resolve();
+        await flushPromises();
+        complete("child", "Side question", "Child only answer.");
+        await flushPromises();
+        await sidePanel?.onClose();
+        source.surface.setComposerText("Continue the original");
+        await submitComposerByEnter(source);
+        await flushPromises();
+        observe("unconfirmed model after the child sends", {
+          changes: modelChanges,
+          sideSent: destinations.some(([id, text]) => id === "child" && text === "Side question"),
+          parentStillWaitingForConfirmation:
+            !destinations.some(([id]) => id === "parent") && source.containerEl.textContent.includes("Could not confirm"),
+        });
+        return;
+      }
       if (closing) {
         await sidePanel?.onClose();
         leaves.splice(leaves.indexOf(side), 1);
@@ -159,6 +269,9 @@ oracleProperty({
         });
         return;
       }
+      observe("side setup before sending", { ...boundary, sent: destinations.length > 0 });
+      boundaryReply.resolve();
+      await flushPromises();
       complete("child", "Side question", "Child only answer.");
       await flushPromises();
       observe("side answer", {
@@ -189,12 +302,15 @@ oracleProperty({
       await catalog.refreshActiveThreads();
       observe("continue in parent", {
         destinations,
+        childModeChanges: childModeRequests.filter(([id]) => id === "child"),
         ephemeralFork,
         parentAnswer: source.containerEl.textContent?.includes("Parent only answer."),
         sideTextInParent: /Child only answer|Late side answer/u.test(source.containerEl.textContent ?? ""),
         savedThreads: catalog.activeThreadsSnapshot()?.map((thread) => thread.id),
       });
     } finally {
+      planConfirmed.resolve();
+      boundaryReply.resolve();
       forkReply.resolve();
       source.containerEl.remove();
       sidePanel?.containerEl.remove();
