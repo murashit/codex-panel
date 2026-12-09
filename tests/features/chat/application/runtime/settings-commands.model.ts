@@ -1,30 +1,41 @@
-// An intent belongs to one visit to a thread. Leaving and coming back with the same ID cannot transfer an
-// outstanding reply to the new visit.
+// Returning to the same ID and selecting the same model makes an old and new
+// request indistinguishable by their values. Only the current request's reply counts.
 import { differs, pass } from "@tanstack/oracles";
 import type { OracleDefinition } from "../../../../support/oracle-definition";
 
-const law = {
-  statement: "A reply for a retired incarnation cannot settle a newer settings intent, even after returning to the same thread.",
-  authority: "docs/design.md — runtime context ownership",
-  limits: "Late success and rejection after returning to the same ID.",
-};
-
-export function expectedHistory() {
-  return [false, "thread", null, { kind: "set", value: "gpt-5.5" }, []];
-}
-
 export const definition = {
   id: "runtime.intent-ownership",
-  law,
-  histories: ["accepted", "failed"],
-  model: expectedHistory,
-  check: (_, trace, expected) => differs("late response", "intent", trace, [{ checkpoint: "late response", value: expected }]) ?? pass,
+  law: {
+    statement:
+      "After leaving and revisiting the same thread, a late response cannot settle or report an error on the new selection. Selecting even the same model again can complete with the new response.",
+    authority: "docs/design.md: a retired result cannot update its replacement, even when the thread ID matches.",
+    limits: "Two visits with outstanding requests for the same model. The old request may succeed, be rejected, or lose its reply.",
+  },
+  histories: ["accepted", "rejected", "failed"] as const,
+  model: () => [
+    { checkpoint: "old reply and current notification", value: { oldAccepted: false, newSettled: false, notices: [] } },
+    {
+      checkpoint: "current reply",
+      value: {
+        newAccepted: true,
+        writes: [
+          ["thread", "gpt-5.5"],
+          ["thread", "gpt-5.5"],
+        ],
+        notices: [],
+      },
+    },
+  ],
+  check: (_, trace, expected) => differs("settings request", "intent", trace, expected) ?? pass,
   calibrations: [
     {
-      name: "older reply clears the new intent",
-      law: "intent",
+      name: "the old acknowledgement settles the new selection",
       history: { enumerated: 0 },
-      corrupt: () => [{ checkpoint: "late response", value: [false, "thread", null, { kind: "unchanged" }, []] }],
+      law: "intent",
+      corrupt: (trace) =>
+        trace.map((entry) =>
+          entry.checkpoint === "current reply" ? entry : { ...entry, value: { oldAccepted: false, newSettled: true, notices: [] } },
+        ),
     },
   ],
 } satisfies OracleDefinition;
