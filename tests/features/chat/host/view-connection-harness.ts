@@ -369,7 +369,6 @@ async function flushAsyncTicks(): Promise<void> {
 
 export interface ChatHostFixtureOverrides {
   settings?: Partial<CodexPanelSettings>;
-  vaultPath?: string;
   openThreadInNewView?: CodexChatHost["workspace"]["openThreadInNewView"];
   openThreadInAvailableView?: CodexChatHost["workspace"]["openThreadInAvailableView"];
   openThreadFromPanel?: CodexChatHost["workspace"]["openThreadFromPanel"];
@@ -385,17 +384,14 @@ export function chatHost(overrides: ChatHostFixtureOverrides = {}): TestCodexCha
     ...overrides.settings,
   };
   const preferences = signal<CodexPanelSettings>(settings);
-  const vaultPath = overrides.vaultPath ?? "/vault";
-  const queryScope = new AppServerQueryScope(
-    { codexPath: settings.codexPath, vaultPath },
-    {
-      withClient: async (operation) => {
-        const client = connectionMock.state.client;
-        if (!client) throw new Error("App-server client is unavailable.");
-        return operation(client as never);
-      },
+  const appServerContext = { codexPath: settings.codexPath, vaultPath: "/vault" };
+  const queryScope = new AppServerQueryScope(appServerContext, {
+    withClient: async (operation) => {
+      const client = connectionMock.state.client;
+      if (!client) throw new Error("App-server client is unavailable.");
+      return operation(client as never);
     },
-  );
+  });
   createdQueryScopes.push(queryScope);
   const appServerQueries = new AppServerMetadataQueries(queryScope);
   const threadCatalog = new ThreadCatalog(queryScope);
@@ -414,7 +410,7 @@ export function chatHost(overrides: ChatHostFixtureOverrides = {}): TestCodexCha
   return {
     appServerConnection,
     threadGoalQueries,
-    appServerContext: { codexPath: settings.codexPath, vaultPath },
+    appServerContext,
     settingsSource: preferences,
     receiveActiveThreads: (threads) => {
       queryScope.client.setQueryData<ActiveThreadData>(["threads", "active"], {

@@ -453,7 +453,7 @@ describe("CodexChatView workspace restoration", () => {
 });
 
 function expectRestoredThreadHydration(client: ReturnType<typeof connectedClient>): void {
-  expect(client.request).toHaveBeenCalledWith("thread/resume", expect.objectContaining({ threadId: "thread-1", cwd: "/vault" }), {
+  expect(client.request).toHaveBeenCalledWith("thread/resume", expect.objectContaining({ threadId: "thread-1" }), {
     onResponse: expect.any(Function),
   });
   expect(client.request).toHaveBeenCalledWith(

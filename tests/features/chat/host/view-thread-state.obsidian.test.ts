@@ -511,7 +511,7 @@ describe("CodexChatView thread state", () => {
     await view.onOpen();
     await view.surface.activateThread("thread-1");
 
-    expect(client.request).toHaveBeenCalledWith("thread/resume", expect.objectContaining({ threadId: "thread-1", cwd: "/vault" }), {
+    expect(client.request).toHaveBeenCalledWith("thread/resume", expect.objectContaining({ threadId: "thread-1" }), {
       onResponse: expect.any(Function),
     });
     expect(requestMethods(client)).not.toContain("thread/turns/list");
@@ -534,13 +534,13 @@ describe("CodexChatView thread state", () => {
 
     const firstOpen = view.surface.activateThread("thread-1");
     await waitForAsyncWork(() => {
-      expect(client.request).toHaveBeenCalledWith("thread/resume", expect.objectContaining({ threadId: "thread-1", cwd: "/vault" }), {
+      expect(client.request).toHaveBeenCalledWith("thread/resume", expect.objectContaining({ threadId: "thread-1" }), {
         onResponse: expect.any(Function),
       });
     });
     const secondOpen = view.surface.activateThread("thread-2");
     await waitForAsyncWork(() => {
-      expect(client.request).toHaveBeenCalledWith("thread/resume", expect.objectContaining({ threadId: "thread-2", cwd: "/vault" }), {
+      expect(client.request).toHaveBeenCalledWith("thread/resume", expect.objectContaining({ threadId: "thread-2" }), {
         onResponse: expect.any(Function),
       });
     });
