@@ -1,0 +1,9 @@
+{
+  "id": "resolve-unrelated-approval",
+  "source": "src/features/chat/app-server/inbound/server-requests.ts",
+  "find": "    this.pending.resolve(requestId);",
+  "replace": "    for (const approval of this.host.sessionActor.getSnapshot().context.requests.approvals) this.pending.resolve(approval.requestId);",
+  "intent": "A server resolution retires the other approval that was awaiting a decision in the same panel.",
+  "author": "Panel oracle review",
+  "oracle": "inbound.child-answer"
+}
