@@ -5,24 +5,17 @@ import * as fc from "fast-check";
 import type { OracleDefinition } from "../../../../support/oracle-definition";
 
 const law = {
-  statement: "Only edits extend the displayed deadline. Timeout replies once through the latest responder and discards the expired draft.",
+  statement:
+    "An optional question warns the reader before it times out two minutes after receipt or the last edit. A replay changes the responder, not the deadline. On timeout only the latest responder receives an empty answer, and the expired draft is discarded.",
   authority: "Optional user-input deadline contract",
   limits: "One request, up to twelve edits and replays.",
 };
 
 export type Step = [string, number];
 export function expectedDeadline(steps: Step[]) {
-  let now = 0,
-    expires = 120000;
-  const trace: { checkpoint: string; value: unknown }[] = [];
-  for (const [operation, elapsed] of steps) {
-    now += elapsed;
-    if (operation === "edit") expires = now + 120000;
-    trace.push({ checkpoint: "deadline", value: expires });
-  }
   const retired = steps.filter(([operation]) => operation === "replay").map(() => []);
   return [
-    ...trace,
+    { checkpoint: "expiry warning", value: true },
     { checkpoint: "before timeout", value: [...retired, []] },
     { checkpoint: "expired", value: [[...retired, [[{ answers: {} }]]], 0] },
     { checkpoint: "late draft", value: null },
@@ -35,7 +28,7 @@ export const definition = {
   id: "requests.optional-deadline",
   law,
   histories: {
-    arbitrary: fc.array(step, { minLength: 1, maxLength: 12 }),
+    arbitrary: fc.array(step, { maxLength: 12 }),
     states: ["responder replaced after an edit"],
     constructed: [
       {
@@ -47,6 +40,7 @@ export const definition = {
     runs: 50,
     fixedSeeds: [20261206],
     fixed: [
+      { name: "untouched question", history: [] },
       {
         name: "replay after edit",
         history: [
@@ -64,6 +58,12 @@ export const definition = {
   check: (_, trace, expected) => differs("request", "deadline", trace, expected) ?? pass,
   calibrations: [
     {
+      name: "untouched question has no countdown",
+      law: "deadline",
+      history: { fixed: "untouched question" },
+      corrupt: (trace) => trace.map((entry) => (entry.checkpoint === "expiry warning" ? { ...entry, value: false } : entry)),
+    },
+    {
       name: "expired replay also answers the retired responder",
       law: "deadline",
       history: { fixed: "replay after edit" },
@@ -76,7 +76,7 @@ export const definition = {
       name: "replay extends deadline",
       law: "deadline",
       history: { fixed: "replay after edit" },
-      corrupt: (t) => t.map((v, i) => (i === 1 ? { checkpoint: v.checkpoint, value: 120600 } : v)),
+      corrupt: (trace) => trace.map((entry) => (entry.checkpoint === "expired" ? { ...entry, value: [[[], []], 1] } : entry)),
     },
   ],
 } satisfies OracleDefinition<Step[]>;

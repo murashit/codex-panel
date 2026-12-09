@@ -37,7 +37,7 @@ Each statement links to the histories, predictions and limits of its model.
 - [metadata.partial-refresh](#metadatapartial-refresh) — Permission choices and the usage meter update independently. A failed refresh retains that resource’s last displayed values until recovery, including every previously reported usage window. A successful read replaces the set: windows no longer reported do not linger.
 - [metadata.provider-model-cache](#metadataprovider-model-cache) — Concurrent model reads return, publish and cache the catalog for each requested provider regardless of completion order. Replacing the connection stops the old catalog from publishing into the new environment.
 - [receipts.revision-ownership](#receiptsrevision-ownership) — Older reads and acknowledgements preserve the newest receipt. A successful acknowledgement of that revision marks it read.
-- [requests.optional-deadline](#requestsoptional-deadline) — Only edits extend the displayed deadline. Timeout replies once through the latest responder and discards the expired draft.
+- [requests.optional-deadline](#requestsoptional-deadline) — An optional question warns the reader before it times out two minutes after receipt or the last edit. A replay changes the responder, not the deadline. On timeout only the latest responder receives an empty answer, and the expired draft is discarded.
 - [rewrite.editor-target](#rewriteeditor-target) — Rewrite is available for a nonblank selection in an open Markdown note. Changing or replacing the selected file or editing the target retires the proposal permanently. Surrounding edits preserve the chosen occurrence. Reopening Rewrite targets the new selection even if the previous request finishes later.
 - [rewrite.generation](#rewritegeneration) — Rewrite sends the whole selected passage, with nearby context and a visible indication when context is omitted. It asks Codex to preserve Obsidian markup unless the user requests a change. An unsupported server request gets a protocol error without interrupting the rewrite. Only the current generation supplies preview and final text; failures leave no applicable proposal, explain their cause, and allow retry.
 - [rpc.request-settlement](#rpcrequest-settlement) — The first reply, deadline, or disconnect settles the caller. A server error preserves the method, code and details. On success the response is adopted before subsequent notifications. The first late reply to a recent timeout is ignored; another reply to a settled request on a live transport is diagnosed. After repeated deadlines the connection can still settle a new request.
@@ -1921,11 +1921,33 @@ flowchart TD
 
 ## requests.optional-deadline
 
-Only edits extend the displayed deadline. Timeout replies once through the latest responder and discards the expired draft.
+An optional question warns the reader before it times out two minutes after receipt or the last edit. A replay changes the responder, not the deadline. On timeout only the latest responder receives an empty answer, and the expired draft is discarded.
 
 **Authority:** Optional user-input deadline contract
 
 **Limits:** One request, up to twelve edits and replays.
+
+**untouched question**
+
+History
+
+````text
+[]
+````
+
+Model prediction
+
+````text
+[ { checkpoint: 'expiry warning', value: true },
+  { checkpoint: 'before timeout', value: [ [] ] },
+  { checkpoint: 'expired', value: [ [ [ [ { answers: {} } ] ] ], 0 ] },
+  { checkpoint: 'late draft', value: null } ]
+````
+
+```mermaid
+flowchart TD
+    s0["expiry warning"] --> s1["before timeout"] --> s2["expired"] --> s3["late draft"]
+```
 
 **replay after edit**
 
@@ -1938,8 +1960,7 @@ History
 Model prediction
 
 ````text
-[ { checkpoint: 'deadline', value: 120500 },
-  { checkpoint: 'deadline', value: 120500 },
+[ { checkpoint: 'expiry warning', value: true },
   { checkpoint: 'before timeout', value: [ [], [] ] },
   { checkpoint: 'expired', value: [ [ [], [ [ { answers: {} } ] ] ], 0 ] },
   { checkpoint: 'late draft', value: null } ]
@@ -1947,11 +1968,12 @@ Model prediction
 
 ```mermaid
 flowchart TD
-    s0["deadline"] --> s1["deadline"] --> s2["before timeout"] --> s3["expired"] --> s4["late draft"]
+    s0["expiry warning"] --> s1["before timeout"] --> s2["expired"] --> s3["late draft"]
 ```
 
 **Faults used for calibration**
 
+- untouched question has no countdown
 - expired replay also answers the retired responder
 - replay extends deadline
 
