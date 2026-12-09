@@ -44,7 +44,7 @@ Each statement links to the histories, predictions and limits of its model.
 - [rpc.request-settlement](#rpcrequest-settlement) — The first reply, deadline, or disconnect settles the caller. A server error preserves the method, code and details. On success the response is adopted before subsequent notifications. Only repeated replies on a live transport are reported as orphans. After repeated deadlines the connection can still settle a new request.
 - [rpc.structured-result](#rpcstructured-result) — The final nonblank agent answer is identical whether delivered as items or a completion snapshot, including completion before acknowledgement.
 - [rpc.structured-turn-settlement](#rpcstructured-turn-settlement) — Result delivery requires both an accepted start and completion before abort. Settlement disconnects exactly once and suppresses late progress.
-- [runtime.intent-ownership](#runtimeintent-ownership) — A reply for a retired incarnation cannot settle a newer settings intent, even after returning to the same thread.
+- [runtime.intent-ownership](#runtimeintent-ownership) — After leaving and revisiting the same thread, a late response cannot settle or report an error on the new selection. Selecting even the same model again can complete with the new response.
 - [runtime.pending-user-actions](#runtimepending-user-actions) — An open decision belongs to the environment and panel that presented it. Replacing the execution environment retires old navigation and confirmations and permits new actions there. Closing just the panel retires its dialog and preserves the settings page's confirmation. In the same environment, keeping or dismissing an edited fork leaves its text editable; only an explicit discard returns to its source.
 - [runtime.reviewer-policy](#runtimereviewer-policy) — The shield shows the thread’s reviewer when Codex reports one, otherwise the vault default. The shield and /auto-review both request the opposite reviewer only if requirements permit it; otherwise the current selection stays in place.
 - [runtime.settings-confirmation](#runtimesettings-confirmation) — An acknowledged change consumes its intent only if the connection has remained live and the latest settings still match when the caller resumes. An unconfirmed change is retried before sending. A rejected change reports the reason and is discarded. A model change that also normalizes effort is not confirmed by a snapshot matching just one field.
@@ -2238,11 +2238,11 @@ flowchart TD
 
 ## runtime.intent-ownership
 
-A reply for a retired incarnation cannot settle a newer settings intent, even after returning to the same thread.
+After leaving and revisiting the same thread, a late response cannot settle or report an error on the new selection. Selecting even the same model again can complete with the new response.
 
-**Authority:** docs/design.md — runtime context ownership
+**Authority:** docs/design.md: a retired result cannot update its replacement, even when the thread ID matches.
 
-**Limits:** Late success and rejection after returning to the same ID.
+**Limits:** Two visits with outstanding requests for the same model. The old request may succeed, be rejected, or lose its reply.
 
 **Case 1**
 
@@ -2255,12 +2255,20 @@ History
 Model prediction
 
 ````text
-[ false, 'thread', null, { kind: 'set', value: 'gpt-5.5' }, [] ]
+[ { checkpoint: 'old reply and current notification',
+    value: { newSettled: false, notices: [], oldAccepted: false } },
+  { checkpoint: 'current reply',
+    value: { newAccepted: true, notices: [], writes: [ [ 'thread', 'gpt-5.5' ], [ 'thread', 'gpt-5.5' ] ] } } ]
 ````
+
+```mermaid
+flowchart TD
+    s0["old reply and current notification"] --> s1["current reply"]
+```
 
 **Faults used for calibration**
 
-- older reply clears the new intent
+- the old acknowledgement settles the new selection
 
 [Law and model](../tests/features/chat/application/runtime/settings-commands.model.ts) · [Oracle test](../tests/features/chat/application/runtime/settings-commands.oracle.test.ts)
 
