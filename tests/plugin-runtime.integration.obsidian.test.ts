@@ -194,7 +194,12 @@ describe("CodexPanelPlugin runtime integration", () => {
   });
 
   it("sends the initial /btw question literally in a separate ephemeral fork", async () => {
-    const client = connectedClient();
+    const title = "Choosing the field recorder";
+    const listing = threadListClient(async () => [threadListRecord({ id: "thread-1", name: title })]);
+    const client = connectedClient({
+      "thread/list": vi.fn((params: unknown) => listing.request("thread/list", params as ClientRequestParams<"thread/list">)),
+      "thread/resume": vi.fn(async () => resumedThread("thread-1", { name: title })),
+    });
     connectServer.mockReturnValue(client);
     const origin = leaf();
     const side = leaf();
@@ -202,13 +207,16 @@ describe("CodexPanelPlugin runtime integration", () => {
     const plugin = await pluginWithLeaves(leaves);
     const source = attachTestPanel(plugin, origin);
     vi.mocked(plugin.app.workspace.getRightLeaf).mockReturnValue(side as never);
+    let child: CodexChatView | undefined;
     side.setViewState.mockImplementation(async () => {
       const view = attachTestPanel(plugin, side);
+      child = view;
       leaves.push(side);
       await view.onOpen();
     });
     await source.onOpen();
     await source.surface.activateThread("thread-1");
+    await threadCatalog(plugin).refreshActiveThreads();
     const prompt = "/clear [[Note]] @active";
     source.surface.setComposerText(`/btw ${prompt}`);
     await submitComposerByEnter(source);
@@ -221,6 +229,7 @@ describe("CodexPanelPlugin runtime integration", () => {
         }),
       ),
     );
+    expect(child?.containerEl.querySelector(".codex-panel__conversation-title")?.textContent).toContain(title);
     expect(client.request).toHaveBeenCalledWith("thread/fork", expect.objectContaining({ threadId: "thread-1", ephemeral: true }));
     expect(source.getState()).toMatchObject({ threadId: "thread-1" });
     expect((side.view as CodexChatView).getState()).toEqual({ version: 1 });
