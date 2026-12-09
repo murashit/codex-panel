@@ -1,5 +1,6 @@
 import { setImmediate as nextTurn } from "node:timers/promises";
 import { oracleProperty } from "@tanstack/oracles";
+import type { Thread } from "../../../../src/domain/threads/model";
 import { panelThreadFixture as thread } from "../../../support/panel-thread";
 import { threadCatalogFixture, threadListRecord } from "../../../support/thread-catalog";
 import { definition } from "./replacement.model";
@@ -9,6 +10,9 @@ oracleProperty({
   check: definition.check,
   owns: [
     "src/app-server/query/thread-catalog/pending-replacement.ts",
+    "src/app-server/query/thread-catalog/thread-catalog.ts#applyBatch",
+    "src/app-server/query/thread-catalog/thread-catalog.ts#ThreadCatalog.acceptFacts",
+    "src/app-server/query/thread-catalog/thread-catalog.ts#threadIdForFact",
     "src/app-server/query/thread-catalog/thread-catalog.ts#ThreadCatalog.beginReplacement",
     "src/app-server/query/thread-catalog/thread-catalog.ts#ThreadCatalog.visibleThreadId",
     "src/app-server/query/thread-catalog/thread-catalog.ts#ThreadCatalog.publishedRows",
@@ -71,6 +75,57 @@ oracleProperty({
       observe("fork settled", { rows: ids(), refresh });
       return;
     }
+    if (schedule[0] === "independent row during fork") {
+      let active = ["source"];
+      let archived = ["returning"];
+      const { catalog } = threadCatalogFixture(async (isArchived) =>
+        (isArchived ? archived : active).map((id) => threadListRecord({ id })),
+      );
+      await Promise.all([catalog.fetchActiveThreads(), catalog.refreshArchivedThreads()]);
+      const publication = catalog.beginReplacement("source");
+      const restored = schedule[1] === "restored";
+      if (restored) active = ["source", "returning"];
+      else archived = ["filed", "returning"];
+      // The stalled fork has not yet returned its child id. The restored thread already
+      // existed, and an unrelated archive entry cannot be this unpublished child.
+      const refreshing = restored ? catalog.refreshActiveThreads() : catalog.refreshArchivedThreads();
+      await nextTurn();
+      observe(
+        "while the fork is outstanding",
+        (restored ? catalog.activeThreadsSnapshot() : catalog.archivedThreadsSnapshot())?.map(({ id }) => id).sort(),
+      );
+      publication.finish(false);
+      await refreshing;
+      return;
+    }
+    if (schedule[0] === "archive listing precedes publication") {
+      let serverArchived = false;
+      const { catalog } = threadCatalogFixture(async (archived) =>
+        (archived ? (serverArchived ? ["previous", "source"] : ["previous"]) : serverArchived ? ["child"] : ["source"]).map((id) =>
+          threadListRecord({ id }),
+        ),
+      );
+      await Promise.all([catalog.fetchActiveThreads(), catalog.refreshArchivedThreads()]);
+      const publication = catalog.beginReplacement("source");
+      publication.attach(thread({ id: "child" }));
+      serverArchived = true;
+      // Another list request can already see the server move before the archive command settles in Panel.
+      await Promise.all([catalog.refreshActiveThreads(), catalog.refreshArchivedThreads()]);
+      const view = () => ({
+        active: catalog
+          .activeThreadsSnapshot()
+          ?.map((row) => row.id)
+          .sort(),
+        archived: catalog
+          .archivedThreadsSnapshot()
+          ?.map((row) => row.id)
+          .sort(),
+      });
+      observe("before archive confirmation", view());
+      publication.finish(true);
+      observe("after archive confirmation", view());
+      return;
+    }
     if (schedule[0] === "finish after source update") {
       const { catalog } = threadCatalogFixture(async (archived) => (archived ? [] : [threadListRecord({ id: "source" })]));
       await Promise.all([catalog.fetchActiveThreads(), catalog.refreshArchivedThreads()]);
@@ -102,7 +157,11 @@ oracleProperty({
         visible()
           .map((row) => row.id)
           .sort();
-      const selected = () => catalog.visibleThreadId(visible(), "child");
+      // Both the Threads view and the panel toolbar mark an existing row, never a raw ID.
+      const selected = (rows: readonly Thread[] = visible()) => {
+        const selectedId = catalog.visibleThreadId(rows, "child");
+        return rows.find((row) => row.id === selectedId)?.id ?? null;
+      };
       listed = ["child"];
       const refresh = catalog.refreshActiveThreads();
       await nextTurn();
@@ -113,7 +172,7 @@ oracleProperty({
       listed = [];
       await catalog.refreshActiveThreads();
       observe("both rows outside refreshed page", ids());
-      observe("filtered list without source", catalog.visibleThreadId([], "child"));
+      observe("filtered list without source", selected([thread({ id: "other" })]));
       publication.finish(schedule[1] === "archive");
       observe("publication finished", { visible: ids(), selected: selected() });
       return;

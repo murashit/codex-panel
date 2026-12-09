@@ -6,7 +6,7 @@ import type { OracleDefinition } from "../../../support/oracle-definition";
 
 const law = {
   statement:
-    "Each replacement releases its own queued facts; independent publications may finish in either order. A refresh shows the source until its child is published, then selects the child.",
+    "Each replacement releases its own queued facts; independent publications may finish in either order. A refresh shows the source until its child is published, then selects the child. Previously identified conversations remain available during a fork, and an archive refresh must not announce the source as archived before its replacement is published. A list containing neither must not highlight another row.",
   authority: "docs/design.md — Which state wins",
   limits: "Two concurrent replacements, or one replacement while its source is refreshed, renamed or restored.",
 };
@@ -25,6 +25,15 @@ export function expectedHistory({ order }: { order: readonly string[] }) {
       },
       { checkpoint: "fork settled", value: { rows: order[1] === "retry archive" ? ["other"] : ["other", "source"], refresh: "ready" } },
     ];
+  if (order[0] === "independent row during fork")
+    return [
+      { checkpoint: "while the fork is outstanding", value: order[1] === "restored" ? ["returning", "source"] : ["filed", "returning"] },
+    ];
+  if (order[0] === "archive listing precedes publication")
+    return [
+      { checkpoint: "before archive confirmation", value: { active: ["source"], archived: ["previous"] } },
+      { checkpoint: "after archive confirmation", value: { active: ["child"], archived: ["previous", "source"] } },
+    ];
   if (order[0] === "finish after source update")
     return [
       {
@@ -40,7 +49,7 @@ export function expectedHistory({ order }: { order: readonly string[] }) {
       { checkpoint: "child not identified", value: ["source"] },
       { checkpoint: "child identified", value: { visible: ["source"], selected: "source" } },
       { checkpoint: "both rows outside refreshed page", value: ["source"] },
-      { checkpoint: "filtered list without source", value: "child" },
+      { checkpoint: "filtered list without source", value: null },
       {
         checkpoint: "publication finished",
         value: { visible: order[1] === "archive" ? ["child"] : ["child", "source"], selected: "child" },
@@ -65,6 +74,9 @@ export const definition = {
     { order: ["finish after source update", "rename"] },
     { order: ["unknown row during refresh", "failed fork"] },
     { order: ["unknown row during refresh", "retry archive"] },
+    { order: ["archive listing precedes publication"] },
+    { order: ["independent row during fork", "restored"] },
+    { order: ["independent row during fork", "filed"] },
   ],
   model: expectedHistory,
   check: (_, trace, expected) => differs("published", "replacement", trace, expected) ?? pass,

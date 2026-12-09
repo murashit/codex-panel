@@ -10,7 +10,7 @@ Each statement links to the histories, predictions and limits of its model.
 
 - [archive.export-retry](#archiveexport-retry) — After export succeeds and archive fails, the reported note contains the conversation. Retrying preserves the user's edits. Saving again exports another copy; archive alone creates no note.
 - [catalog.outstanding-resumes](#catalogoutstanding-resumes) — A confirmed name or pin change supersedes that field in later resume replies. Archived threads stay removed and other threads still publish.
-- [catalog.replace](#catalogreplace) — Each replacement releases its own queued facts; independent publications may finish in either order. A refresh shows the source until its child is published, then selects the child.
+- [catalog.replace](#catalogreplace) — Each replacement releases its own queued facts; independent publications may finish in either order. A refresh shows the source until its child is published, then selects the child. Previously identified conversations remain available during a fork, and an archive refresh must not announce the source as archived before its replacement is published. A list containing neither must not highlight another row.
 - [composer.attachment-ownership](#composerattachment-ownership) — An attachment save belongs to the draft that started it. An old completion never changes a new draft or reports an error there. The current draft cannot be sent until its own save settles; it keeps later edits on either success or failure.
 - [composer.citation-identity](#composercitation-identity) — Distinct captures survive rearrangement; damaged citation labels never select another source. Identical editor excerpts retain their original paragraph after reordering. Reading view keeps a known source section when the same section is selected again; a capture with uncertain provenance cannot claim another paragraph’s coordinates.
 - [composer.draft-claim](#composerdraft-claim) — Sending preserves subsequent typing. An unconfirmed follow-up stays out of the next send and appears once when echoed. If the current send is refused, its text returns ahead of the new draft. A command can supply replacement text or carry the draft into its intended conversation.
@@ -30,6 +30,7 @@ Each statement links to the histories, predictions and limits of its model.
 - [goals.empty-panel](#goalsempty-panel) — Submitting /goal set in an empty panel saves the objective on the newly created conversation. Opening another conversation while connection is pending keeps that conversation free of the earlier goal.
 - [goals.pending-save](#goalspending-save) — A successful save closes only the editor that submitted an unchanged draft; later edits, reopened editors and failed saves keep their draft.
 - [history.refresh](#historyrefresh) — A stale history page cannot publish its cursor, report an obsolete failure, or displace a live completion. After a refresh fails, the reader can retry the older page without losing their place.
+- [history.unsent-fork](#historyunsent-fork) — Before sending anything in a fork, the reader can page back through the source conversation from the chosen turn. Later source turns stay out, and reading does not create the fork.
 - [inbound.child-answer](#inboundchild-answer) — Respond once to the original child request and attach the visible result to its original parent turn, including when newer work starts. A request resolved by the server disappears without a local answer; a different request pending in the same panel remains answerable on its original channel. A failed delivery is reported rather than shown as answered; a retry, or a replay after closure, can still settle the child request once.
 - [inbound.concurrent-answers](#inboundconcurrent-answers) — Answering, skipping or cancelling a displayed request settles only that request once. Another open request retains its own answer and remains actionable.
 - [inventory.partial-refresh](#inventorypartial-refresh) — A partial refresh shows the new inventory from the successful source and the previous inventory and error from the failed source. A successful retry updates both lists and clears the error.
@@ -44,7 +45,7 @@ Each statement links to the histories, predictions and limits of its model.
 - [rpc.structured-result](#rpcstructured-result) — The final nonblank agent answer is identical whether delivered as items or a completion snapshot, including completion before acknowledgement.
 - [rpc.structured-turn-settlement](#rpcstructured-turn-settlement) — Result delivery requires both an accepted start and completion before abort. Settlement disconnects exactly once and suppresses late progress.
 - [runtime.intent-ownership](#runtimeintent-ownership) — A reply for a retired incarnation cannot settle a newer settings intent, even after returning to the same thread.
-- [runtime.pending-user-actions](#runtimepending-user-actions) — An open decision belongs to the environment and panel that presented it. Replacing the execution environment retires old navigation and confirmations, shows the new environment's conversations, and accepts new actions there. Closing just the panel retires its dialog and preserves the settings page's confirmation.
+- [runtime.pending-user-actions](#runtimepending-user-actions) — An open decision belongs to the environment and panel that presented it. Replacing the execution environment retires old navigation and confirmations and permits new actions there. Closing just the panel retires its dialog and preserves the settings page's confirmation. In the same environment, keeping or dismissing an edited fork leaves its text editable; only an explicit discard returns to its source.
 - [runtime.reviewer-policy](#runtimereviewer-policy) — The shield shows the thread’s reviewer when Codex reports one, otherwise the vault default. The shield and /auto-review both request the opposite reviewer only if requirements permit it; otherwise the current selection stays in place.
 - [runtime.settings-confirmation](#runtimesettings-confirmation) — An acknowledged change consumes its intent only if the connection has remained live and the latest settings still match when the caller resumes. An unconfirmed change is retried before sending. A rejected change reports the reason and is discarded. A model change that also normalizes effort is not confirmed by a snapshot matching just one field.
 - [selection.editor-ownership](#selectioneditor-ownership) — Only the foreground panel paints its retained editor selection. Hiding, releasing, or closing one panel’s selection never clears the foreground selection of another.
@@ -60,7 +61,7 @@ Each statement links to the histories, predictions and limits of its model.
 - [stream.snapshot-identity](#streamsnapshot-identity) — Canonical echoes replace their own optimistic send, retain its context, and applying the same snapshot twice preserves all rows. When repeated text leaves the match uncertain, notes stay on the original sends.
 - [stream.upsert](#streamupsert) — An upsert preserves row order and unrelated item values and retains partial output when completion omits it.
 - [stream.viewport](#streamviewport) — A pinned reader follows new content; scrolling away preserves the reading position.
-- [submission.fork-retry](#submissionfork-retry) — A rejected first turn retains the created fork. Retrying publishes only one fork and archives its source exactly once after acceptance.
+- [submission.fork-retry](#submissionfork-retry) — The first accepted turn commits one replacement fork, even after retries. Archive the unchanged source only after acceptance. If the source advanced, could not be checked, or could not be archived, keep both conversations available and explain why.
 - [subscriptions.convergence](#subscriptionsconvergence) — Serialize subscription updates across activation and reset. Successful replies converge to current panel demand without extra RPCs.
 - [threads.find-and-continue](#threadsfind-and-continue) — A conversation beyond the first page can be found by title or by loading another page. A failed page leaves the current rows available. Opening the result restores its history and sends the next message to that conversation. With an unsent draft in the current panel, the Threads list and Ctrl+Enter use an available panel and preserve the draft. Enter in the picker opens the result in the current panel. Choosing a row from a panel’s own toolbar opens it in that panel.
 - [threads.visible-pagination](#threadsvisible-pagination) — The catalog visits each cursor once, preserves the server order of visible interactive threads and reports cycles. A pinned scan stays in the selected vault and pinned section on every page.
@@ -201,7 +202,7 @@ flowchart TD
 
 ## catalog.replace
 
-Each replacement releases its own queued facts; independent publications may finish in either order. A refresh shows the source until its child is published, then selects the child.
+Each replacement releases its own queued facts; independent publications may finish in either order. A refresh shows the source until its child is published, then selects the child. Previously identified conversations remain available during a fork, and an archive refresh must not announce the source as archived before its replacement is published. A list containing neither must not highlight another row.
 
 **Authority:** docs/design.md — Which state wins
 
@@ -1483,6 +1484,79 @@ flowchart TD
 
 [Law and model](../tests/features/chat/application/threads/history-controller.model.ts) · [Oracle test](../tests/features/chat/application/threads/history-controller.oracle.test.ts)
 
+## history.unsent-fork
+
+Before sending anything in a fork, the reader can page back through the source conversation from the chosen turn. Later source turns stay out, and reading does not create the fork.
+
+**Authority:** README: Fork from a completed turn; the source-history pagination and first-send creation contracts.
+
+**Limits:** A connected panel forks from a completed turn before the newest source turn; zero, one, or two earlier pages.
+
+**Case 2**
+
+History
+
+````text
+1
+````
+
+Model prediction
+
+````text
+[ { checkpoint: 'fork draft',
+    value: { forkCreations: 0, more: true, reads: [], visible: [ 'Chosen response' ] } },
+  { checkpoint: 'older page',
+    value:
+     { forkCreations: 0,
+       more: false,
+       reads: [ [ 'source', 'before-choice' ] ],
+       visible: [ 'Earlier note', 'Chosen response' ] } } ]
+````
+
+```mermaid
+flowchart TD
+    s0["fork draft"] --> s1["older page"]
+```
+
+**Case 3**
+
+History
+
+````text
+2
+````
+
+Model prediction
+
+````text
+[ { checkpoint: 'fork draft',
+    value: { forkCreations: 0, more: true, reads: [], visible: [ 'Chosen response' ] } },
+  { checkpoint: 'older page',
+    value:
+     { forkCreations: 0,
+       more: true,
+       reads: [ [ 'source', 'before-choice' ] ],
+       visible: [ 'Earlier note', 'Chosen response' ] } },
+  { checkpoint: 'older page',
+    value:
+     { forkCreations: 0,
+       more: false,
+       reads: [ [ 'source', 'before-choice' ], [ 'source', 'before-earlier' ] ],
+       visible: [ 'Opening note', 'Earlier note', 'Chosen response' ] } } ]
+````
+
+```mermaid
+flowchart TD
+    s0["fork draft"] --> s1["older page"] --> s2["older page"]
+```
+
+**Faults used for calibration**
+
+- the fork hides remaining source pages
+- reading a second page takes material after the fork point
+
+[Law and model](../tests/features/chat/host/fork-history.model.ts) · [Oracle test](../tests/features/chat/host/fork-history.oracle.obsidian.test.ts)
+
 ## inbound.child-answer
 
 Respond once to the original child request and attach the visible result to its original parent turn, including when newer work starts. A request resolved by the server disappears without a local answer; a different request pending in the same panel remains answerable on its original channel. A failed delivery is reported rather than shown as answered; a retry, or a replay after closure, can still settle the child request once.
@@ -2192,11 +2266,37 @@ Model prediction
 
 ## runtime.pending-user-actions
 
-An open decision belongs to the environment and panel that presented it. Replacing the execution environment retires old navigation and confirmations, shows the new environment's conversations, and accepts new actions there. Closing just the panel retires its dialog and preserves the settings page's confirmation.
+An open decision belongs to the environment and panel that presented it. Replacing the execution environment retires old navigation and confirmations and permits new actions there. Closing just the panel retires its dialog and preserves the settings page's confirmation. In the same environment, keeping or dismissing an edited fork leaves its text editable; only an explicit discard returns to its source.
 
 **Authority:** Execution runtime and panel lifetimes in docs/design.md and the maintainer-approved settings and fork confirmation contracts.
 
-**Limits:** A chat panel and the archive settings stay open during one environment switch or panel close. Both environments contain an archived thread with the same ID.
+**Limits:** A chat panel and the archive settings start open. A settings change can preserve or replace the environment, or the panel can close independently. Both environments contain an archived thread with the same ID.
+
+**Case 5**
+
+History
+
+````text
+'dismiss the dialog'
+````
+
+Model prediction
+
+````text
+[ { checkpoint: 'fork and archive both await confirmation',
+    value: { archiveConfirming: true, forkDialogOpen: true } },
+  { checkpoint: 'pending actions after the transition',
+    value: { archiveConfirming: true, forkDialogOpen: true, returnedToSource: false } },
+  { checkpoint: 'decline discard',
+    value: { dialogOpen: false, draft: 'unsent note', editable: true, returns: [] } },
+  { checkpoint: 'edit and explicitly discard later',
+    value: { offeredAgain: true, returns: [ 'source' ] } } ]
+````
+
+```mermaid
+flowchart TD
+    s0["fork and archive both await confirmation"] --> s1["pending actions after the transition"] --> s2["decline discard"] --> s3["edit and explicitly discard later"]
+```
 
 **Case 1**
 
@@ -2212,12 +2312,7 @@ Model prediction
 [ { checkpoint: 'fork and archive both await confirmation',
     value: { archiveConfirming: true, forkDialogOpen: true } },
   { checkpoint: 'pending actions after the transition',
-    value:
-     { archiveConfirming: false,
-       archivedConversation: 'codex-next archive',
-       deleteRequests: [],
-       forkDialogOpen: false,
-       returnedToSource: false } },
+    value: { archiveConfirming: false, forkDialogOpen: false, returnedToSource: false } },
   { checkpoint: 'act on original fork confirmation', value: false },
   { checkpoint: 'confirm a new draft in the replacement', value: 'replacement-source' },
   { checkpoint: 'navigation from both environments',
@@ -2231,6 +2326,7 @@ flowchart TD
 
 **Faults used for calibration**
 
+- dismissing the confirmation silently loses the draft
 - a retired dialog remains actionable
 
 [Law and model](../tests/execution-environment.model.ts) · [Oracle test](../tests/execution-environment.oracle.obsidian.test.ts)
@@ -2979,29 +3075,35 @@ flowchart TD
 
 ## submission.fork-retry
 
-A rejected first turn retains the created fork. Retrying publishes only one fork and archives its source exactly once after acceptance.
+The first accepted turn commits one replacement fork, even after retries. Archive the unchanged source only after acceptance. If the source advanced, could not be checked, or could not be archived, keep both conversations available and explain why.
 
-**Authority:** README — deferred fork and archive
+**Authority:** Maintainer-approved fork replacement workflow; docs/design.md — do not discard established thread facts.
 
-**Limits:** One to five failed direct or web submissions, then acceptance.
+**Limits:** A fork explicitly prepared to replace its source. Zero to five failed direct or web turns, then acceptance. Ordinary forks do not request replacement.
 
 **rejected web then direct retry**
 
 History
 
 ````text
-[ { rejected: true, web: true }, { rejected: false, web: false } ]
+{ failures: [ { rejected: true, web: true }, { rejected: false, web: false } ], source: 'unchanged' }
 ````
 
 Model prediction
 
 ````text
-[ { checkpoint: 'retry', value: [ 'forked', null, [], [ 'forked', 'source' ] ] },
-  { checkpoint: 'retry', value: [ 'forked', null, [], [ 'forked', 'source' ] ] },
+[ { checkpoint: 'retry', value: [ 'forked', [], [ 'forked', 'source' ] ] },
+  { checkpoint: 'retry', value: [ 'forked', [], [ 'forked', 'source' ] ] },
   { checkpoint: 'awaiting acceptance', value: { archived: 0, visiblePrompt: true } },
   { checkpoint: 'accepted',
     value:
-     [ true, 1, [ 'forked', 'forked', 'forked' ], [ 'revised prompt' ], [ 'forked' ], [ [ 'source', false ] ] ] } ]
+     { archive: [ [ 'source', false ] ],
+       forksCreated: 1,
+       submittedTo: [ 'forked', 'forked', 'forked' ],
+       text: [ 'revised prompt' ],
+       turnAccepted: true,
+       visible: [ 'forked' ],
+       warningIfNeeded: true } } ]
 ````
 
 ```mermaid
@@ -3009,10 +3111,39 @@ flowchart TD
     s0["retry"] --> s1["retry"] --> s2["awaiting acceptance"] --> s3["accepted"]
 ```
 
+**source advances before acceptance**
+
+History
+
+````text
+{ failures: [], source: 'advanced' }
+````
+
+Model prediction
+
+````text
+[ { checkpoint: 'awaiting acceptance', value: { archived: 0, visiblePrompt: true } },
+  { checkpoint: 'accepted',
+    value:
+     { archive: [],
+       forksCreated: 1,
+       submittedTo: [ 'forked' ],
+       text: [ 'revised prompt' ],
+       turnAccepted: true,
+       visible: [ 'forked', 'source' ],
+       warningIfNeeded: true } } ]
+````
+
+```mermaid
+flowchart TD
+    s0["awaiting acceptance"] --> s1["accepted"]
+```
+
 **Faults used for calibration**
 
 - retry archives the source before acknowledgement
 - rejected turn archives the source
+- an advanced source disappears from the list
 
 [Law and model](../tests/features/chat/application/submission/submission-workflow.model.ts) · [Oracle test](../tests/features/chat/application/submission/submission-workflow.oracle.test.ts)
 
