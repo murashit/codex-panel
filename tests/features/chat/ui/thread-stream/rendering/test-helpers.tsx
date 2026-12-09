@@ -26,7 +26,7 @@ interface TestThreadStreamProjection {
 export function projectedThreadStream(context: TestThreadStreamContext): TestThreadStreamProjection {
   const { items, activeTurnId = null, workspaceRoot = "/vault", ...overrides } = context;
   const blocks = threadStreamViewBlocks({
-    activeThreadId: "thread",
+    historySourceThreadId: "thread",
     activeTurnId,
     workspaceRoot,
     items,
