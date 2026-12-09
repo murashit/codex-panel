@@ -6,6 +6,7 @@ import { registerReadingSourceSections } from "../../../../../src/features/chat/
 import { VaultComposerContextReferenceProvider } from "../../../../../src/features/chat/host/obsidian/vault-composer-context-reference-provider.obsidian";
 import { TExternalFile } from "../../../../mocks/obsidian";
 import { installObsidianDomShims, popoutWindow } from "../../../../support/dom";
+import { overrideProperty } from "../../../../support/property-descriptors";
 import { markdownFileFixture } from "../../../../support/vault-file";
 import { createInput } from "../../support/composer-input-fixture";
 import {
@@ -607,16 +608,7 @@ function installHighlights(ownerDocument: Document): Map<string, Set<Range>> {
   const ownerWindow = ownerDocument.defaultView;
   if (!ownerWindow) throw new Error("Missing owner window");
   const registry = new Map<string, Set<Range>>();
-  for (const [name, value] of [
-    ["CSS", { highlights: registry }],
-    ["Highlight", Set],
-  ] as const) {
-    const original = Object.getOwnPropertyDescriptor(ownerWindow, name);
-    Object.defineProperty(ownerWindow, name, { configurable: true, value });
-    cleanups.push(() => {
-      if (original) Object.defineProperty(ownerWindow, name, original);
-      else Reflect.deleteProperty(ownerWindow, name);
-    });
-  }
+  cleanups.push(overrideProperty(ownerWindow, "CSS", { configurable: true, value: { highlights: registry } }));
+  cleanups.push(overrideProperty(ownerWindow, "Highlight", { configurable: true, value: Set }));
   return registry;
 }
