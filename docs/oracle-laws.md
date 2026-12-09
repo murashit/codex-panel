@@ -26,7 +26,7 @@ Each statement links to the histories, predictions and limits of its model.
 - [conversation.reference](#conversationreference) — Referencing another conversation attaches that conversation's recent exchange to the question sent in the current one. A failed lookup sends no question. If the name is missing or ambiguous, the question stays editable and correcting the name sends it once in the original conversation.
 - [conversation.side-chat](#conversationside-chat) — A /btw question and its answer stay in their temporary conversation. Closing it leaves the parent available for the next message. The child uses the parent's permissions and the vault working directory. Closing it while the fork is pending releases the child and leaves the parent usable. The temporary conversation stays out of saved history.
 - [conversation.turn-isolation](#conversationturn-isolation) — Each resumed conversation accepts only its current turn's deltas and terminal event.
-- [goals.cache-notification](#goalscache-notification) — A goal notification is authoritative over an already pending read, including a rejected read.
+- [goals.cache-notification](#goalscache-notification) — A failed goal read reports its cause until a notification updates or clears the goal. A read that settles after the notification cannot overwrite it.
 - [goals.empty-panel](#goalsempty-panel) — Submitting /goal set in an empty panel saves the objective on the newly created conversation. Opening another conversation while connection is pending keeps that conversation free of the earlier goal.
 - [goals.pending-save](#goalspending-save) — A successful save closes only the editor that submitted an unchanged draft; later edits, reopened editors and failed saves keep their draft.
 - [history.refresh](#historyrefresh) — A stale history page cannot publish its cursor, report an obsolete failure, or displace a live completion. After a refresh fails, the reader can retry the older page without losing their place.
@@ -1219,18 +1219,54 @@ flowchart TD
 
 ## goals.cache-notification
 
-A goal notification is authoritative over an already pending read, including a rejected read.
+A failed goal read reports its cause until a notification updates or clears the goal. A read that settles after the notification cannot overwrite it.
 
 **Authority:** Thread goal query public subscription contract
 
-**Limits:** Update or clear, then late success or failure.
+**Limits:** Update or clear around a failed read, or before a successful late read.
+
+**Case 3**
+
+History
+
+````text
+{ notification: 'updated', read: 'fails first' }
+````
+
+Model prediction
+
+````text
+[ { checkpoint: 'read failed before notification', value: [ null, 'goal unavailable' ] },
+  { checkpoint: 'neighbor read', value: 'Neighboring conversation' },
+  { checkpoint: 'settled',
+    value:
+     [ { objective: 'Current notification',
+         status: 'active',
+         threadId: 'thread',
+         timeUsedSeconds: 0,
+         tokenBudget: null,
+         tokensUsed: 0 },
+       [ { objective: 'Current notification',
+           status: 'active',
+           threadId: 'thread',
+           timeUsedSeconds: 0,
+           tokenBudget: null,
+           tokensUsed: 0 },
+         null ] ] },
+  { checkpoint: 'goal changes before closing', value: [ 'Current notification', 'cleared' ] } ]
+````
+
+```mermaid
+flowchart TD
+    s0["read failed before notification"] --> s1["neighbor read"] --> s2["settled"] --> s3["goal changes before closing"]
+```
 
 **Case 1**
 
 History
 
 ````text
-{ notification: 'updated', staleRead: 'resolves' }
+{ notification: 'updated', read: 'resolves late' }
 ````
 
 Model prediction
@@ -1262,6 +1298,7 @@ flowchart TD
 
 **Faults used for calibration**
 
+- a failed goal read appears to mean there is no goal
 - late read resurrects prior goal
 
 [Law and model](../tests/app-server/query/thread-goal-queries.model.ts) · [Oracle test](../tests/app-server/query/thread-goal-queries.oracle.test.ts)

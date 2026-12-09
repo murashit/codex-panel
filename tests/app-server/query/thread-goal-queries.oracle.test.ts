@@ -13,7 +13,7 @@ oracleProperty({
   check: definition.check,
   owns: ["src/app-server/query/thread-goal-queries.ts"],
   async driver(history, observe) {
-    const { notification, staleRead } = history;
+    const { notification, read } = history;
     const pending = deferred<{ goal: ThreadGoal | null }>();
     const neighbor = deferred<{ goal: ThreadGoal | null }>();
     const reads = vi.fn((params: unknown) =>
@@ -30,6 +30,11 @@ oracleProperty({
     const stopChanges = queries.observeChanges((threadId, previous, next) => {
       if (threadId === "thread") timeline.push(next?.objective ?? (previous ? "cleared" : "no goal"));
     });
+    if (read === "fails first") {
+      pending.reject(new Error("goal unavailable"));
+      await nextEventLoopTurn();
+      observe("read failed before notification", listener.mock.calls.at(-1));
+    }
     const current = threadGoalFixture({ objective: "Current notification" });
     queries.applyNotification(
       notification === "updated"
@@ -39,8 +44,8 @@ oracleProperty({
           }
         : { method: "thread/goal/cleared", params: { threadId: "thread" } },
     );
-    if (staleRead === "rejects") pending.reject(new Error("stale goal unavailable"));
-    else pending.resolve({ goal: threadGoalFixture({ objective: "Stale read" }) });
+    if (read === "fails late") pending.reject(new Error("goal unavailable"));
+    if (read === "resolves late") pending.resolve({ goal: threadGoalFixture({ objective: "Stale read" }) });
     neighbor.resolve({ goal: otherGoal });
     await nextEventLoopTurn();
     observe("neighbor read", queries.snapshot("other")?.objective ?? null);
