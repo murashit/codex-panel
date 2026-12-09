@@ -4,7 +4,8 @@ import { differs, pass } from "@tanstack/oracles";
 import type { OracleDefinition } from "../../../../support/oracle-definition";
 
 const law = {
-  statement: "After navigation only the current draft's attachment may populate the draft, settle its pending flag or notify an error.",
+  statement:
+    "An attachment save belongs to the draft that started it. An old completion never changes a new draft or reports an error there. The current draft cannot be sent until its own save settles; it keeps later edits on either success or failure.",
   authority: "docs/design.md — composer ownership",
   limits: "One transfer either side of navigation, including return to the same thread.",
 };
@@ -84,7 +85,7 @@ export const definition = {
         trace.map((entry) => (entry.checkpoint === "draft before current save" ? { ...entry, value: [false, []] } : entry)),
     },
     {
-      name: "late transfer clears pending",
+      name: "late transfer enables sending while the current attachment is still saving",
       law: "ownership",
       history: { enumerated: 0 },
       corrupt: (t) => [{ checkpoint: "old transfer", value: [[], false] }, ...t.slice(1)],

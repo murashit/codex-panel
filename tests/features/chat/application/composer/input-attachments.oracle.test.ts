@@ -5,6 +5,7 @@ import type {
   ComposerAttachmentHandler,
   ComposerAttachmentSaveResult,
 } from "../../../../../src/features/chat/application/composer/attachments";
+import { composerPrimaryAction } from "../../../../../src/features/chat/application/composer/primary-action";
 import { createChatSessionActor } from "../../../../../src/features/chat/application/state/actor";
 import { deferred } from "../../../../support/async";
 import { attachmentFixture, attachmentSaveResult, createInput, resumeComposerThread } from "../../support/composer-input-fixture";
@@ -14,7 +15,10 @@ import { definition } from "./input-attachments.model";
 oracleProperty({
   ...definition,
   check: definition.check,
-  owns: ["src/features/chat/application/composer/attachment-transfers.ts"],
+  owns: [
+    "src/features/chat/application/composer/attachment-transfers.ts",
+    "src/features/chat/application/composer/primary-action.ts#composerPrimaryAction",
+  ],
   driver: async ({ threadId, outcome, current: currentOutcome, edit: selectionEdit }, observe) => {
     const earlier = deferred<ComposerAttachmentSaveResult>();
     const current = deferred<ComposerAttachmentSaveResult>();
@@ -56,7 +60,7 @@ oracleProperty({
     await earlier.promise.catch(() => undefined);
 
     await settle();
-    observe("old transfer", [onAttachmentError.mock.calls, sessionActor.getSnapshot().context.composer.attachmentSavePending]);
+    observe("old transfer", [onAttachmentError.mock.calls, composerPrimaryAction(sessionActor.getSnapshot()).actionDisabled]);
     observe("draft before current save", [input.draft === pendingDraft, input.captureInputSnapshot().attachments]);
     if (currentOutcome === "rejected") current.reject(new Error("Current save failed"));
     else if (currentOutcome === "partial")
@@ -66,7 +70,7 @@ oracleProperty({
     observe("current transfer", [
       input.captureInputSnapshot().attachments,
       input.draft,
-      sessionActor.getSnapshot().context.composer.attachmentSavePending,
+      composerPrimaryAction(sessionActor.getSnapshot()).actionDisabled,
       onAttachmentError.mock.calls.map(
         ([message]) => typeof message === "string" && message.includes(currentOutcome === "partial" ? "broken.png" : "Current save failed"),
       ),
