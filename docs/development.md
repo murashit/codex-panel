@@ -10,6 +10,8 @@ Trace the caller to the owner. Keep feature rules local, shared pure rules in `s
 
 Name modules for their responsibilities. Prefer functions and factories. Classes suit mutable resources, external class APIs and errors. Fix lint diagnostics at source. Justify necessary suppressions locally. Trigger each new or changed lint diagnostic and check that its message alone explains what it flags, why it matters and how to fix it.
 
+For an Obsidian Community review finding, reproduce the reported check locally where possible. Before merging, run [Review branch](https://docs.obsidian.md/community-directory/manage-entry#fix-a-failed-review) on the proposed commit and verify the finding is gone.
+
 ### UI changes
 
 Apply [interaction principles](design.md#interaction-principles). Trace placement, accessible naming, keyboard use, narrow layouts, visibility and final input or selection. Failure copy should explain the outcome and next available action.

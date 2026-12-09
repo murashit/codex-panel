@@ -16,7 +16,7 @@ import type { ChatThreadStreamDependencies } from "../../../../../src/features/c
 import { ThreadStreamViewport } from "../../../../../src/features/chat/ui/thread-stream/stream-blocks";
 import { renderUiRoot, unmountUiRoot } from "../../../../../src/shared/ui/preact-root.dom";
 import { notices } from "../../../../mocks/obsidian";
-import { installObsidianDomShims } from "../../../../support/dom";
+import { installObsidianDomShims, popoutWindow } from "../../../../support/dom";
 import { markdownFileFixture as tFile } from "../../../../support/vault-file";
 import { assistantDialogueFixture, userDialogueFixture } from "../../support/dialogue";
 import { sessionFixture, transitionSession } from "../../support/state";
@@ -226,6 +226,25 @@ describe("thread stream surface", () => {
     } finally {
       parent.remove();
     }
+  });
+
+  it("renders in the detached staging element of the popout document", async () => {
+    const popout = popoutWindow();
+    const doc = popout.document;
+    Object.assign(popout, { createDiv: () => doc.createElement("div") });
+    const parent = doc.body.appendChild(doc.createElement("div"));
+    parent.textContent = "Previous answer";
+    vi.spyOn(MarkdownRenderer, "render").mockImplementationOnce((_app, _text, staging) => {
+      expect(staging.ownerDocument).toBe(doc);
+      expect(staging.isConnected).toBe(false);
+      expect(parent.textContent).toBe("Previous answer");
+      staging.textContent = "New answer";
+      return Promise.resolve();
+    });
+    const { context } = threadStreamSurface();
+    context.renderObsidianMarkdown(parent, "New answer");
+    await Promise.resolve();
+    expect(parent.textContent).toBe("New answer");
   });
 
   it("opens rendered Codex thread links in an available Panel", async () => {
