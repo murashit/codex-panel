@@ -23,7 +23,7 @@ Each statement links to the histories, predictions and limits of its model.
 - [conversation.archive-and-resume](#conversationarchive-and-resume) — Saving and archiving a conversation keeps its transcript in the vault and moves it to the archived list. A failed restore can be retried there. After restoration the same conversation opens with its history and accepts the next message without altering the saved note.
 - [conversation.continue-after-interrupt](#conversationcontinue-after-interrupt) — A follow-up during a response steers the active turn. Interrupting it lets the same conversation accept a new message after its completion. A late completion for the old turn cannot interrupt or replace the new answer. A refused interrupt is reported without releasing the active turn.
 - [conversation.reconnect](#conversationreconnect) — A reconnect preserves distinct submissions, their note references, canonical identities and streamed text through late history and completion.
-- [conversation.reference](#conversationreference) — Referencing another conversation attaches that conversation's recent exchange to the question sent in the current one. A failed lookup sends no question. If the name is missing or ambiguous, the question stays editable and correcting the name sends it once in the original conversation.
+- [conversation.reference](#conversationreference) — Referencing another conversation attaches that conversation's recent exchange to the question sent in the current one. A failed lookup sends no question. The current conversation cannot reference itself. A different conversation with the same title can be referenced. If the target is invalid or ambiguous, Panel explains why without adding an unrelated error. The question stays editable and correcting it sends it once in the original conversation.
 - [conversation.side-chat](#conversationside-chat) — A /btw question and its answer stay in their temporary conversation. Closing it leaves the parent available for the next message. The child uses the parent's permissions and the vault working directory. Closing it while the fork is pending releases the child and leaves the parent usable. The temporary conversation stays out of saved history.
 - [conversation.turn-isolation](#conversationturn-isolation) — Each resumed conversation accepts only its current turn's deltas and terminal event.
 - [goals.cache-notification](#goalscache-notification) — A failed goal read reports its cause until a notification updates or clears the goal. A read that settles after the notification cannot overwrite it.
@@ -1083,7 +1083,7 @@ flowchart TD
 
 ## conversation.reference
 
-Referencing another conversation attaches that conversation's recent exchange to the question sent in the current one. A failed lookup sends no question. If the name is missing or ambiguous, the question stays editable and correcting the name sends it once in the original conversation.
+Referencing another conversation attaches that conversation's recent exchange to the question sent in the current one. A failed lookup sends no question. The current conversation cannot reference itself. A different conversation with the same title can be referenced. If the target is invalid or ambiguous, Panel explains why without adding an unrelated error. The question stays editable and correcting it sends it once in the original conversation.
 
 **Authority:** README /refer workflow and maintainer decision
 
@@ -1113,9 +1113,33 @@ flowchart TD
     s0["read from"] --> s1["sent from current conversation"] --> s2["visible question cites Research"] --> s3["lookup failure explained"] --> s4["submission completed"] --> s5["open conversation"]
 ```
 
+**Case 13**
+
+History
+
+````text
+'correct a reference to the current conversation'
+````
+
+Model prediction
+
+````text
+[ { checkpoint: 'unresolved reference',
+    value: { draft: '/refer Current Use that decision', explained: true, reads: 0, sends: 0 } },
+  { checkpoint: 'corrected question',
+    value:
+     { attached: true, destinations: [ 'A' ], draft: '', question: true, reads: [ 'B' ], references: [ 'B' ] } } ]
+````
+
+```mermaid
+flowchart TD
+    s0["unresolved reference"] --> s1["corrected question"]
+```
+
 **Faults used for calibration**
 
 - a failed lookup sends an ungrounded question
+- referencing the current conversation sends the question back to itself
 
 [Law and model](../tests/features/chat/application/submission/thread-reference.model.ts) · [Oracle test](../tests/features/chat/application/submission/thread-reference.oracle.test.ts)
 
