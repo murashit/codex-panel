@@ -21,9 +21,12 @@ oracleProperty({
   check: definition.check,
   owns: [
     "src/features/chat/host/session/session.ts#ChatPanelSession.openPanelSnapshot",
+    "src/features/threads/picker/modal.obsidian.ts#ThreadPickerModal.start",
+    "src/features/threads/view/session.ts#ThreadsViewSession.loadMore",
     "src/features/threads/picker/modal.obsidian.ts#ThreadPickerModal.onOpen",
     "src/features/threads/picker/modal.obsidian.ts#ThreadPickerModal.handleInputKeydown",
     "src/features/threads/picker/modal.obsidian.ts#ThreadPickerModal.getSuggestions",
+    "src/features/threads/picker/modal.obsidian.ts#ThreadPickerModal.renderSuggestion",
     "src/features/threads/picker/modal.obsidian.ts#ThreadPickerModal.onChooseSuggestion",
     "src/app-server/query/thread-catalog/thread-catalog.ts#ThreadCatalog.fetchActiveThreadSearch",
     "src/app-server/query/thread-catalog/thread-catalog.ts#ThreadCatalog.loadMoreActiveThreads",
@@ -152,7 +155,11 @@ oracleProperty({
         const results = await picker.getSuggestions(picker.inputEl.value);
         observe(
           "search results",
-          results.map((row) => row.name),
+          results.map((row) => {
+            const el = document.createElement("div");
+            picker.renderSuggestion(row, el);
+            return row.name && el.textContent.includes(row.name) ? row.name : null;
+          }),
         );
         if (route === "search in available panel") {
           picker.inputEl.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", ctrlKey: true, bubbles: true, cancelable: true }));
