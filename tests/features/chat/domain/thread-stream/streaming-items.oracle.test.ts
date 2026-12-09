@@ -1,68 +1,92 @@
 import { oracleProperty } from "@tanstack/oracles";
-import type { ThreadStreamItem } from "../../../../../src/features/chat/domain/thread-stream/items";
-import {
-  appendDialogueDelta,
-  appendTextStreamingDelta,
-  appendToolOutputStreamingDelta,
-} from "../../../../../src/features/chat/domain/thread-stream/streaming-items";
+import { detailView } from "../../../../../src/features/chat/ui/thread-stream/detail-view";
 import { handlerForState } from "../../app-server/inbound/handler-fixture";
-import { assistantDialogueFixture } from "../../support/dialogue";
 import { activeRunningState } from "../../support/state";
 import { sessionStreamItems } from "../../support/thread-stream";
-import { toolItem } from "./streaming-items.fixture";
 import { definition } from "./streaming-items.model";
 
 oracleProperty({
   ...definition,
   check: definition.check,
   owns: [
+    "src/features/chat/app-server/inbound/runtime-fact-adapter.ts#turnRuntimeFactFromNotification",
+    "src/features/chat/domain/thread-stream/items.ts#RUNNING_EXECUTION_STATE",
     "src/features/chat/domain/thread-stream/streaming-items.ts",
+    "src/features/chat/domain/thread-stream/updates.ts#completeReasoningItems",
     "src/features/chat/application/state/thread-stream.ts#reduceThreadStreamSlice",
   ],
   driver(chunks, observe) {
-    let assistant: ThreadStreamItem | null = assistantDialogueFixture("rendered-assistant", "start", {
-      sourceItemId: "assistant",
-      dialogueState: "streaming",
-      turnId: "turn",
-    });
-    // Codex can start streaming an answer before identifying it as a plan.
-    let plan: ThreadStreamItem = appendDialogueDelta(toolItem("previous", "previous output"), {
-      dialogueKind: "assistantResponse",
-      itemId: "plan",
-      turnId: "turn",
-      delta: "",
-    });
-    let tool: ThreadStreamItem | null = null,
-      progress: ThreadStreamItem | null = null;
+    const scope = { threadId: "thread-active", turnId: "turn-active" };
     const handler = handlerForState(activeRunningState());
     try {
+      handler.handleNotification({
+        method: "item/started",
+        params: {
+          ...scope,
+          startedAtMs: 1,
+          item: { type: "reasoning", id: "thinking", summary: ["Thinking"], content: [] },
+        },
+      });
       for (const delta of chunks) {
         handler.handleNotification({
           method: "item/commandExecution/outputDelta",
-          params: { threadId: "thread-active", turnId: "turn-active", itemId: "command", delta },
+          params: { ...scope, itemId: "command", delta },
         });
-        assistant = appendDialogueDelta(assistant, { dialogueKind: "assistantResponse", itemId: "assistant", turnId: "turn", delta });
-        plan = appendDialogueDelta(plan, { dialogueKind: "proposedPlan", itemId: "plan", turnId: "turn", delta });
-        // A late generic message must not recast the already-visible plan as an ordinary answer.
-        plan = appendDialogueDelta(plan, { dialogueKind: "assistantResponse", itemId: "plan", turnId: "turn", delta: "unrelated" });
-        progress = appendTextStreamingDelta(progress, "work", "turn", "Working", delta, "tool");
-        tool = appendToolOutputStreamingDelta(tool, "tool", "turn", delta, "tool");
-        // Out-of-kind deltas for an existing source cannot overwrite the content the reader already sees.
-        tool = appendDialogueDelta(tool, { dialogueKind: "assistantResponse", itemId: "tool", turnId: "turn", delta: "unrelated" });
-        progress = appendTextStreamingDelta(progress, "work", "turn", "Thinking", "unrelated", "reasoning");
-        assistant = appendToolOutputStreamingDelta(assistant, "assistant", "turn", "unrelated", "tool");
-        const dialogue = (item: ThreadStreamItem | null) =>
-          item?.kind === "dialogue" ? [item.id, item.sourceItemId, item.dialogueKind, item.turnId, item.text] : null;
+        handler.handleNotification({
+          method: "item/commandExecution/outputDelta",
+          params: { ...scope, itemId: "other-command", delta: "." },
+        });
+        // Starting the reply can settle reasoning, but must not erase the adjacent command's output.
+        handler.handleNotification({
+          method: "item/agentMessage/delta",
+          params: { ...scope, itemId: "reply", delta },
+        });
+        handler.handleNotification({ method: "item/plan/delta", params: { ...scope, itemId: "plan", delta } });
+        handler.handleNotification({ method: "item/mcpToolCall/progress", params: { ...scope, itemId: "tool", message: delta } });
+        const rows = sessionStreamItems(handler.currentState());
         observe("chunk", [
-          sessionStreamItems(handler.currentState())
+          rows
             .filter((row) => row.kind === "command")
-            .map((row) => [row.id, row.output]),
-          dialogue(assistant),
-          dialogue(plan),
-          progress.kind === "tool" ? [progress.id, progress.turnId, progress.text] : null,
-          tool.kind === "tool" ? [tool.id, tool.sourceItemId, tool.turnId, tool.output] : null,
+            .sort((a, b) => a.id.localeCompare(b.id))
+            .map((row) => [
+              row.id,
+              detailView(row, "/vault")
+                .sections.flatMap((section) => (section.kind === "output" ? [section.body] : []))
+                .join(""),
+            ]),
+          rows.flatMap((row) => (row.kind === "dialogue" ? [[row.id, row.dialogueKind, row.text]] : [])),
+          rows.flatMap((row) => (row.kind === "tool" ? [[row.id, row.output]] : [])),
         ]);
       }
+      const workStates = () =>
+        sessionStreamItems(handler.currentState())
+          .filter((row) => row.kind === "command")
+          .sort((a, b) => a.id.localeCompare(b.id))
+          .map((row) => [row.id, detailView(row, "/vault").state]);
+      observe("work before completion", workStates());
+      handler.handleNotification({
+        method: "item/completed",
+        params: {
+          ...scope,
+          completedAtMs: 10,
+          item: {
+            type: "commandExecution",
+            id: "command",
+            command: "pwd",
+            cwd: "/vault",
+            pluginId: null,
+            scriptPath: null,
+            processId: null,
+            source: "agent",
+            status: "completed",
+            commandActions: [],
+            aggregatedOutput: null,
+            exitCode: 0,
+            durationMs: 10,
+          },
+        },
+      });
+      observe("work after completion", workStates());
     } finally {
       handler.sessionActor.stop();
     }
