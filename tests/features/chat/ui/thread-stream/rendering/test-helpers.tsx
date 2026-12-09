@@ -16,6 +16,7 @@ import { pendingRequestBlockSnapshotFromState } from "../../../../../../src/feat
 import { ThreadStreamViewport } from "../../../../../../src/features/chat/ui/thread-stream/stream-blocks";
 import { renderUiRoot, unmountUiRoot } from "../../../../../../src/shared/ui/preact-root.dom";
 import { expectPresent } from "../../../../../support/expect-present";
+import { overrideProperty } from "../../../../../support/property-descriptors";
 import { serverRequestActionsFixture } from "../../../support/thread-stream-dependencies";
 
 interface TestThreadStreamProjection {
@@ -164,8 +165,7 @@ export function pendingRequestActions(overrides: Partial<PendingRequestBlockActi
 }
 
 export function withStreamItemContentScrollHeight<T>(scrollHeight: number, fn: () => T): T {
-  const descriptor = Object.getOwnPropertyDescriptor(HTMLElement.prototype, "scrollHeight");
-  Object.defineProperty(HTMLElement.prototype, "scrollHeight", {
+  const restore = overrideProperty(HTMLElement.prototype, "scrollHeight", {
     configurable: true,
     get() {
       return this.classList.contains("codex-panel__stream-item-content") ? scrollHeight : 0;
@@ -174,11 +174,7 @@ export function withStreamItemContentScrollHeight<T>(scrollHeight: number, fn: (
   try {
     return fn();
   } finally {
-    if (descriptor) {
-      Object.defineProperty(HTMLElement.prototype, "scrollHeight", descriptor);
-    } else {
-      Reflect.deleteProperty(HTMLElement.prototype, "scrollHeight");
-    }
+    restore();
   }
 }
 

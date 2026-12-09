@@ -4,6 +4,7 @@ import { act } from "preact/test-utils";
 import { describe, expect, it, vi } from "vitest";
 import { THREAD_STREAM_CONTENT_RENDERED_EVENT } from "../../../../../src/features/chat/ui/thread-stream/content-rendered-event.dom";
 import { installObsidianDomShims } from "../../../../support/dom";
+import { overrideProperty } from "../../../../support/property-descriptors";
 import {
   animationFrameCallbacks,
   createTestMatchMedia,
@@ -236,19 +237,14 @@ function installThreadStreamViewportPrototypeMetrics(metrics: {
     offsetHeight: () => metrics.viewport.height,
     offsetWidth: () => metrics.viewport.width,
   };
-  const restorations = Object.entries(getters).map(([property, value]) => {
-    const descriptor = Object.getOwnPropertyDescriptor(HTMLElement.prototype, property);
-    Object.defineProperty(HTMLElement.prototype, property, {
+  const restorations = Object.entries(getters).map(([property, value]) =>
+    overrideProperty(HTMLElement.prototype, property, {
       get() {
         return this instanceof HTMLElement && this.classList.contains("codex-panel__thread-stream") ? value() : 0;
       },
       configurable: true,
-    });
-    return () => {
-      if (descriptor) Object.defineProperty(HTMLElement.prototype, property, descriptor);
-      else Reflect.deleteProperty(HTMLElement.prototype, property);
-    };
-  });
+    }),
+  );
 
   return () => {
     for (const restore of restorations) restore();
