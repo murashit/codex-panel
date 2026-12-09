@@ -3,6 +3,7 @@
 import { describe, expect, it, vi } from "vitest";
 import type { ServerNotification } from "../../../../src/app-server/connection/rpc-messages";
 import { sideChatDraft } from "../../../../src/features/chat/application/threads/fork-draft";
+import { initialChatRuntimeState } from "../../../../src/features/chat/domain/runtime/state";
 import type { ThreadGoal } from "../../../../src/generated/app-server/v2/ThreadGoal";
 import { notices } from "../../../mocks/obsidian";
 import { appServerAgentMessageFixture, appServerTurnFixture } from "../../../support/app-server-records";
@@ -11,6 +12,8 @@ import { changeInputValue, popoutWindow } from "../../../support/dom";
 import { modelMetadataFixture } from "../../../support/model-metadata";
 import { commandApprovalRequestFixture, userInputRequestFixture } from "../../../support/server-requests";
 import { threadGoalFixture } from "../../../support/thread-goal";
+import { assistantDialogueFixture } from "../support/dialogue";
+import { transcriptFromItems } from "../support/transcript";
 import {
   chatHost,
   chatView,
@@ -54,6 +57,32 @@ describe("CodexChatView connection lifecycle", () => {
     expectRequestTimes(client, "thread/delete", 0);
     await view.surface.activateThread("thread-1");
     await waitForAsyncWork(() => expect(view.containerEl.textContent).toContain("hello"));
+  });
+
+  it("reads older source pages in an unsent persistent fork without creating a new thread", async () => {
+    const older = vi.fn().mockResolvedValue({
+      data: [{ ...completedTurn("earlier"), items: [appServerAgentMessageFixture("older-note", "Earlier source message")] }],
+      nextCursor: null,
+    });
+    const client = connectedClient({ "thread/turns/list": older });
+    const view = await openedChatView(client);
+    await view.surface.connect();
+    await view.surface.applyForkDraft({
+      runtime: initialChatRuntimeState(),
+      draft: { kind: "persistent", sourceThreadId: "source", boundary: { kind: "through-turn", turnId: "boundary" } },
+      display: {
+        history: transcriptFromItems([assistantDialogueFixture("current-note", "Boundary message", { turnId: "boundary" })]),
+        historyCursor: "before-boundary",
+      },
+    });
+    await waitForAsyncWork(() => expect(view.containerEl.textContent).toContain("Boundary message"));
+    requiredButton(view.containerEl, ".codex-panel__history-bar button").click();
+    await waitForAsyncWork(() => expect(view.containerEl.textContent).toContain("Earlier source message"));
+    expect(older.mock.calls.map(([params]) => params)).toEqual([
+      expect.objectContaining({ threadId: "source", cursor: "before-boundary" }),
+    ]);
+    expect(view.containerEl.querySelector(".codex-panel__history-bar button")).toBeNull();
+    expectRequestTimes(client, "thread/fork", 0);
   });
 
   it("applies reviewer constraints through both controls", async () => {
