@@ -47,7 +47,8 @@ Each statement links to the histories, predictions and limits of its model.
 - [runtime.pending-user-actions](#runtimepending-user-actions) — An open decision belongs to the environment and panel that presented it. Replacing the execution environment retires old navigation and confirmations, shows the new environment's conversations, and accepts new actions there. Closing just the panel retires its dialog and preserves the settings page's confirmation.
 - [runtime.reviewer-policy](#runtimereviewer-policy) — The shield and /auto-review can enable automatic approval review when permitted. When requirements forbid it, both controls leave the thread’s reviewer unchanged.
 - [runtime.settings-confirmation](#runtimesettings-confirmation) — An acknowledged change consumes its intent only if the connection has remained live and the latest settings still match when the caller resumes. An unconfirmed change is retried before sending. A rejected change reports the reason and is discarded.
-- [selection.editor-ownership](#selectioneditor-ownership) — Only the foreground panel paints its retained editor selection. Closing a panel releases its own highlight.
+- [selection.editor-ownership](#selectioneditor-ownership) — Only the foreground panel paints its retained editor selection. Hiding, releasing, or closing one panel’s selection never clears the foreground selection of another.
+- [selection.reading-capture](#selectionreading-capture) — A Reading-view quote survives focusing Panel and redrawing the same note. Changing or switching the note, clearing the selection or selecting across the note boundary retires it. Only a fresh selection in the current note replaces it.
 - [settings.concurrent-edits](#settingsconcurrent-edits) — Concurrent external reload and local edits to distinct preferences preserve every confirmed field in memory and storage. A rejected save reports its failure and rolls back only its own field; the user can retry it.
 - [settings.environment-actions](#settingsenvironment-actions) — Deleting an archived conversation requires confirmation for that conversation in its current Codex environment. Changing an unrelated preference preserves the pending confirmation. Retired archive and hook controls cannot perform actions in the replacement environment.
 - [settings.focused-input](#settingsfocused-input) — Leaving a preference untouched preserves an external update. A focused preference field preserves its edited draft across external changes. Committing saves the chosen field, and reopening shows the saved value. A closed field ignores later edits.
@@ -2260,18 +2261,18 @@ Model prediction
 
 ## selection.editor-ownership
 
-Only the foreground panel paints its retained editor selection. Closing a panel releases its own highlight.
+Only the foreground panel paints its retained editor selection. Hiding, releasing, or closing one panel’s selection never clears the foreground selection of another.
 
 **Authority:** Panel ownership and Obsidian editor selection contract
 
-**Limits:** Two retained selections, foreground switches and both owner lifetimes.
+**Limits:** Two retained selections in one editor, foreground switches, enabling and releasing a retention, and closing either panel first.
 
 **Case 1**
 
 History
 
 ````text
-true
+'refocus survivor'
 ````
 
 Model prediction
@@ -2291,11 +2292,99 @@ flowchart TD
     s0["captured"] --> s1["first"] --> s2["second"] --> s3["first again"] --> s4["disposed"] --> s5["surviving"] --> s6["closed"]
 ```
 
+**Case 4**
+
+History
+
+````text
+'close background'
+````
+
+Model prediction
+
+````text
+[ { checkpoint: 'captured', value: [ true, true ] },
+  { checkpoint: 'first', value: [ 'alpha' ] },
+  { checkpoint: 'second', value: [ 'beta' ] },
+  { checkpoint: 'first again', value: [ 'alpha' ] },
+  { checkpoint: 'background hidden', value: [ 'alpha' ] },
+  { checkpoint: 'background enabled', value: [ 'alpha' ] },
+  { checkpoint: 'background gone', value: [ 'alpha' ] },
+  { checkpoint: 'foreground hidden', value: [] },
+  { checkpoint: 'foreground enabled', value: [ 'alpha' ] },
+  { checkpoint: 'closed', value: [] } ]
+````
+
+```mermaid
+flowchart TD
+    s0["captured"] --> s1["first"] --> s2["second"] --> s3["first again"] --> s4["background hidden"] --> s5["background enabled"] --> s6["background gone"] --> s7["foreground hidden"] --> s8["foreground enabled"] --> s9["closed"]
+```
+
 **Faults used for calibration**
 
 - first owner disposal removes both highlights
+- closing the background panel removes the foreground decoration
 
 [Law and model](../tests/features/chat/host/obsidian/vault-composer-context-reference-provider.model.ts) · [Oracle test](../tests/features/chat/host/obsidian/vault-composer-context-reference-provider.oracle.obsidian.test.ts)
+
+## selection.reading-capture
+
+A Reading-view quote survives focusing Panel and redrawing the same note. Changing or switching the note, clearing the selection or selecting across the note boundary retires it. Only a fresh selection in the current note replaces it.
+
+**Authority:** README @selection and Reading-view source ownership
+
+**Limits:** Mouse and keyboard capture, deselection and cross-boundary selection in two notes; redraw, modification and file switch before a fresh quote.
+
+**Case 1**
+
+History
+
+````text
+{ capture: 'mouse', event: 'preview redraw' }
+````
+
+Model prediction
+
+````text
+[ { checkpoint: 'selected', value: { path: 'Alpha.md', text: 'First visible passage' } },
+  { checkpoint: 'in Panel', value: { path: 'Alpha.md', text: 'First visible passage' } },
+  { checkpoint: 'after change', value: { path: 'Alpha.md', text: 'First visible passage' } },
+  { checkpoint: 'fresh selection', value: { path: 'Alpha.md', text: 'Second visible passage' } } ]
+````
+
+```mermaid
+flowchart TD
+    s0["selected"] --> s1["in Panel"] --> s2["after change"] --> s3["fresh selection"]
+```
+
+**Case 2**
+
+History
+
+````text
+{ capture: 'mouse', event: 'note modified' }
+````
+
+Model prediction
+
+````text
+[ { checkpoint: 'selected', value: { path: 'Alpha.md', text: 'First visible passage' } },
+  { checkpoint: 'in Panel', value: { path: 'Alpha.md', text: 'First visible passage' } },
+  { checkpoint: 'after change', value: null },
+  { checkpoint: 'fresh selection', value: { path: 'Alpha.md', text: 'Second visible passage' } } ]
+````
+
+```mermaid
+flowchart TD
+    s0["selected"] --> s1["in Panel"] --> s2["after change"] --> s3["fresh selection"]
+```
+
+**Faults used for calibration**
+
+- redrawing the preview loses the chosen excerpt
+- modifying a note keeps offering a stale excerpt
+
+[Law and model](../tests/features/chat/host/obsidian/reading-capture.model.ts) · [Oracle test](../tests/features/chat/host/obsidian/reading-capture.oracle.obsidian.test.ts)
 
 ## settings.concurrent-edits
 
