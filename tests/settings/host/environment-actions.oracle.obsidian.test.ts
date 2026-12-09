@@ -14,6 +14,7 @@ oracleProperty({
     "src/settings/host/tab.obsidian.tsx#CodexPanelSettingTab.archivedThreadsViewModel",
     "src/settings/host/tab.obsidian.tsx#CodexPanelSettingTab.queueSettingsUpdate",
     "src/settings/ui/archived-threads.tsx#ArchivedThreadRow",
+    "src/features/threads/app-server/workflow-adapters.ts#createThreadMutationAdapter",
     "src/settings/host/tab.obsidian.tsx#CodexPanelSettingTab.codexHooksViewModel",
     "src/settings/host/tab-resources.ts#SettingsTabResources.runOperation",
     "src/settings/host/tab-resources.ts#SettingsTabResources.replaceResources",

@@ -8,7 +8,7 @@ Examples come from the histories named or indexed by calibrations. When none can
 
 Each statement links to the histories, predictions and limits of its model.
 
-- [archive.export-retry](#archiveexport-retry) — After export succeeds and archive fails, the reported note contains the conversation. Retrying preserves the user's edits. Saving again exports another copy; archive alone creates no note.
+- [archive.export-retry](#archiveexport-retry) — After export succeeds and archive fails, the caller can report the cause and the saved note containing the conversation. Retrying preserves the user's edits. Saving again exports another copy; archive alone creates no note.
 - [catalog.outstanding-resumes](#catalogoutstanding-resumes) — For each field, an outstanding resume must reflect its latest confirmed name or pin change, including clearing the name or removing the pin. Archived threads stay removed and other threads still publish.
 - [catalog.replace](#catalogreplace) — Each replacement releases its own queued facts; independent publications may finish in either order. A refresh shows the source until its child is published, then selects the child. Previously identified conversations remain available during a fork, and an archive refresh must not announce the source as archived before its replacement is published. A list containing neither must not highlight another row.
 - [composer.attachment-ownership](#composerattachment-ownership) — An attachment save belongs to the draft that started it. An old completion never changes a new draft or reports an error there. The current draft cannot be sent until its own save settles; it keeps later edits on either success or failure.
@@ -50,6 +50,7 @@ Each statement links to the histories, predictions and limits of its model.
 - [runtime.settings-confirmation](#runtimesettings-confirmation) — An acknowledged change consumes its intent only if the connection has remained live and the latest settings still match when the caller resumes. An unconfirmed change is retried before sending. A rejected change reports the reason and is discarded. A model change that also normalizes effort is not confirmed by a snapshot matching just one field.
 - [selection.editor-ownership](#selectioneditor-ownership) — Only the foreground panel paints its retained editor selection. Hiding, releasing, or closing one panel’s selection never clears the foreground selection of another.
 - [selection.reading-capture](#selectionreading-capture) — A Reading-view quote survives focusing Panel and redrawing the same note. Changing or switching the note, clearing the selection or selecting across the note boundary retires it. Only a fresh selection in the current note replaces it.
+- [settings.archive-row-identity](#settingsarchive-row-identity) — Same-named archived conversations remain distinguishable by ID. Restoring or confirming deletion affects only the chosen conversation, regardless of row order.
 - [settings.concurrent-edits](#settingsconcurrent-edits) — Concurrent external reload and local edits to distinct preferences preserve every confirmed field in memory and storage. A rejected save reports its failure and rolls back only its own field; the user can retry it.
 - [settings.details-refresh](#settingsdetails-refresh) — After a settings refresh, each section shows its last successful result and identifies its own failure, if any. Retrying updates failed sections and clears their errors.
 - [settings.environment-actions](#settingsenvironment-actions) — Deleting an archived conversation requires confirmation for that conversation in its current Codex environment. Changing an unrelated preference preserves the pending confirmation. Retired archive and hook controls cannot perform actions in the replacement environment.
@@ -76,7 +77,7 @@ Each statement links to the histories, predictions and limits of its model.
 
 ## archive.export-retry
 
-After export succeeds and archive fails, the reported note contains the conversation. Retrying preserves the user's edits. Saving again exports another copy; archive alone creates no note.
+After export succeeds and archive fails, the caller can report the cause and the saved note containing the conversation. Retrying preserves the user's edits. Saving again exports another copy; archive alone creates no note.
 
 **Authority:** Threads view save-and-archive and archive-without-saving actions
 
@@ -94,7 +95,12 @@ Model prediction
 
 ````text
 [ { checkpoint: 'archive failed after export',
-    value: { archiveConfirmed: false, containsConversation: true, result: 'failed', savedInChosenFolder: true } },
+    value:
+     { archiveConfirmed: false,
+       containsConversation: true,
+       reportsCause: true,
+       result: 'failed',
+       savedInChosenFolder: true } },
   { checkpoint: 'retry',
     value:
      { archiveConfirmed: true,
@@ -2557,6 +2563,40 @@ flowchart TD
 - modifying a note keeps offering a stale excerpt
 
 [Law and model](../tests/features/chat/host/obsidian/reading-capture.model.ts) · [Oracle test](../tests/features/chat/host/obsidian/reading-capture.oracle.obsidian.test.ts)
+
+## settings.archive-row-identity
+
+Same-named archived conversations remain distinguishable by ID. Restoring or confirming deletion affects only the chosen conversation, regardless of row order.
+
+**Authority:** Archive settings offer restore and permanent delete per conversation; the row shows its conversation identifier.
+
+**Limits:** Two rows with identical names, timestamps and ID prefixes. No required abbreviation, date format or sort order.
+
+**Case 1**
+
+History
+
+````text
+{ action: 'restore', reverse: false }
+````
+
+Model prediction
+
+````text
+[ { checkpoint: 'identifiable row', value: true },
+  { checkpoint: 'action', value: [ [ 'restore', 'chosen' ] ] } ]
+````
+
+```mermaid
+flowchart TD
+    s0["identifiable row"] --> s1["action"]
+```
+
+**Faults used for calibration**
+
+- the adjacent namesake receives the action
+
+[Law and model](../tests/settings/archived-thread-identity.model.ts) · [Oracle test](../tests/settings/archived-thread-identity.oracle.obsidian.test.ts)
 
 ## settings.concurrent-edits
 

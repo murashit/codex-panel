@@ -27,6 +27,7 @@ oracleProperty({
     const question = "Which note needs revision?";
     const answer = "Revise the meeting minutes.";
     const turn = appServerCompletedTurnFixture([appServerUserMessageFixture("q", question), appServerAgentMessageFixture("a", answer)]);
+    const refusal = "Storage is read-only";
     let archiveFails = true;
     let busy = saveAgain === "busy before export";
     const paginated = saveAgain === true || saveAgain === "incomplete pages";
@@ -48,7 +49,7 @@ oracleProperty({
         return { data: [{ turnId: "next", item: turn.items[1] }], nextCursor: null };
       }
       if (method !== "thread/archive") throw new Error(`Unexpected request: ${method}`);
-      if (archiveFails) throw new Error("Archive unavailable");
+      if (archiveFails) throw new Error(refusal);
       return {};
     });
     let connected = false;
@@ -83,7 +84,7 @@ oracleProperty({
     };
     const afterArchive = vi.fn();
     const archive = (saveMarkdown: boolean) =>
-      mutations.archiveThread(threadId, { saveMarkdown, afterArchive }).catch(() => ({ kind: "rejected", exportedPath: null }));
+      mutations.archiveThread(threadId, { saveMarkdown, afterArchive }).catch(() => ({ kind: "rejected" as const, exportedPath: null }));
     const first = await archive(true);
     if (typeof saveAgain === "string") {
       observe("incomplete archive", {
@@ -97,6 +98,7 @@ oracleProperty({
     }
     observe("archive failed after export", {
       result: first.kind,
+      reportsCause: first.kind === "failed" && (first.message?.includes(refusal) ?? false),
       containsConversation: containsConversation(first.exportedPath),
       savedInChosenFolder: first.exportedPath != null && parent(first.exportedPath) === "Notes/Archive/Chats",
       archiveConfirmed: afterArchive.mock.calls.length > 0,
@@ -109,7 +111,10 @@ oracleProperty({
     observe("retry", {
       result: retry.kind,
       reportedExportMatchesChoice: saveAgain
-        ? retry.exportedPath === "Notes/Archive/Chats/Archived Thread abcdef12 2.md" && containsConversation(retry.exportedPath)
+        ? retry.exportedPath !== null &&
+          retry.exportedPath !== first.exportedPath &&
+          parent(retry.exportedPath) === parent(first.exportedPath) &&
+          containsConversation(retry.exportedPath)
         : retry.exportedPath === null,
       editPreserved: files.get(first.exportedPath) === edited,
       noteCount: files.size,

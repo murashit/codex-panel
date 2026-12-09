@@ -5,7 +5,7 @@ import type { OracleDefinition } from "../../../support/oracle-definition";
 
 const law = {
   statement:
-    "After export succeeds and archive fails, the reported note contains the conversation. Retrying preserves the user's edits. Saving again exports another copy; archive alone creates no note.",
+    "After export succeeds and archive fails, the caller can report the cause and the saved note containing the conversation. Retrying preserves the user's edits. Saving again exports another copy; archive alone creates no note.",
   authority: "Threads view save-and-archive and archive-without-saving actions",
   limits:
     "Legacy and paginated histories, a page failure, a turn starting before or during export, and both retry actions after a user edit.",
@@ -29,7 +29,7 @@ export function expectedHistory(saveAgain: History) {
   return [
     {
       checkpoint: "archive failed after export",
-      value: { result: "failed", containsConversation: true, savedInChosenFolder: true, archiveConfirmed: false },
+      value: { result: "failed", reportsCause: true, containsConversation: true, savedInChosenFolder: true, archiveConfirmed: false },
     },
     {
       checkpoint: "retry",
@@ -58,7 +58,7 @@ export const definition = {
       corrupt: (trace) => [
         {
           checkpoint: "archive failed after export",
-          value: { result: "failed", containsConversation: false, savedInChosenFolder: true, archiveConfirmed: false },
+          value: { result: "failed", reportsCause: true, containsConversation: false, savedInChosenFolder: true, archiveConfirmed: false },
         },
         ...trace.slice(1),
       ],
