@@ -21,7 +21,7 @@ Each statement links to the histories, predictions and limits of its model.
 - [connection.transport-generation](#connectiontransport-generation) — Connect callers share one generation. Only its running transport can deliver, a retired initialization cannot succeed, and reconnection survives old exits.
 - [conversation.activation](#conversationactivation) — Only the most recently requested open may adopt a conversation and its history. If it fails, earlier replies still cannot take its place. Every successful resume records its shared thread fact.
 - [conversation.archive-and-resume](#conversationarchive-and-resume) — Saving and archiving a conversation keeps its transcript in the vault and moves it to the archived list. A failed restore can be retried there. After restoration the same conversation opens with its history and accepts the next message without altering the saved note.
-- [conversation.continue-after-interrupt](#conversationcontinue-after-interrupt) — A follow-up during a response steers the active turn. Interrupting it lets the same conversation accept a new message after its completion. A late completion for the old turn cannot interrupt or replace the new answer.
+- [conversation.continue-after-interrupt](#conversationcontinue-after-interrupt) — A follow-up during a response steers the active turn. Interrupting it lets the same conversation accept a new message after its completion. A late completion for the old turn cannot interrupt or replace the new answer. A refused interrupt is reported without releasing the active turn.
 - [conversation.reconnect](#conversationreconnect) — A reconnect preserves distinct submissions, their note references, canonical identities and streamed text through late history and completion.
 - [conversation.reference](#conversationreference) — Referencing another conversation attaches that conversation's recent exchange to the question sent in the current one. A failed lookup sends no question. If the name is missing or ambiguous, the question stays editable and correcting the name sends it once in the original conversation.
 - [conversation.side-chat](#conversationside-chat) — A /btw question and its answer stay in their temporary conversation. Closing it leaves the parent available for the next message. The child uses the parent's permissions and the vault working directory. Closing it while the fork is pending releases the child and leaves the parent usable. The temporary conversation stays out of saved history.
@@ -725,11 +725,46 @@ flowchart TD
 
 ## conversation.continue-after-interrupt
 
-A follow-up during a response steers the active turn. Interrupting it lets the same conversation accept a new message after its completion. A late completion for the old turn cannot interrupt or replace the new answer.
+A follow-up during a response steers the active turn. Interrupting it lets the same conversation accept a new message after its completion. A late completion for the old turn cannot interrupt or replace the new answer. A refused interrupt is reported without releasing the active turn.
 
 **Authority:** Maintainer-approved conversation workflow and README chat controls.
 
-**Limits:** One open conversation, two turns and one additional completion for the interrupted turn delivered before or after the new answer.
+**Limits:** One open conversation, two turns and one additional completion for the interrupted turn delivered before or after the new answer; optionally an interrupt refusal before a successful retry.
+
+**Case 5**
+
+History
+
+````text
+{ lateFirst: false, refusal: true, web: false }
+````
+
+Model prediction
+
+````text
+[ { checkpoint: 'follow-up in the conversation', value: { shown: true, updateFailed: false } },
+  { checkpoint: 'interrupt refused', value: { busy: true, explained: true, retryable: true } },
+  { checkpoint: 'interrupt requested',
+    value:
+     { busy: true,
+       commands:
+        [ [ 'send', 'research', 'First question', false ],
+          [ 'steer', 'research', 'turn-1', { hasArticle: false, hasDetail: true } ],
+          [ 'interrupt', 'research', 'turn-1' ],
+          [ 'interrupt', 'research', 'turn-1' ] ] } },
+  { checkpoint: 'interrupted', value: false },
+  { checkpoint: 'new message',
+    value: { canInterrupt: true, destination: [ 'send', 'research', 'Next question', false ] } },
+  { checkpoint: 'streaming new response',
+    value: { busy: true, currentPreview: true, obsoletePreview: false } },
+  { checkpoint: 'first delivery', value: { busy: false, currentResponse: true, obsoleteResponse: false } },
+  { checkpoint: 'both delivered', value: { busy: false, currentResponse: true, obsoleteResponse: false } } ]
+````
+
+```mermaid
+flowchart TD
+    s0["follow-up in the conversation"] --> s1["interrupt refused"] --> s2["interrupt requested"] --> s3["interrupted"] --> s4["new message"] --> s5["streaming new response"] --> s6["first delivery"] --> s7["both delivered"]
+```
 
 **Case 1**
 
@@ -766,6 +801,7 @@ flowchart TD
 
 **Faults used for calibration**
 
+- a refused interrupt gives no explanation
 - the interrupted turn finishes the next response
 
 [Law and model](../tests/interrupted-conversation.model.ts) · [Oracle test](../tests/interrupted-conversation.oracle.obsidian.test.ts)

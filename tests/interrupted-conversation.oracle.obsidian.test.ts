@@ -21,6 +21,7 @@ oracleProperty({
     "src/app-server/services/turns.ts#startTurn",
     "src/app-server/services/turns.ts#steerTurn",
     "src/app-server/services/turns.ts#interruptTurn",
+    "src/features/chat/app-server/session-gateway.ts#createChatTurnAdapter",
     "src/features/chat/application/submission/submission-workflow.ts#submissionDestination",
     "src/features/chat/application/submission/submission-workflow.ts#deliverTurn",
     "src/features/chat/application/submission/submission-workflow.ts#steerTurn",
@@ -31,6 +32,8 @@ oracleProperty({
   async driver(history, observe) {
     const commands: unknown[][] = [];
     let serial = 0;
+    let firstInterrupt = true;
+    const refusal = "Server refused to stop this turn.";
     const text = (input: ClientRequestParams<"turn/start">["input"]) =>
       input.flatMap((item) => (item.type === "text" ? [item.text] : [])).join("");
     const client = connectedClient({
@@ -64,6 +67,10 @@ oracleProperty({
       "turn/interrupt": vi.fn(async (raw: unknown) => {
         const { threadId, turnId } = raw as ClientRequestParams<"turn/interrupt">;
         commands.push(["interrupt", threadId, turnId]);
+        if (firstInterrupt) {
+          firstInterrupt = false;
+          if (history.refusal) throw new Error(refusal);
+        }
         return {};
       }),
     });
@@ -108,8 +115,17 @@ oracleProperty({
         shown: panel.containerEl.textContent.includes("One more detail"),
         updateFailed: panel.containerEl.textContent.includes("could not update the conversation"),
       });
-      panel.containerEl.querySelector<HTMLButtonElement>('[aria-label="Interrupt"]')?.click();
+      interruptButton()?.click();
       await flushPromises();
+      if (history.refusal) {
+        observe("interrupt refused", {
+          busy: busy(),
+          retryable: interruptButton()?.disabled === false,
+          explained: panel.containerEl.textContent.includes(refusal),
+        });
+        interruptButton()?.click();
+        await flushPromises();
+      }
       observe("interrupt requested", { commands: commands.slice(), busy: busy() });
       await finish("turn-1", "interrupted");
       observe("interrupted", busy());
