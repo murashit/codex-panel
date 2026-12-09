@@ -122,6 +122,29 @@ describe("Open thread picker", () => {
     }
   });
 
+  it.each([false, true])("shows the reason when the selected panel cannot open (new panel: %s)", async (newPanel) => {
+    const { modal, shows, openThreadInCurrentView, openThreadInAvailableView } = picker();
+    await shows(["recent"]);
+    const [requested, other] = newPanel
+      ? [openThreadInAvailableView, openThreadInCurrentView]
+      : [openThreadInCurrentView, openThreadInAvailableView];
+    requested.mockRejectedValueOnce(new Error("Workspace is closing"));
+    modal.onChooseSuggestion(thread({ id: recent.id }), new KeyboardEvent("keydown", { key: "Enter", ctrlKey: newPanel }));
+    await waitForAsyncWork(() => expect(notices.at(-1)).toContain("Workspace is closing"));
+    expect(requested).toHaveBeenCalledExactlyOnceWith(recent.id);
+    expect(other).not.toHaveBeenCalled();
+  });
+
+  it("leaves unrelated keyboard shortcuts to the picker", async () => {
+    const { modal, shows, openThreadInCurrentView, openThreadInAvailableView } = picker();
+    await shows(["recent"]);
+    const shortcut = new KeyboardEvent("keydown", { key: "k", ctrlKey: true, cancelable: true });
+    modal.inputEl.dispatchEvent(shortcut);
+    expect(shortcut.defaultPrevented).toBe(false);
+    expect(openThreadInCurrentView).not.toHaveBeenCalled();
+    expect(openThreadInAvailableView).not.toHaveBeenCalled();
+  });
+
   it.each([
     { message: "No Codex threads found.", read: async () => [] },
     {
