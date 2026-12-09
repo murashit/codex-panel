@@ -281,6 +281,51 @@ describe("thread catalog", () => {
     expect(catalog.activeThreadsSnapshot()).toEqual([thread("first"), thread("second")]);
   });
 
+  it("can open the Threads view before an earlier archived inventory request has returned", async () => {
+    const archived = deferred<AppServerThread[]>();
+    const { catalog } = threadCatalogFixture(async (isArchived) => (isArchived ? archived.promise : [threadListRecord({ id: "current" })]));
+    const settings = catalog.refreshArchivedThreads();
+    await nextEventLoopTurn();
+    let active: string[] | undefined;
+    const opening = catalog.fetchActiveThreads().then((rows) => {
+      active = rows.map(({ id }) => id);
+    });
+    await nextEventLoopTurn();
+    const availableBeforeArchiveReply = active;
+    archived.resolve([threadListRecord({ id: "filed" })]);
+    await Promise.all([settings, opening]);
+    expect(availableBeforeArchiveReply).toEqual(["current"]);
+  });
+
+  it("refreshes the active list without cancelling or waiting for a pending archived list", async () => {
+    const archived = deferred<AppServerThread[]>();
+    const older = deferred<AppServerThread[]>();
+    let first = "old";
+    const { catalog } = threadCatalogFixture(async (isArchived, cursor) => {
+      if (isArchived) return archived.promise;
+      if (cursor) return older.promise;
+      return { data: [threadListRecord({ id: first })], nextCursor: "more" };
+    });
+    await catalog.fetchActiveThreads();
+    const settings = catalog.refreshArchivedThreads();
+    await nextEventLoopTurn();
+    const expansion = catalog.loadMoreActiveThreads();
+    await nextEventLoopTurn();
+    first = "current";
+    let refreshed = false;
+    const refresh = catalog.refreshActiveThreads().then(() => {
+      refreshed = true;
+    });
+    await nextEventLoopTurn();
+    const refreshedIndependently = refreshed;
+    archived.resolve([threadListRecord({ id: "filed" })]);
+    older.resolve([threadListRecord({ id: "stale" })]);
+    await Promise.all([expansion, refresh]);
+    expect(refreshedIndependently).toBe(true);
+    expect(catalog.activeThreadsSnapshot()?.map((row) => row.id)).toEqual(["current"]);
+    expect((await settings).map((row) => row.id)).toEqual(["filed"]);
+  });
+
   it("does not append a stale load-more page after a newer first-page refresh", async () => {
     const oldPage = deferred<{ data: ReturnType<typeof thread>[]; nextCursor: string | null }>();
     const listThreads = vi
@@ -484,6 +529,28 @@ describe("thread catalog", () => {
     await reading;
     await vi.waitFor(() => expect(published.mock.lastCall?.[0].value).toMatchObject([child]));
     reopened();
+  });
+
+  it("reopens the picker on fresh results without clearing an open Threads view", async () => {
+    let latest = "original";
+    const { catalog } = threadCatalogFixture(async () => [threadListRecord({ id: latest })]);
+    const active = catalog.watchActiveThreads(() => {});
+    try {
+      await catalog.fetchActiveThreads();
+      const first = catalog.watchActiveThreadSearch(() => {});
+      await catalog.fetchActiveThreadSearch();
+      first();
+      latest = "new";
+      const second = catalog.watchActiveThreadSearch(() => {});
+      try {
+        expect((await catalog.fetchActiveThreadSearch()).map(({ id }) => id)).toEqual(["new"]);
+        expect(active.read().value?.map(({ id }) => id)).toEqual(["original"]);
+      } finally {
+        second();
+      }
+    } finally {
+      active.close();
+    }
   });
 
   it("retries an interrupted search after reconnecting the same picker", async () => {
