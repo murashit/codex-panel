@@ -14,22 +14,83 @@ import { handlerForState } from "./handler-fixture";
 oracleProperty({
   ...definition,
   check: definition.check,
-  owns: ["src/features/chat/app-server/inbound/handler.ts"],
+  owns: [
+    "src/features/chat/app-server/inbound/handler.ts",
+    "src/features/chat/app-server/inbound/server-requests.ts#ChatServerRequests.resolved",
+  ],
   driver(phase, observe) {
     const respondToServerRequest = vi.fn();
     const rejectServerRequest = vi.fn();
     const handler = handlerForState(activeRunningState(), { respondToServerRequest, rejectServerRequest });
     const { sessionActor } = handler;
     trackDirectSubagent(handler, "child", "child-turn");
-    handler.handleServerRequest(
-      commandApprovalRequestFixture(81, {
-        threadId: "child",
-        turnId: "child-turn",
-        kind: phase === "resolved by server" ? "command" : "humanCommand",
-        availableDecisions: ["accept"],
-      }),
-    );
+    const childRequest = commandApprovalRequestFixture(81, {
+      threadId: "child",
+      turnId: "child-turn",
+      kind: phase === "resolved by server" ? "command" : "humanCommand",
+      availableDecisions: ["accept"],
+    });
+    handler.handleServerRequest(childRequest);
     const action = commandApprovalAction(handler, 81, "accept");
+    if (phase === "approval delivery fails" || phase === "approval scope closes") {
+      const delivered: unknown[] = [];
+      respondToServerRequest.mockImplementation((id: number, response: unknown) => delivered.push([id, response]));
+      if (phase === "approval scope closes") handler.clearServerRequests("close");
+      else
+        respondToServerRequest.mockImplementationOnce(() => {
+          throw new Error("Unavailable");
+        });
+      handler.pendingRequests.resolveApproval(81, action);
+      const rows = sessionStreamItems(sessionActor.getSnapshot());
+      observe("answer not delivered", {
+        delivered: [...delivered],
+        rejected: rejectServerRequest.mock.calls.length,
+        markedAnswered: rows.some((row) => row.kind === "approvalResult"),
+        ...(phase === "approval delivery fails"
+          ? {
+              failureReported: rows.some(
+                (row) => row.kind === "system" && /could not send|not connected|disconnect|unavailable/iu.test(row.text),
+              ),
+            }
+          : {}),
+      });
+      // Closing the old scope is not a decision. Only a replay installs a live responder again.
+      if (phase === "approval scope closes") handler.handleServerRequest(childRequest);
+      const retry = commandApprovalAction(handler, 81, "accept");
+      handler.pendingRequests.resolveApproval(81, retry);
+      handler.pendingRequests.resolveApproval(81, retry);
+      observe("child answer after retry", {
+        delivered,
+        pending: sessionActor.getSnapshot().context.requests.approvals.length,
+        visibleTurns: sessionStreamItems(sessionActor.getSnapshot()).flatMap((row) => (row.kind === "approvalResult" ? [row.turnId] : [])),
+      });
+      return;
+    }
+    if (phase === "resolve child while parent waits" || phase === "resolve parent while child waits") {
+      handler.handleServerRequest(
+        commandApprovalRequestFixture(82, {
+          threadId: "thread-active",
+          turnId: "turn-active",
+          kind: "command",
+          availableDecisions: ["accept"],
+        }),
+      );
+      const parentAction = commandApprovalAction(handler, 82, "accept");
+      const childFirst = phase === "resolve child while parent waits";
+      const snapshot = () => ({
+        waiting: sessionActor.getSnapshot().context.requests.approvals.map((approval) => approval.requestId),
+        replies: [...respondToServerRequest.mock.calls, ...rejectServerRequest.mock.calls],
+      });
+      handler.handleNotification({
+        method: "serverRequest/resolved",
+        params: { threadId: childFirst ? "child" : "thread-active", requestId: childFirst ? 81 : 82 },
+      });
+      handler.pendingRequests.resolveApproval(childFirst ? 81 : 82, childFirst ? action : parentAction);
+      observe("other request still actionable", snapshot());
+      handler.pendingRequests.resolveApproval(childFirst ? 82 : 81, childFirst ? parentAction : action);
+      observe("answer the remaining request", snapshot());
+      return;
+    }
     if (phase === "resolved by server") {
       handler.handleNotification({ method: "serverRequest/resolved", params: { threadId: "child", requestId: 81 } });
       handler.pendingRequests.resolveApproval(81, action);
