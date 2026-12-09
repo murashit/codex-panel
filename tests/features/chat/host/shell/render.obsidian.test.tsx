@@ -166,7 +166,7 @@ describe("ChatPanelShell", () => {
                 limitName: "Codex",
                 primary: { usedPercent, windowDurationMins: 300, resetsAt: null },
                 secondary: null,
-                individualLimit: null,
+                individualLimit: { unit: "usd", limit: "unlimited", used: "12.34", remainingPercent: 100, resetsAt: 0 },
                 rateLimitReachedType: null,
               },
             });
@@ -177,7 +177,11 @@ describe("ChatPanelShell", () => {
           await settleShellEffects();
         });
         expect(container.querySelector(".codex-panel__composer-meta-popover")?.textContent).toContain(model);
-        expect(container.querySelector(".codex-panel__limit-panel-value")?.textContent).toBe(expectedUsed);
+        const [rolling, monthly] = container.querySelectorAll(".codex-panel__limit-panel-row");
+        expect(rolling?.querySelector(".codex-panel__limit-panel-value")?.textContent).toBe(expectedUsed);
+        expect(rolling?.querySelector('[role="progressbar"]')?.getAttribute("aria-valuenow")).toBe(String(usedPercent));
+        expect(monthly?.querySelector(".codex-panel__limit-panel-value")?.textContent).toBe("$12.34 (unlimited)");
+        expect(monthly?.querySelector('[role="progressbar"]')).toBeNull();
         await act(async () => {
           container.querySelector(".codex-panel__composer-meta-model")?.dispatchEvent(new MouseEvent("mousedown", { bubbles: true }));
           await settleShellEffects();

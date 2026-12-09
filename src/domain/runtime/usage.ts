@@ -14,6 +14,7 @@ export interface RateLimitWindow {
 }
 
 export interface SpendControlLimitSnapshot {
+  readonly unit: "credit" | "usd";
   readonly limit: string;
   readonly used: string;
   readonly remainingPercent: number;

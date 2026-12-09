@@ -135,18 +135,20 @@ function rateLimitWindowSummary(
 function spendControlLimitSummary(limit: SpendControlLimitSnapshot | null, nowMs: number): RateLimitSummaryRow | null {
   if (!limit) return null;
 
-  const remainingPercent = Math.max(0, Math.min(100, Math.round(limit.remainingPercent)));
-  const percent = 100 - remainingPercent;
-  const level = remainingPercent <= 10 ? "danger" : remainingPercent <= 30 ? "warn" : "ok";
+  const prefix = limit.unit === "usd" ? "$" : "";
+  const used = `${prefix}${limit.used}`;
   const resetLabel = limit.resetsAt ? formatRateLimitRemaining(limit.resetsAt, nowMs) : null;
-  const value = `${limit.used} / ${limit.limit}`;
+  const row = { label: "monthly", resetLabel, meterDivisions: null };
+  if (limit.limit === "unlimited") {
+    return { ...row, value: `${used} (unlimited)`, percent: null, level: "ok" };
+  }
+
+  const remainingPercent = Math.max(0, Math.min(100, Math.round(limit.remainingPercent)));
   return {
-    label: "monthly",
-    value,
-    resetLabel,
-    percent,
-    meterDivisions: null,
-    level,
+    ...row,
+    value: `${used} / ${prefix}${limit.limit}`,
+    percent: 100 - remainingPercent,
+    level: remainingPercent <= 10 ? "danger" : remainingPercent <= 30 ? "warn" : "ok",
   };
 }
 
