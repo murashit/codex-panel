@@ -4,9 +4,10 @@ import { differs, pass } from "@tanstack/oracles";
 import type { OracleDefinition } from "../support/oracle-definition";
 
 const law = {
-  statement: "Concurrent external reload and local edits to distinct preferences preserve every confirmed field in memory and storage.",
+  statement:
+    "Concurrent external reload and local edits to distinct preferences preserve every confirmed field in memory and storage. A rejected save reports its failure and rolls back only its own field; the user can retry it.",
   authority: "af7a667e, external settings update contract",
-  limits: "An external reload alone, or interleaved with pairs of disjoint UI edits before or after the reload.",
+  limits: "External reload and pairs of disjoint UI edits, including one rejected save before a queued edit.",
 };
 
 export const edits = {
@@ -37,12 +38,20 @@ const orders: Key[][] = [
   ["scrollThreadFromComposerEdges", "archiveExportEnabled"],
 ];
 
+type History = { keys: Key[]; before: number } | { rejected: true };
+
 export const definition = {
   id: "settings.concurrent-edits",
   law,
-  histories: [...orders.flatMap((keys) => [0, 1, 2].map((before) => ({ keys, before }))), { keys: [], before: 0 }],
-  model: expectedPreferences,
-  check: (_, trace, expected) => differs("completed", "merged", trace, [{ checkpoint: "completed", value: expected }]) ?? pass,
+  histories: [...orders.flatMap((keys) => [0, 1, 2].map((before) => ({ keys, before }))), { keys: [], before: 0 }, { rejected: true }],
+  model: (history: History) =>
+    "rejected" in history
+      ? [
+          { checkpoint: "failed edit and queued neighbor", value: { fields: [true, true, true, true, "external"], reported: true } },
+          { checkpoint: "successful retry", value: [false, true, false, true, "external"] },
+        ]
+      : [{ checkpoint: "completed", value: expectedPreferences(history) }],
+  check: (_, trace, expected) => differs("completed", "merged", trace, expected) ?? pass,
   calibrations: [
     {
       name: "stale storage overwrites UI edit",
@@ -60,4 +69,4 @@ export const definition = {
       ],
     },
   ],
-} satisfies OracleDefinition<{ keys: Key[]; before: number }>;
+} satisfies OracleDefinition<History>;
