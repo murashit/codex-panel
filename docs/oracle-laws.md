@@ -17,7 +17,6 @@ Each statement links to the histories, predictions and limits of its model.
 - [composer.live-skills](#composerlive-skills) — Without retyping or reconnecting, an open skill picker offers the matching skills in the refreshed Codex catalog. A removed or disabled skill is no longer offered; a remaining or newly available match can be inserted.
 - [connection.context-generation](#connectioncontext-generation) — An initialization retired by invalidation cannot publish status or metadata over its successor. The panel reports whether the current connection is starting, connected or failed.
 - [connection.request-routing](#connectionrequest-routing) — Live panels receive logs and notifications left unhandled by the context. The first claiming live panel answers an inbound request. A reply from a closed connection cannot settle a request in the replacement process, even when its ID is reused. With no claimant, command, file-change and permission approvals stay pending for Codex to replay. Other valid unclaimed requests receive a method-not-found error. Malformed approval and MCP elicitation parameters receive an invalid-params reply without reaching a panel.
-- [connection.startup-guidance](#connectionstartup-guidance) — When startup fails, a recognized configuration problem directs the user to the affected Codex setting. An unexplained exit directs the user to reconnect.
 - [connection.transport-generation](#connectiontransport-generation) — Connect callers share one generation. Only its running transport can deliver, a retired initialization cannot succeed, and reconnection survives old exits.
 - [conversation.activation](#conversationactivation) — Only the most recently requested open may adopt a conversation and its history. If it fails, earlier replies still cannot take its place. Every successful resume records its shared thread fact.
 - [conversation.archive-and-resume](#conversationarchive-and-resume) — Saving and archiving a conversation keeps its transcript in the vault and moves it to the archived list. A failed restore can be retried there. After restoration the same conversation opens with its history and accepts the next message without altering the saved note.
@@ -491,34 +490,6 @@ flowchart TD
 - both claimants answer
 
 [Law and model](../tests/app-server/connection/context-connection.model.ts) · [Oracle test](../tests/app-server/connection/context-connection.oracle.test.ts)
-
-## connection.startup-guidance
-
-When startup fails, a recognized configuration problem directs the user to the affected Codex setting. An unexplained exit directs the user to reconnect.
-
-**Authority:** Maintainer decision on actionable startup guidance and supported Codex startup diagnostics.
-
-**Limits:** One failed initialization. An unrecognized diagnostic may contain text resembling a known cause.
-
-**Case 1**
-
-History
-
-````text
-'no permitted login'
-````
-
-Model prediction
-
-````text
-[ { checkpoint: 'recovery advice', value: 'sign-in' } ]
-````
-
-**Faults used for calibration**
-
-- ask the user to reconnect with the same blocking policy
-
-[Law and model](../tests/app-server/connection/startup-guidance.model.ts) · [Oracle test](../tests/app-server/connection/startup-guidance.oracle.obsidian.test.ts)
 
 ## connection.transport-generation
 
