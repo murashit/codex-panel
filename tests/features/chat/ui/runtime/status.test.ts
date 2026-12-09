@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { rateLimitSnapshotFromAccountRateLimitsResponse } from "../../../../../src/app-server/protocol/runtime-metrics";
 import { contextSummary, rateLimitSummary } from "../../../../../src/features/chat/ui/runtime/status";
 import { runtimeSnapshot } from "../../domain/runtime/support";
 
@@ -110,23 +111,43 @@ describe("runtime status presentation", () => {
     ).toMatchObject({
       rows: [{ resetLabel: "reset due" }],
     });
+  });
 
-    expect(
-      rateLimitSummary(
-        runtimeSnapshot({
-          rateLimit: {
-            limitId: "codex",
-            limitName: "Codex",
-            primary: null,
-            secondary: null,
-            individualLimit: { limit: "$100", used: "$72", remainingPercent: 28, resetsAt: 1_800_000_000 },
-            rateLimitReachedType: null,
-          },
-        }),
-        1_799_991_600_000,
-      ),
-    ).toMatchObject({
-      rows: [{ label: "monthly", value: "$72 / $100", resetLabel: "reset in 2h 20m", percent: 72, meterDivisions: null }],
+  it.each([
+    {
+      kind: "legacy credits",
+      amounts: { limit: "100", used: "72", remainingPercent: 28 },
+      row: { value: "72 / 100", percent: 72, level: "warn" },
+    },
+    {
+      kind: "capped USD spend",
+      amounts: { unit: "usd", limit: "100.00", used: "72.1234567", remainingPercent: 28 },
+      row: { value: "$72.1234567 / $100.00", percent: 72, level: "warn" },
+    },
+    {
+      kind: "uncapped USD spend",
+      amounts: { unit: "usd", limit: "unlimited", used: "72.1234567", remainingPercent: 100 },
+      row: { value: "$72.1234567 (unlimited)", percent: null, level: "ok" },
+    },
+  ] as const)("summarizes $kind from app-server", ({ amounts, row }) => {
+    const rateLimit = rateLimitSnapshotFromAccountRateLimitsResponse({
+      rateLimits: {
+        limitId: "provider",
+        limitName: "Provider",
+        primary: null,
+        secondary: null,
+        credits: null,
+        individualLimit: { ...amounts, resetsAt: 1_800_000_000 },
+        normalModelSlug: null,
+        planType: null,
+        rateLimitReachedType: null,
+        spendControlReached: false,
+      },
+      rateLimitsByLimitId: null,
+    });
+
+    expect(rateLimitSummary({ rateLimit }, 1_799_991_600_000)).toEqual({
+      rows: [{ label: "monthly", resetLabel: "reset in 2h 20m", meterDivisions: null, ...row }],
     });
   });
 });

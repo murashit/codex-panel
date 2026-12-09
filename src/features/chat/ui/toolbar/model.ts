@@ -5,7 +5,7 @@ export interface RateLimitSummary {
     label: string;
     value: string;
     resetLabel: string | null;
-    percent: number;
+    percent: number | null;
     meterDivisions: number | null;
     level: "ok" | "warn" | "danger";
   }[];

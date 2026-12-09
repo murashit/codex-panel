@@ -41,9 +41,10 @@ describe("app-server runtime metrics", () => {
 
   it("projects the individual spend-control limit", () => {
     const rateLimit = appServerRateLimitFixture("codex", 25);
-    rateLimit.individualLimit = { limit: "100", used: "25", remainingPercent: 75, resetsAt: 123 };
+    rateLimit.individualLimit = { unit: "credit", limit: "100", used: "25", remainingPercent: 75, resetsAt: 123 };
 
     expect(rateLimitSnapshotFromAccountRateLimitsResponse({ rateLimits: rateLimit, rateLimitsByLimitId: null }).individualLimit).toEqual({
+      unit: "credit",
       limit: "100",
       used: "25",
       remainingPercent: 75,

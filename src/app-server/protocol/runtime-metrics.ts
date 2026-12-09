@@ -1,10 +1,21 @@
 import type { RateLimitSnapshot, RateLimitWindow, SpendControlLimitSnapshot } from "../../domain/runtime/usage";
-import type { GetAccountRateLimitsResponse } from "../../generated/app-server/v2/GetAccountRateLimitsResponse";
-import type { RateLimitSnapshot as AppServerRateLimitSnapshot } from "../../generated/app-server/v2/RateLimitSnapshot";
+import type { RateLimitSnapshot as GeneratedRateLimitSnapshot } from "../../generated/app-server/v2/RateLimitSnapshot";
 import type { RateLimitWindow as AppServerRateLimitWindow } from "../../generated/app-server/v2/RateLimitWindow";
 import type { SpendControlLimitSnapshot as AppServerSpendControlLimitSnapshot } from "../../generated/app-server/v2/SpendControlLimitSnapshot";
 
-type AppServerAccountRateLimitsResponse = Pick<GetAccountRateLimitsResponse, "rateLimits" | "rateLimitsByLimitId">;
+type AppServerSpendControlLimit = Omit<AppServerSpendControlLimitSnapshot, "unit"> & {
+  // Older app-servers omit the unit for credit limits.
+  unit?: AppServerSpendControlLimitSnapshot["unit"];
+};
+
+type AppServerRateLimitSnapshot = Omit<GeneratedRateLimitSnapshot, "individualLimit"> & {
+  individualLimit: AppServerSpendControlLimit | null;
+};
+
+interface AppServerAccountRateLimitsResponse {
+  rateLimits: AppServerRateLimitSnapshot;
+  rateLimitsByLimitId: { [key: string]: AppServerRateLimitSnapshot | undefined } | null;
+}
 
 function rateLimitSnapshotFromAppServerSnapshot(snapshot: AppServerRateLimitSnapshot): RateLimitSnapshot {
   return {
@@ -35,8 +46,9 @@ function rateLimitWindowFromAppServerWindow(window: AppServerRateLimitWindow): R
   };
 }
 
-function spendControlLimitFromAppServerLimit(limit: AppServerSpendControlLimitSnapshot): SpendControlLimitSnapshot {
+function spendControlLimitFromAppServerLimit(limit: AppServerSpendControlLimit): SpendControlLimitSnapshot {
   return {
+    unit: limit.unit ?? "credit",
     limit: limit.limit,
     used: limit.used,
     remainingPercent: limit.remainingPercent,

@@ -193,25 +193,27 @@ function RateLimitPanel({ rateLimit }: { rateLimit: RateLimitSummary | null }): 
             <div className="codex-panel__limit-panel-label">{row.label}</div>
             <div className="codex-panel__limit-panel-value">{row.value}</div>
             <div className="codex-panel__limit-panel-meter-cell">
-              <div
-                className={[
-                  "codex-panel__limit-panel-meter",
-                  row.meterDivisions ? "codex-panel__limit-panel-meter--divided" : "",
-                  row.meterDivisions === 5
-                    ? "codex-panel__limit-panel-meter--5"
-                    : row.meterDivisions === 7
-                      ? "codex-panel__limit-panel-meter--7"
-                      : "",
-                ]
-                  .filter(Boolean)
-                  .join(" ")}
-                role="progressbar"
-                aria-valuemin={0}
-                aria-valuemax={100}
-                aria-valuenow={row.percent}
-              >
-                <div className="codex-panel__limit-panel-fill" style={{ width: `${String(row.percent)}%` }} />
-              </div>
+              {row.percent !== null && (
+                <div
+                  className={[
+                    "codex-panel__limit-panel-meter",
+                    row.meterDivisions ? "codex-panel__limit-panel-meter--divided" : "",
+                    row.meterDivisions === 5
+                      ? "codex-panel__limit-panel-meter--5"
+                      : row.meterDivisions === 7
+                        ? "codex-panel__limit-panel-meter--7"
+                        : "",
+                  ]
+                    .filter(Boolean)
+                    .join(" ")}
+                  role="progressbar"
+                  aria-valuemin={0}
+                  aria-valuemax={100}
+                  aria-valuenow={row.percent}
+                >
+                  <div className="codex-panel__limit-panel-fill" style={{ width: `${String(row.percent)}%` }} />
+                </div>
+              )}
             </div>
             <div className="codex-panel__limit-panel-reset">{row.resetLabel ?? ""}</div>
           </div>
