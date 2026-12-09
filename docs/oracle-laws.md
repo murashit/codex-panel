@@ -50,9 +50,11 @@ Each statement links to the histories, predictions and limits of its model.
 - [selection.editor-ownership](#selectioneditor-ownership) — Only the foreground panel paints its retained editor selection. Hiding, releasing, or closing one panel’s selection never clears the foreground selection of another.
 - [selection.reading-capture](#selectionreading-capture) — A Reading-view quote survives focusing Panel and redrawing the same note. Changing or switching the note, clearing the selection or selecting across the note boundary retires it. Only a fresh selection in the current note replaces it.
 - [settings.concurrent-edits](#settingsconcurrent-edits) — Concurrent external reload and local edits to distinct preferences preserve every confirmed field in memory and storage. A rejected save reports its failure and rolls back only its own field; the user can retry it.
+- [settings.details-refresh](#settingsdetails-refresh) — After a settings refresh, each section shows its last successful result and identifies its own failure, if any. Retrying updates failed sections and clears their errors.
 - [settings.environment-actions](#settingsenvironment-actions) — Deleting an archived conversation requires confirmation for that conversation in its current Codex environment. Changing an unrelated preference preserves the pending confirmation. Retired archive and hook controls cannot perform actions in the replacement environment.
 - [settings.focused-input](#settingsfocused-input) — Leaving a preference untouched preserves an external update. A focused preference field preserves its edited draft across external changes. Committing saves the chosen field, and reopening shows the saved value. A closed field ignores later edits.
-- [settings.hook-view](#settingshook-view) — A pending hook write reports to a reopened view of the same environment. If refreshing hooks fails, the last hook list stays visible while other settings sections update. Retrying shows the current hooks.
+- [settings.helper-preferences](#settingshelper-preferences) — Refreshing the model catalog keeps a helper’s saved model and effort selected and keyboard focus in place. Models no longer offered disappear as alternatives. Choosing Codex default for effort clears only that preference, including after reopening.
+- [settings.hook-view](#settingshook-view) — A pending hook write remains busy across reopening. A failed write reports to an open view of its own environment, never a hidden view or a replacement; it cannot settle a different environment’s pending write.
 - [settings.secret-edit](#settingssecret-edit) — A corrupt mapping is recoverable. Renaming preserves the selected secret. Linking validates the selection at commit time and saves only its ID. The order of stored mappings is immaterial.
 - [stream.chunk-boundaries](#streamchunk-boundaries) — Assistant, plan and tool text preserve every chunk in arrival order, without changing their established identities.
 - [stream.snapshot-identity](#streamsnapshot-identity) — Canonical echoes replace their own optimistic send, retain its context, and applying the same snapshot twice preserves all rows. When repeated text leaves the match uncertain, notes stay on the original sends.
@@ -2490,6 +2492,53 @@ Model prediction
 
 [Law and model](../tests/settings/external-reload.model.ts) · [Oracle test](../tests/settings/external-reload.oracle.obsidian.test.ts)
 
+## settings.details-refresh
+
+After a settings refresh, each section shows its last successful result and identifies its own failure, if any. Retrying updates failed sections and clears their errors.
+
+**Authority:** docs/design.md: failed refresh preserves established facts. The settings tab offers a single refresh for three independent Codex catalogs.
+
+**Limits:** Previously loaded model choices, hooks and archived threads. A section's next read can fail while another succeeds; a subsequent retry succeeds.
+
+**Case 1**
+
+History
+
+````text
+[ 'hooks' ]
+````
+
+Model prediction
+
+````text
+[ { checkpoint: 'opened',
+    value:
+     { archive: { error: false, first: true, next: false },
+       hooks: { error: false, first: true, next: false },
+       models: { error: false, first: true, next: false } } },
+  { checkpoint: 'partial refresh',
+    value:
+     { archive: { error: false, first: false, next: true },
+       hooks: { error: true, first: true, next: false },
+       models: { error: false, first: false, next: true } } },
+  { checkpoint: 'retry',
+    value:
+     { archive: { error: false, first: false, next: true },
+       hooks: { error: false, first: false, next: true },
+       models: { error: false, first: false, next: true } } } ]
+````
+
+```mermaid
+flowchart TD
+    s0["opened"] --> s1["partial refresh"] --> s2["retry"]
+```
+
+**Faults used for calibration**
+
+- stale hooks are hidden on read failure
+
+[Law and model](../tests/settings/host/details-refresh.model.ts) · [Oracle test](../tests/settings/host/details-refresh.oracle.obsidian.test.ts)
+
 ## settings.environment-actions
 
 Deleting an archived conversation requires confirmation for that conversation in its current Codex environment. Changing an unrelated preference preserves the pending confirmation. Retired archive and hook controls cannot perform actions in the replacement environment.
@@ -2563,9 +2612,44 @@ flowchart TD
 
 [Law and model](../tests/settings/controls.model.ts) · [Oracle test](../tests/settings/controls.oracle.obsidian.test.tsx)
 
+## settings.helper-preferences
+
+Refreshing the model catalog keeps a helper’s saved model and effort selected and keyboard focus in place. Models no longer offered disappear as alternatives. Choosing Codex default for effort clears only that preference, including after reopening.
+
+**Authority:** Helper model selection and catalog refresh, f3207fc8b; the saved model and effort are independent vault preferences.
+
+**Limits:** The catalog becomes empty while one helper model has keyboard focus. The saved model is not required to remain available from the provider.
+
+**Case 1**
+
+History
+
+````text
+'Automatic thread naming'
+````
+
+Model prediction
+
+````text
+[ { checkpoint: 'catalog available', value: [ true, true, true ] },
+  { checkpoint: 'catalog replaced', value: [ true, true, true, true ] },
+  { checkpoint: 'reopened defaults', value: [ true, true, true ] } ]
+````
+
+```mermaid
+flowchart TD
+    s0["catalog available"] --> s1["catalog replaced"] --> s2["reopened defaults"]
+```
+
+**Faults used for calibration**
+
+- a fresh catalog silently replaces the saved model with its default
+
+[Law and model](../tests/settings/helper-preferences.model.ts) · [Oracle test](../tests/settings/helper-preferences.oracle.obsidian.test.ts)
+
 ## settings.hook-view
 
-A pending hook write reports to a reopened view of the same environment. If refreshing hooks fails, the last hook list stays visible while other settings sections update. Retrying shows the current hooks.
+A pending hook write remains busy across reopening. A failed write reports to an open view of its own environment, never a hidden view or a replacement; it cannot settle a different environment’s pending write.
 
 **Authority:** Settings view and execution context lifetimes
 

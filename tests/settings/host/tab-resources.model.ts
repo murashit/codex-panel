@@ -5,19 +5,13 @@ import type { OracleDefinition } from "../../support/oracle-definition";
 
 const law = {
   statement:
-    "A pending hook write reports to a reopened view of the same environment. If refreshing hooks fails, the last hook list stays visible while other settings sections update. Retrying shows the current hooks.",
+    "A pending hook write remains busy across reopening. A failed write reports to an open view of its own environment, never a hidden view or a replacement; it cannot settle a different environment’s pending write.",
   authority: "Settings view and execution context lifetimes",
   limits: "Hidden or reopened view with or without resource replacement.",
 };
 
-type History = { reopened: boolean; replaced: boolean } | { refresh: true };
+type History = { reopened: boolean; replaced: boolean };
 export function expectedHistory(history: History) {
-  if ("refresh" in history)
-    return [
-      { checkpoint: "first visit", value: ["first hook", "first-model", "first archive"] },
-      { checkpoint: "hook refresh failed", value: ["first hook", "next-model", "next archive", true] },
-      { checkpoint: "retry", value: ["next hook", "next-model", "next archive", "idle"] },
-    ];
   const { reopened, replaced } = history;
   return [
     { checkpoint: "pending", value: replaced ? "idle" : "loading" },
@@ -29,7 +23,7 @@ export function expectedHistory(history: History) {
 export const definition = {
   id: "settings.hook-view",
   law,
-  histories: [...[true, false].flatMap((reopened) => [true, false].map((replaced) => ({ reopened, replaced }))), { refresh: true }],
+  histories: [true, false].flatMap((reopened) => [true, false].map((replaced) => ({ reopened, replaced }))),
   model: expectedHistory,
   check: (_, trace, expected) => differs("trace", "settings.hook-view", trace, expected) ?? pass,
   calibrations: [
