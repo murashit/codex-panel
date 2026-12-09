@@ -39,7 +39,7 @@ Each statement links to the histories, predictions and limits of its model.
 - [receipts.revision-ownership](#receiptsrevision-ownership) — Older reads and acknowledgements preserve the newest receipt. A successful acknowledgement of that revision marks it read.
 - [requests.optional-deadline](#requestsoptional-deadline) — Only edits extend the displayed deadline. Timeout replies once through the latest responder and discards the expired draft.
 - [rewrite.editor-target](#rewriteeditor-target) — Rewrite is available for a nonblank selection in an open Markdown note. Changing or replacing the selected file or editing the target retires the proposal permanently. Surrounding edits preserve the chosen occurrence. Reopening Rewrite targets the new selection even if the previous request finishes later.
-- [rewrite.generation](#rewritegeneration) — Only the current generation supplies preview and final text. Failures expose their reason and malformed output. Each retry clears the previous result.
+- [rewrite.generation](#rewritegeneration) — Rewrite sends the whole selected passage, with nearby context and a visible indication when context is omitted. It asks Codex to preserve Obsidian markup unless the user requests a change. An unsupported server request gets a protocol error without interrupting the rewrite. Only the current generation supplies preview and final text; failures leave no applicable proposal, explain their cause, and allow retry.
 - [rpc.request-settlement](#rpcrequest-settlement) — The first reply, deadline, or disconnect settles the caller. A server error preserves the method, code and details. On success the response is adopted before subsequent notifications. Only repeated replies on a live transport are reported as orphans. After repeated deadlines the connection can still settle a new request.
 - [rpc.structured-result](#rpcstructured-result) — The final nonblank agent answer is identical whether delivered as items or a completion snapshot, including completion before acknowledgement.
 - [rpc.structured-turn-settlement](#rpcstructured-turn-settlement) — Result delivery requires both an accepted start and completion before abort. Settlement disconnects exactly once and suppresses late progress.
@@ -1915,7 +1915,7 @@ Rewrite is available for a nonblank selection in an open Markdown note. Changing
 
 **Authority:** README selection rewrite and editor invalidation contract
 
-**Limits:** Changes inside or at either edge of the selection, restored text, and replaced or renamed files.
+**Limits:** Changes inside or at either edge of the selection, restored text, replaced or renamed files, and closing a proposal on environment replacement or plugin unload.
 
 **Case 2**
 
@@ -1947,18 +1947,18 @@ flowchart TD
 
 ## rewrite.generation
 
-Only the current generation supplies preview and final text. Failures expose their reason and malformed output. Each retry clears the previous result.
+Rewrite sends the whole selected passage, with nearby context and a visible indication when context is omitted. It asks Codex to preserve Obsidian markup unless the user requests a change. An unsupported server request gets a protocol error without interrupting the rewrite. Only the current generation supplies preview and final text; failures leave no applicable proposal, explain their cause, and allow retry.
 
 **Authority:** README selection rewrite and retry workflow
 
-**Limits:** Two settled attempts and a third cancelled by closing Rewrite, including duplicate submits and late progress.
+**Limits:** Checks the instructions sent, not whether a model follows them. Two settled attempts and a third cancelled by closing Rewrite, including duplicate submits and late progress. Covers short and oversized selections in long notes without requiring a particular excerpt length or exact diagnostic wording.
 
 **Case 1**
 
 History
 
 ````text
-[ 'success', 'success' ]
+{ passage: 'short note', results: [ 'success', 'success' ] }
 ````
 
 Model prediction
@@ -1970,38 +1970,45 @@ Model prediction
   { checkpoint: 'previous failure cleared', value: true },
   { checkpoint: 'submitted request',
     value:
-     { destination: 'thread',
+     { completeSelection: true,
+       destination: 'thread',
        effort: 'high',
        instructionIncluded: true,
        model: 'chosen-model',
+       preserveMarkupUnlessAsked: true,
+       relevantContext: true,
        requestsReplacement: true } },
+  { checkpoint: 'unexpected request rejected', value: true },
   { checkpoint: 'generating', value: true },
   { checkpoint: 'reasoning', value: true },
   { checkpoint: 'writing', value: true },
-  { checkpoint: 'progress', value: [ 'generating', '0', null ] },
-  { checkpoint: 'settlement', value: [ 'preview', '', 'replacement 0' ] },
+  { checkpoint: 'progress', value: [ '0', null ] },
+  { checkpoint: 'settlement', value: [ '', 'replacement 0' ] },
   { checkpoint: 'progress status cleared', value: true },
   { checkpoint: 'active attempts', value: 2 },
   { checkpoint: 'previous failure cleared', value: true },
   { checkpoint: 'submitted request',
     value:
-     { destination: 'thread',
+     { completeSelection: true,
+       destination: 'thread',
        effort: 'high',
        instructionIncluded: true,
        model: 'chosen-model',
+       preserveMarkupUnlessAsked: true,
+       relevantContext: true,
        requestsReplacement: true } },
   { checkpoint: 'generating', value: true },
   { checkpoint: 'reasoning', value: true },
   { checkpoint: 'writing', value: true },
-  { checkpoint: 'progress', value: [ 'generating', '1', null ] },
-  { checkpoint: 'settlement', value: [ 'preview', '', 'replacement 1' ] },
+  { checkpoint: 'progress', value: [ '1', null ] },
+  { checkpoint: 'settlement', value: [ '', 'replacement 1' ] },
   { checkpoint: 'progress status cleared', value: true },
   { checkpoint: 'closing cancels generation', value: true } ]
 ````
 
 ```mermaid
 flowchart TD
-    s0["open Rewrite"] --> s1["warning"] --> s2["active attempts"] --> s3["previous failure cleared"] --> s4["submitted request"] --> s5["generating"] --> s6["reasoning"] --> s7["writing"] --> s8["progress"] --> s9["settlement"] --> s10["progress status cleared"] --> s11["active attempts"] --> s12["previous failure cleared"] --> s13["submitted request"] --> s14["generating"] --> s15["reasoning"] --> s16["writing"] --> s17["progress"] --> s18["settlement"] --> s19["progress status cleared"] --> s20["closing cancels generation"]
+    s0["open Rewrite"] --> s1["warning"] --> s2["active attempts"] --> s3["previous failure cleared"] --> s4["submitted request"] --> s5["unexpected request rejected"] --> s6["generating"] --> s7["reasoning"] --> s8["writing"] --> s9["progress"] --> s10["settlement"] --> s11["progress status cleared"] --> s12["active attempts"] --> s13["previous failure cleared"] --> s14["submitted request"] --> s15["generating"] --> s16["reasoning"] --> s17["writing"] --> s18["progress"] --> s19["settlement"] --> s20["progress status cleared"] --> s21["closing cancels generation"]
 ```
 
 **Faults used for calibration**

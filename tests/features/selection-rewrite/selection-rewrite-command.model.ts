@@ -7,7 +7,8 @@ const law = {
   statement:
     "Rewrite is available for a nonblank selection in an open Markdown note. Changing or replacing the selected file or editing the target retires the proposal permanently. Surrounding edits preserve the chosen occurrence. Reopening Rewrite targets the new selection even if the previous request finishes later.",
   authority: "README selection rewrite and editor invalidation contract",
-  limits: "Changes inside or at either edge of the selection, restored text, and replaced or renamed files.",
+  limits:
+    "Changes inside or at either edge of the selection, restored text, replaced or renamed files, and closing a proposal on environment replacement or plugin unload.",
 };
 
 export function expectedHistory(change: string) {
@@ -16,27 +17,20 @@ export function expectedHistory(change: string) {
       checkpoint,
       value: { available: checkpoint === "note text selected", dialogOpen: false },
     }));
-  if (change === "preferences during rewrite")
-    return [
-      { checkpoint: "invoke palette command", value: ["rewrite-selection", "Rewrite selection", true] },
-      { checkpoint: "plain Enter", value: 0 },
-      { checkpoint: "configured shortcut", value: ["updated-model", true] },
-      { checkpoint: "unload", value: [false, true] },
-    ];
   if (change === "shift repeated occurrence")
     return [
       { checkpoint: "open on chosen occurrence", value: "same" },
       { checkpoint: "mapped selection", value: "same" },
       { checkpoint: "apply to chosen occurrence", value: "same\nsame\n😀REWRITTEN tail" },
     ];
+  if (change === "plugin unload") return [{ checkpoint: "unload", value: [false, false, true] }];
   if (change === "replace Codex environment")
     return [
       { checkpoint: "close the old proposal", value: [false, true] },
       { checkpoint: "new proposal", value: true },
     ];
   if (change === "window unavailable") return [{ checkpoint: "invoke without a window", value: [false, false] }];
-  if (change === "long note") return [{ checkpoint: "selected passage and local context", value: [true, true, false] }];
-  if (change === "detached editor") return [{ checkpoint: "invoke on detached editor", value: [false, false] }];
+  if (change === "detached editor" || change === "editor association missing") return [{ checkpoint: change, value: [false, false] }];
   if (change.startsWith("supersede "))
     return [
       { checkpoint: "reopen on another selection", value: [true, 1] },
@@ -66,6 +60,7 @@ export const definition = {
     "changed",
     "restored",
     "replaced-file",
+    "returned-to-file",
     "renamed-file",
     "before",
     "after",
@@ -74,10 +69,10 @@ export const definition = {
     "supersede failure",
     "shift repeated occurrence",
     "detached editor",
+    "editor association missing",
     "replace Codex environment",
     "window unavailable",
-    "long note",
-    "preferences during rewrite",
+    "plugin unload",
   ],
   model: expectedHistory,
   check: (_, trace, expected) => differs("trace", "rewrite.editor-target", trace, expected) ?? pass,

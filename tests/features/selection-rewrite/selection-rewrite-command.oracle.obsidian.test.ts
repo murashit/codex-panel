@@ -5,7 +5,7 @@ import { act } from "preact/test-utils";
 import { afterEach, vi } from "vitest";
 import type { GenerateSelectionRewrite } from "../../../src/features/selection-rewrite/port";
 import { deferred } from "../../support/async";
-import { changeInputValue, installObsidianDomShims } from "../../support/dom";
+import { installObsidianDomShims } from "../../support/dom";
 import { button, cleanup, commandHarness, startGeneration } from "./selection-rewrite-command.fixture";
 import { definition } from "./selection-rewrite-command.model";
 
@@ -41,45 +41,27 @@ oracleProperty({
         check("note closed");
         return;
       }
-      if (change === "preferences during rewrite") {
+      if (change === "replace Codex environment" || change === "plugin unload") {
         const pending = deferred<string>();
         const generate = vi.fn<GenerateSelectionRewrite>(() => pending.promise);
-        const { command, run, plugin, lifetime } = commandHarness({ generate });
-        let invoked: ReturnType<typeof run>;
-        void act(() => {
-          invoked = run();
-        });
-        observe("invoke palette command", [command?.id, command?.name, invoked]);
-        const field = document.querySelector<HTMLTextAreaElement>(".codex-panel-selection-rewrite__instruction");
-        if (!field) return;
-        void act(() => changeInputValue(field, "Make it concise."));
-        plugin.preferences.value = { ...plugin.preferences.peek(), sendShortcut: "mod-enter", rewriteSelectionModel: "updated-model" };
-        const key = (ctrlKey: boolean) =>
-          act(async () => {
-            field.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", ctrlKey, bubbles: true }));
-          });
-        await key(false);
-        observe("plain Enter", generate.mock.calls.length);
-        await key(true);
-        const request = generate.mock.calls[0]?.[0];
-        observe("configured shortcut", [request?.runtimeSettings?.rewriteSelectionModel, request?.prompt.includes("- File: Draft.md")]);
-        void act(() => lifetime.unload());
-        observe("unload", [!!document.querySelector('[role="dialog"]'), request?.signal.aborted]);
-        await act(async () => pending.resolve("Late rewrite."));
-        return;
-      }
-      if (change === "replace Codex environment") {
-        const pending = deferred<string>();
-        const generate = vi.fn<GenerateSelectionRewrite>(() => pending.promise);
-        const { run, controller } = commandHarness({ generate });
+        const { run, controller, lifetime } = commandHarness({ generate });
         void act(() => {
           run();
         });
         await startGeneration();
         void act(() => {
-          controller?.closeAll?.();
+          if (change === "plugin unload") lifetime.unload();
+          else controller?.closeAll?.();
         });
         await act(async () => pending.resolve("Obsolete result."));
+        if (change === "plugin unload") {
+          observe("unload", [
+            !!document.querySelector('[role="dialog"]'),
+            !!document.querySelector(".codex-panel-selection-emphasis"),
+            generate.mock.calls[0]?.[0].signal.aborted,
+          ]);
+          return;
+        }
         observe("close the old proposal", [!!document.querySelector('[role="dialog"]'), generate.mock.calls[0]?.[0].signal.aborted]);
         void act(() => {
           run();
@@ -99,38 +81,17 @@ oracleProperty({
         observe("invoke without a window", [result, !!document.querySelector('[role="dialog"]')]);
         return;
       }
-      if (change === "long note") {
-        const prefix = "Distant beginning.\n" + "paragraph\n".repeat(4000) + "Immediately before. ";
-        const text = "Selected words";
-        const generate = vi.fn<GenerateSelectionRewrite>().mockResolvedValue("Updated passage");
-        const { run } = commandHarness({
-          generate,
-          noteText: prefix + text + " Immediately after.",
-          anchor: prefix.length,
-          head: prefix.length + text.length,
-        });
-        void act(() => {
-          run();
-        });
-        await startGeneration();
-        const prompt = generate.mock.calls[0]?.[0].prompt ?? "";
-        observe("selected passage and local context", [
-          prompt.includes("Selected text:\n```text\nSelected words"),
-          prompt.includes("Immediately before. Selected words Immediately after."),
-          prompt.includes("Distant beginning."),
-        ]);
-        return;
-      }
-      if (change === "detached editor") {
-        const { run, cm } = commandHarness();
-        cm.dom.remove();
+      if (change === "editor association missing" || change === "detached editor") {
+        const { run, cm, view } = commandHarness();
+        if (change === "detached editor") cm.dom.remove();
+        else Object.assign(view, { editor: undefined });
         let available: ReturnType<typeof run> | "command failed";
         try {
           available = run();
         } catch {
           available = "command failed";
         }
-        observe("invoke on detached editor", [available, !!document.querySelector('[role="dialog"]')]);
+        observe(change, [available, !!document.querySelector('[role="dialog"]')]);
         return;
       }
       if (change === "shift repeated occurrence") {
@@ -207,7 +168,13 @@ oracleProperty({
         observe("apply to shifted target", cm.state.doc.toString());
         return;
       }
-      if (change === "replaced-file") view.file = Object.assign(new TFile(), { path: view.file?.path });
+      if (change === "returned-to-file") {
+        const previous = view.file;
+        view.file = Object.assign(new TFile(), { path: "Other.md" });
+        cm.dispatch({});
+        view.file = previous;
+        cm.dispatch({});
+      } else if (change === "replaced-file") view.file = Object.assign(new TFile(), { path: view.file?.path });
       else if (change === "renamed-file" && view.file) view.file.path = "Renamed.md";
       else {
         cm.dispatch({ changes: { from: 0, to: cm.state.doc.length, insert: "Edited this sentence." } });

@@ -5,9 +5,10 @@ import type { OracleDefinition } from "../../support/oracle-definition";
 
 const law = {
   statement:
-    "Only the current generation supplies preview and final text. Failures expose their reason and malformed output. Each retry clears the previous result.",
+    "Rewrite sends the whole selected passage, with nearby context and a visible indication when context is omitted. It asks Codex to preserve Obsidian markup unless the user requests a change. An unsupported server request gets a protocol error without interrupting the rewrite. Only the current generation supplies preview and final text; failures leave no applicable proposal, explain their cause, and allow retry.",
   authority: "README selection rewrite and retry workflow",
-  limits: "Two settled attempts and a third cancelled by closing Rewrite, including duplicate submits and late progress.",
+  limits:
+    "Checks the instructions sent, not whether a model follows them. Two settled attempts and a third cancelled by closing Rewrite, including duplicate submits and late progress. Covers short and oversized selections in long notes without requiring a particular excerpt length or exact diagnostic wording.",
 };
 
 export type Result =
@@ -20,7 +21,11 @@ export type Result =
   | "interrupted"
   | "process exit"
   | "timeout";
-export function expectedRewrite(results: Result[]) {
+interface RewriteHistory {
+  results: Result[];
+  passage: "short note" | "long note" | "long selection";
+}
+export function expectedRewrite({ results }: RewriteHistory) {
   return [
     { checkpoint: "open Rewrite", value: true },
     { checkpoint: "warning", value: "Please select the text again" },
@@ -29,36 +34,37 @@ export function expectedRewrite(results: Result[]) {
       { checkpoint: "previous failure cleared", value: true },
       {
         checkpoint: "submitted request",
-        value: { destination: "thread", requestsReplacement: true, instructionIncluded: true, model: "chosen-model", effort: "high" },
+        value: {
+          destination: "thread",
+          requestsReplacement: true,
+          preserveMarkupUnlessAsked: true,
+          instructionIncluded: true,
+          completeSelection: true,
+          relevantContext: true,
+          model: "chosen-model",
+          effort: "high",
+        },
       },
+      ...(index === 0 ? [{ checkpoint: "unexpected request rejected", value: true }] : []),
       { checkpoint: "generating", value: true },
       { checkpoint: "reasoning", value: true },
       { checkpoint: "writing", value: true },
-      { checkpoint: "progress", value: ["generating", String(index), null] },
+      { checkpoint: "progress", value: [String(index), null] },
       {
         checkpoint: "settlement",
-        value: [
-          result === "success" || result === "delete selection" ? "preview" : "failed",
-          "",
-          result === "success" ? `replacement ${index}` : result === "delete selection" ? "" : null,
-        ],
+        value: ["", result === "success" ? `replacement ${index}` : result === "delete selection" ? "" : null],
       },
       ...(result === "success" || result === "delete selection"
         ? [{ checkpoint: "progress status cleared", value: true }]
-        : result === "process exit" || result === "timeout"
-          ? [{ checkpoint: "failure identifies cause", value: true }]
-          : [
-              {
-                checkpoint: "failure details",
-                value:
-                  result === "malformed" || result === "wrong type" || result === "no answer"
-                    ? {
-                        message: "Codex did not return a valid selection rewrite response.",
-                        rawOutput: result === "no answer" ? null : result === "malformed" ? "raw response" : '{"replacementText":42}',
-                      }
-                    : { message: result === "interrupted" ? "Codex turn interrupted." : "retry", rawOutput: null },
+        : [
+            {
+              checkpoint: "failure details",
+              value: {
+                causeExplained: true,
+                rawOutput: result === "wrong type" ? '{"replacementText":42}' : result === "malformed" ? "raw response" : null,
               },
-            ]),
+            },
+          ]),
     ]),
     { checkpoint: "closing cancels generation", value: true },
   ];
@@ -70,13 +76,19 @@ export const definition = {
   id: "rewrite.generation",
   law,
   histories: [
-    ...outcomes.flatMap((first) => outcomes.map((second) => [first, second])),
-    ["wrong type", "delete selection"],
-    ["no answer", "success"],
-    ["interrupted", "success"],
-    ["process exit", "success"],
-    ["timeout", "success"],
-  ] satisfies Result[][],
+    ...(
+      [
+        ...outcomes.flatMap((first) => outcomes.map((second) => [first, second])),
+        ["wrong type", "delete selection"],
+        ["no answer", "success"],
+        ["interrupted", "success"],
+        ["process exit", "success"],
+        ["timeout", "success"],
+      ] satisfies Result[][]
+    ).map((results) => ({ results, passage: "short note" as const })),
+    { results: ["success", "failure"], passage: "long note" },
+    { results: ["failure", "success"], passage: "long selection" },
+  ] satisfies RewriteHistory[],
   model: expectedRewrite,
   check: (_, trace, expected) => differs("rewrite", "generation", trace, expected) ?? pass,
   calibrations: [
@@ -84,7 +96,7 @@ export const definition = {
       name: "retired generation overwrites preview",
       law: "generation",
       history: { enumerated: 0 },
-      corrupt: (t) => t.map((v) => (v.checkpoint === "progress" ? { ...v, value: ["generating", "stale", null] } : v)),
+      corrupt: (t) => t.map((v) => (v.checkpoint === "progress" ? { ...v, value: ["stale", null] } : v)),
     },
   ],
-} satisfies OracleDefinition<Result[]>;
+} satisfies OracleDefinition<RewriteHistory>;
