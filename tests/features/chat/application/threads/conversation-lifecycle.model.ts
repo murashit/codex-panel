@@ -6,18 +6,18 @@ import type { OracleDefinition } from "../../../../support/oracle-definition";
 
 const law = {
   statement:
-    "A reconnect preserves distinct submissions, their note references, canonical identities and streamed text through late history and completion.",
+    "A reconnect preserves distinct submissions, their note references, their order and streamed text through late history and completion. After reopening a completed turn, a follow-up still appears as steering in its work details even if the initial question is missing; the initial question alone is not steering.",
   authority: "docs/design.md: keep conversation items recognizable as they move from a live response into history; PRs #386 and #387.",
   limits:
-    "Two equal-text submissions, late receipts and completion, partial then complete history on reconnect, and the same dialogue opened in another conversation.",
+    "Two equal-text submissions, separate item receipts and completion summaries, partial then complete history on reconnect, the same dialogue opened in another conversation, and a fresh panel with only one of the two submissions visible in completed history.",
 };
 
 export type ReferenceReplay =
-  | "completion shows the original prompt"
-  | "completion shows the follow-up"
+  | "only the initial prompt is confirmed before disconnect"
+  | "only the follow-up is confirmed before disconnect"
   | "both confirmed before partial history"
-  | "live item confirms the follow-up"
-  | "live completion confirms the follow-up"
+  | "live item start confirms the follow-up"
+  | "live item completion confirms the follow-up"
   | "disconnect before completion";
 
 export type History =
@@ -29,34 +29,39 @@ export function expectedTrace(history: History): Observation[] {
     return [
       {
         checkpoint: "before reconnect",
-        value: history === "completion shows the original prompt" ? [["First/Target.md"]] : [["First/Target.md"], ["Second/Target.md"]],
+        value:
+          history === "only the initial prompt is confirmed before disconnect"
+            ? [["First/Target.md"]]
+            : [["First/Target.md"], ["Second/Target.md"]],
       },
       {
         checkpoint: "after reading a partial history",
-        value: history === "completion shows the follow-up" ? [["Second/Target.md"]] : [["First/Target.md"]],
+        value: history === "only the follow-up is confirmed before disconnect" ? [["Second/Target.md"]] : [["First/Target.md"]],
       },
       ...(history.startsWith("live ") ? [{ checkpoint: "live confirmation", value: [["First/Target.md"], ["Second/Target.md"]] }] : []),
       { checkpoint: "after opening the conversation again", value: [["First/Target.md"], ["Second/Target.md"]] },
       { checkpoint: "matching text in another conversation", value: [[], []] },
+      ...(history === "only the initial prompt is confirmed before disconnect" ||
+      history === "only the follow-up is confirmed before disconnect"
+        ? [
+            {
+              checkpoint: "steering in reopened work details",
+              value: history === "only the follow-up is confirmed before disconnect" ? ["Inspect [[Target]]"] : [],
+            },
+          ]
+        : []),
     ];
   const { firstReceipt, firstSettlement } = history;
-  const row = (id: string, text: string, turn: string | null, client: string | null = null) => ({
-    id,
-    text,
-    turn,
-    client,
-    role: client ? "user" : "assistant",
-    copy: client ? text : null,
-    files: client === "send" ? [{ name: "Design", path: "Projects/Design.md" }] : [],
-    attachments: [],
-  });
-  const local = row("local-user-1", "Repeat", null, "send");
-  const earlier = row("previous", "Repeat", "previous-turn", "prior");
-  const archived = [earlier, row("server", "Repeat", "turn", "send"), row("summary", "Summary", "turn")];
-  const streamed = (text: string) => [...archived, row("answer", text, "turn")];
+  // Readers see speakers, text and attached notes. Receipt and provisional-row IDs are
+  // evidence used by reconciliation, not additional things the transcript must display.
+  const question = (files: string[]) => ({ speaker: "user", text: "Repeat", files });
+  const answer = (text: string) => ({ speaker: "assistant", text, files: [] });
+  const submitted = question(["Projects/Design.md"]);
+  const archived = [question([]), submitted, answer("Summary")];
+  const streamed = (text: string) => [...archived, answer(text)];
   return [
-    { checkpoint: "submitted", value: [local] },
-    { checkpoint: "first receipt", value: firstReceipt === "history" ? archived : [{ ...local, turn: "turn" }] },
+    { checkpoint: "submitted", value: [submitted] },
+    { checkpoint: "first receipt", value: firstReceipt === "history" ? archived : [submitted] },
     { checkpoint: "both receipts", value: archived },
     { checkpoint: "streaming", value: streamed("A") },
     { checkpoint: "disconnected", value: streamed("A") },
@@ -65,7 +70,7 @@ export function expectedTrace(history: History): Observation[] {
     { checkpoint: "obsolete read", value: { rows: streamed("A"), loading: true } },
     { checkpoint: "first settlement", value: { rows: streamed("AB"), active: firstSettlement === "refresh" ? "turn" : null } },
     { checkpoint: "settled", value: { rows: streamed("AB"), active: null } },
-    { checkpoint: "older page after reconnect", value: ["old-answer", ...streamed("AB").map((row) => row.id)] },
+    { checkpoint: "older page after reconnect", value: [answer("Earlier answer"), ...streamed("AB")] },
   ];
 }
 
@@ -78,12 +83,12 @@ export const definition = {
         (["refresh", "completion"] as const).map((firstSettlement) => ({ announceFirst, firstReceipt, firstSettlement })),
       ),
     ),
-    "completion shows the original prompt" as const,
-    "completion shows the follow-up" as const,
+    "only the initial prompt is confirmed before disconnect" as const,
+    "only the follow-up is confirmed before disconnect" as const,
     "both confirmed before partial history" as const,
     "disconnect before completion" as const,
-    "live item confirms the follow-up" as const,
-    "live completion confirms the follow-up" as const,
+    "live item start confirms the follow-up" as const,
+    "live item completion confirms the follow-up" as const,
   ],
   label: (history: History) =>
     typeof history === "string"
@@ -92,6 +97,13 @@ export const definition = {
   model: expectedTrace,
   check: (_history, observed, expected) => differs("reconnect trace", "continuity", observed, expected) ?? pass,
   calibrations: [
+    {
+      name: "the first visible response-time follow-up is mistaken for the opening question",
+      law: "continuity",
+      history: { enumerated: 9 },
+      corrupt: (trace) =>
+        trace.map((entry) => (entry.checkpoint === "steering in reopened work details" ? { ...entry, value: [] } : entry)),
+    },
     {
       name: "equal-text submissions incorrectly coalesced",
       law: "continuity",
@@ -108,7 +120,7 @@ export const definition = {
       corrupt: (trace) =>
         trace.map((entry) =>
           entry.checkpoint === "both receipts" && Array.isArray(entry.value)
-            ? { ...entry, value: entry.value.map((row) => (row.client === "send" ? { ...row, files: [] } : row)) }
+            ? { ...entry, value: entry.value.map((row) => ({ ...row, files: [] })) }
             : entry,
         ),
     },

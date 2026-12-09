@@ -6,14 +6,28 @@ import type { OracleDefinition } from "../../../../support/oracle-definition";
 
 const law = {
   statement:
-    "A stale history page cannot publish its cursor, report an obsolete failure, or displace a live completion. After a refresh fails, the reader can retry the older page without losing their place.",
+    "A stale history page cannot publish its cursor, report an obsolete failure, or displace a live completion. Restoring overlapping history keeps a session notice in its original place between or after the surrounding answers. Answers recorded before an in-flight live completion precede it, and a subsequent successful refresh removes text no longer recorded in a retained turn. After a refresh fails, the reader can retry the older page without losing their place.",
   authority: "Conversation history and refresh contract",
   limits:
-    "All orders of two successful replies and a live completion, plus both orders of an older page failure and a refresh failure before retry.",
+    "All orders of two successful replies and a live completion, plus both orders of an older page failure and a refresh failure before retry; an overlapping restore with a notice before or after the latest live answer; one partial restore followed by an authoritative refresh.",
 };
 
-type History = { order: readonly ("first" | "latest" | "live")[] } | { failures: readonly ("older" | "refresh")[] };
+type History =
+  | { order: readonly ("first" | "latest" | "live")[] }
+  | { failures: readonly ("older" | "refresh")[] }
+  | { notice: "before reply" | "after reply" }
+  | { restoreThenRefresh: true };
 export function expectedHistory(history: History) {
+  if ("restoreThenRefresh" in history) {
+    return [
+      { checkpoint: "restored older answers before live completion", value: ["Previous", "Middle", "Old paragraph", "Hello"] },
+      { checkpoint: "refreshed middle answer", value: ["Previous", "Middle", "Hello"] },
+    ];
+  }
+  if ("notice" in history) {
+    const tail = history.notice === "before reply" ? ["Session notice", "Hello"] : ["Hello", "Session notice"];
+    return [{ checkpoint: "restored reading order", value: ["Earlier", "Previous answer", ...tail] }];
+  }
   if ("failures" in history) {
     let reported = false;
     return [
@@ -49,10 +63,19 @@ export const definition = {
     ...eventOrders("first", "latest", "live"),
     { failures: ["older", "refresh"] as const },
     { failures: ["refresh", "older"] as const },
+    { notice: "before reply" as const },
+    { notice: "after reply" as const },
+    { restoreThenRefresh: true as const },
   ],
   model: expectedHistory,
   check: (_, trace, expected) => differs("trace", "history.refresh", trace, expected) ?? pass,
   calibrations: [
+    {
+      name: "restoring both turns pushes an intervening notice below the later answer",
+      law: "history.refresh",
+      history: { enumerated: 8 },
+      corrupt: () => [{ checkpoint: "restored reading order", value: ["Earlier", "Previous answer", "Hello", "Session notice"] }],
+    },
     {
       name: "obsolete page temporarily removes the live answer",
       law: "history.refresh",
