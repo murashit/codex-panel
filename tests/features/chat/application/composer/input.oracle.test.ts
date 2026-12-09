@@ -275,20 +275,29 @@ oracleProperty({
       }
       return;
     }
-    const { input, sessionActor } = createInput();
-    input.setDraft("first message");
-    const claim = await input.claimSubmission();
+    const { input, dispose } = createInput();
+    try {
+      input.setDraft("first message");
+      const claim = await input.claimSubmission();
 
-    observe("claim", [claim?.text, input.draft]);
-    input.setDraft("next message");
-    claim?.settle("accepted");
-    observe("next", input.draft);
-    const nextClaim = await input.claimSubmission();
-    claim?.settle("failed");
-    claim?.adoptPanelTarget("obsolete");
-    observe("owner", [sessionActor.getSnapshot().context.inputClaim !== null, nextClaim?.isCurrent(), input.draft]);
-    input.setDraft("later message");
-    nextClaim?.settle(history);
-    observe("settled", input.draft);
+      observe("claim", [claim?.text, input.draft]);
+      input.setDraft("next message");
+      claim?.settle("accepted");
+      observe("next", input.draft);
+      const nextClaim = await input.claimSubmission();
+      claim?.settle("failed");
+      claim?.adoptPanelTarget("obsolete");
+      // Another send is still excluded. The identity or storage of the active claim is private.
+      const duplicate = await input.claimTextSubmission("duplicate");
+      observe("exclusive claim", { duplicateRefused: duplicate === null, draft: input.draft });
+      input.setDraft("later message");
+      nextClaim?.settle(history);
+      observe("settled", input.draft);
+      const nextSend = await input.claimSubmission();
+      observe("next send", nextSend?.text);
+      nextSend?.settle("accepted");
+    } finally {
+      dispose();
+    }
   },
 });

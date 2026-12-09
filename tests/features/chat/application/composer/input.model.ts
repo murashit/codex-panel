@@ -81,8 +81,9 @@ export function expectedHistory(outcome: History) {
   return [
     { checkpoint: "claim", value: ["first message", ""] },
     { checkpoint: "next", value: "next message" },
-    { checkpoint: "owner", value: [true, true, ""] },
+    { checkpoint: "exclusive claim", value: { duplicateRefused: true, draft: "" } },
     { checkpoint: "settled", value: outcome === "accepted" ? "later message" : "next message\n\nlater message" },
+    { checkpoint: "next send", value: outcome === "accepted" ? "later message" : "next message\n\nlater message" },
   ];
 }
 
@@ -112,13 +113,16 @@ export const definition = {
       name: "old claim clears newer draft",
       law: "composer.draft-claim",
       history: { enumerated: 0 },
-      corrupt: (t) => [...t.slice(0, -1), { checkpoint: "settled", value: "first message" }],
+      corrupt: (trace) => trace.map((entry) => (entry.checkpoint === "settled" ? { ...entry, value: "first message" } : entry)),
     },
     {
       name: "old claim restores text while the newer claim still owns the draft",
       law: "composer.draft-claim",
       history: { enumerated: 0 },
-      corrupt: (trace) => trace.map((entry) => (entry.checkpoint === "owner" ? { ...entry, value: [true, true, "first message"] } : entry)),
+      corrupt: (trace) =>
+        trace.map((entry) =>
+          entry.checkpoint === "exclusive claim" ? { ...entry, value: { duplicateRefused: true, draft: "first message" } } : entry,
+        ),
     },
   ],
 } satisfies OracleDefinition<History>;

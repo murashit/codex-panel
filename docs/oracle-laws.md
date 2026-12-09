@@ -11,7 +11,7 @@ Each statement links to the histories, predictions and limits of its model.
 - [archive.export-retry](#archiveexport-retry) — After export succeeds and archive fails, the reported note contains the conversation. Retrying preserves the user's edits. Saving again exports another copy; archive alone creates no note.
 - [catalog.outstanding-resumes](#catalogoutstanding-resumes) — A confirmed name or pin change supersedes that field in later resume replies. Archived threads stay removed and other threads still publish.
 - [catalog.replace](#catalogreplace) — Each replacement releases its own queued facts; independent publications may finish in either order. A refresh shows the source until its child is published, then selects the child.
-- [composer.attachment-ownership](#composerattachment-ownership) — After navigation only the current draft's attachment may populate the draft, settle its pending flag or notify an error.
+- [composer.attachment-ownership](#composerattachment-ownership) — An attachment save belongs to the draft that started it. An old completion never changes a new draft or reports an error there. The current draft cannot be sent until its own save settles; it keeps later edits on either success or failure.
 - [composer.citation-identity](#composercitation-identity) — Distinct captures survive rearrangement; damaged citation labels never select another source. Identical editor excerpts retain their original paragraph after reordering. Reading view keeps a known source section when the same section is selected again; a capture with uncertain provenance cannot claim another paragraph’s coordinates.
 - [composer.draft-claim](#composerdraft-claim) — Sending preserves subsequent typing. An unconfirmed follow-up stays out of the next send and appears once when echoed. If the current send is refused, its text returns ahead of the new draft. A command can supply replacement text or carry the draft into its intended conversation.
 - [composer.live-skills](#composerlive-skills) — Without retyping or reconnecting, an open skill picker offers the matching skills in the refreshed Codex catalog. A removed or disabled skill is no longer offered; a remaining or newly available match can be inserted.
@@ -234,7 +234,7 @@ flowchart TD
 
 ## composer.attachment-ownership
 
-After navigation only the current draft's attachment may populate the draft, settle its pending flag or notify an error.
+An attachment save belongs to the draft that started it. An old completion never changes a new draft or reports an error there. The current draft cannot be sent until its own save settles; it keeps later edits on either success or failure.
 
 **Authority:** docs/design.md — composer ownership
 
@@ -272,7 +272,7 @@ flowchart TD
 **Faults used for calibration**
 
 - old save changes the pending draft text
-- late transfer clears pending
+- late transfer enables sending while the current attachment is still saving
 
 [Law and model](../tests/features/chat/application/composer/input-attachments.model.ts) · [Oracle test](../tests/features/chat/application/composer/input-attachments.oracle.test.ts)
 
@@ -338,13 +338,14 @@ Model prediction
 ````text
 [ { checkpoint: 'claim', value: [ 'first message', '' ] },
   { checkpoint: 'next', value: 'next message' },
-  { checkpoint: 'owner', value: [ true, true, '' ] },
-  { checkpoint: 'settled', value: 'later message' } ]
+  { checkpoint: 'exclusive claim', value: { draft: '', duplicateRefused: true } },
+  { checkpoint: 'settled', value: 'later message' },
+  { checkpoint: 'next send', value: 'later message' } ]
 ````
 
 ```mermaid
 flowchart TD
-    s0["claim"] --> s1["next"] --> s2["owner"] --> s3["settled"]
+    s0["claim"] --> s1["next"] --> s2["exclusive claim"] --> s3["settled"] --> s4["next send"]
 ```
 
 **Faults used for calibration**
