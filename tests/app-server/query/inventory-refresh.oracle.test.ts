@@ -10,6 +10,8 @@ oracleProperty({
   check: definition.check,
   owns: [
     "src/app-server/query/tool-inventory-queries.ts",
+    "src/app-server/services/tool-inventory.ts#readInstalledPluginInventory",
+    "src/app-server/services/tool-inventory.ts#readMcpServerInventory",
     "src/features/chat/ui/runtime/tool-inventory.ts#pluginRows",
     "src/features/chat/ui/runtime/tool-inventory.ts#mcpToolProviderRows",
   ],
@@ -24,7 +26,7 @@ oracleProperty({
             plugins: [
               {
                 id: "notes@local",
-                name: "plugin-" + round,
+                name: `plugin-${String(round)}`,
                 installed: true,
                 enabled: true,
                 availability: "AVAILABLE",
@@ -37,9 +39,13 @@ oracleProperty({
         ],
         marketplaceLoadErrors: round === 2 && failure === "plugins" ? [{ marketplacePath: "/other.json", message: "plugins offline" }] : [],
       }),
-      "mcpServerStatus/list": async () => {
-        if (round === 2 && failure === "mcp") throw new Error("mcp offline");
-        return { data: [{ name: "server-" + round, tools: {}, resources: [], resourceTemplates: [] }], nextCursor: null };
+      "mcpServerStatus/list": async (params) => {
+        const lastPage = (params as { cursor: string | null }).cursor === "next";
+        if (lastPage && round === 2 && failure === "mcp") throw new Error("mcp offline");
+        return {
+          data: [{ name: `server-${String(round)}-${lastPage ? "west" : "east"}`, tools: {}, resources: [], resourceTemplates: [] }],
+          nextCursor: lastPage ? null : "next",
+        };
       },
     });
     const queries = new AppServerToolInventoryQueries(scope);
@@ -55,8 +61,11 @@ oracleProperty({
       const rows = sections.flatMap((section) => section.rows);
       return {
         plugin: rows.find((row) => row.label.startsWith("plugin-"))?.label ?? null,
-        mcp: rows.find((row) => row.label.startsWith("server-"))?.label ?? null,
-        errors: ["plugins", "mcp"].filter((source) => rows.some((row) => row.level === "error" && row.value.includes(source + " offline"))),
+        mcp: rows
+          .filter((row) => row.label.startsWith("server-"))
+          .map((row) => row.label)
+          .sort(),
+        errors: ["plugins", "mcp"].filter((source) => rows.some((row) => row.level === "error" && row.value.includes(`${source} offline`))),
       };
     };
     try {

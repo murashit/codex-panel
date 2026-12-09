@@ -33,7 +33,7 @@ Each statement links to the histories, predictions and limits of its model.
 - [inbound.child-answer](#inboundchild-answer) — Respond once to the original child request and attach the visible result to its original parent turn, including when newer work starts. A request resolved by the server disappears without a local answer; a different request pending in the same panel remains answerable on its original channel. A failed delivery is reported rather than shown as answered; a retry, or a replay after closure, can still settle the child request once.
 - [inbound.concurrent-answers](#inboundconcurrent-answers) — Answering, skipping or cancelling a displayed request settles only that request once. Another open request retains its own answer and remains actionable.
 - [inventory.partial-refresh](#inventorypartial-refresh) — A partial refresh shows the new inventory from the successful source and the previous inventory and error from the failed source. A successful retry updates both lists and clears the error.
-- [inventory.thread-scope](#inventorythread-scope) — Each thread receives its own MCP registrations, including when another panel's overlapping read completes first. A new startup failure belongs to that conversation and remains visible when an older inventory read finishes.
+- [inventory.thread-scope](#inventorythread-scope) — Each thread receives its own MCP registrations, including when another panel's overlapping read completes first. Opening the inventory again after login shows the newly authorized list, even if the server goes offline immediately after its reply. Opening the status view shows the selected thread’s providers and installed plugins, including when returning to a previously viewed thread. Thread-scoped startup failures distinguish same-named registrations in different environments, belong to the affected conversation and remain visible when an older inventory read finishes.
 - [metadata.partial-refresh](#metadatapartial-refresh) — Permission choices and the usage meter update independently. A failed refresh retains that resource’s last displayed values until recovery, including every previously reported usage window. A successful read replaces the set: windows no longer reported do not linger.
 - [metadata.provider-model-cache](#metadataprovider-model-cache) — Concurrent model reads return, publish and cache the catalog for each requested provider regardless of completion order. Replacing the connection stops the old catalog from publishing into the new environment.
 - [receipts.revision-ownership](#receiptsrevision-ownership) — Older reads and acknowledgements preserve the newest receipt. A successful acknowledgement of that revision marks it read.
@@ -1593,7 +1593,31 @@ A partial refresh shows the new inventory from the successful source and the pre
 
 **Authority:** Maintainer-approved tool inventory refresh and recovery in the panel diagnostics.
 
-**Limits:** One open conversation, installed plugins and MCP registrations, with either source failing on the second read.
+**Limits:** One open conversation, installed plugins and two pages of MCP registrations. On refresh the plugins or the final MCP page can fail.
+
+**Case 2**
+
+History
+
+````text
+'mcp'
+````
+
+Model prediction
+
+````text
+[ { checkpoint: 'opened',
+    value: { errors: [], mcp: [ 'server-1-east', 'server-1-west' ], plugin: 'plugin-1' } },
+  { checkpoint: 'partially refreshed',
+    value: { errors: [ 'mcp' ], mcp: [ 'server-1-east', 'server-1-west' ], plugin: 'plugin-2' } },
+  { checkpoint: 'retried',
+    value: { errors: [], mcp: [ 'server-3-east', 'server-3-west' ], plugin: 'plugin-3' } } ]
+````
+
+```mermaid
+flowchart TD
+    s0["opened"] --> s1["partially refreshed"] --> s2["retried"]
+```
 
 **Case 1**
 
@@ -1606,10 +1630,12 @@ History
 Model prediction
 
 ````text
-[ { checkpoint: 'opened', value: { errors: [], mcp: 'server-1', plugin: 'plugin-1' } },
+[ { checkpoint: 'opened',
+    value: { errors: [], mcp: [ 'server-1-east', 'server-1-west' ], plugin: 'plugin-1' } },
   { checkpoint: 'partially refreshed',
-    value: { errors: [ 'plugins' ], mcp: 'server-2', plugin: 'plugin-1' } },
-  { checkpoint: 'retried', value: { errors: [], mcp: 'server-3', plugin: 'plugin-3' } } ]
+    value: { errors: [ 'plugins' ], mcp: [ 'server-2-east', 'server-2-west' ], plugin: 'plugin-1' } },
+  { checkpoint: 'retried',
+    value: { errors: [], mcp: [ 'server-3-east', 'server-3-west' ], plugin: 'plugin-3' } } ]
 ````
 
 ```mermaid
@@ -1619,17 +1645,18 @@ flowchart TD
 
 **Faults used for calibration**
 
+- the first page replaces the previous complete MCP inventory after the second page fails
 - the error disappears while old plugins are still shown
 
 [Law and model](../tests/app-server/query/inventory-refresh.model.ts) · [Oracle test](../tests/app-server/query/inventory-refresh.oracle.test.ts)
 
 ## inventory.thread-scope
 
-Each thread receives its own MCP registrations, including when another panel's overlapping read completes first. A new startup failure belongs to that conversation and remains visible when an older inventory read finishes.
+Each thread receives its own MCP registrations, including when another panel's overlapping read completes first. Opening the inventory again after login shows the newly authorized list, even if the server goes offline immediately after its reply. Opening the status view shows the selected thread’s providers and installed plugins, including when returning to a previously viewed thread. Thread-scoped startup failures distinguish same-named registrations in different environments, belong to the affected conversation and remain visible when an older inventory read finishes.
 
 **Authority:** Thread-scoped MCP status and independent panel diagnostics
 
-**Limits:** Two threads with different servers, both completion orders and an OAuth login or a scoped startup failure before or during a refresh.
+**Limits:** Two threads with different servers, both completion orders, switching and reopening the status view, and an OAuth login or startup failures before or during a refresh for two environments in one thread.
 
 **Case 1**
 

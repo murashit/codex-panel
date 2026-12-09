@@ -1,7 +1,7 @@
 import { setImmediate as nextTurn } from "node:timers/promises";
 import { oracleProperty } from "@tanstack/oracles";
 import { AppServerToolInventoryQueries } from "../../../src/app-server/query/tool-inventory-queries";
-import type { McpServerDiagnostic } from "../../../src/domain/runtime/tool-inventory";
+import type { McpServerDiagnostic, ToolInventorySnapshot } from "../../../src/domain/runtime/tool-inventory";
 import { deferred } from "../../support/async";
 import { queryScopeWithHandlers } from "./query-scope-fixture";
 import { definition } from "./tool-inventory-queries.model";
@@ -16,10 +16,18 @@ oracleProperty({
     const beganWriting = deferred<void>();
     let deferStartupRefresh = false;
     let writingReads = 0;
+    let availablePage: string | null = "expired";
     const scope = queryScopeWithHandlers({
       "plugin/installed": async () => ({ marketplaces: [], marketplaceLoadErrors: [] }),
       "mcpServerStatus/list": async (params) => {
         const { threadId } = params as { threadId: keyof typeof replies };
+        if (first === "open, switch and reopen the status view") return page(threadId);
+        if (first === "OAuth between on-demand reads") {
+          if (availablePage === null) throw new Error("Server offline");
+          const response = page(availablePage);
+          availablePage = null;
+          return response;
+        }
         if (first.startsWith("startup failure")) {
           if (threadId === "writing" && deferStartupRefresh) {
             beganWriting.resolve();
@@ -36,13 +44,35 @@ oracleProperty({
     });
     try {
       const queries = new AppServerToolInventoryQueries(scope);
+      if (first === "open, switch and reopen the status view") {
+        for (const id of ["writing", "research", "writing"]) {
+          let shown: { servers: string[] | undefined; pluginsLoaded: boolean } | null = null;
+          const publish = (snapshot: ToolInventorySnapshot | null) => {
+            shown = { servers: snapshot?.mcpServers?.map(({ name }) => name), pluginsLoaded: Array.isArray(snapshot?.plugins) };
+          };
+          const close = queries.observe(id, publish);
+          await nextTurn();
+          observe(`show ${id}`, shown);
+          close();
+        }
+        return;
+      }
+      if (first === "OAuth between on-demand reads") {
+        const reopen = async (label: string) => {
+          const snapshot = await queries.ensure("writing");
+          observe(label, { servers: snapshot.mcpServers?.map(({ name }) => name), error: snapshot.mcpError });
+        };
+        await reopen("open inventory");
+        availablePage = "authorized";
+        queries.handleMcpOauthLoginCompleted("writing");
+        await reopen("reopen after login");
+        return;
+      }
       if (first.startsWith("startup failure")) {
         const failure = {
           threadId: "writing",
           name: "notes",
-          environmentId: null,
           status: "failed",
-          error: "Sign in again",
           failureReason: "reauthenticationRequired",
         } as const;
         const threads = ["writing", "research"];
@@ -53,19 +83,27 @@ oracleProperty({
         await Promise.all(threads.map((id) => queries.ensure(id)));
         const diagnostics = () =>
           threads.map((id) =>
-            published.get(id)?.map(({ name, connectionStatus, message, authenticationIssue }) => ({
-              name,
-              connectionStatus,
-              message,
-              authenticationIssue,
-            })),
+            published
+              .get(id)
+              ?.map(({ name, environmentId, connectionStatus, message, authenticationIssue }) => ({
+                name,
+                environmentId,
+                connectionStatus,
+                message,
+                authenticationIssue,
+              }))
+              .sort((a, b) => String(a.environmentId).localeCompare(String(b.environmentId))),
           );
-        queries.handleMcpStartupStatusUpdated(failure);
+        const reportFailures = () => {
+          queries.handleMcpStartupStatusUpdated({ ...failure, environmentId: "desktop", error: "Desktop login expired" });
+          queries.handleMcpStartupStatusUpdated({ ...failure, environmentId: "remote", error: "Remote login expired" });
+        };
+        reportFailures();
         observe("failure reported", diagnostics());
         deferStartupRefresh = true;
         const refreshing = queries.refresh("writing");
         await beganWriting.promise;
-        if (first.endsWith("during refresh")) queries.handleMcpStartupStatusUpdated(failure);
+        if (first.endsWith("during refresh")) reportFailures();
         replies.writing.resolve(page("notes"));
         await refreshing;
         observe("inventory refreshed", diagnostics());
