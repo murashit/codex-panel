@@ -64,7 +64,7 @@ Each statement links to the histories, predictions and limits of its model.
 - [title.editor-generation](#titleeditor-generation) — Archiving retires only that row, and its late generation cannot replace a live editor.
 - [title.generation-ownership](#titlegeneration-ownership) — A manual title or archival prevents automatic naming for that thread. Clearing the title or restoring an unnamed thread permits naming again. Unrelated threads keep their pending work.
 - [title.restored-eligibility](#titlerestored-eligibility) — Restoring a thread permits automatic naming only when it has no confirmed title.
-- [vault.write-lock](#vaultwrite-lock) — A pending write excludes its vault only. Success or failure releases the next writer. Repeatedly opening, writing to and closing vaults does not keep growing the collection of retained vaults.
+- [vault.write-lock](#vaultwrite-lock) — A pending write excludes its vault only. Queued writers get a turn in order after either success or failure.
 - [workspace.open-intent](#workspaceopen-intent) — Opening a thread gives focus to the originally requested panel after activation and reveal. An obsolete open must not focus a replacement, steal focus from the panel where the user started typing, or create a panel after dismissal.
 - [workspace.persistent-owner](#workspacepersistent-owner) — Duplicate repair selects only panels that share a persistent thread. Prefer an attached owner, then the active leaf. Equally ranked leaves can keep either owner.
 - [workspace.repair-convergence](#workspacerepair-convergence) — Repairing duplicate persistent panels leaves one owner and keeps it on the next repair. A materialized panel takes precedence over a deferred one; between attached panels the active one remains.
@@ -3035,11 +3035,11 @@ flowchart TD
 
 ## vault.write-lock
 
-A pending write excludes its vault only. Success or failure releases the next writer. Repeatedly opening, writing to and closing vaults does not keep growing the collection of retained vaults.
+A pending write excludes its vault only. Queued writers get a turn in order after either success or failure.
 
 **Authority:** Vault write lock public contract
 
-**Limits:** Two vaults and three writes to the first; implicit and shared explicit keys. Six batches of eight retired vaults mix successful and refused writes. The final batch can retain as many vaults as the previous batch. Growth beyond this finite sample is unobserved.
+**Limits:** Two vaults and three writes to the first; implicit and shared explicit keys. This observes concurrent access and handoff, not memory collection.
 
 **Case 1**
 

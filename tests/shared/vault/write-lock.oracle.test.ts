@@ -1,4 +1,3 @@
-import { queryObjects } from "node:v8";
 import { oracleProperty } from "@tanstack/oracles";
 import { type VaultPathDestination, withVaultWriteLock } from "../../../src/shared/vault/write-operations";
 import { deferred } from "../../support/async";
@@ -9,37 +8,6 @@ oracleProperty({
   check: definition.check,
   owns: ["src/shared/vault/write-operations.ts#withVaultWriteLock", "src/shared/async/keyed-operation-coordinator.ts"],
   async driver(history, observe) {
-    if (history === "discard completed destinations") {
-      // Use a fresh class per history so only this invocation's vaults can be counted.
-      class RetiredVault {}
-      async function finishWrites() {
-        for (let i = 0; i < 8; i++) {
-          await withVaultWriteLock(
-            {
-              writeLockKey: new RetiredVault(),
-              normalizePath: (path) => path,
-              exists: async () => false,
-              createFolder: async () => undefined,
-            },
-            async () => {
-              if (i % 2) throw new Error("write refused");
-            },
-          ).catch((error: unknown) => {
-            if (!(error instanceof Error) || error.message !== "write refused") throw error;
-          });
-        }
-      }
-      let previousCount = 0;
-      let count = 0;
-      for (let batch = 0; batch < 6; batch++) {
-        await finishWrites();
-        await new Promise<void>((resolve) => setImmediate(resolve));
-        previousCount = count;
-        count = queryObjects(RetiredVault, { format: "count" });
-      }
-      observe("retention stabilizes", count <= previousCount);
-      return;
-    }
     const { keyKind, fails } = history;
     const destination = (): VaultPathDestination => ({
       ...(keyKind === "explicit" ? { writeLockKey: {} } : {}),

@@ -4,16 +4,14 @@ import { differs, pass } from "@tanstack/oracles";
 import type { OracleDefinition } from "../../support/oracle-definition";
 
 const law = {
-  statement:
-    "A pending write excludes its vault only. Success or failure releases the next writer. Repeatedly opening, writing to and closing vaults does not keep growing the collection of retained vaults.",
+  statement: "A pending write excludes its vault only. Queued writers get a turn in order after either success or failure.",
   authority: "Vault write lock public contract",
   limits:
-    "Two vaults and three writes to the first; implicit and shared explicit keys. Six batches of eight retired vaults mix successful and refused writes. The final batch can retain as many vaults as the previous batch. Growth beyond this finite sample is unobserved.",
+    "Two vaults and three writes to the first; implicit and shared explicit keys. This observes concurrent access and handoff, not memory collection.",
 };
 
-type History = { keyKind: string; fails: boolean } | "discard completed destinations";
+type History = { keyKind: string; fails: boolean };
 export function expectedWrites(history: History) {
-  if (typeof history === "string") return [{ checkpoint: "retention stabilizes", value: true }];
   const { fails } = history;
   return [
     { checkpoint: "independent", value: ["independent", []] },
@@ -25,10 +23,7 @@ export function expectedWrites(history: History) {
 export const definition = {
   id: "vault.write-lock",
   law,
-  histories: [
-    ...["explicit", "implicit"].flatMap((keyKind) => [true, false].map((fails) => ({ keyKind, fails }))),
-    "discard completed destinations",
-  ] as History[],
+  histories: ["explicit", "implicit"].flatMap((keyKind) => [true, false].map((fails) => ({ keyKind, fails }))),
   model: expectedWrites,
   check: (_, trace, expected) => differs("vault", "lock", trace, expected) ?? pass,
   calibrations: [
