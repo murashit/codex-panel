@@ -28,6 +28,11 @@ function visibleText(notification: UserVisibleNoticeNotification): string {
 }
 
 describe("user-visible server notices", () => {
+  it("keeps a conversation warning private while still displaying a global warning", () => {
+    expect(receivedItems({ method: "warning", params: { message: "Other conversation warning.", threadId: "other-thread" } })).toEqual([]);
+    expect(visibleText({ method: "warning", params: { message: "App-wide warning.", threadId: null } })).toBe("App-wide warning.");
+  });
+
   it("shows warning and migration guidance without transport fields", () => {
     expect(visibleText({ method: "warning", params: { message: "A tool is unavailable.", threadId: "routing-thread" } })).toBe(
       "A tool is unavailable.",

@@ -4,6 +4,7 @@ import { describe, expect, it, vi } from "vitest";
 
 import { VIEW_TYPE_CODEX_PANEL } from "../src/constants";
 import { CodexChatView } from "../src/features/chat/host/view.obsidian";
+import { notices } from "./mocks/obsidian";
 import { deferred } from "./support/async";
 import { installObsidianDomShims } from "./support/dom";
 import { chatView, leaf, pluginWithLeaves } from "./support/plugin-fixtures";
@@ -71,6 +72,24 @@ describe("CodexPanelPlugin lifecycle", () => {
       if (readyAt === "while loaded") plugin.onunload();
     },
   );
+
+  it("reports why a panel command failed", async () => {
+    const plugin = await pluginWithLeaves([]);
+    const commands = vi.spyOn(plugin, "addCommand");
+    await plugin.onload();
+    try {
+      const openPanel = commands.mock.calls.find(([command]) => command.id === "open-panel")?.[0].callback;
+      if (!openPanel) throw new Error("Missing Open panel command");
+      const cause = "Workspace could not open a panel leaf";
+      vi.spyOn(plugin.runtime, "activatePanel").mockRejectedValueOnce(new Error(cause));
+
+      openPanel();
+      await vi.waitFor(() => expect(notices).toContainEqual(expect.stringContaining(cause)));
+    } finally {
+      notices.length = 0;
+      plugin.onunload();
+    }
+  });
 
   it("disposes execution-runtime views on unload", async () => {
     const viewLeaf = leaf();

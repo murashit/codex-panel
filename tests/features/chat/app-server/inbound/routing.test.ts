@@ -42,6 +42,29 @@ describe("chat inbound routing", () => {
     expect(maybeNameThread).not.toHaveBeenCalled();
   });
 
+  it("ignores an earlier turn’s delayed start and model switch while a later turn is active", () => {
+    const handler = handlerForState(running());
+    handler.handleNotification({
+      method: "turn/started",
+      params: {
+        threadId: scope.threadId,
+        turn: appServerTurnFixture({ id: "turn-previous", status: "inProgress", itemsView: "full", items: [] }),
+      },
+    });
+    handler.handleNotification({
+      method: "model/rerouted",
+      params: {
+        threadId: scope.threadId,
+        turnId: "turn-previous",
+        fromModel: "original-model",
+        toModel: "replacement-model",
+        reason: "highRiskCyberActivity",
+      },
+    });
+    expect(handler.currentState().context.activeTurn.turnId).toBe(scope.turnId);
+    expect(sessionStreamItems(handler.currentState())).toEqual([]);
+  });
+
   it.each([
     ["modelProvider/authRecoveryStarted", " Refreshing credentials. ", { message: "Refreshing credentials.", phase: "running" }],
     ["modelProvider/authRecoveryCompleted", " Credentials ready. ", { message: "Credentials ready.", phase: "completed" }],
