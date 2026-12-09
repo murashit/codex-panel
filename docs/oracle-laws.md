@@ -66,8 +66,10 @@ Each statement links to the histories, predictions and limits of its model.
 - [title.generation-ownership](#titlegeneration-ownership) — A manual title or archival prevents automatic naming for that thread. Clearing the title or restoring an unnamed thread permits naming again. Unrelated threads keep their pending work.
 - [title.restored-eligibility](#titlerestored-eligibility) — Restoring a thread permits automatic naming only when it has no confirmed title.
 - [vault.write-lock](#vaultwrite-lock) — A pending write excludes its vault only. Success or failure releases the next writer. Repeatedly opening, writing to and closing vaults does not keep growing the collection of retained vaults.
-- [workspace.panel-lifetime](#workspacepanel-lifetime) — Workspace repair retains exactly one persistent owner. Restoring the workspace reopens its saved panels while it is live. If one cannot open immediately, another is usable before the failed panel is retried. After activation and reveal the original panel receives focus unless the user has moved to another panel to type.
+- [workspace.open-intent](#workspaceopen-intent) — Opening a thread gives focus to the originally requested panel after activation and reveal. An obsolete open must not focus a replacement, steal focus from the panel where the user started typing, or create a panel after dismissal.
 - [workspace.persistent-owner](#workspacepersistent-owner) — Duplicate repair selects only panels that share a persistent thread. Prefer an attached owner, then the active leaf. Equally ranked leaves can keep either owner.
+- [workspace.repair-convergence](#workspacerepair-convergence) — Repairing duplicate persistent panels leaves one owner and keeps it on the next repair. A materialized panel takes precedence over a deferred one; between attached panels the active one remains.
+- [workspace.saved-layout](#workspacesaved-layout) — Restoring a saved layout displays the saved conversation or empty slot. In a live workspace one unavailable panel remains retryable without preventing use of an available panel; a closed workspace does not reopen it.
 
 ## archive.export-retry
 
@@ -3101,32 +3103,31 @@ flowchart TD
 
 [Law and model](../tests/shared/vault/write-lock.model.ts) · [Oracle test](../tests/shared/vault/write-lock.oracle.test.ts)
 
-## workspace.panel-lifetime
+## workspace.open-intent
 
-Workspace repair retains exactly one persistent owner. Restoring the workspace reopens its saved panels while it is live. If one cannot open immediately, another is usable before the failed panel is retried. After activation and reveal the original panel receives focus unless the user has moved to another panel to type.
+Opening a thread gives focus to the originally requested panel after activation and reveal. An obsolete open must not focus a replacement, steal focus from the panel where the user started typing, or create a panel after dismissal.
 
-**Authority:** docs/design.md — independent working surfaces
+**Authority:** docs/design.md — each panel is an independent working surface.
 
-**Limits:** All six orders of materialization and repair and all six orders of activation, reveal and replacement, plus typing in a second panel during a resume and retrying an unavailable saved panel.
+**Limits:** All six orders of activation, reveal and replacement, typing in a second panel during a resume, and dismissing the only or one of two panels.
 
 **Case 1**
 
 History
 
 ````text
-{ kind: 'repair', order: [ 'first', 'second', 'repair' ] }
+{ kind: 'focus', order: [ 'activate', 'reveal', 'replace' ] }
 ````
 
 Model prediction
 
 ````text
-[ [ { checkpoint: 'owners', value: [ 'first' ] }, { checkpoint: 'repair again', value: [ 'first' ] } ],
-  [ { checkpoint: 'owners', value: [ 'second' ] }, { checkpoint: 'repair again', value: [ 'second' ] } ] ]
+[ { checkpoint: 'focused panels', value: [ 'original' ] } ]
 ````
 
 **Faults used for calibration**
 
-- second repair changes ownership
+- a replaced panel receives focus
 
 [Law and model](../tests/workspace/panel-coordinator.model.ts) · [Oracle test](../tests/workspace/panel-coordinator.oracle.obsidian.test.ts)
 
@@ -3161,3 +3162,67 @@ Model prediction
 - active detached leaf wins
 
 [Law and model](../tests/workspace/panel-ownership.model.ts) · [Oracle test](../tests/workspace/panel-ownership.oracle.test.ts)
+
+## workspace.repair-convergence
+
+Repairing duplicate persistent panels leaves one owner and keeps it on the next repair. A materialized panel takes precedence over a deferred one; between attached panels the active one remains.
+
+**Authority:** docs/design.md — independent working surfaces and the existing workspace repair contract.
+
+**Limits:** Two leaves for one thread; all six materialization/repair orders and an explicit active selection. Broader rankings and ties belong to workspace.persistent-owner.
+
+**Case 1**
+
+History
+
+````text
+{ order: [ 'first', 'second', 'repair' ] }
+````
+
+Model prediction
+
+````text
+[ [ { checkpoint: 'owners', value: [ 'first' ] }, { checkpoint: 'repair again', value: [ 'first' ] } ],
+  [ { checkpoint: 'owners', value: [ 'second' ] }, { checkpoint: 'repair again', value: [ 'second' ] } ] ]
+````
+
+**Faults used for calibration**
+
+- second repair changes ownership
+
+[Law and model](../tests/workspace/panel-coordinator.model.ts) · [Oracle test](../tests/workspace/panel-coordinator.oracle.obsidian.test.ts)
+
+## workspace.saved-layout
+
+Restoring a saved layout displays the saved conversation or empty slot. In a live workspace one unavailable panel remains retryable without preventing use of an available panel; a closed workspace does not reopen it.
+
+**Authority:** docs/design.md — independent working surfaces and retirement of a workspace.
+
+**Limits:** Two independent saved conversations, one refused load followed by a retry, or replacement by an empty saved slot. Host timing is controlled.
+
+**Case 1**
+
+History
+
+````text
+'open'
+````
+
+Model prediction
+
+````text
+[ { checkpoint: 'use available panel before retry', value: { open: [ 'second' ], sent: [ 'second' ] } },
+  { checkpoint: 'restored panels', value: [ 'first', 'second' ] },
+  { checkpoint: 'use recovered panel', value: [ 'second', 'first' ] } ]
+````
+
+```mermaid
+flowchart TD
+    s0["use available panel before retry"] --> s1["restored panels"] --> s2["use recovered panel"]
+```
+
+**Faults used for calibration**
+
+- a failed panel delays the available conversation
+
+[Law and model](../tests/workspace/panel-coordinator.model.ts) · [Oracle test](../tests/workspace/panel-coordinator.oracle.obsidian.test.ts)
