@@ -85,6 +85,35 @@ describe("CodexChatView connection lifecycle", () => {
     expectRequestTimes(client, "thread/fork", 0);
   });
 
+  it("returns keyboard focus to the composer after skipping an optional question", async () => {
+    const view = await openedChatView(connectedClient());
+    await view.surface.activateThread("thread-1", { focus: false });
+    connectionMockState().onNotification?.({
+      method: "turn/started",
+      params: { threadId: "thread-1", turn: appServerTurnFixture({ id: "turn", status: "inProgress", items: [], itemsView: "full" }) },
+    });
+    const respond = vi.fn();
+    connectionMockState().onServerRequest?.(
+      userInputRequestFixture(71, {
+        threadId: "thread-1",
+        turnId: "turn",
+        itemId: "question",
+        isBlocking: false,
+        questions: [{ id: "note", header: "Note", question: "Add any details?", isOther: false, isSecret: false, options: null }],
+      }),
+      { respond, reject: vi.fn() },
+    );
+    const skipButton = () => [...view.containerEl.querySelectorAll("button")].find((b) => b.textContent === "Skip");
+    await waitForAsyncWork(() => expect(skipButton()).toBeDefined());
+    const skip = skipButton();
+    if (!skip) throw new Error("Missing Skip action");
+    skip.focus();
+    expect(document.activeElement).toBe(skip);
+    skip.click();
+    await waitForAsyncWork(() => expect(respond).toHaveBeenCalledExactlyOnceWith({ answers: {} }));
+    expect(document.activeElement).toBe(composerElement(view));
+  });
+
   it("applies reviewer constraints through both controls", async () => {
     const update = vi.fn();
     const view = await openedChatView(
