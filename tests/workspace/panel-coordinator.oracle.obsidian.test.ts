@@ -13,14 +13,56 @@ import { deferred } from "../support/async";
 import { installObsidianDomShims } from "../support/dom";
 import { chatView, leaf, pluginWithLeaves } from "../support/plugin-fixtures";
 import { panels } from "./panel-coordinator.fixture";
-import { definition } from "./panel-coordinator.model";
+import { open, repair, restore } from "./panel-coordinator.model";
 
 installObsidianDomShims();
 setupPluginRuntimeIntegration();
 
 oracleProperty({
-  ...definition,
-  check: definition.check,
+  ...repair,
+  check: repair.check,
+  owns: ["src/workspace/panel-coordinator.ts"],
+  async driver(history, observe) {
+    const { order } = history;
+    const first = leaf({ state: { threadId: "shared" } });
+    const second = leaf({ state: { threadId: "shared" } });
+    const leaves = [first, second];
+    const plugin = await pluginWithLeaves(leaves);
+    const coordinator = panels(plugin);
+    const entries = { first, second };
+    for (const panel of leaves) {
+      panel.setViewState.mockImplementation(async (state: ReturnType<typeof panel.getViewState>) => {
+        panel.getViewState.mockReturnValue(state);
+      });
+      panel.detach.mockImplementation(() => leaves.splice(leaves.indexOf(panel), 1));
+    }
+    for (const event of order) {
+      if (event === "repair") coordinator.reconcileWorkspacePanels(null, "repair");
+      else if (event === "select second")
+        (plugin.app.workspace.getActiveViewOfType as ReturnType<typeof vi.fn>).mockReturnValue(second.view);
+      else {
+        const panel = entries[event];
+        const view = chatView(CodexChatView, panel);
+        await view.setState(panel.getViewState().state, { history: false });
+        panel.view = view;
+      }
+    }
+
+    const owners = () =>
+      ["first", "second"].filter(
+        (key) =>
+          leaves.includes(entries[key as keyof typeof entries]) &&
+          (entries[key as keyof typeof entries].view as CodexChatView).surface.openPanelSnapshot().threadId === "shared",
+      );
+    observe("owners", owners());
+    coordinator.reconcileWorkspacePanels(null, "repair");
+    observe("repair again", owners());
+  },
+});
+
+oracleProperty({
+  ...restore,
+  check: restore.check,
   owns: [
     "src/workspace/panel-coordinator.ts",
     "src/features/chat/host/session/session.ts#ChatPanelSession.persistedState",
@@ -28,7 +70,7 @@ oracleProperty({
     "src/features/chat/host/session/session.ts#ChatPanelSession.openPanelSnapshot",
   ],
   async driver(history, observe) {
-    if (history.kind === "replace saved layout") {
+    if (history === "replace saved layout") {
       const target = leaf();
       const plugin = await pluginWithLeaves([target]);
       let view: CodexChatView | undefined;
@@ -48,6 +90,98 @@ oracleProperty({
         await view?.onClose();
         plugin.runtime.reset();
       }
+      return;
+    }
+    const leaves = ["first", "second"].map((threadId) => leaf({ state: { threadId } }));
+    const plugin = await pluginWithLeaves(leaves);
+    const lifetime = new AbortController();
+    const coordinator = panels(plugin, lifetime);
+    const sent: string[] = [];
+    connectServer.mockReturnValue(
+      connectedClient({
+        "thread/resume": resumeRequestedThread(),
+        "turn/start": vi.fn(async (raw: unknown) => {
+          const { threadId } = raw as { threadId: string };
+          sent.push(threadId);
+          return { turn: { id: `reply-${threadId}` } };
+        }),
+      }),
+    );
+    for (const panel of leaves) {
+      const original = chatView(CodexChatView, panel);
+      await original.setState(panel.getViewState().state, { history: false });
+      const saved = original.getState();
+      panel.loadIfDeferred.mockImplementation(async () => {
+        const view = attachTestPanel(plugin, panel);
+        await view.setState(saved, { history: false });
+        await view.onOpen();
+      });
+    }
+    const open = () =>
+      leaves.flatMap((panel) => (panel.view instanceof CodexChatView ? [panel.view.surface.openPanelSnapshot().threadId] : []));
+    const use = async (index: number) => {
+      const view = leaves[index]?.view;
+      if (!(view instanceof CodexChatView)) return;
+      await view.surface.activateThread();
+      view.surface.setComposerText("Continue this conversation");
+      await submitComposerByEnter(view);
+      await new Promise<void>((resolve) => setImmediate(resolve));
+    };
+    if (history === "closed") lifetime.abort();
+    else {
+      leaves[0]?.loadIfDeferred.mockRejectedValueOnce(new Error("Workspace still opening"));
+      coordinator.reconcileWorkspacePanels(null, "restore");
+      await new Promise<void>((resolve) => setImmediate(resolve));
+      await use(1);
+      observe("use available panel before retry", { open: open(), sent: [...sent] });
+    }
+    coordinator.reconcileWorkspacePanels(null, "restore");
+    await new Promise<void>((resolve) => setImmediate(resolve));
+    observe("restored panels", open());
+    if (history !== "closed") {
+      await use(0);
+      observe("use recovered panel", [...sent]);
+    }
+    plugin.runtime.reset();
+  },
+});
+
+oracleProperty({
+  ...open,
+  check: open.check,
+  owns: ["src/workspace/panel-coordinator.ts"],
+  async driver(history, observe) {
+    if (history.kind === "dismiss during open") {
+      const selected = leaf();
+      const oldView = chatView(CodexChatView, selected);
+      selected.view = oldView;
+      const other = leaf();
+      const otherView = chatView(CodexChatView, other);
+      other.view = otherView;
+      const leaves = history.anotherPanel ? [selected, other] : [selected];
+      const plugin = await pluginWithLeaves(leaves);
+      vi.mocked(plugin.app.workspace.getActiveViewOfType).mockReturnValue(oldView);
+      const reveal = deferred<void>();
+      vi.mocked(plugin.app.workspace.revealLeaf).mockReturnValueOnce(reveal.promise);
+      const fresh = leaf();
+      const freshView = chatView(CodexChatView, fresh);
+      vi.spyOn(freshView.surface, "connect").mockResolvedValue(undefined);
+      vi.mocked(plugin.app.workspace.getRightLeaf).mockReturnValue(fresh as never);
+      fresh.setViewState.mockImplementation(async () => {
+        fresh.view = freshView;
+        leaves.push(fresh);
+      });
+      const coordinator = panels(plugin);
+      const pending = coordinator.activateView();
+      // Obsidian replaces the view and no longer enumerates the leaf as a chat.
+      selected.view = { getViewType: () => "empty" };
+      leaves.splice(leaves.indexOf(selected), 1);
+      reveal.resolve();
+      await pending;
+      observe(
+        "remaining chat panels",
+        coordinator.panelViews().map((view) => (view === otherView ? "other" : "unexpected chat")),
+      );
       return;
     }
     if (history.kind === "typing elsewhere") {
@@ -88,94 +222,6 @@ oracleProperty({
       }
       return;
     }
-    if (history.kind === "restore") {
-      const leaves = ["first", "second"].map((threadId) => leaf({ state: { threadId } }));
-      const plugin = await pluginWithLeaves(leaves);
-      const lifetime = new AbortController();
-      const coordinator = panels(plugin, lifetime);
-      const sent: string[] = [];
-      connectServer.mockReturnValue(
-        connectedClient({
-          "thread/resume": resumeRequestedThread(),
-          "turn/start": vi.fn(async (raw: unknown) => {
-            const { threadId } = raw as { threadId: string };
-            sent.push(threadId);
-            return { turn: { id: `reply-${threadId}` } };
-          }),
-        }),
-      );
-      for (const panel of leaves) {
-        const original = chatView(CodexChatView, panel);
-        await original.setState(panel.getViewState().state, { history: false });
-        const saved = original.getState();
-        panel.loadIfDeferred.mockImplementation(async () => {
-          const view = attachTestPanel(plugin, panel);
-          await view.setState(saved, { history: false });
-          await view.onOpen();
-        });
-      }
-      const open = () =>
-        leaves.flatMap((panel) => (panel.view instanceof CodexChatView ? [panel.view.surface.openPanelSnapshot().threadId] : []));
-      const use = async (index: number) => {
-        const view = leaves[index]?.view;
-        if (!(view instanceof CodexChatView)) return;
-        await view.surface.activateThread();
-        view.surface.setComposerText("Continue this conversation");
-        await submitComposerByEnter(view);
-        await new Promise<void>((resolve) => setImmediate(resolve));
-      };
-      if (history.closed) lifetime.abort();
-      else {
-        leaves[0]?.loadIfDeferred.mockRejectedValueOnce(new Error("Workspace still opening"));
-        coordinator.reconcileWorkspacePanels(null, "restore");
-        await new Promise<void>((resolve) => setImmediate(resolve));
-        await use(1);
-        observe("use available panel before retry", { open: open(), sent: [...sent] });
-      }
-      coordinator.reconcileWorkspacePanels(null, "restore");
-      await new Promise<void>((resolve) => setImmediate(resolve));
-      observe("restored panels", open());
-      if (!history.closed) {
-        await use(0);
-        observe("use recovered panel", [...sent]);
-      }
-      plugin.runtime.reset();
-      return;
-    }
-    if (history.kind === "repair") {
-      const { order } = history;
-      const first = leaf({ state: { threadId: "shared" } });
-      const second = leaf({ state: { threadId: "shared" } });
-      const leaves = [first, second];
-      const coordinator = panels(await pluginWithLeaves(leaves));
-      const entries = { first, second };
-      for (const panel of leaves) {
-        panel.setViewState.mockImplementation(async (state: ReturnType<typeof panel.getViewState>) => {
-          panel.getViewState.mockReturnValue(state);
-        });
-        panel.detach.mockImplementation(() => leaves.splice(leaves.indexOf(panel), 1));
-      }
-      for (const event of order) {
-        if (event === "repair") coordinator.reconcileWorkspacePanels(null, "repair");
-        else {
-          const panel = entries[event];
-          const view = chatView(CodexChatView, panel);
-          await view.setState(panel.getViewState().state, { history: false });
-          panel.view = view;
-        }
-      }
-
-      const owners = () =>
-        ["first", "second"].filter(
-          (key) =>
-            leaves.includes(entries[key as keyof typeof entries]) &&
-            (entries[key as keyof typeof entries].view as CodexChatView).surface.openPanelSnapshot().threadId === "shared",
-        );
-      observe("owners", owners());
-      coordinator.reconcileWorkspacePanels(null, "repair");
-      observe("repair again", owners());
-      return;
-    }
     const { order } = history;
     const panelLeaf = leaf();
     panelLeaf.view = chatView(CodexChatView, panelLeaf);
@@ -184,24 +230,40 @@ oracleProperty({
     const operation = deferred<boolean>();
     const reveal = deferred<void>();
     const open = vi.spyOn(view.surface, "activateThread").mockReturnValue(operation.promise);
-    const oldFocus = vi.spyOn(view.surface, "focusComposer");
-    const newFocus = vi.spyOn(replacementView.surface, "focusComposer");
-    const leaves = [panelLeaf];
-    const plugin = await pluginWithLeaves(leaves);
-    (plugin.app.workspace.getMostRecentLeaf as ReturnType<typeof vi.fn>).mockReturnValue(panelLeaf);
-    (plugin.app.workspace.revealLeaf as ReturnType<typeof vi.fn>).mockReturnValue(reveal.promise);
-    const coordinator = panels(plugin);
+    document.body.append(view.containerEl, replacementView.containerEl);
+    try {
+      await view.onOpen();
+      await replacementView.onOpen();
+      const focused = new Set<string>();
+      const listen = (panel: CodexChatView, label: string) => {
+        const input = panel.containerEl.querySelector("textarea");
+        if (!input) throw new Error("Composer was not mounted");
+        input.addEventListener("focus", () => focused.add(label));
+      };
+      listen(view, "original");
+      listen(replacementView, "replacement");
+      const leaves = [panelLeaf];
+      const plugin = await pluginWithLeaves(leaves);
+      (plugin.app.workspace.getMostRecentLeaf as ReturnType<typeof vi.fn>).mockReturnValue(panelLeaf);
+      (plugin.app.workspace.revealLeaf as ReturnType<typeof vi.fn>).mockReturnValue(reveal.promise);
+      const coordinator = panels(plugin);
 
-    const request = coordinator.openThreadInCurrentView("target");
-    await vi.waitFor(() => expect(open).toHaveBeenCalledWith("target", { focus: false }));
-    for (const event of order) {
-      if (event === "activate") operation.resolve(true);
-      if (event === "reveal") reveal.resolve();
-      if (event === "replace") panelLeaf.view = replacementView;
-      await new Promise<void>((resolve) => setImmediate(resolve));
+      const request = coordinator.openThreadInCurrentView("target");
+      await vi.waitFor(() => expect(open).toHaveBeenCalledWith("target", { focus: false }));
+      for (const event of order) {
+        if (event === "activate") operation.resolve(true);
+        if (event === "reveal") reveal.resolve();
+        if (event === "replace") panelLeaf.view = replacementView;
+        await new Promise<void>((resolve) => setImmediate(resolve));
+      }
+      await request;
+
+      observe("focused panels", [...focused].sort());
+    } finally {
+      await view.onClose();
+      await replacementView.onClose();
+      view.containerEl.remove();
+      replacementView.containerEl.remove();
     }
-    await request;
-
-    observe("focused", [oldFocus.mock.calls.length, newFocus.mock.calls.length]);
   },
 });
