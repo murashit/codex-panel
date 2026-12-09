@@ -1,0 +1,9 @@
+{
+  "id": "reference-separator-over-budget",
+  "source": "src/features/chat/domain/threads/reference-context.ts",
+  "find": "utf8ByteLength(value) + (included.length ? 1 : 0)",
+  "replace": "utf8ByteLength(value)",
+  "intent": "Recreates the defect fixed in 1f9fbe722: counting the turns but not their separator sends an over-budget reference.",
+  "author": "Panel oracle review",
+  "oracle": "conversation.reference"
+}
