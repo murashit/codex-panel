@@ -45,8 +45,8 @@ Each statement links to the histories, predictions and limits of its model.
 - [rpc.structured-turn-settlement](#rpcstructured-turn-settlement) — Result delivery requires both an accepted start and completion before abort. Settlement disconnects exactly once and suppresses late progress.
 - [runtime.intent-ownership](#runtimeintent-ownership) — A reply for a retired incarnation cannot settle a newer settings intent, even after returning to the same thread.
 - [runtime.pending-user-actions](#runtimepending-user-actions) — An open decision belongs to the environment and panel that presented it. Replacing the execution environment retires old navigation and confirmations, shows the new environment's conversations, and accepts new actions there. Closing just the panel retires its dialog and preserves the settings page's confirmation.
-- [runtime.reviewer-policy](#runtimereviewer-policy) — The shield and /auto-review can enable automatic approval review when permitted. When requirements forbid it, both controls leave the thread’s reviewer unchanged.
-- [runtime.settings-confirmation](#runtimesettings-confirmation) — An acknowledged change consumes its intent only if the connection has remained live and the latest settings still match when the caller resumes. An unconfirmed change is retried before sending. A rejected change reports the reason and is discarded.
+- [runtime.reviewer-policy](#runtimereviewer-policy) — The shield shows the thread’s reviewer when Codex reports one, otherwise the vault default. The shield and /auto-review both request the opposite reviewer only if requirements permit it; otherwise the current selection stays in place.
+- [runtime.settings-confirmation](#runtimesettings-confirmation) — An acknowledged change consumes its intent only if the connection has remained live and the latest settings still match when the caller resumes. An unconfirmed change is retried before sending. A rejected change reports the reason and is discarded. A model change that also normalizes effort is not confirmed by a snapshot matching just one field.
 - [selection.editor-ownership](#selectioneditor-ownership) — Only the foreground panel paints its retained editor selection. Hiding, releasing, or closing one panel’s selection never clears the foreground selection of another.
 - [selection.reading-capture](#selectionreading-capture) — A Reading-view quote survives focusing Panel and redrawing the same note. Changing or switching the note, clearing the selection or selecting across the note boundary retires it. Only a fresh selection in the current note replaces it.
 - [settings.concurrent-edits](#settingsconcurrent-edits) — Concurrent external reload and local edits to distinct preferences preserve every confirmed field in memory and storage. A rejected save reports its failure and rolls back only its own field; the user can retry it.
@@ -2235,25 +2235,31 @@ flowchart TD
 
 ## runtime.reviewer-policy
 
-The shield and /auto-review can enable automatic approval review when permitted. When requirements forbid it, both controls leave the thread’s reviewer unchanged.
+The shield shows the thread’s reviewer when Codex reports one, otherwise the vault default. The shield and /auto-review both request the opposite reviewer only if requirements permit it; otherwise the current selection stays in place.
 
-**Authority:** Maintainer decision on managed reviewer restrictions across both controls.
+**Authority:** Managed reviewer decision across both controls; Codex ThreadResumeResponse.approvalsReviewer and ConfigRequirements.allowedApprovalsReviewers.
 
-**Limits:** An active conversation with human review selected. Each control is used once under each policy.
+**Limits:** A new panel uses the vault default. A resumed conversation uses the reviewer in the server response. Managed requirements can fix either selection.
 
 **Case 2**
 
 History
 
 ````text
-{ allowed: false, control: 'shield' }
+{ allowed: [ 'user' ], configured: 'user', control: 'shield', override: null }
 ````
 
 Model prediction
 
 ````text
-[ { checkpoint: 'reviewer selection', value: { active: false, updates: [] } } ]
+[ { checkpoint: 'initial reviewer', value: false },
+  { checkpoint: 'reviewer selection', value: { active: false, updates: [] } } ]
 ````
+
+```mermaid
+flowchart TD
+    s0["initial reviewer"] --> s1["reviewer selection"]
+```
 
 **Faults used for calibration**
 
@@ -2263,11 +2269,28 @@ Model prediction
 
 ## runtime.settings-confirmation
 
-An acknowledged change consumes its intent only if the connection has remained live and the latest settings still match when the caller resumes. An unconfirmed change is retried before sending. A rejected change reports the reason and is discarded.
+An acknowledged change consumes its intent only if the connection has remained live and the latest settings still match when the caller resumes. An unconfirmed change is retried before sending. A rejected change reports the reason and is discarded. A model change that also normalizes effort is not confirmed by a snapshot matching just one field.
 
 **Authority:** Thread settings confirmation and retry contract
 
-**Limits:** One thread, one model change, and a notification burst with optional connection loss and restoration before or after acknowledgement.
+**Limits:** One thread, a model change with or without effort normalization, and a notification burst with optional connection loss and restoration before or after acknowledgement.
+
+**Case 9**
+
+History
+
+````text
+{ firstField: 'model' }
+````
+
+Model prediction
+
+````text
+{ accepted: true,
+  active: [ 'narrow', 'medium' ],
+  prematurelyAccepted: false,
+  submitted: [ { effort: 'medium', model: 'narrow' } ] }
+````
 
 **Case 1**
 
@@ -2285,6 +2308,7 @@ Model prediction
 
 **Faults used for calibration**
 
+- only the model matches, but the entire change was accepted
 - transient match clears intent after ACK
 
 [Law and model](../tests/features/chat/application/runtime/settings-confirmation.model.ts) · [Oracle test](../tests/features/chat/application/runtime/settings-confirmation.oracle.test.ts)

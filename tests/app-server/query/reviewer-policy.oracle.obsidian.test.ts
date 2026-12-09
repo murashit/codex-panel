@@ -6,6 +6,7 @@ import {
   composerElement,
   connectedClient,
   openedChatView,
+  resumedThread,
   setupViewConnectionHarness,
   submitComposerByEnter,
 } from "../../features/chat/host/view-connection-harness";
@@ -18,27 +19,31 @@ oracleProperty({
   check: definition.check,
   owns: [
     "src/app-server/query/metadata-queries.ts",
+    "src/app-server/protocol/runtime-config.ts#runtimeConfigSnapshotFromAppServerConfig",
+    "src/domain/runtime/settings.ts#approvalsReviewerOrNull",
+    "src/features/chat/domain/runtime/resolution.ts#resolveAutoReview",
     "src/features/chat/application/runtime/settings-commands.ts#setAutoReview",
     "src/app-server/services/runtime-metadata.ts#readAllowedApprovalsReviewers",
     "src/app-server/services/runtime-metadata.ts#readEffectiveConfig",
   ],
-  async driver({ control, allowed }, observe) {
+  async driver({ control, allowed, configured, override }, observe) {
     const update = vi.fn(async (_params: ClientRequestParams<"thread/settings/update">) => ({}));
     const view = await openedChatView(
       connectedClient({
+        "thread/resume": vi.fn().mockResolvedValue({ ...resumedThread("thread-1"), approvalsReviewer: override }),
         "config/read": vi.fn(async (raw: unknown) => ({
-          config: { approvals_reviewer: (raw as ClientRequestParams<"config/read">).cwd === "/vault" ? "user" : "auto_review" },
+          config: { approvals_reviewer: (raw as ClientRequestParams<"config/read">).cwd === "/vault" ? configured : null },
           layers: null,
         })),
-        "configRequirements/read": vi
-          .fn()
-          .mockResolvedValue({ requirements: { allowedApprovalsReviewers: allowed ? ["user", "auto_review"] : ["user"] } }),
+        "configRequirements/read": vi.fn().mockResolvedValue({ requirements: { allowedApprovalsReviewers: allowed } }),
         "thread/settings/update": vi.fn().mockImplementation(update),
       }),
     );
     try {
-      await view.surface.activateThread("thread-1", { focus: false });
+      if (override !== null) await view.surface.activateThread("thread-1", { focus: false });
+      else await view.surface.connect();
       const shield = () => view.containerEl.querySelector('[data-icon="shield"].codex-panel__composer-meta-trigger');
+      observe("initial reviewer", shield()?.classList.contains("is-active"));
       if (control === "shield") shield()?.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, cancelable: true }));
       else {
         const input = composerElement(view);
