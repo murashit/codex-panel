@@ -5,13 +5,15 @@ import type { OracleDefinition } from "../../../support/oracle-definition";
 
 const law = {
   statement:
-    "A manual title or archival prevents automatic naming for that thread. Clearing the title or restoring an unnamed thread permits naming again. Unrelated threads keep their pending work.",
+    "A pending title belongs to its originating thread and job. A confirmed title, archive, deletion or disposal retires it, including a suggestion still waiting to publish; another thread and a newer job remain independent. An unsuccessful generation can be retried.",
   authority: "docs/design.md — Which state wins",
-  limits: "Two threads and one in-flight generation.",
+  limits:
+    "Two threads, including a finished suggestion waiting to save and one retired request that finishes during its replacement. A pending first-turn title uses its originating exchange after the panel switches; the native completion carries only the last answer or no items.",
 };
 
 export function expectedHistory({ id, event }: { id: string; event: string }) {
-  if (event === "name cleared" || event === "unarchived") return [["thread", "Generated title"]];
+  if (event.startsWith("switch after")) return [["thread", "Orchard / Harvest"]];
+  if (event === "retired suggestion finishes during its replacement") return [["thread", "Current title"]];
   if (event.endsWith("then retry")) return [["thread", "Retried title"]];
   return id === "thread" ? [] : [["thread", "Generated title"]];
 }
@@ -20,15 +22,17 @@ export const definition = {
   id: "title.generation-ownership",
   law,
   histories: [
-    ...["thread", "other"].flatMap((id) => ["rename", "archive"].map((event) => ({ id, event }))),
-    ...["empty then retry", "failure then retry", "dispose", "name cleared", "unarchived"].map((event) => ({ id: "thread", event })),
+    ...["thread", "other"].flatMap((id) => ["rename", "archive", "delete", "rename during connection"].map((event) => ({ id, event }))),
+    { id: "thread", event: "switch after summary" },
+    { id: "thread", event: "switch after independent answer" },
+    { id: "thread", event: "retired suggestion finishes during its replacement" },
+    ...["empty then retry", "failure then retry", "dispose"].map((event) => ({ id: "thread", event })),
   ],
   model: expectedHistory,
   check: (history, trace, expected) => {
-    const blocked = history.event === "name cleared" || history.event === "unarchived";
     return (
       differs("writes", "ownership", trace, [
-        ...(blocked ? [{ checkpoint: "generation while named or archived", value: false }] : []),
+        ...(history.event === "rename during connection" ? [{ checkpoint: "waiting to publish the generated title", value: true }] : []),
         { checkpoint: "writes", value: expected },
       ]) ?? pass
     );
