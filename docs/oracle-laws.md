@@ -42,7 +42,7 @@ Each statement links to the histories, predictions and limits of its model.
 - [rewrite.editor-target](#rewriteeditor-target) — Rewrite is available for a nonblank selection in an open Markdown note. Changing or replacing the selected file or editing the target retires the proposal permanently. Surrounding edits preserve the chosen occurrence. Reopening Rewrite targets the new selection even if the previous request finishes later.
 - [rewrite.generation](#rewritegeneration) — Rewrite sends the whole selected passage, with nearby context and a visible indication when context is omitted. It asks Codex to preserve Obsidian markup unless the user requests a change. An unsupported server request gets a protocol error without interrupting the rewrite. Only the current generation supplies preview and final text; failures leave no applicable proposal, explain their cause, and allow retry.
 - [rpc.request-settlement](#rpcrequest-settlement) — The first reply, deadline, or disconnect settles the caller. A server error preserves the method, code and details. On success the response is adopted before subsequent notifications. Only repeated replies on a live transport are reported as orphans. After repeated deadlines the connection can still settle a new request.
-- [rpc.structured-result](#rpcstructured-result) — The final nonblank agent answer is identical whether delivered as items or a completion snapshot, including completion before acknowledgement.
+- [rpc.structured-result](#rpcstructured-result) — A private title or rewrite receives the last nonblank final answer, including an unclassified legacy answer. Commentary and partial answers never become the result, whether streamed or supplied in a completion snapshot.
 - [rpc.structured-turn-settlement](#rpcstructured-turn-settlement) — Result delivery requires both an accepted start and completion before abort. Settlement disconnects exactly once and suppresses late progress.
 - [runtime.intent-ownership](#runtimeintent-ownership) — After leaving and revisiting the same thread, a late response cannot settle or report an error on the new selection. Selecting even the same model again can complete with the new response.
 - [runtime.pending-user-actions](#runtimepending-user-actions) — An open decision belongs to the environment and panel that presented it. Replacing the execution environment retires old navigation and confirmations and permits new actions there. Closing just the panel retires its dialog and preserves the settings page's confirmation. In the same environment, keeping or dismissing an edited fork leaves its text editable; only an explicit discard returns to its source.
@@ -2155,11 +2155,33 @@ flowchart TD
 
 ## rpc.structured-result
 
-The final nonblank agent answer is identical whether delivered as items or a completion snapshot, including completion before acknowledgement.
+A private title or rewrite receives the last nonblank final answer, including an unclassified legacy answer. Commentary and partial answers never become the result, whether streamed or supplied in a completion snapshot.
 
-**Authority:** Private structured turn output contract
+**Authority:** Private title and rewrite results; Codex 0.174 app-server turn completion summary (thread_state.rs, track_current_turn_event).
 
-**Limits:** Up to twelve items, unrelated thread output and both acknowledgement orders.
+**Limits:** Up to twelve agent and plan items, with unrelated thread output and either acknowledgement order.
+
+**only nonfinal messages contain plausible output**
+
+History
+
+````text
+{ completionFirst: false,
+  entries:
+   [ { kind: 'commentary', text: '{"title":"interim"}' },
+     { kind: 'partial', text: '{"title":"partial"}' } ] }
+````
+
+Model prediction
+
+````text
+[ { checkpoint: 'streamed', value: null }, { checkpoint: 'snapshot', value: null } ]
+````
+
+```mermaid
+flowchart TD
+    s0["streamed"] --> s1["snapshot"]
+```
 
 **plan and blank after final answer**
 
@@ -2168,7 +2190,7 @@ History
 ````text
 { completionFirst: true,
   entries:
-   [ { kind: 'agent', text: ' answer ' }, { kind: 'plan', text: 'plan' }, { kind: 'agent', text: '  ' } ] }
+   [ { kind: 'final', text: ' answer ' }, { kind: 'plan', text: 'plan' }, { kind: 'final', text: '  ' } ] }
 ````
 
 Model prediction
@@ -2184,6 +2206,7 @@ flowchart TD
 
 **Faults used for calibration**
 
+- a partial JSON answer becomes the result
 - blank or plan replaces the answer
 
 [Law and model](../tests/app-server/services/structured-output.model.ts) · [Oracle test](../tests/app-server/services/structured-output.oracle.test.ts)
