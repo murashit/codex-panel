@@ -17,10 +17,12 @@ oracleProperty({
   ...definition,
   check: definition.check,
   owns: [
+    "src/app-server/protocol/runtime-metrics.ts#rateLimitSnapshotFromAccountRateLimitsResponse",
     "src/app-server/query/metadata-queries.ts",
     "src/app-server/services/runtime-metadata.ts#readAccountRateLimits",
     "src/features/chat/application/slash-commands/suggestions.ts#permissionProfileOverrideSuggestions",
     "src/features/chat/ui/runtime/status.ts#rateLimitSummary",
+    "src/features/chat/ui/toolbar/toolbar.tsx#RateLimitPanel",
     "src/features/chat/host/shell/display-resources.ts#observePermissionProfilesProbe",
     "src/features/chat/host/shell/display-resources.ts#observeRateLimitsResource",
   ],
