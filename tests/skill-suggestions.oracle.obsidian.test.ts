@@ -13,13 +13,16 @@ oracleProperty({
   ...definition,
   check: definition.check,
   owns: [
+    "src/app-server/services/catalog.ts#listSkillCatalog",
     "src/app-server/query/metadata-queries.ts#AppServerMetadataQueries.handleSkillsChanged",
     "src/features/chat/application/composer/suggestions.ts#activeSkillSuggestions",
     "src/features/chat/host/shell/display-resources.ts#observeSkillsResource",
   ],
   async driver(history, observe) {
     vi.useFakeTimers();
-    const names = [history === "already matching" ? "oracle-first" : "unrelated"];
+    let names = history === "first match" ? ["unrelated"] : ["oracle-first"];
+    if (history === "disable a match") names.push("oracle-next");
+    const disabled = new Set<string>();
     const client = connectedClient({
       "skills/list": vi.fn(async () => ({
         data: [
@@ -30,7 +33,7 @@ oracleProperty({
               name,
               description: "Writing assistant",
               scope: "repo",
-              enabled: true,
+              enabled: !disabled.has(name),
               path: `/vault/skills/${name}`,
               pluginId: null,
             })),
@@ -54,15 +57,18 @@ oracleProperty({
           .map((choice) => choice.querySelector(".codex-panel__suggestion-label")?.textContent)
           .sort();
       await vi.advanceTimersByTimeAsync(1);
-      observe("before installation", labels());
-      names.push("oracle-next");
+      observe("before notification", labels());
+      if (history === "disable a match") disabled.add("oracle-first");
+      else if (history === "remove last match" || history === "replace a match")
+        names = history === "remove last match" ? [] : ["oracle-next"];
+      else names.push("oracle-next");
       transport.emitLine({ method: "skills/changed", params: {} });
       await vi.advanceTimersByTimeAsync(1);
       observe("after notification", labels());
       const selected = choices().find((choice) => choice.querySelector(".codex-panel__suggestion-label")?.textContent === "$oracle-next");
       selected?.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, cancelable: true }));
       await vi.advanceTimersByTimeAsync(1);
-      observe("selected in composer", composer.value.trimEnd());
+      observe("composer after choosing an available match", composer.value.trimEnd());
     } finally {
       await view.onClose();
       plugin.runtime.reset();

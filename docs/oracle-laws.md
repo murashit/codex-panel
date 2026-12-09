@@ -14,7 +14,7 @@ Each statement links to the histories, predictions and limits of its model.
 - [composer.attachment-ownership](#composerattachment-ownership) — After navigation only the current draft's attachment may populate the draft, settle its pending flag or notify an error.
 - [composer.citation-identity](#composercitation-identity) — Distinct captures survive rearrangement; damaged citation labels never select another source. Identical editor excerpts retain their original paragraph after reordering. Reading view keeps a known source section when the same section is selected again; a capture with uncertain provenance cannot claim another paragraph’s coordinates.
 - [composer.draft-claim](#composerdraft-claim) — Sending preserves subsequent typing. An unconfirmed follow-up stays out of the next send and appears once when echoed. If the current send is refused, its text returns ahead of the new draft. A command can supply replacement text or carry the draft into its intended conversation.
-- [composer.live-skills](#composerlive-skills) — A skill added while the composer is open becomes selectable from the current suggestion list without retyping or reconnecting.
+- [composer.live-skills](#composerlive-skills) — Without retyping or reconnecting, an open skill picker offers the matching skills in the refreshed Codex catalog. A removed or disabled skill is no longer offered; a remaining or newly available match can be inserted.
 - [connection.context-generation](#connectioncontext-generation) — An initialization retired by invalidation cannot publish status or metadata over its successor. The panel reports whether the current connection is starting, connected or failed.
 - [connection.request-routing](#connectionrequest-routing) — Live panels receive logs and notifications left unhandled by the context. The first claiming live panel answers an inbound request. A reply from a closed connection cannot settle a request in the replacement process, even when its ID is reused. With no claimant, command, file-change and permission approvals stay pending for Codex to replay. Other valid unclaimed requests receive a method-not-found error. Malformed approval and MCP elicitation parameters receive an invalid-params reply without reaching a panel.
 - [connection.startup-guidance](#connectionstartup-guidance) — When startup fails, a recognized configuration problem directs the user to the affected Codex setting. An unexplained exit directs the user to reconnect.
@@ -356,11 +356,11 @@ flowchart TD
 
 ## composer.live-skills
 
-A skill added while the composer is open becomes selectable from the current suggestion list without retyping or reconnecting.
+Without retyping or reconnecting, an open skill picker offers the matching skills in the refreshed Codex catalog. A removed or disabled skill is no longer offered; a remaining or newly available match can be inserted.
 
-**Authority:** Maintainer-approved skill picker workflow and Codex skills/changed notification
+**Authority:** README — use existing Codex skills; skills/changed and the enabled flag in skills/list.
 
-**Limits:** One addition while a matching skill prefix is typed, with zero or one previous match.
+**Limits:** One catalog change while a matching prefix is typed. Choice order and rendering are not prescribed.
 
 **Case 1**
 
@@ -373,19 +373,41 @@ History
 Model prediction
 
 ````text
-[ { checkpoint: 'before installation', value: [ '$oracle-first' ] },
+[ { checkpoint: 'before notification', value: [ '$oracle-first' ] },
   { checkpoint: 'after notification', value: [ '$oracle-first', '$oracle-next' ] },
-  { checkpoint: 'selected in composer', value: 'Use $oracle-next' } ]
+  { checkpoint: 'composer after choosing an available match', value: 'Use $oracle-next' } ]
 ````
 
 ```mermaid
 flowchart TD
-    s0["before installation"] --> s1["after notification"] --> s2["selected in composer"]
+    s0["before notification"] --> s1["after notification"] --> s2["composer after choosing an available match"]
+```
+
+**Case 3**
+
+History
+
+````text
+'disable a match'
+````
+
+Model prediction
+
+````text
+[ { checkpoint: 'before notification', value: [ '$oracle-first', '$oracle-next' ] },
+  { checkpoint: 'after notification', value: [ '$oracle-next' ] },
+  { checkpoint: 'composer after choosing an available match', value: 'Use $oracle-next' } ]
+````
+
+```mermaid
+flowchart TD
+    s0["before notification"] --> s1["after notification"] --> s2["composer after choosing an available match"]
 ```
 
 **Faults used for calibration**
 
 - open picker stays on the old skill list
+- a disabled skill still looks selectable
 
 [Law and model](../tests/skill-suggestions.model.ts) · [Oracle test](../tests/skill-suggestions.oracle.obsidian.test.ts)
 
