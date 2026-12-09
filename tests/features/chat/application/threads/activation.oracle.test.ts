@@ -3,6 +3,7 @@ import { expect, vi } from "vitest";
 import { activeThreadId } from "../../../../../src/features/chat/application/state/model";
 import type { ThreadResumeEffects } from "../../../../../src/features/chat/application/threads/activation";
 import { deferred, waitForAsyncWork } from "../../../../support/async";
+import { threadCatalogFixture } from "../../../../support/thread-catalog";
 import { resumeSnapshot as activation, createThreadActivationFixture } from "../../support/activation";
 import { historyPage } from "../../support/thread-stream";
 import { definition } from "./activation.model";
@@ -36,7 +37,10 @@ oracleProperty({
         }),
       );
     });
-    const { commands, sessionActor, recordResumedThread } = createThreadActivationFixture({
+    const { catalog } = threadCatalogFixture(async () => []);
+    await catalog.fetchActiveThreads();
+    const { commands, sessionActor } = createThreadActivationFixture({
+      withThreadActivation: (id, operation) => catalog.withResumePublication(id, operation),
       effects: { resumeThread },
     });
     const openings: Promise<boolean>[] = [];
@@ -65,15 +69,15 @@ oracleProperty({
             .getSnapshot()
             .context.threadStream.history.items.filter((item) => item.kind === "dialogue")
             .map((item) => item.id),
+          catalog
+            .activeThreadsSnapshot()
+            ?.map((thread) => thread.id)
+            .sort(),
         ]);
       }
       observe("join and focus", [await joined, await focused]);
       const active = activeThreadId(sessionActor.getSnapshot());
       if (active) observe("reopen selected thread", await commands.activate(active));
-      observe(
-        "shared resumes",
-        recordResumedThread.mock.calls.map(([thread]) => thread.id),
-      );
     } finally {
       sessionActor.send({ type: "panel.disposed" });
       for (const reply of replies) reply.resolve();

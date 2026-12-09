@@ -6,7 +6,7 @@ import type { OracleDefinition } from "../../../../support/oracle-definition";
 
 const law = {
   statement:
-    "Only the most recently requested open may adopt a conversation and its history. If it fails, earlier replies still cannot take its place. Every successful resume records its shared thread fact.",
+    "Only the most recently requested open may adopt a conversation and its history. If it fails, earlier replies still cannot take its place. Successfully resumed threads remain visible in the shared list even when they are not selected.",
   authority: "docs/design.md — Which state wins",
   limits: "Two to eight overlapping selections with reordered successes and failures.",
 };
@@ -18,22 +18,22 @@ export interface Selections {
 export function expectedActivation({ choices, order }: Selections) {
   let active: string | null = null,
     items: string[] = [];
-  const records: string[] = [];
+  const shared = new Set<string>();
   const trace: { checkpoint: string; value: unknown }[] = [];
   for (const index of order) {
     const choice = choices[index];
     if (!choice) throw new Error("Missing selection");
-    if (!choice.fail) records.push(choice.thread);
+    if (!choice.fail) shared.add(choice.thread);
     const adopted = index === choices.length - 1 && !choice.fail;
     if (adopted) {
       active = choice.thread;
       items = [`reply-${index}`];
     }
-    trace.push({ checkpoint: "reply", value: [adopted, active, items] });
+    trace.push({ checkpoint: "reply", value: [adopted, active, items, [...shared].sort()] });
   }
   trace.push({ checkpoint: "join and focus", value: [!choices.at(-1)?.fail, true] });
   if (active) trace.push({ checkpoint: "reopen selected thread", value: true });
-  return [...trace, { checkpoint: "shared resumes", value: records }];
+  return trace;
 }
 
 // Alternating ID suffixes start a new activation on every selection.
@@ -98,7 +98,7 @@ export const definition = {
       name: "older selection overwrites the newer history",
       law: "adoption",
       history: { fixed: "return to A with an earlier A outstanding" },
-      corrupt: (t) => t.map((entry, index) => (index === 2 ? { ...entry, value: [true, "a-0", ["reply-0"]] } : entry)),
+      corrupt: (t) => t.map((entry, index) => (index === 2 ? { ...entry, value: [true, "a-0", ["reply-0"], ["a-0"]] } : entry)),
     },
   ],
 } satisfies OracleDefinition<Selections>;

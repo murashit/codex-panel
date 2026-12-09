@@ -9,7 +9,7 @@ Examples come from the histories named or indexed by calibrations. When none can
 Each statement links to the histories, predictions and limits of its model.
 
 - [archive.export-retry](#archiveexport-retry) — After export succeeds and archive fails, the reported note contains the conversation. Retrying preserves the user's edits. Saving again exports another copy; archive alone creates no note.
-- [catalog.outstanding-resumes](#catalogoutstanding-resumes) — A confirmed name or pin change supersedes that field in later resume replies. Archived threads stay removed and other threads still publish.
+- [catalog.outstanding-resumes](#catalogoutstanding-resumes) — For each field, an outstanding resume must reflect its latest confirmed name or pin change, including clearing the name or removing the pin. Archived threads stay removed and other threads still publish.
 - [catalog.replace](#catalogreplace) — Each replacement releases its own queued facts; independent publications may finish in either order. A refresh shows the source until its child is published, then selects the child. Previously identified conversations remain available during a fork, and an archive refresh must not announce the source as archived before its replacement is published. A list containing neither must not highlight another row.
 - [composer.attachment-ownership](#composerattachment-ownership) — An attachment save belongs to the draft that started it. An old completion never changes a new draft or reports an error there. The current draft cannot be sent until its own save settles; it keeps later edits on either success or failure.
 - [composer.citation-identity](#composercitation-identity) — Distinct captures survive rearrangement; damaged citation labels never select another source. Identical editor excerpts retain their original paragraph after reordering. Reading view keeps a known source section when the same section is selected again; a capture with uncertain provenance cannot claim another paragraph’s coordinates.
@@ -18,7 +18,7 @@ Each statement links to the histories, predictions and limits of its model.
 - [connection.context-generation](#connectioncontext-generation) — An initialization retired by invalidation cannot publish status or metadata over its successor. The panel reports whether the current connection is starting, connected or failed.
 - [connection.request-routing](#connectionrequest-routing) — Live panels receive logs and notifications left unhandled by the context. Exactly one willing live panel answers an inbound request, without priority among equally eligible handlers. A reply from a closed connection cannot settle a request in the replacement process, even when its ID is reused. With no claimant, command, file-change and permission approvals stay pending for Codex to replay. Other valid unclaimed requests receive a method-not-found error.
 - [connection.transport-generation](#connectiontransport-generation) — Connect callers share one generation. Only its running transport can deliver, a retired initialization cannot succeed, and reconnection survives old exits.
-- [conversation.activation](#conversationactivation) — Only the most recently requested open may adopt a conversation and its history. If it fails, earlier replies still cannot take its place. Every successful resume records its shared thread fact.
+- [conversation.activation](#conversationactivation) — Only the most recently requested open may adopt a conversation and its history. If it fails, earlier replies still cannot take its place. Successfully resumed threads remain visible in the shared list even when they are not selected.
 - [conversation.archive-and-resume](#conversationarchive-and-resume) — Saving and archiving a conversation keeps its transcript in the vault and moves it to the archived list. A failed restore can be retried there. After restoration the same conversation opens with its history and accepts the next message without altering the saved note.
 - [conversation.continue-after-interrupt](#conversationcontinue-after-interrupt) — A follow-up during a response steers the active turn. Interrupting it lets the same conversation accept a new message after its completion. A late completion for the old turn cannot interrupt or replace the new answer. A refused interrupt is reported without releasing the active turn.
 - [conversation.reconnect](#conversationreconnect) — A reconnect preserves distinct submissions, their note references, their order and streamed text through late history and completion. After reopening a completed turn, a follow-up still appears as steering in its work details even if the initial question is missing; the initial question alone is not steering.
@@ -36,7 +36,8 @@ Each statement links to the histories, predictions and limits of its model.
 - [inventory.thread-scope](#inventorythread-scope) — Each thread receives its own MCP registrations, including when another panel's overlapping read completes first. Opening the inventory again after login shows the newly authorized list, even if the server goes offline immediately after its reply. Opening the status view shows the selected thread’s providers and installed plugins, including when returning to a previously viewed thread. Thread-scoped startup failures distinguish same-named registrations in different environments, belong to the affected conversation and remain visible when an older inventory read finishes.
 - [metadata.partial-refresh](#metadatapartial-refresh) — Permission choices and the usage meter update independently. A failed refresh retains that resource’s last displayed values until recovery, including every previously reported usage window. A successful read replaces the set: windows no longer reported do not linger.
 - [metadata.provider-model-cache](#metadataprovider-model-cache) — Concurrent model reads return, publish and cache the catalog for each requested provider regardless of completion order. Replacing the connection stops the old catalog from publishing into the new environment.
-- [receipts.revision-ownership](#receiptsrevision-ownership) — Older reads and acknowledgements preserve the newest receipt. A successful acknowledgement of that revision marks it read.
+- [receipts.conflict-retry](#receiptsconflict-retry) — A rejected read acknowledgement refreshes the unread revision without marking it read. A fresh activation may acknowledge that revision, whether it changed or not.
+- [receipts.revision-ownership](#receiptsrevision-ownership) — Background activity stays unread on the server until the panel is foregrounded. Only acknowledgement of the newest revision marks it read.
 - [requests.optional-deadline](#requestsoptional-deadline) — An optional question warns the reader before it times out two minutes after receipt or the last edit. A replay changes the responder, not the deadline. On timeout only the latest responder receives an empty answer, and the expired draft is discarded.
 - [rewrite.editor-target](#rewriteeditor-target) — Rewrite is available for a nonblank selection in an open Markdown note. Changing or replacing the selected file or editing the target retires the proposal permanently. Surrounding edits preserve the chosen occurrence. Reopening Rewrite targets the new selection even if the previous request finishes later.
 - [rewrite.generation](#rewritegeneration) — Rewrite sends the whole selected passage, with nearby context and a visible indication when context is omitted. It asks Codex to preserve Obsidian markup unless the user requests a change. An unsupported server request gets a protocol error without interrupting the rewrite. Only the current generation supplies preview and final text; failures leave no applicable proposal, explain their cause, and allow retry.
@@ -117,7 +118,7 @@ flowchart TD
 
 ## catalog.outstanding-resumes
 
-A confirmed name or pin change supersedes that field in later resume replies. Archived threads stay removed and other threads still publish.
+For each field, an outstanding resume must reflect its latest confirmed name or pin change, including clearing the name or removing the pin. Archived threads stay removed and other threads still publish.
 
 **Authority:** docs/design.md — Which state wins; cbcd8366.
 
@@ -644,7 +645,7 @@ flowchart TD
 
 ## conversation.activation
 
-Only the most recently requested open may adopt a conversation and its history. If it fails, earlier replies still cannot take its place. Every successful resume records its shared thread fact.
+Only the most recently requested open may adopt a conversation and its history. If it fails, earlier replies still cannot take its place. Successfully resumed threads remain visible in the shared list even when they are not selected.
 
 **Authority:** docs/design.md — Which state wins
 
@@ -662,17 +663,16 @@ History
 Model prediction
 
 ````text
-[ { checkpoint: 'reply', value: [ true, 'a-0', [ 'reply-2' ] ] },
-  { checkpoint: 'reply', value: [ false, 'a-0', [ 'reply-2' ] ] },
-  { checkpoint: 'reply', value: [ false, 'a-0', [ 'reply-2' ] ] },
+[ { checkpoint: 'reply', value: [ true, 'a-0', [ 'reply-2' ], [ 'a-0' ] ] },
+  { checkpoint: 'reply', value: [ false, 'a-0', [ 'reply-2' ], [ 'a-0' ] ] },
+  { checkpoint: 'reply', value: [ false, 'a-0', [ 'reply-2' ], [ 'a-0' ] ] },
   { checkpoint: 'join and focus', value: [ true, true ] },
-  { checkpoint: 'reopen selected thread', value: true },
-  { checkpoint: 'shared resumes', value: [ 'a-0', 'a-0' ] } ]
+  { checkpoint: 'reopen selected thread', value: true } ]
 ````
 
 ```mermaid
 flowchart TD
-    s0["reply"] --> s1["reply"] --> s2["reply"] --> s3["join and focus"] --> s4["reopen selected thread"] --> s5["shared resumes"]
+    s0["reply"] --> s1["reply"] --> s2["reply"] --> s3["join and focus"] --> s4["reopen selected thread"]
 ```
 
 **Faults used for calibration**
@@ -1718,13 +1718,71 @@ flowchart TD
 
 [Law and model](../tests/app-server/query/provider-cache.model.ts) · [Oracle test](../tests/app-server/query/provider-cache.oracle.test.ts)
 
+## receipts.conflict-retry
+
+A rejected read acknowledgement refreshes the unread revision without marking it read. A fresh activation may acknowledge that revision, whether it changed or not.
+
+**Authority:** Codex thread/readState/update expectedRevision contract: conflicts require a fresh user action
+
+**Limits:** One open thread, one conflict and a refresh returning the same or a newer unread revision.
+
+**Case 3**
+
+History
+
+````text
+{ reactivate: false, refreshed: 'updated' }
+````
+
+Model prediction
+
+````text
+[ { checkpoint: 'after conflict',
+    value: { marked: [ 'seen' ], receipt: { revision: 'updated', unread: true } } },
+  { checkpoint: 'settled', value: { marked: [ 'seen' ], receipt: { revision: 'updated', unread: true } } } ]
+````
+
+```mermaid
+flowchart TD
+    s0["after conflict"] --> s1["settled"]
+```
+
+**Case 4**
+
+History
+
+````text
+{ reactivate: true, refreshed: 'updated' }
+````
+
+Model prediction
+
+````text
+[ { checkpoint: 'after conflict',
+    value: { marked: [ 'seen' ], receipt: { revision: 'updated', unread: true } } },
+  { checkpoint: 'settled',
+    value: { marked: [ 'seen', 'updated' ], receipt: { revision: 'updated', unread: false } } } ]
+````
+
+```mermaid
+flowchart TD
+    s0["after conflict"] --> s1["settled"]
+```
+
+**Faults used for calibration**
+
+- automatically acknowledges the refreshed revision
+- retries using the original stale revision
+
+[Law and model](../tests/features/chat/host/session/receipt-conflict.model.ts) · [Oracle test](../tests/features/chat/host/session/receipt-conflict.oracle.test.ts)
+
 ## receipts.revision-ownership
 
-Older reads and acknowledgements preserve the newest receipt. A successful acknowledgement of that revision marks it read.
+Background activity stays unread on the server until the panel is foregrounded. Only acknowledgement of the newest revision marks it read.
 
 **Authority:** Read receipt state contract
 
-**Limits:** Two notifications and two stale completions, including an unread later notification.
+**Limits:** A background notification, panel activation and two stale completions, including an unread later notification.
 
 **Case 1**
 
@@ -1738,13 +1796,15 @@ Model prediction
 
 ````text
 [ { checkpoint: 'read', value: { revision: 'newer', unread: true } },
+  { checkpoint: 'background acknowledgements', value: [] },
+  { checkpoint: 'foreground acknowledgements', value: [ 'newer' ] },
   { checkpoint: 'ack', value: { revision: 'newest', unread: false } },
   { checkpoint: 'latest receipt', value: { revision: 'newest', unread: false } } ]
 ````
 
 ```mermaid
 flowchart TD
-    s0["read"] --> s1["ack"] --> s2["latest receipt"]
+    s0["read"] --> s1["background acknowledgements"] --> s2["foreground acknowledgements"] --> s3["ack"] --> s4["latest receipt"]
 ```
 
 **Case 2**
@@ -1759,17 +1819,20 @@ Model prediction
 
 ````text
 [ { checkpoint: 'read', value: { revision: 'newer', unread: true } },
+  { checkpoint: 'background acknowledgements', value: [] },
+  { checkpoint: 'foreground acknowledgements', value: [ 'newer' ] },
   { checkpoint: 'ack', value: { revision: 'newest', unread: true } },
   { checkpoint: 'latest receipt', value: { revision: 'newest', unread: false } } ]
 ````
 
 ```mermaid
 flowchart TD
-    s0["read"] --> s1["ack"] --> s2["latest receipt"]
+    s0["read"] --> s1["background acknowledgements"] --> s2["foreground acknowledgements"] --> s3["ack"] --> s4["latest receipt"]
 ```
 
 **Faults used for calibration**
 
+- background panel marks unread activity as read on the server
 - stale acknowledgement replaces the newer receipt
 - latest unread receipt stays unread after acknowledgement
 

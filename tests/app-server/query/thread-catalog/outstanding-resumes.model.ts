@@ -6,12 +6,12 @@ import type { OracleDefinition } from "../../../support/oracle-definition";
 
 const law = {
   statement:
-    "A confirmed name or pin change supersedes that field in later resume replies. Archived threads stay removed and other threads still publish.",
+    "For each field, an outstanding resume must reflect its latest confirmed name or pin change, including clearing the name or removing the pin. Archived threads stay removed and other threads still publish.",
   authority: "docs/design.md — Which state wins; cbcd8366.",
   limits: "Two outstanding reads and up to two later facts, including a fact delivered during publication, two thread IDs.",
 };
 
-type Step = "first reply" | "second reply" | "fact" | "rename" | "pin";
+type Step = "first reply" | "second reply" | "fact" | "rename" | "pin" | "clear" | "unpin";
 export type History = {
   second: string;
   target: string;
@@ -23,20 +23,21 @@ export type History = {
 export function expectedCatalog({ second, target, fact, order, duringFirstReply }: History) {
   const visible = new Set(["a", "b"]);
   const replied = new Set<string>();
-  const confirmed = new Set<History["fact"]>();
+  let nameOverride: string | null | undefined;
+  let targetPinned = fact === "unpin";
   return order.flatMap((step) => {
     const publishing = step === "first reply" ? "a" : step === "second reply" ? second : null;
     if (publishing) replied.add(publishing);
-    if (step === "fact" || step === "rename" || step === "pin" || (duringFirstReply && step === "first reply")) {
-      const change = step === "rename" || step === "pin" ? step : fact;
-      confirmed.add(change);
+    const change = step === "fact" || (duringFirstReply && step === "first reply") ? fact : step;
+    if (change !== "first reply" && change !== "second reply") {
+      if (change === "rename" || change === "clear") nameOverride = change === "rename" ? "confirmed" : null;
+      if (change === "pin" || change === "unpin") targetPinned = change === "pin";
       if (change === "archive") visible.delete(target);
     }
     const rows = [...visible].map((id) => {
       let name: string | null = replied.has(id) ? "resumed" : "listed";
-      if (id === target && confirmed.has("rename")) name = "confirmed";
-      if (id === target && confirmed.has("clear")) name = null;
-      const pinned = id === target && (confirmed.has("pin") || (fact === "unpin" && !confirmed.has("unpin")));
+      if (id === target && nameOverride !== undefined) name = nameOverride;
+      const pinned = id === target && targetPinned;
       return [id, name, pinned];
     });
     return [
@@ -64,6 +65,22 @@ histories.push(
   { second: "a", target: "a", fact: "rename", order: ["fact", "pin", "first reply", "second reply"] },
   { second: "a", target: "a", fact: "pin", order: ["fact", "rename", "first reply", "second reply"] },
 );
+
+// Both RPCs were outstanding when the field changed twice. The second may finish on either side of the reversal.
+for (const [first, last] of [
+  ["rename", "clear"],
+  ["clear", "rename"],
+  ["pin", "unpin"],
+  ["unpin", "pin"],
+] as const) {
+  for (const order of [
+    ["fact", last, "first reply", "second reply"],
+    ["first reply", "fact", last, "second reply"],
+    ["fact", "first reply", last, "second reply"],
+  ] as const) {
+    histories.push({ second: "a", target: "a", fact: first, order });
+  }
+}
 
 export const definition = {
   id: "catalog.outstanding-resumes",
