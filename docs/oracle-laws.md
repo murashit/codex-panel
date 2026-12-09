@@ -66,9 +66,9 @@ Each statement links to the histories, predictions and limits of its model.
 - [subscriptions.convergence](#subscriptionsconvergence) — Serialize subscription updates across activation and reset. Successful replies converge to current panel demand without extra RPCs.
 - [threads.find-and-continue](#threadsfind-and-continue) — A conversation beyond the first page can be found by title or by loading another page. A failed page leaves the current rows available. Opening the result restores its history and sends the next message to that conversation. With an unsent draft in the current panel, the Threads list and Ctrl+Enter use an available panel and preserve the draft. Enter in the picker opens the result in the current panel. Choosing a row from a panel’s own toolbar opens it in that panel.
 - [threads.visible-pagination](#threadsvisible-pagination) — The catalog visits each cursor once, preserves the server order of visible interactive threads and reports cycles. A pinned scan stays in the selected vault and pinned section on every page.
-- [title.editor-generation](#titleeditor-generation) — Archiving retires only that row, and its late generation cannot replace a live editor.
-- [title.generation-ownership](#titlegeneration-ownership) — A manual title or archival prevents automatic naming for that thread. Clearing the title or restoring an unnamed thread permits naming again. Unrelated threads keep their pending work.
-- [title.restored-eligibility](#titlerestored-eligibility) — Restoring a thread permits automatic naming only when it has no confirmed title.
+- [title.editor-generation](#titleeditor-generation) — A title suggestion requires an existing exchange, uses the selected conversation and stays in that row’s draft until saved. Archiving retires only that row; its late result cannot replace another editor.
+- [title.generation-ownership](#titlegeneration-ownership) — A pending title belongs to its originating thread and job. A confirmed title, archive, deletion or disposal retires it, including a suggestion still waiting to publish; another thread and a newer job remain independent. An unsuccessful generation can be retried.
+- [title.naming-eligibility](#titlenaming-eligibility) — Only an available conversation without a confirmed name may start automatic naming. Restoring availability does not discard its confirmed name.
 - [vault.write-lock](#vaultwrite-lock) — A pending write excludes its vault only. Queued writers get a turn in order after either success or failure.
 - [workspace.open-intent](#workspaceopen-intent) — Opening a thread gives focus to the originally requested panel after activation and reveal. An obsolete open must not focus a replacement, steal focus from the panel where the user started typing, or create a panel after dismissal.
 - [workspace.persistent-owner](#workspacepersistent-owner) — Duplicate repair selects only panels that share a persistent thread. Prefer an attached owner, then the active leaf. Equally ranked leaves can keep either owner.
@@ -3305,11 +3305,32 @@ flowchart TD
 
 ## title.editor-generation
 
-Archiving retires only that row, and its late generation cannot replace a live editor.
+A title suggestion requires an existing exchange, uses the selected conversation and stays in that row’s draft until saved. Archiving retires only that row; its late result cannot replace another editor.
 
 **Authority:** Thread list editor ownership
 
-**Limits:** Late generated success or rejection, and manual save after a current generation fails.
+**Limits:** An empty conversation and two rows with different completed exchanges, one after an unanswered request on an earlier page. Late success or rejection, and manual save after a history lookup or generation failure. No particular wording or model output is promised.
+
+**Case 4**
+
+History
+
+````text
+'suggest for orchard'
+````
+
+Model prediction
+
+````text
+[ { checkpoint: 'suggestion shown',
+    value: { other: 'My draft', selected: 'Pruning apple trees', writes: [] } },
+  { checkpoint: 'suggestion saved', value: [ [ 'orchard', 'Pruning apple trees' ] ] } ]
+````
+
+```mermaid
+flowchart TD
+    s0["suggestion shown"] --> s1["suggestion saved"]
+```
 
 **Case 1**
 
@@ -3333,17 +3354,18 @@ flowchart TD
 
 **Faults used for calibration**
 
+- title suggested from the other conversation
 - archived editor resurrected
 
 [Law and model](../tests/features/threads/ui/thread-rename-editor.model.ts) · [Oracle test](../tests/features/threads/ui/thread-rename-editor.oracle.test.ts)
 
 ## title.generation-ownership
 
-A manual title or archival prevents automatic naming for that thread. Clearing the title or restoring an unnamed thread permits naming again. Unrelated threads keep their pending work.
+A pending title belongs to its originating thread and job. A confirmed title, archive, deletion or disposal retires it, including a suggestion still waiting to publish; another thread and a newer job remain independent. An unsuccessful generation can be retried.
 
 **Authority:** docs/design.md — Which state wins
 
-**Limits:** Two threads and one in-flight generation.
+**Limits:** Two threads, including a finished suggestion waiting to save and one retired request that finishes during its replacement. A pending first-turn title uses its originating exchange after the panel switches; the native completion carries only the last answer or no items.
 
 **Case 1**
 
@@ -3363,42 +3385,42 @@ Model prediction
 
 - generated title overwrites a manual rename
 
-[Law and model](../tests/features/threads/workflows/thread-auto-title-work.model.ts) · [Oracle test](../tests/features/threads/workflows/thread-auto-title-work.oracle.test.ts)
+[Law and model](../tests/features/threads/workflows/thread-auto-title-work.model.ts) · [Oracle test](../tests/features/threads/workflows/thread-auto-title-work.oracle.obsidian.test.ts)
 
-## title.restored-eligibility
+## title.naming-eligibility
 
-Restoring a thread permits automatic naming only when it has no confirmed title.
+Only an available conversation without a confirmed name may start automatic naming. Restoring availability does not discard its confirmed name.
 
-**Authority:** Manual titles survive archival and restoration.
+**Authority:** docs/design.md — Which state wins; README — rename, archive and restore conversations.
 
-**Limits:** One thread, a confirmed name or cleared name, with naming requested before and after restoration.
+**Limits:** One thread across rename, archive, restore and upsert facts. Each request observes generation and the resulting thread/name/set call; ownership of outstanding work is checked separately.
 
 **Case 1**
 
 History
 
 ````text
-'keep manual'
+[ 'name', 'request', 'archive', 'request', 'restore', 'request' ]
 ````
 
 Model prediction
 
 ````text
-[ { checkpoint: 'named', value: { generations: 0, writes: [] } },
-  { checkpoint: 'archived', value: { generations: 0, writes: [] } },
-  { checkpoint: 'restored', value: { generations: 0, writes: [] } } ]
+[ { checkpoint: 'after request', value: { generations: 0, writes: [] } },
+  { checkpoint: 'after request', value: { generations: 0, writes: [] } },
+  { checkpoint: 'after request', value: { generations: 0, writes: [] } } ]
 ````
 
 ```mermaid
 flowchart TD
-    s0["named"] --> s1["archived"] --> s2["restored"]
+    s0["after request"] --> s1["after request"] --> s2["after request"]
 ```
 
 **Faults used for calibration**
 
 - restoration overwrites a manual title
 
-[Law and model](../tests/features/threads/workflows/restored-title.model.ts) · [Oracle test](../tests/features/threads/workflows/restored-title.oracle.test.ts)
+[Law and model](../tests/features/threads/workflows/naming-eligibility.model.ts) · [Oracle test](../tests/features/threads/workflows/naming-eligibility.oracle.test.ts)
 
 ## vault.write-lock
 

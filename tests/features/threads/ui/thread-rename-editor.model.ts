@@ -4,13 +4,34 @@ import { differs, pass } from "@tanstack/oracles";
 import type { OracleDefinition } from "../../../support/oracle-definition";
 
 const law = {
-  statement: "Archiving retires only that row, and its late generation cannot replace a live editor.",
+  statement:
+    "A title suggestion requires an existing exchange, uses the selected conversation and stays in that row’s draft until saved. Archiving retires only that row; its late result cannot replace another editor.",
   authority: "Thread list editor ownership",
-  limits: "Late generated success or rejection, and manual save after a current generation fails.",
+  limits:
+    "An empty conversation and two rows with different completed exchanges, one after an unanswered request on an earlier page. Late success or rejection, and manual save after a history lookup or generation failure. No particular wording or model output is promised.",
 };
 
-type History = boolean | "current generation fails";
+type History =
+  | boolean
+  | "current generation fails"
+  | "suggest for orchard"
+  | "suggest for harbor"
+  | "new conversation"
+  | "history lookup fails";
 export function expectedHistory(history: History) {
+  if (history === "suggest for orchard" || history === "suggest for harbor") {
+    const [id, suggested] = history === "suggest for orchard" ? ["orchard", "Pruning apple trees"] : ["harbor", "Sunset ferry"];
+    return [
+      { checkpoint: "suggestion shown", value: { selected: suggested, other: "My draft", writes: [] } },
+      { checkpoint: "suggestion saved", value: [[id, suggested]] },
+    ];
+  }
+  if (history === "new conversation") return [{ checkpoint: "suggestions available", value: { populated: true, empty: false } }];
+  if (history === "history lookup fails")
+    return [
+      { checkpoint: "suggestion unavailable", value: { draft: "My title", canAutoName: false, generated: false } },
+      { checkpoint: "manual save", value: { renamed: [["other", "My title"]], closed: true } },
+    ];
   if (history === "current generation fails")
     return [
       { checkpoint: "generation failure", value: { draft: "Manual title", editing: true, failures: ["Title unavailable"] } },
@@ -25,10 +46,27 @@ export function expectedHistory(history: History) {
 export const definition = {
   id: "title.editor-generation",
   law,
-  histories: [true, false, "current generation fails"] as History[],
+  histories: [
+    true,
+    false,
+    "current generation fails",
+    "suggest for orchard",
+    "suggest for harbor",
+    "new conversation",
+    "history lookup fails",
+  ] as History[],
   model: expectedHistory,
   check: (_, trace, expected) => differs("trace", "title.editor-generation", trace, expected) ?? pass,
   calibrations: [
+    {
+      name: "title suggested from the other conversation",
+      law: "title.editor-generation",
+      history: { enumerated: 3 },
+      corrupt: (trace) => [
+        { checkpoint: "suggestion shown", value: { selected: "Sunset ferry", other: "My draft", writes: [] } },
+        ...trace.slice(1),
+      ],
+    },
     {
       name: "archived editor resurrected",
       law: "title.editor-generation",
