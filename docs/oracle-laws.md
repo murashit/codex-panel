@@ -30,7 +30,7 @@ Each statement links to the histories, predictions and limits of its model.
 - [goals.empty-panel](#goalsempty-panel) — Submitting /goal set in an empty panel saves the objective on the newly created conversation. Opening another conversation while connection is pending keeps that conversation free of the earlier goal.
 - [goals.pending-save](#goalspending-save) — A successful save closes only the editor that submitted an unchanged draft; later edits, reopened editors and failed saves keep their draft.
 - [history.refresh](#historyrefresh) — A stale history page cannot publish its cursor, report an obsolete failure, or displace a live completion. After a refresh fails, the reader can retry the older page without losing their place.
-- [inbound.child-answer](#inboundchild-answer) — Respond once to the original child request and attach the visible result to its original parent turn, including when newer work starts. A request resolved by the server disappears without a local answer.
+- [inbound.child-answer](#inboundchild-answer) — Respond once to the original child request and attach the visible result to its original parent turn, including when newer work starts. A request resolved by the server disappears without a local answer; a different request pending in the same panel remains answerable on its original channel. A failed delivery is reported rather than shown as answered; a retry, or a replay after closure, can still settle the child request once.
 - [inbound.concurrent-answers](#inboundconcurrent-answers) — Answering, skipping or cancelling a displayed request settles only that request once. Another open request retains its own answer and remains actionable.
 - [inventory.partial-refresh](#inventorypartial-refresh) — A partial refresh shows the new inventory from the successful source and the previous inventory and error from the failed source. A successful retry updates both lists and clears the error.
 - [inventory.thread-scope](#inventorythread-scope) — Each thread receives its own MCP registrations, including when another panel's overlapping read completes first. A new startup failure belongs to that conversation and remains visible when an older inventory read finishes.
@@ -1434,11 +1434,54 @@ flowchart TD
 
 ## inbound.child-answer
 
-Respond once to the original child request and attach the visible result to its original parent turn, including when newer work starts. A request resolved by the server disappears without a local answer.
+Respond once to the original child request and attach the visible result to its original parent turn, including when newer work starts. A request resolved by the server disappears without a local answer; a different request pending in the same panel remains answerable on its original channel. A failed delivery is reported rather than shown as answered; a retry, or a replay after closure, can still settle the child request once.
 
 **Authority:** Conversation turn and subagent request ownership
 
-**Limits:** An old answer delivered during the next running turn or a subsequent optimistic start.
+**Limits:** An old answer during the next running turn or a subsequent optimistic start, and concurrent parent and child approvals that resolve in either order, fail delivery, or replay after closure.
+
+**Case 6**
+
+History
+
+````text
+'approval delivery fails'
+````
+
+Model prediction
+
+````text
+[ { checkpoint: 'answer not delivered',
+    value: { delivered: [], failureReported: true, markedAnswered: false, rejected: 0 } },
+  { checkpoint: 'child answer after retry',
+    value: { delivered: [ [ 81, { decision: 'accept' } ] ], pending: 0, visibleTurns: [ 'turn-active' ] } } ]
+````
+
+```mermaid
+flowchart TD
+    s0["answer not delivered"] --> s1["child answer after retry"]
+```
+
+**Case 4**
+
+History
+
+````text
+'resolve child while parent waits'
+````
+
+Model prediction
+
+````text
+[ { checkpoint: 'other request still actionable', value: { replies: [], waiting: [ 82 ] } },
+  { checkpoint: 'answer the remaining request',
+    value: { replies: [ [ 82, { decision: 'accept' } ] ], waiting: [] } } ]
+````
+
+```mermaid
+flowchart TD
+    s0["other request still actionable"] --> s1["answer the remaining request"]
+```
 
 **Case 1**
 
@@ -1471,6 +1514,8 @@ flowchart TD
 
 **Faults used for calibration**
 
+- a failed response is shown as answered
+- resolving the child also retires the parent approval
 - a second answer is visible under the newer turn
 - answer moves into newer turn
 
