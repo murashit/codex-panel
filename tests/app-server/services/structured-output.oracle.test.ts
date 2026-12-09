@@ -13,10 +13,11 @@ type TurnStartResponse = ClientResponseByMethod["turn/start"];
 oracleProperty({
   ...definition,
   check: definition.check,
-  owns: ["src/app-server/services/ephemeral-structured-turn.ts"],
+  owns: ["src/app-server/services/ephemeral-structured-turn.ts", "src/app-server/protocol/turn.ts#lastAgentMessageText"],
   async driver({ entries, completionFirst }, observe) {
+    const phase = { final: "final_answer", legacy: null, commentary: "commentary", partial: "partial_answer" } as const;
     const items = entries.map(({ kind, text }, i) =>
-      kind === "agent" ? agentMessage(String(i), text) : { type: "plan" as const, id: String(i), text },
+      kind === "plan" ? { type: "plan" as const, id: String(i), text } : agentMessage(String(i), text, { phase: phase[kind] }),
     );
     for (const streamed of [true, false]) {
       const fake = structuredTurnServer();
@@ -33,7 +34,7 @@ oracleProperty({
         },
       );
       await new Promise<void>((resolve) => setImmediate(resolve));
-      const acknowledge = () => reply.resolve({ turn: turn([], { status: "inProgress" }) });
+      const acknowledge = () => reply.resolve({ turn: turn([], { status: "inProgress", itemsView: "notLoaded" }) });
       if (!completionFirst) {
         acknowledge();
         await new Promise<void>((resolve) => setImmediate(resolve));
@@ -42,7 +43,7 @@ oracleProperty({
         for (const entry of items) fake.emit(completedItemNotification("thread", "turn", entry));
       }
       fake.emit(completedItemNotification("unrelated", "turn", agentMessage("foreign", "foreign answer")));
-      fake.emit(turnCompletedNotification("thread", turn(streamed ? [] : items)));
+      fake.emit(turnCompletedNotification("thread", turn(streamed ? [] : items, { itemsView: streamed ? "notLoaded" : "full" })));
       if (completionFirst) acknowledge();
 
       await new Promise<void>((resolve) => setImmediate(resolve));

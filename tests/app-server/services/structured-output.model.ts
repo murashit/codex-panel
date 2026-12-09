@@ -1,26 +1,30 @@
-// Read the last nonblank agent item in the supplied sequence. Streaming and snapshot delivery of those
-// items should yield the same answer.
+// Private title and rewrite operations consume a result, not an intermediate assistant message.
 import { differs, pass } from "@tanstack/oracles";
 import * as fc from "fast-check";
 import type { OracleDefinition } from "../../support/oracle-definition";
 
 const law = {
   statement:
-    "The final nonblank agent answer is identical whether delivered as items or a completion snapshot, including completion before acknowledgement.",
-  authority: "Private structured turn output contract",
-  limits: "Up to twelve items, unrelated thread output and both acknowledgement orders.",
+    "A private title or rewrite receives the last nonblank final answer, including an unclassified legacy answer. Commentary and partial answers never become the result, whether streamed or supplied in a completion snapshot.",
+  authority:
+    "Private title and rewrite results; Codex 0.174 app-server turn completion summary (thread_state.rs, track_current_turn_event).",
+  limits: "Up to twelve agent and plan items, with unrelated thread output and either acknowledgement order.",
 };
 
-export function expectedAnswer({ entries }: { entries: { kind: string; text: string }[]; completionFirst: boolean }) {
+const kinds = ["final", "legacy", "commentary", "partial", "plan"] as const;
+type Kind = (typeof kinds)[number];
+type History = { entries: { kind: Kind; text: string }[]; completionFirst: boolean };
+
+export function expectedAnswer({ entries }: History) {
   const answer =
     entries
-      .filter((e) => e.kind === "agent" && e.text.trim())
+      .filter((e) => (e.kind === "final" || e.kind === "legacy") && e.text.trim())
       .at(-1)
       ?.text.trim() ?? null;
   return ["streamed", "snapshot"].map((checkpoint) => ({ checkpoint, value: answer }));
 }
 
-const entry = fc.record({ kind: fc.constantFrom("agent", "plan"), text: fc.string() });
+const entry = fc.record({ kind: fc.constantFrom(...kinds), text: fc.string() });
 
 export const definition = {
   id: "rpc.structured-result",
@@ -34,7 +38,7 @@ export const definition = {
         enters: ["completion before acknowledgement with trailing blank"],
         build: (history) => ({
           completionFirst: true,
-          entries: [...history.entries.slice(0, 10), { kind: "agent", text: "answer" }, { kind: "agent", text: " " }],
+          entries: [...history.entries.slice(0, 10), { kind: "final", text: "answer" }, { kind: "final", text: " " }],
         }),
       },
     ],
@@ -42,12 +46,32 @@ export const definition = {
     fixedSeeds: [318],
     fixed: [
       {
+        name: "only nonfinal messages contain plausible output",
+        history: {
+          entries: [
+            { kind: "commentary", text: '{"title":"interim"}' },
+            { kind: "partial", text: '{"title":"partial"}' },
+          ],
+          completionFirst: false,
+        },
+      },
+      {
+        name: "a legacy final answer survives a partial update",
+        history: {
+          entries: [
+            { kind: "legacy", text: " final " },
+            { kind: "partial", text: "draft" },
+          ],
+          completionFirst: true,
+        },
+      },
+      {
         name: "plan and blank after final answer",
         history: {
           entries: [
-            { kind: "agent", text: " answer " },
+            { kind: "final", text: " answer " },
             { kind: "plan", text: "plan" },
-            { kind: "agent", text: "  " },
+            { kind: "final", text: "  " },
           ],
           completionFirst: true,
         },
@@ -56,14 +80,20 @@ export const definition = {
   },
   reached: (history) =>
     history.completionFirst &&
-    history.entries.at(-1)?.kind === "agent" &&
+    history.entries.at(-1)?.kind === "final" &&
     history.entries.at(-1)?.text.trim() === "" &&
-    history.entries.some((item) => item.kind === "agent" && item.text.trim())
+    history.entries.some((item) => item.kind === "final" && item.text.trim())
       ? ["completion before acknowledgement with trailing blank"]
       : [],
   model: expectedAnswer,
   check: (_, trace, expected) => differs("answer", "answer", trace, expected) ?? pass,
   calibrations: [
+    {
+      name: "a partial JSON answer becomes the result",
+      law: "answer",
+      history: { fixed: "only nonfinal messages contain plausible output" },
+      corrupt: (trace) => [{ checkpoint: "streamed", value: '{"title":"partial"}' }, ...trace.slice(1)],
+    },
     {
       name: "blank or plan replaces the answer",
       law: "answer",
