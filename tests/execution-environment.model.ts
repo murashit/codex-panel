@@ -7,26 +7,32 @@ export const definition = {
   id: "runtime.pending-user-actions",
   law: {
     statement:
-      "An open decision belongs to the environment and panel that presented it. Replacing the execution environment retires old navigation and confirmations, shows the new environment's conversations, and accepts new actions there. Closing just the panel retires its dialog and preserves the settings page's confirmation.",
+      "An open decision belongs to the environment and panel that presented it. Replacing the execution environment retires old navigation and confirmations and permits new actions there. Closing just the panel retires its dialog and preserves the settings page's confirmation. In the same environment, keeping or dismissing an edited fork leaves its text editable; only an explicit discard returns to its source.",
     authority:
       "Execution runtime and panel lifetimes in docs/design.md and the maintainer-approved settings and fork confirmation contracts.",
     limits:
-      "A chat panel and the archive settings stay open during one environment switch or panel close. Both environments contain an archived thread with the same ID.",
+      "A chat panel and the archive settings start open. A settings change can preserve or replace the environment, or the panel can close independently. Both environments contain an archived thread with the same ID.",
   },
-  histories: ["switch environment", "close panel", "unchanged environment"],
+  histories: ["switch environment", "close panel", "unchanged environment", "keep editing", "dismiss the dialog"],
   model: (history: string) => [
     { checkpoint: "fork and archive both await confirmation", value: { forkDialogOpen: true, archiveConfirming: true } },
     {
       checkpoint: "pending actions after the transition",
       value: {
-        forkDialogOpen: history === "unchanged environment",
+        forkDialogOpen: history !== "close panel" && history !== "switch environment",
         archiveConfirming: history !== "switch environment",
-        archivedConversation: history === "switch environment" ? "codex-next archive" : "codex archive",
-        deleteRequests: [],
         returnedToSource: false,
       },
     },
-    { checkpoint: "act on original fork confirmation", value: history === "unchanged environment" },
+    ...(history === "keep editing" || history === "dismiss the dialog"
+      ? [
+          {
+            checkpoint: "decline discard",
+            value: { dialogOpen: false, draft: "unsent note", editable: true, returns: [] },
+          },
+          { checkpoint: "edit and explicitly discard later", value: { offeredAgain: true, returns: ["source"] } },
+        ]
+      : [{ checkpoint: "act on original fork confirmation", value: history === "unchanged environment" }]),
     ...(history === "switch environment"
       ? [
           { checkpoint: "confirm a new draft in the replacement", value: "replacement-source" },
@@ -39,6 +45,15 @@ export const definition = {
   ],
   check: (_, trace, expected) => differs("transition", "lifetime", trace, expected) ?? pass,
   calibrations: [
+    {
+      name: "dismissing the confirmation silently loses the draft",
+      law: "lifetime",
+      history: { enumerated: 4 },
+      corrupt: (trace) =>
+        trace.map((entry) =>
+          entry.checkpoint === "decline discard" ? { ...entry, value: { ...(entry.value as object), draft: "" } } : entry,
+        ),
+    },
     {
       name: "a retired dialog remains actionable",
       law: "lifetime",
