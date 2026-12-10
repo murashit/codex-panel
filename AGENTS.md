@@ -29,11 +29,19 @@ For an adopted law, strengthen its enforcement directly. Get maintainer approval
 
 ## Review and Completion
 
-For material complexity, ownership, dependency, state or async lifetime choices, involve an independent read-only contributor before deciding. Have them derive the simplest complete model from requirements and existing guarantees before seeing proposals. A fresh read-only subagent outside design and implementation reviews final behavior, contracts, regressions and [simplifications](docs/development.md#review-and-simplify-a-change).
+Before implementation, seek independent read-only advice if the requirements and existing contracts leave a material design choice open. Name the decision and let the reviewer work from the constraints before sharing proposals.
 
-Substantive guidance changes need fresh read-only review for necessity, scope, accuracy and usability. For repository-wide assessments, have a fresh read-only contributor challenge material findings. If unavailable or disproportionate, record why and make a separate second pass. Other changes need a second pass proportional to impact.
+At handoff, use a fresh independent read-only reviewer for the following work:
 
-Give reviewers goals, constraints, sources, base and validation before conclusions. Follow evidence beyond the diff. Renew affected reviews after material edits and seek fresh judgment when assumptions shift or a reviewer is invested. Repeat affected [validation](docs/development.md#validate-a-change) on final content and history.
+| Work | Review focus |
+| --- | --- |
+| Implementation | Behavior, contracts, regressions and [simplifications](docs/development.md#review-and-simplify-a-change). Choose someone outside design and implementation. |
+| Substantive guidance | Necessity, scope, accuracy and usability. |
+| Repository-wide assessment | Challenge material findings. |
+
+For other work, make a second pass proportional to impact. If independent review is unavailable or disproportionate, record why and make a separate second pass.
+
+Give reviewers the goal, constraints, sources, base and validation evidence before conclusions. Follow evidence beyond the diff. After material edits, review the affected work again. Seek fresh judgment when assumptions shift or a reviewer is invested.
 
 ## Maintaining Guidance
 

@@ -66,6 +66,7 @@ For Linux coverage, set `PANEL_CODEX_BINARY` to the supported native executable 
 | Prose | `npm run check:docs`, verify instructions against implementation, applicable review |
 | Compatibility declarations, dependency pins or baseline logic | Also run `npm run api:baseline` and read `reports/api-baseline.json` |
 | Versions, runtime floor, compatibility history or release checks | Also `npm run release:check` with release tags available |
+| Rewritten history | Compare the final tree with the validated tree. Reuse passing tree-only checks for identical content. Rerun checks affected by content differences or changed history inputs, including the [final commit range](#prepare-the-pull-request) and applicable [oracle commit boundaries and ordering](#stateful-behavior-and-oracles). |
 | Release | All code and metadata checks above, then [Release](release.md) |
 
 See [Check](../.github/workflows/check.yml) for binding verification triggers. Replay an order-dependent failure with `npm run test:order -- --sequence.seed <reported-seed>`. On POSIX use `CI=1 npm run check` to reproduce the full CI check mode.
