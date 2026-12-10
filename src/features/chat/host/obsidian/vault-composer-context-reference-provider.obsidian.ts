@@ -14,16 +14,10 @@ import { createLocalIdSource } from "../../application/local-id-source";
 import { SelectionBinding, type SelectionTarget } from "./selection-binding.obsidian";
 import { displayNameForFile, linktextForFile } from "./vault-note-links.obsidian";
 
-interface PanelSelectionEmphasis {
-  readonly decoration: SelectionEmphasis;
-  enabled: boolean;
-}
-
 export class VaultComposerContextReferenceProvider implements ComposerContextReferenceProvider {
   private readonly shared: SharedComposerContext;
-  private readonly selectionEmphases = new Set<PanelSelectionEmphasis>();
+  private readonly enabledByDecoration = new Map<SelectionEmphasis, boolean>();
   private readonly lifecycle = new Component();
-  private disposed = false;
 
   constructor(
     private readonly app: App,
@@ -55,36 +49,30 @@ export class VaultComposerContextReferenceProvider implements ComposerContextRef
   }
 
   retainSelectionEmphasis(selection: ComposerContextReferences["selection"]): ComposerSelectionEmphasis | null {
-    if (this.disposed || !selection) return null;
+    if (!selection || !this.shared.consumers.has(this)) return null;
     const decoration = this.shared.tracker.retainSelectionEmphasis(selection);
     if (!decoration) return null;
-    const emphasis = { decoration, enabled: true };
-    this.selectionEmphases.add(emphasis);
+    this.enabledByDecoration.set(decoration, true);
     decoration.setVisible(this.isForeground());
 
-    let retained = true;
     return {
       setEnabled: (enabled) => {
-        if (!retained || emphasis.enabled === enabled) return;
-        emphasis.enabled = enabled;
+        const previous = this.enabledByDecoration.get(decoration);
+        if (previous === undefined || previous === enabled) return;
+        this.enabledByDecoration.set(decoration, enabled);
         decoration.setVisible(enabled && this.isForeground());
       },
       release: () => {
-        if (!retained) return;
-        retained = false;
-        this.selectionEmphases.delete(emphasis);
-        decoration.release();
+        if (this.enabledByDecoration.delete(decoration)) decoration.release();
       },
     };
   }
 
   dispose(): void {
-    if (this.disposed) return;
-    this.disposed = true;
+    if (!this.shared.consumers.delete(this)) return;
     this.lifecycle.unload();
-    for (const emphasis of this.selectionEmphases) emphasis.decoration.release();
-    this.selectionEmphases.clear();
-    this.shared.consumers.delete(this);
+    for (const decoration of this.enabledByDecoration.keys()) decoration.release();
+    this.enabledByDecoration.clear();
     this.shared.tracker.syncCandidateVisibility();
     if (this.shared.consumers.size > 0) return;
     this.shared.tracker.dispose();
@@ -93,7 +81,7 @@ export class VaultComposerContextReferenceProvider implements ComposerContextRef
 
   private syncSelectionEmphasisVisibility(): void {
     const visible = this.isForeground();
-    for (const emphasis of this.selectionEmphases) emphasis.decoration.setVisible(emphasis.enabled && visible);
+    for (const [decoration, enabled] of this.enabledByDecoration) decoration.setVisible(enabled && visible);
   }
 }
 
