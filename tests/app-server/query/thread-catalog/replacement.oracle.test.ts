@@ -22,7 +22,7 @@ oracleProperty({
       const { catalog } = threadCatalogFixture(async () => ["source-a", "source-b"].map((id) => threadListRecord({ id })), {
         onPublishedFacts: (facts) => {
           if (facts.some((fact) => fact.type === "thread-upserted" && fact.thread.id === "a")) {
-            for (const id of ["a", "b"]) catalog.facts.apply({ type: "thread-renamed", threadId: id, name: id + " renamed" });
+            for (const id of ["a", "b"]) catalog.facts.apply({ type: "thread-renamed", threadId: id, name: `${id} renamed` });
           }
         },
       });

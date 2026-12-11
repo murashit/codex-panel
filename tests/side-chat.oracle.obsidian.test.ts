@@ -140,7 +140,7 @@ oracleProperty({
       "turn/start": vi.fn(async (raw: unknown) => {
         const params = raw as ClientRequestParams<"turn/start">;
         destinations.push([params.threadId, params.input.flatMap((item) => (item.type === "text" ? [item.text] : [])).join("")]);
-        return { turn: { id: params.threadId + "-turn" } };
+        return { turn: { id: `${params.threadId}-turn` } };
       }),
     });
     connectServer.mockReturnValue(client);
@@ -164,10 +164,10 @@ oracleProperty({
         params: {
           threadId,
           turn: appServerTurnFixture({
-            id: threadId + "-turn",
+            id: `${threadId}-turn`,
             status: "completed",
             itemsView: "full",
-            items: [appServerUserMessageFixture(threadId + "-prompt", prompt), appServerAgentMessageFixture(threadId + "-reply", answer)],
+            items: [appServerUserMessageFixture(`${threadId}-prompt`, prompt), appServerAgentMessageFixture(`${threadId}-reply`, answer)],
           }),
         },
       });

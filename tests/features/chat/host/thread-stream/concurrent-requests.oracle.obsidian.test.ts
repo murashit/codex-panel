@@ -61,7 +61,7 @@ oracleProperty({
       const arrivalOrder = laterFirst ? (["B", "A"] as const) : (["A", "B"] as const);
       const replies = new Map<string, unknown[]>();
       for (const name of arrivalOrder) {
-        const title = "Request " + name;
+        const title = `Request ${name}`;
         replies.set(name, await receive(name === "A" ? 71 : 72, title));
         fill(title, name === "A" ? "first answer" : "second answer");
       }

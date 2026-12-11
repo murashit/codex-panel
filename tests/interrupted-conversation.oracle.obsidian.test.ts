@@ -137,7 +137,7 @@ oracleProperty({
       ]) {
         transport.emitLine({
           method: "item/agentMessage/delta",
-          params: { threadId: "research", turnId, itemId: turnId + "-answer", delta },
+          params: { threadId: "research", turnId, itemId: `${turnId}-answer`, delta },
         });
       }
       await flushPromises();

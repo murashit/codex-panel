@@ -74,7 +74,7 @@ oracleProperty({
                 ),
                 ...(history === "earlier turns available"
                   ? [
-                      appServerCompletedTurnFixture([appServerAgentMessageFixture("earlier", "Previous draft: " + "古い案".repeat(3000))], {
+                      appServerCompletedTurnFixture([appServerAgentMessageFixture("earlier", `Previous draft: ${"古い案".repeat(3000)}`)], {
                         id: "earliest",
                       }),
                     ]
