@@ -1,7 +1,11 @@
 import type { ComponentChild as UiNode } from "preact";
 import { act } from "preact/test-utils";
 import { onTestFinished } from "vitest";
-import type { PendingApproval, PendingUserInput } from "../../../../../../src/features/chat/domain/pending-requests/model";
+import type {
+  PendingApproval,
+  PendingUserInput,
+  PendingUserInputQuestion,
+} from "../../../../../../src/features/chat/domain/pending-requests/model";
 import type { ThreadStreamItem } from "../../../../../../src/features/chat/domain/thread-stream/items";
 import { threadStreamViewBlocks } from "../../../../../../src/features/chat/ui/thread-stream/blocks";
 import type {
@@ -77,7 +81,7 @@ function renderingContext(overrides: Partial<ThreadStreamContext>): ThreadStream
       return () => {};
     },
     renderStreamMarkdown: renderText,
-    pendingRequests: { controlNamespace: "test-panel", actions: pendingRequestActions(), consumeAutoFocus: () => false },
+    pendingRequests: { controlNamespace: "test-panel", actions: serverRequestActionsFixture(), consumeAutoFocus: () => false },
     ...overrides,
   };
 }
@@ -133,10 +137,13 @@ export function renderPendingRequestNode(
   pendingUserInputs: readonly PendingUserInput[],
   approvalDetails: ReadonlySet<string>,
   actions: PendingRequestBlockActions,
-  autoFocusRequested = false,
-  consumeAutoFocus?: () => boolean,
-  autoFocusSignature = "",
-  controlNamespace = "test-panel",
+  {
+    consumeAutoFocus = () => false,
+    autoFocusSignature = "",
+  }: {
+    consumeAutoFocus?: () => boolean;
+    autoFocusSignature?: string;
+  } = {},
 ): void {
   const snapshot = pendingRequestBlockSnapshotFromState({
     approvals,
@@ -149,18 +156,11 @@ export function renderPendingRequestNode(
     pendingRequestBlockNode({
       snapshot,
       actions,
-      consumeAutoFocus: autoFocusRequested ? () => true : (consumeAutoFocus ?? (() => false)),
+      consumeAutoFocus,
       autoFocusSignature,
-      controlNamespace,
+      controlNamespace: "test-panel",
     }),
   );
-}
-
-export function pendingRequestActions(overrides: Partial<PendingRequestBlockActions> = {}): PendingRequestBlockActions {
-  return {
-    ...serverRequestActionsFixture(),
-    ...overrides,
-  };
 }
 
 export function withStreamItemContentScrollHeight<T>(scrollHeight: number, fn: () => T): T {
@@ -182,7 +182,7 @@ export function withStreamItemContentScrollHeight<T>(scrollHeight: number, fn: (
   }
 }
 
-export function pendingUserInput(): PendingUserInput {
+export function pendingUserInput(question: Partial<PendingUserInputQuestion> = {}): PendingUserInput {
   return {
     requestId: 99,
     autoResolutionAtMs: null,
@@ -197,39 +197,7 @@ export function pendingUserInput(): PendingUserInput {
           isOther: false,
           isSecret: false,
           options: [{ label: "Narrow", description: "Small change" }],
-        },
-      ],
-    },
-  };
-}
-
-export function pendingOtherUserInput(): PendingUserInput {
-  const input = pendingUserInput();
-  return {
-    ...input,
-    params: {
-      ...input.params,
-      questions: [
-        {
-          ...expectPresent(input.params.questions[0]),
-          isOther: true,
-          options: [{ label: "Narrow", description: "Small change" }],
-        },
-      ],
-    },
-  };
-}
-
-export function pendingFreeformUserInput(): PendingUserInput {
-  const input = pendingUserInput();
-  return {
-    ...input,
-    params: {
-      ...input.params,
-      questions: [
-        {
-          ...expectPresent(input.params.questions[0]),
-          options: null,
+          ...question,
         },
       ],
     },

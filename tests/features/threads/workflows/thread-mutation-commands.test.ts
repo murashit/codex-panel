@@ -1,6 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import type { AppServerClient } from "../../../../src/app-server/connection/client";
-import type { AppServerClientAccess } from "../../../../src/app-server/connection/client-access";
+import type { AppServerClient, AppServerClientAccess } from "../../../../src/app-server/connection/client";
 import { createThreadAutoTitleWork } from "../../../../src/features/threads/workflows/thread-auto-title-work";
 import { appServerAgentMessageFixture, appServerTurnFixture } from "../../../support/app-server-records";
 import { deferred, expectPending, waitForAsyncWork } from "../../../support/async";

@@ -1,6 +1,5 @@
 import { vi } from "vitest";
-import type { AppServerClient } from "../../../../src/app-server/connection/client";
-import type { AppServerClientAccess } from "../../../../src/app-server/connection/client-access";
+import type { AppServerClient, AppServerClientAccess } from "../../../../src/app-server/connection/client";
 import { createThreadMutationAdapter } from "../../../../src/features/threads/app-server/workflow-adapters";
 import {
   createThreadMutationCommands,

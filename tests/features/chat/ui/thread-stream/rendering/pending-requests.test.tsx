@@ -17,7 +17,11 @@ import {
 import { pendingRequestFixture } from "../../../support/pending-requests";
 import { sessionFixture } from "../../../support/state";
 import { sessionStreamItems } from "../../../support/thread-stream";
-import { projectThreadStream, threadStreamDependenciesFixture } from "../../../support/thread-stream-dependencies";
+import {
+  projectThreadStream,
+  serverRequestActionsFixture,
+  threadStreamDependenciesFixture,
+} from "../../../support/thread-stream-dependencies";
 import { setupThreadStreamRendering } from "./setup";
 
 setupThreadStreamRendering();
@@ -25,9 +29,6 @@ setupThreadStreamRendering();
 import {
   actEvent,
   pendingApproval,
-  pendingFreeformUserInput,
-  pendingOtherUserInput,
-  pendingRequestActions,
   pendingUserInput,
   projectedThreadStream,
   renderPendingRequestNode,
@@ -149,21 +150,15 @@ describe("panel pending request rendering", () => {
       composerHasFocus: () => document.activeElement === composer,
       focusComposer: () => composer.focus(),
     });
-    const freeform = pendingFreeformUserInput();
+    const freeform = pendingUserInput({ options: null });
     const input = { ...freeform, params: { ...freeform.params, isBlocking: false } };
     const question = expectPresent(input.params.questions[0]);
     const render = () => {
       const state = sessionActor.getSnapshot().context.requests;
-      renderPendingRequestNode(
-        parent,
-        state.approvals,
-        state.pendingUserInputs,
-        new Set(),
-        requests.actions,
-        false,
-        requests.consumeAutoFocus,
-        pendingRequestFocusSignature(state.approvals, state.pendingUserInputs, state.pendingMcpElicitations),
-      );
+      renderPendingRequestNode(parent, state.approvals, state.pendingUserInputs, new Set(), requests.actions, {
+        consumeAutoFocus: requests.consumeAutoFocus,
+        autoFocusSignature: pendingRequestFocusSignature(state.approvals, state.pendingUserInputs, state.pendingMcpElicitations),
+      });
     };
     try {
       composer.focus();
@@ -258,44 +253,37 @@ describe("panel pending request rendering", () => {
       ...blockingInput,
       params: { ...blockingInput.params, isBlocking: false },
     };
-    const actions = pendingRequestActions();
-    try {
-      const countdownSeconds = 30;
-      for (const remainingMs of [120_000, 75_000]) {
-        const autoResolutionAtMs = Date.now() + remainingMs;
-        renderPendingRequestNode(parent, [], [{ ...input, autoResolutionAtMs }], new Set(), actions);
-        expect(parent.querySelector(".codex-panel__pending-request-body")?.textContent).toBe(
-          "Optional — Codex will continue automatically.",
-        );
-        expect(textContents(parent, ".codex-panel__pending-request-button")).toEqual(["Submit", "Skip"]);
-        actEvent(() => {
-          vi.advanceTimersByTime(remainingMs - countdownSeconds * 1000);
-        });
-        expect(parent.querySelector(".codex-panel__pending-request-body")?.textContent).toBe(
-          `Optional — Codex will continue without an answer in ${countdownSeconds} seconds.`,
-        );
-      }
-
-      renderPendingRequestNode(parent, [], [{ ...input, autoResolutionAtMs: null }], new Set(), actions);
-      expect(parent.querySelector(".codex-panel__pending-request-body")?.textContent).toBe("Optional — submit an answer or skip.");
+    const actions = serverRequestActionsFixture();
+    const countdownSeconds = 30;
+    for (const remainingMs of [120_000, 75_000]) {
+      const autoResolutionAtMs = Date.now() + remainingMs;
+      renderPendingRequestNode(parent, [], [{ ...input, autoResolutionAtMs }], new Set(), actions);
+      expect(parent.querySelector(".codex-panel__pending-request-body")?.textContent).toBe("Optional — Codex will continue automatically.");
       expect(textContents(parent, ".codex-panel__pending-request-button")).toEqual(["Submit", "Skip"]);
-
       actEvent(() => {
-        parent.querySelectorAll<HTMLButtonElement>(".codex-panel__pending-request-button").item(1).click();
+        vi.advanceTimersByTime(remainingMs - countdownSeconds * 1000);
       });
-      expect(actions.skipUserInput).toHaveBeenCalledWith(input.requestId);
-      expect(actions.cancelUserInput).not.toHaveBeenCalled();
-    } finally {
-      unmountUiRootInAct(parent);
+      expect(parent.querySelector(".codex-panel__pending-request-body")?.textContent).toBe(
+        `Optional — Codex will continue without an answer in ${countdownSeconds} seconds.`,
+      );
     }
+
+    renderPendingRequestNode(parent, [], [{ ...input, autoResolutionAtMs: null }], new Set(), actions);
+    expect(parent.querySelector(".codex-panel__pending-request-body")?.textContent).toBe("Optional — submit an answer or skip.");
+    expect(textContents(parent, ".codex-panel__pending-request-button")).toEqual(["Submit", "Skip"]);
+
+    actEvent(() => {
+      parent.querySelectorAll<HTMLButtonElement>(".codex-panel__pending-request-button").item(1).click();
+    });
+    expect(actions.skipUserInput).toHaveBeenCalledWith(input.requestId);
+    expect(actions.cancelUserInput).not.toHaveBeenCalled();
   });
 
   it.each([
     { isSecret: false, type: "text" },
     { isSecret: true, type: "password" },
   ])("selects and edits the other answer from controlled $type drafts", ({ isSecret, type }) => {
-    const input = pendingOtherUserInput();
-    input.params.questions = input.params.questions.map((question) => ({ ...question, isSecret }));
+    const input = pendingUserInput({ isOther: true, isSecret });
     const { parent, drafts, render } = controlledOtherInput(document.createElement("div"), input);
 
     render();
@@ -418,60 +406,44 @@ describe("panel pending request rendering", () => {
   ])("focuses and routes $type input when pending requests ask for autofocus", ({ isSecret, type }) => {
     const parent = document.createElement("div");
     document.body.appendChild(parent);
-    const input = pendingFreeformUserInput();
-    input.params.questions = input.params.questions.map((question) => ({ ...question, isSecret }));
+    const input = pendingUserInput({ options: null, isSecret });
     const setUserInputDraft = vi.fn();
 
-    try {
-      renderPendingRequestNode(
-        parent,
-        [pendingApproval()],
-        [input],
+    renderPendingRequestNode(
+      parent,
+      [pendingApproval()],
+      [input],
 
-        new Set(),
-        pendingRequestActions({ setUserInputDraft }),
-        true,
-      );
+      new Set(),
+      { ...serverRequestActionsFixture(), setUserInputDraft },
+      { consumeAutoFocus: () => true },
+    );
 
-      const inputElement = parent.querySelector<HTMLInputElement>(".codex-panel__user-input-text");
-      expect(document.activeElement).toBe(inputElement);
-      expect(inputElement?.type).toBe(type);
-      changeInputValue(expectPresent(inputElement), "Answer");
-      expect(setUserInputDraft).toHaveBeenCalledWith(input.requestId, "scope", "Answer");
-    } finally {
-      unmountUiRootInAct(parent);
-      parent.remove();
-    }
+    const inputElement = parent.querySelector<HTMLInputElement>(".codex-panel__user-input-text");
+    expect(document.activeElement).toBe(inputElement);
+    expect(inputElement?.type).toBe(type);
+    changeInputValue(expectPresent(inputElement), "Answer");
+    expect(setUserInputDraft).toHaveBeenCalledWith(input.requestId, "scope", "Answer");
   });
 
   it("focuses the selected Plan mode option before the other text field", () => {
     const parent = document.createElement("div");
     document.body.appendChild(parent);
-    const input = pendingOtherUserInput();
+    const input = pendingUserInput({ isOther: true });
 
-    try {
-      renderPendingRequestNode(parent, [], [input], new Set(), pendingRequestActions(), true);
+    renderPendingRequestNode(parent, [], [input], new Set(), serverRequestActionsFixture(), { consumeAutoFocus: () => true });
 
-      expect(document.activeElement).toBe(parent.querySelector(".codex-panel__user-input-radio:checked"));
-      expect(document.activeElement).not.toBe(parent.querySelector(".codex-panel__user-input-other-text"));
-    } finally {
-      unmountUiRootInAct(parent);
-      parent.remove();
-    }
+    expect(document.activeElement).toBe(parent.querySelector(".codex-panel__user-input-radio:checked"));
+    expect(document.activeElement).not.toBe(parent.querySelector(".codex-panel__user-input-other-text"));
   });
 
   it("focuses the approval action when pending approval asks for autofocus", () => {
     const parent = document.createElement("div");
     document.body.appendChild(parent);
 
-    try {
-      renderPendingRequestNode(parent, [pendingApproval()], [], new Set(), pendingRequestActions(), true);
+    renderPendingRequestNode(parent, [pendingApproval()], [], new Set(), serverRequestActionsFixture(), { consumeAutoFocus: () => true });
 
-      expect(document.activeElement).toBe(parent.querySelector(".codex-panel__pending-request-button.mod-cta"));
-    } finally {
-      unmountUiRootInAct(parent);
-      parent.remove();
-    }
+    expect(document.activeElement).toBe(parent.querySelector(".codex-panel__pending-request-button.mod-cta"));
   });
 
   it("sends the network rule selected on a command approval", () => {
@@ -593,53 +565,47 @@ describe("panel pending request rendering", () => {
         { serverName: "issue-tracker" },
       ),
     );
-    try {
-      renderPendingWorkflow(parent, fixture);
-      expect(parent.querySelector(".codex-panel__pending-request-title")?.textContent).toContain("issue-tracker");
-      const title = expectPresent(parent.querySelector<HTMLInputElement>('input[type="text"]'));
-      const [estimateInput, countInput] = parent.querySelectorAll<HTMLInputElement>('input[type="number"]');
-      const estimate = expectPresent(estimateInput);
-      const count = expectPresent(countInput);
-      const label = expectPresent(parent.querySelector<HTMLInputElement>('input[value="docs"]'));
-      const labelControls = [...expectPresent(label.closest("fieldset")).querySelectorAll("input")];
-      expect(title.value).toBe("Hi");
-      expect(estimate.value).toBe("1.5");
-      expect(label.checked).toBe(false);
-      expect(parent.querySelector<HTMLInputElement>('input[value="low"]')?.checked).toBe(true);
-      actEvent(() => expectPresent(parent.querySelector<HTMLButtonElement>(".codex-panel__pending-request-button.mod-cta")).click());
-      expect(title.validity.customError).toBe(true);
-      expect(labelControls.some((control) => !control.validity.valid)).toBe(true);
-      expect(response.respond).not.toHaveBeenCalled();
-      expect(fixture.focusComposer).not.toHaveBeenCalled();
+    renderPendingWorkflow(parent, fixture);
+    expect(parent.querySelector(".codex-panel__pending-request-title")?.textContent).toContain("issue-tracker");
+    const title = expectPresent(parent.querySelector<HTMLInputElement>('input[type="text"]'));
+    const [estimateInput, countInput] = parent.querySelectorAll<HTMLInputElement>('input[type="number"]');
+    const estimate = expectPresent(estimateInput);
+    const count = expectPresent(countInput);
+    const label = expectPresent(parent.querySelector<HTMLInputElement>('input[value="docs"]'));
+    const labelControls = [...expectPresent(label.closest("fieldset")).querySelectorAll("input")];
+    expect(title.value).toBe("Hi");
+    expect(estimate.value).toBe("1.5");
+    expect(label.checked).toBe(false);
+    expect(parent.querySelector<HTMLInputElement>('input[value="low"]')?.checked).toBe(true);
+    actEvent(() => expectPresent(parent.querySelector<HTMLButtonElement>(".codex-panel__pending-request-button.mod-cta")).click());
+    expect(title.validity.customError).toBe(true);
+    expect(labelControls.some((control) => !control.validity.valid)).toBe(true);
+    expect(response.respond).not.toHaveBeenCalled();
+    expect(fixture.focusComposer).not.toHaveBeenCalled();
 
-      changeInputValue(title, "Ready");
-      changeInputValue(estimate, "3.5");
-      changeInputValue(count, "2");
-      actEvent(() => {
-        label.click();
-        expectPresent(parent.querySelector<HTMLInputElement>('input[value="high"]')).click();
-        expectPresent(
-          [...parent.querySelectorAll<HTMLInputElement>('input[type="checkbox"]')].find((input) => input.value === "on"),
-        ).click();
-      });
-      renderPendingWorkflow(parent, fixture);
-      expect(title.value).toBe("Ready");
-      expect(estimate.value).toBe("3.5");
-      expect(label.checked).toBe(true);
-      expect(parent.querySelector<HTMLInputElement>('input[value="high"]')?.checked).toBe(true);
-      expect(title.validity.valid).toBe(true);
-      expect(labelControls.every((control) => control.validity.valid)).toBe(true);
-      actEvent(() => expectPresent(parent.querySelector<HTMLButtonElement>(".codex-panel__pending-request-button.mod-cta")).click());
-      expect(response.respond).toHaveBeenCalledExactlyOnceWith({
-        action: "accept",
-        content: { title: "Ready", labels: ["docs"], notify: true, priority: "high", estimate: 3.5, count: 2 },
-        _meta: null,
-      });
-      expect(fixture.sessionActor.getSnapshot().context.requests.pendingMcpElicitations).toEqual([]);
-      expect(fixture.focusComposer).toHaveBeenCalledOnce();
-    } finally {
-      unmountUiRootInAct(parent);
-    }
+    changeInputValue(title, "Ready");
+    changeInputValue(estimate, "3.5");
+    changeInputValue(count, "2");
+    actEvent(() => {
+      label.click();
+      expectPresent(parent.querySelector<HTMLInputElement>('input[value="high"]')).click();
+      expectPresent([...parent.querySelectorAll<HTMLInputElement>('input[type="checkbox"]')].find((input) => input.value === "on")).click();
+    });
+    renderPendingWorkflow(parent, fixture);
+    expect(title.value).toBe("Ready");
+    expect(estimate.value).toBe("3.5");
+    expect(label.checked).toBe(true);
+    expect(parent.querySelector<HTMLInputElement>('input[value="high"]')?.checked).toBe(true);
+    expect(title.validity.valid).toBe(true);
+    expect(labelControls.every((control) => control.validity.valid)).toBe(true);
+    actEvent(() => expectPresent(parent.querySelector<HTMLButtonElement>(".codex-panel__pending-request-button.mod-cta")).click());
+    expect(response.respond).toHaveBeenCalledExactlyOnceWith({
+      action: "accept",
+      content: { title: "Ready", labels: ["docs"], notify: true, priority: "high", estimate: 3.5, count: 2 },
+      _meta: null,
+    });
+    expect(fixture.sessionActor.getSnapshot().context.requests.pendingMcpElicitations).toEqual([]);
+    expect(fixture.focusComposer).toHaveBeenCalledOnce();
   });
 
   it("lets the user decline an MCP request without supplying its required answer", () => {
@@ -652,13 +618,9 @@ describe("panel pending request rendering", () => {
         properties: { title: { type: "string", title: "Title", minLength: 1 } },
       }),
     );
-    try {
-      renderPendingWorkflow(parent, fixture);
-      actEvent(() => expectPresent([...parent.querySelectorAll("button")].find((button) => button.textContent === "Decline")).click());
-      expect(response.respond).toHaveBeenCalledExactlyOnceWith({ action: "decline", content: null, _meta: null });
-    } finally {
-      unmountUiRootInAct(parent);
-    }
+    renderPendingWorkflow(parent, fixture);
+    actEvent(() => expectPresent([...parent.querySelectorAll("button")].find((button) => button.textContent === "Decline")).click());
+    expect(response.respond).toHaveBeenCalledExactlyOnceWith({ action: "decline", content: null, _meta: null });
   });
 
   it("updates checkbox groups and clears an empty-valued single choice", () => {
@@ -673,39 +635,33 @@ describe("panel pending request rendering", () => {
         },
       }),
     );
-    try {
-      renderPendingWorkflow(parent, fixture);
-      expect(parent.querySelector('input[type="radio"]:checked')).toBeNull();
-      actEvent(() => expectPresent(parent.querySelector<HTMLInputElement>('input[value=""]')).click());
-      renderPendingWorkflow(parent, fixture);
-      expect(parent.querySelector<HTMLInputElement>('input[type="radio"]:checked')?.value).toBe("");
-      actEvent(() =>
-        expectPresent([...parent.querySelectorAll("button")].find((button) => button.textContent === "Clear selection")).click(),
-      );
-      renderPendingWorkflow(parent, fixture);
-      expect(parent.querySelector('input[type="radio"]:checked')).toBeNull();
-      expect([...parent.querySelectorAll("button")].some((button) => button.textContent === "Clear selection")).toBe(false);
+    renderPendingWorkflow(parent, fixture);
+    expect(parent.querySelector('input[type="radio"]:checked')).toBeNull();
+    actEvent(() => expectPresent(parent.querySelector<HTMLInputElement>('input[value=""]')).click());
+    renderPendingWorkflow(parent, fixture);
+    expect(parent.querySelector<HTMLInputElement>('input[type="radio"]:checked')?.value).toBe("");
+    actEvent(() =>
+      expectPresent([...parent.querySelectorAll("button")].find((button) => button.textContent === "Clear selection")).click(),
+    );
+    renderPendingWorkflow(parent, fixture);
+    expect(parent.querySelector('input[type="radio"]:checked')).toBeNull();
+    expect([...parent.querySelectorAll("button")].some((button) => button.textContent === "Clear selection")).toBe(false);
 
-      actEvent(() => expectPresent(parent.querySelector<HTMLInputElement>('input[value="docs"]')).click());
-      renderPendingWorkflow(parent, fixture);
-      expect([...parent.querySelectorAll<HTMLInputElement>('input[type="checkbox"]:checked')].map((input) => input.value)).toEqual([
-        "bug",
-        "docs",
-      ]);
-      actEvent(() => expectPresent(parent.querySelector<HTMLInputElement>('input[value="bug"]')).click());
-      renderPendingWorkflow(parent, fixture);
-      expect([...parent.querySelectorAll<HTMLInputElement>('input[type="checkbox"]:checked')].map((input) => input.value)).toEqual([
-        "docs",
-      ]);
-      actEvent(() => expectPresent(parent.querySelector<HTMLButtonElement>(".codex-panel__pending-request-button.mod-cta")).click());
-      expect(response.respond).toHaveBeenCalledExactlyOnceWith({ action: "accept", content: { labels: ["docs"] }, _meta: null });
-    } finally {
-      unmountUiRootInAct(parent);
-    }
+    actEvent(() => expectPresent(parent.querySelector<HTMLInputElement>('input[value="docs"]')).click());
+    renderPendingWorkflow(parent, fixture);
+    expect([...parent.querySelectorAll<HTMLInputElement>('input[type="checkbox"]:checked')].map((input) => input.value)).toEqual([
+      "bug",
+      "docs",
+    ]);
+    actEvent(() => expectPresent(parent.querySelector<HTMLInputElement>('input[value="bug"]')).click());
+    renderPendingWorkflow(parent, fixture);
+    expect([...parent.querySelectorAll<HTMLInputElement>('input[type="checkbox"]:checked')].map((input) => input.value)).toEqual(["docs"]);
+    actEvent(() => expectPresent(parent.querySelector<HTMLButtonElement>(".codex-panel__pending-request-button.mod-cta")).click());
+    expect(response.respond).toHaveBeenCalledExactlyOnceWith({ action: "accept", content: { labels: ["docs"] }, _meta: null });
   });
 });
 
-function controlledOtherInput(parent = document.createElement("div"), input = pendingOtherUserInput()) {
+function controlledOtherInput(parent = document.createElement("div"), input = pendingUserInput({ isOther: true })) {
   const { sessionActor, pendingRequests } = pendingRequestFixture();
   sessionActor.send({ type: "request.user-input-queued", input });
   const drafts = () => sessionActor.getSnapshot().context.requests.pendingUserInputs[0]?.params.questions[0];

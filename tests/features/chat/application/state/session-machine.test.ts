@@ -11,7 +11,7 @@ import { mergeHistoryPage } from "../../../../../src/features/chat/application/s
 import { localUserDialogueItemFromInput } from "../../../../../src/features/chat/application/submission/local-user-dialogue";
 import { pendingWebSubmissionItem } from "../../../../../src/features/chat/application/submission/web-submission";
 import { sideChatDraft } from "../../../../../src/features/chat/application/threads/fork-draft";
-import { approvalDetailsDisclosureId } from "../../../../../src/features/chat/domain/pending-requests/disclosure-ids";
+import { approvalDetailsDisclosureId } from "../../../../../src/features/chat/domain/pending-requests/model";
 import { setCollaborationModeIntent } from "../../../../../src/features/chat/domain/runtime/intent";
 import type { ThreadStreamItem } from "../../../../../src/features/chat/domain/thread-stream/items";
 import { resumedThreadFixture } from "../../support/activation-event";
