@@ -1,8 +1,7 @@
 import { QueryClient, QueryObserver } from "@tanstack/query-core";
 import type { AppServerExecutionContext } from "../../domain/runtime/execution-context";
 import type { ResultListener } from "../../shared/async/observed-result";
-import type { AppServerClient } from "../connection/client";
-import type { AppServerClientAccess } from "../connection/client-access";
+import type { AppServerClient, AppServerClientAccess } from "../connection/client";
 
 export interface AppServerQueryOptions<T> {
   readonly queryKey: readonly unknown[];

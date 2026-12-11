@@ -9,8 +9,7 @@ import type { SelectionRewriteCommandController } from "./features/selection-rew
 import type { GenerateSelectionRewrite } from "./features/selection-rewrite/port";
 import { CodexThreadsView, type ThreadsRuntimeView, type ThreadsViewRuntimeOwner } from "./features/threads/view/view.obsidian";
 import { getVaultPath } from "./plugin-vault.obsidian";
-import type { SettingsResources } from "./settings/application/resources";
-import type { SettingsTabHost } from "./settings/host/contracts";
+import type { SettingsResources, SettingsTabHost } from "./settings/contracts";
 import { type CodexPanelSettings, normalizeSettings, settingsMatchStoredSettings } from "./settings/preferences";
 import { OwnerLifetime } from "./shared/async/owner-lifetime";
 import { WorkspacePanelCoordinator } from "./workspace/panel-coordinator";

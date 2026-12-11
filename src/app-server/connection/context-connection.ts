@@ -1,8 +1,7 @@
 import type { ServerInitialization } from "../../domain/runtime/metadata";
 import type { ThreadSubscriptionInterest } from "../../domain/threads/model";
 import type { InitializeParams } from "../../generated/app-server/InitializeParams";
-import type { AppServerClient, AppServerServerRequestResponder } from "./client";
-import type { AppServerClientAccess } from "./client-access";
+import type { AppServerClient, AppServerClientAccess, AppServerServerRequestResponder } from "./client";
 import { ConnectionManager, type ConnectionManagerHandlers, StaleConnectionError } from "./connection-manager";
 import type { ServerNotification, ServerRequest } from "./rpc-messages";
 import { ThreadSubscriptions } from "./thread-subscriptions";

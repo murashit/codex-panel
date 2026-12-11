@@ -1,9 +1,8 @@
 import type { InputHTMLAttributes, TargetedCompositionEvent, ComponentChild as UiNode } from "preact";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
-import { hasPendingRequests, pendingRequestCountsFromQueues } from "../../domain/pending-requests/aggregate";
-import { approvalDetailsDisclosureId } from "../../domain/pending-requests/disclosure-ids";
-import { userInputAnswer } from "../../domain/pending-requests/drafts";
+import { hasPendingRequests } from "../../domain/pending-requests/aggregate";
 import type { PendingRequestId, PendingUserInput, PendingUserInputQuestion } from "../../domain/pending-requests/model";
+import { approvalDetailsDisclosureId, userInputAnswer } from "../../domain/pending-requests/model";
 import type { PendingRequestBlockActions } from "./context";
 import type {
   PendingApprovalViewModel,
@@ -70,7 +69,7 @@ function PendingRequestBlock({
     if (!consumeAutoFocus()) return;
     focusPendingRequestControl(requestRef.current);
   }, [consumeAutoFocus, autoFocusSignature]);
-  if (!hasPendingRequests(pendingRequestCountsFromQueues({ approvals, pendingUserInputs, pendingMcpElicitations }))) return null;
+  if (!hasPendingRequests({ approvals, pendingUserInputs, pendingMcpElicitations })) return null;
   return (
     <div ref={requestRef} className={createStatusStreamItemClassName("codex-panel__pending-request-block", "warning")}>
       <div className="codex-panel__stream-item-role">Codex request</div>

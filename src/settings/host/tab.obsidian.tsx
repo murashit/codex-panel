@@ -16,7 +16,7 @@ import { renderObsidianUiRoot } from "../../shared/obsidian/preact-root.obsidian
 import { disposeDomListeners, listenDomEvent } from "../../shared/ui/events.dom";
 import { IconButton } from "../../shared/ui/icon.dom";
 import { unmountUiRoot } from "../../shared/ui/preact-root.dom";
-import type { SettingsResources } from "../application/resources";
+import type { SettingsResources, SettingsTabHost } from "../contracts";
 import {
   type CodexPanelSettings,
   DEFAULT_ARCHIVE_EXPORT_FILENAME_TEMPLATE,
@@ -31,7 +31,6 @@ import { CodexHooksContent, type CodexHooksViewModel } from "../ui/codex-hooks";
 import { ObsidianCommitTextInput } from "../ui/controls.obsidian";
 import { ModelEffortControl } from "../ui/panel-helpers";
 import { renderSecretEnvironment } from "../ui/secret-environment.obsidian";
-import type { SettingsTabHost } from "./contracts";
 import { SettingsTabResources } from "./tab-resources";
 
 export class CodexPanelSettingTab extends PluginSettingTab {

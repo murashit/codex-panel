@@ -1,6 +1,6 @@
 import type { PendingRequests } from "../../application/pending-requests/controller";
 import type { ChatSessionActor } from "../../application/state/actor";
-import { approvalDetailsDisclosureId } from "../../domain/pending-requests/disclosure-ids";
+import { approvalDetailsDisclosureId } from "../../domain/pending-requests/model";
 import { pendingRequestFocusSignature } from "../../domain/pending-requests/signatures";
 import type { PendingRequestBlockActions } from "../../ui/thread-stream/context";
 
