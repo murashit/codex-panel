@@ -1,5 +1,6 @@
 import { globSync, readFileSync } from "node:fs";
 import { relative, resolve, sep } from "node:path";
+import { transformSync } from "esbuild";
 import ts from "typescript";
 
 export const repoPath = (path) => relative(".", resolve(path)).split(sep).join("/");
@@ -115,4 +116,40 @@ function isTypeOnly(file) {
     },
   });
   return outputText.replace(/export\s*\{\s*\}\s*;?/g, "").trim() === "";
+}
+
+// Compare exact emitted text: comments may contain bundler directives, and
+// export {} preserves module identity. Neither may be normalized away.
+export function sameRuntimeSource(file, before, after) {
+  const { config, error } = ts.readConfigFile("tsconfig.json", ts.sys.readFile);
+  // Only the current self-contained root config is supported by this comparison.
+  if (error || config.extends) return false;
+  const emit = (source) => {
+    const { outputText, diagnostics } = ts.transpileModule(source, {
+      fileName: file,
+      reportDiagnostics: true,
+      compilerOptions: {
+        target: ts.ScriptTarget.ESNext,
+        module: ts.ModuleKind.ESNext,
+        verbatimModuleSyntax: true,
+        jsx: ts.JsxEmit.Preserve,
+        removeComments: false,
+      },
+    });
+    return diagnostics.some((diagnostic) => diagnostic.category === ts.DiagnosticCategory.Error) ? null : outputText;
+  };
+  const previous = emit(before);
+  if (previous === null || previous !== emit(after)) return false;
+  // TS can erase JSX pragmas attached to a type declaration. Check the bundler's
+  // transform too so those directives cannot hide an executable change.
+  const bundle = (source) =>
+    transformSync(source, {
+      loader: file.endsWith(".tsx") ? "tsx" : "ts",
+      target: "es2022",
+      jsx: "automatic",
+      jsxImportSource: "preact",
+      tsconfigRaw: config,
+      logLevel: "silent",
+    }).code;
+  return bundle(before) === bundle(after);
 }

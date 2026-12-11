@@ -5,7 +5,7 @@ import { appendFileSync, globSync, mkdtempSync, readFileSync, rmSync, statSync }
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { verifyModel } from "./independence.mjs";
-import { oracleProject, repoPath, verifySources } from "./sources.mjs";
+import { oracleProject, repoPath, sameRuntimeSource, verifySources } from "./sources.mjs";
 
 function verify(declarations, registrations, modules) {
   const suites = new Map(modules.map((suite) => [repoPath(suite.moduleId), suite]));
@@ -41,10 +41,32 @@ function changedSources() {
     if (main.status !== 0) return new Set();
     base = git("merge-base", "HEAD", main.stdout.trim());
   }
-  return new Set([
-    ...git("diff", "--no-renames", "--name-only", "-z", base, "--", "src").split("\0"),
-    ...git("ls-files", "--others", "--exclude-standard", "-z", "--", "src").split("\0"),
-  ]);
+  const paths = [
+    ...git("diff", "--no-renames", "--name-only", "-z", base).split("\0"),
+    ...git("ls-files", "--others", "--exclude-standard", "-z").split("\0"),
+  ].filter(Boolean);
+  const changed = new Set(paths.filter((file) => file.startsWith("src/")));
+  // The erasure comparison assumes the same compiler, bundler and test settings.
+  if (
+    globSync("src/**/tsconfig*.json").length ||
+    paths.some(
+      (file) =>
+        /(?:^|\/)(?:tsconfig[^/]*\.json|package\.json)$/.test(file) ||
+        ["esbuild.config.mjs", "package-lock.json", "vitest.config.mts", "vitest.oracle.config.mts"].includes(file),
+    )
+  )
+    return changed;
+  for (const file of changed) {
+    if (!/\.tsx?$/.test(file)) continue;
+    const previous = spawnSync("git", ["show", `${base}:${file}`], { encoding: "utf8" });
+    if (previous.status !== 0) continue;
+    try {
+      if (sameRuntimeSource(file, previous.stdout, readFileSync(file, "utf8"))) changed.delete(file);
+    } catch {
+      // Missing or unreadable sources still need the usual ownership checks.
+    }
+  }
+  return changed;
 }
 
 export default class OracleReporter {
