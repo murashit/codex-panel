@@ -19,7 +19,8 @@ export function referencedThreadContext(thread: Thread, transcript: ReferencedTh
     if (!turn) continue;
     const prefix = `Included turn ${String(index + 1)}:\n`;
     const messages = labeledReferenceMessages(turn);
-    const value = prefix + messages.map(({ label, text }) => `${label}:\n${text}\n`).join("") + "\n";
+    const body = messages.map(({ label, text }) => `${label}:\n${text}\n`).join("");
+    const value = `${prefix}${body}\n`;
     const nextBytes = utf8ByteLength(value) + (included.length ? 1 : 0);
     if (bytes + nextBytes > REFERENCED_THREAD_CONTEXT_MAX_BYTES) {
       if (included.length === 0) included.unshift(truncatedReferenceTurn(messages, prefix));
