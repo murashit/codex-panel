@@ -3,7 +3,7 @@ import type { ComposerInput } from "../composer/input";
 import type { NoteCandidateProvider } from "../composer/note-context";
 import { type PreparedInput, prepareComposerInput } from "../composer/prepared-input";
 import { composerPrimaryAction } from "../composer/primary-action";
-import { parseSlashCommand, parseWebCommandArgs } from "../slash-commands/arguments";
+import { type ParsedSlashCommand, parseSlashCommand, parseWebCommandArgs } from "../slash-commands/arguments";
 import { slashCommandRequiresConnection, slashCommandRequiresRestoredThread } from "../slash-commands/catalog";
 import { executePanelSlashCommand, type PanelSlashCommandHost } from "../slash-commands/execute";
 import type { SlashCommandExecutionResult } from "../slash-commands/execution-contracts";
@@ -22,6 +22,7 @@ import { pendingWebSubmissionItem } from "./web-submission";
 const STATUS_INTERRUPT_REQUESTED = "Interrupt requested.";
 
 export interface ComposerSubmitCommandHost extends SubmissionHost, PanelSlashCommandHost {
+  connectionAvailable(): boolean;
   resolveFileReference: NoteCandidateProvider["resolveFileReference"];
   composer: Pick<ComposerInput, "draft" | "claimSubmission">;
   showLatest(): void;
@@ -86,14 +87,16 @@ function admitComposer(host: ComposerSubmitCommandHost, draft: string, claimed: 
 async function executeCommand(
   host: ComposerSubmitCommandHost,
   claim: ComposerSubmissionClaim,
-  command: NonNullable<ReturnType<typeof parseSlashCommand>>,
+  command: ParsedSlashCommand,
   id: string | undefined,
 ): Promise<PreparedInput | InputResult> {
   const current = () => claim.isCurrent() && (!id || pendingSubmissionMatches(host.sessionActor.getSnapshot(), id, "cancellable"));
-  if (slashCommandRequiresConnection(command.command) && (!(await host.ensureConnected()) || !current())) return { kind: "failed" };
-  let result: SlashCommandExecutionResult | undefined;
+  if (slashCommandRequiresConnection(command.command) && (!(await host.ensureConnected()) || !current() || !host.connectionAvailable()))
+    return { kind: "failed" };
+  let result: SlashCommandExecutionResult;
   try {
-    result = await executePanelSlashCommand(host, command.command, command.args, claim.inputSnapshot, {
+    result = await executePanelSlashCommand(host, command, {
+      inputSnapshot: claim.inputSnapshot,
       isCurrent: current,
       adoptPanelTarget: claim.adoptPanelTarget,
     });
@@ -102,14 +105,21 @@ async function executeCommand(
     return { kind: "failed" };
   }
   if (!claim.isCurrent()) return { kind: "failed" };
-  if (!result) {
-    // /refer only succeeds by preparing the question; a failed lookup leaves it editable.
-    return { kind: command.command === "refer" || id !== undefined ? "failed" : "accepted" };
+  switch (result.kind) {
+    case "keep-draft":
+      return { kind: "failed" };
+    case "consumed":
+      return { kind: "accepted" };
+    case "replace-draft":
+      return { kind: "accepted", replacementDraft: result.text };
+    case "send-input":
+    case "send-text":
+      if (!current()) return { kind: "failed" };
+      if (!id) host.showLatest();
+      return result.kind === "send-input"
+        ? result.input
+        : prepareComposerInput(result.text, claim.inputSnapshot, host.resolveFileReference);
   }
-  if ("composerDraft" in result) return { kind: "accepted", replacementDraft: result.composerDraft };
-  if (!current()) return { kind: "failed" };
-  if (!id) host.showLatest();
-  return "sendInput" in result ? result.sendInput : prepareComposerInput(result.sendText, claim.inputSnapshot, host.resolveFileReference);
 }
 async function interruptTurn(host: ComposerSubmitCommandHost, state: ChatSessionSnapshot): Promise<void> {
   const threadId = activeThreadState(state)?.id;

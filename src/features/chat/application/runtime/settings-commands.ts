@@ -206,7 +206,7 @@ const settingsConfirmation = fromTransition((state: ConfirmationState, event: Co
 
 function reportUnconfirmedSettings(host: RuntimeSettingsCommandsHost): void {
   host.addSystemMessage(
-    "Could not confirm the settings change. Your requested settings are still selected. They will be retried before your next message. Your draft has been kept.",
+    "Could not confirm the settings change. Your requested settings are still selected. They will be retried before your next message.",
   );
 }
 

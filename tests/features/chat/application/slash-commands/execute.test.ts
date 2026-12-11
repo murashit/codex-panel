@@ -1,41 +1,11 @@
 import { describe, expect, it, vi } from "vitest";
-import type { Thread } from "../../../../../src/domain/threads/model";
-import type { SlashCommandName } from "../../../../../src/features/chat/application/slash-commands/catalog";
-import { executePanelSlashCommand } from "../../../../../src/features/chat/application/slash-commands/execute";
 import type { SlashCommandExecutionContext } from "../../../../../src/features/chat/application/slash-commands/execution-contracts";
-import { createChatSessionActor } from "../../../../../src/features/chat/application/state/actor";
 import { deferred } from "../../../../support/async";
-import { panelThreadFixture } from "../../../../support/panel-thread";
-import { resumedThreadFixture } from "../../support/activation-event";
+import { panelThreadFixture as thread } from "../../../../support/panel-thread";
+import { openSideChatFixture } from "../../support/activation-event";
 import { emptyComposerInputSnapshot } from "../../support/composer-input";
-import { slashSubmissionFixture } from "../../support/slash-command-ports";
-import { panelSlashHost } from "./panel-host.test-support";
+import { slashCommandFixture } from "./panel-host.test-support";
 
-function context({
-  activeThreadId = "thread-1",
-  listedThreads = [thread({ id: "thread-1", name: "Current" })],
-  threadCommandTarget,
-  openSideChat = vi.fn(),
-}: Partial<Pick<SlashCommandExecutionContext, "activeThreadId" | "listedThreads" | "threadCommandTarget" | "openSideChat">> = {}) {
-  const actor = createChatSessionActor();
-  if (activeThreadId) actor.send(resumedThreadFixture(activeThreadId));
-  const host = panelSlashHost(actor, { listedThreads: () => listedThreads, openSideChat });
-  const submission = slashSubmissionFixture();
-  const input = threadCommandTarget ? { ...emptyComposerInputSnapshot(), threadCommandTarget } : undefined;
-  return {
-    ...host,
-    submission,
-    execute: (command: SlashCommandName, args: string) => executePanelSlashCommand(host, command, args, input, submission),
-  };
-}
-
-function thread(overrides: Partial<Thread> = {}): Thread {
-  return panelThreadFixture({
-    id: "thread-1",
-    preview: "Preview",
-    ...overrides,
-  });
-}
 describe("slash command validation and routing", () => {
   it.each([
     ["status", "unexpected", "/status does not take arguments. Usage: /status"],
@@ -45,7 +15,7 @@ describe("slash command validation and routing", () => {
     ["archive", "two words", "/archive requires one thread title. Usage: /archive <thread>"],
     ["rename", "thread-1", "/rename requires a thread and a name. Usage: /rename <thread> <name>"],
   ] as const)("rejects /%s arguments (%s) without running effects", async (command, args, message) => {
-    const ctx = context();
+    const ctx = slashCommandFixture();
 
     await ctx.execute(command, args);
 
@@ -57,8 +27,34 @@ describe("slash command validation and routing", () => {
     expect(ctx.threadCommands.renameThread).not.toHaveBeenCalled();
   });
 
+  it("rejects directly typed goal and side-chat commands in a side chat", async () => {
+    const host = slashCommandFixture({ activeThread: null });
+    openSideChatFixture(host.sessionActor, "side");
+
+    await expect(host.execute("goal", "")).rejects.toThrow("Goals are unavailable in side chats.");
+    await expect(host.execute("goal", "set Ship this")).rejects.toThrow("Goals are unavailable in side chats.");
+    await expect(host.execute("btw", "")).rejects.toThrow("Side chats cannot be started from another side chat.");
+
+    expect(host.goals.setObjective).not.toHaveBeenCalled();
+    expect(host.openSideChat).not.toHaveBeenCalled();
+  });
+
+  it("does not publish async slash output after its initiating target becomes stale", async () => {
+    const details = deferred<[]>();
+    const host = slashCommandFixture();
+    vi.mocked(host.toolInventoryDetails).mockReturnValue(details.promise);
+
+    const executing = host.execute("tools");
+    await vi.waitFor(() => expect(host.toolInventoryDetails).toHaveBeenCalledOnce());
+    host.submission.isCurrent.mockReturnValue(false);
+    details.resolve([]);
+    await executing;
+
+    expect(host.addStructuredSystemMessage).not.toHaveBeenCalled();
+  });
+
   it("resumes the latest listed thread for bare /resume", async () => {
-    const ctx = context({
+    const ctx = slashCommandFixture({
       listedThreads: [thread({ id: "latest", name: "Latest" }), thread({ id: "older", name: "Older" })],
     });
 
@@ -69,7 +65,7 @@ describe("slash command validation and routing", () => {
   });
 
   it("shows slash command help as a structured system result", async () => {
-    const ctx = context();
+    const ctx = slashCommandFixture();
 
     await ctx.execute("help", "");
 
@@ -91,7 +87,7 @@ describe("slash command validation and routing", () => {
 
 describe("thread slash commands", () => {
   it("resumes a thread by title argument without accepting ids", async () => {
-    const ctx = context({
+    const ctx = slashCommandFixture({
       listedThreads: [thread({ id: "thread-alpha", name: "Alpha" }), thread({ id: "thread-beta", name: "Beta" })],
     });
 
@@ -109,25 +105,28 @@ describe("thread slash commands", () => {
     const completedTitle = `${"x".repeat(93)}...`;
     const target = thread({ id: "target", name: null, preview: `${sharedPrefix} target` });
     const other = thread({ id: "other", name: null, preview: `${sharedPrefix} other` });
-    const ctx = context({
+    const ctx = slashCommandFixture({
       listedThreads: [other, target],
-      threadCommandTarget: { command: "resume", threadId: "target", title: completedTitle },
+      inputSnapshot: {
+        ...emptyComposerInputSnapshot(),
+        threadCommandTarget: { command: "resume", threadId: "target", title: completedTitle },
+      },
     });
 
     await ctx.execute("resume", `"${completedTitle}"`);
 
     expect(ctx.resumeThread).toHaveBeenCalledExactlyOnceWith("target");
 
-    const directInput = context({ listedThreads: [other, target] });
+    const directInput = slashCommandFixture({ listedThreads: [other, target] });
     await directInput.execute("resume", `"${completedTitle}"`);
     expect(directInput.resumeThread).not.toHaveBeenCalled();
     expect(directInput.addSystemMessage).toHaveBeenCalledWith(`No matching thread: ${completedTitle}`);
   });
 
   it("keeps a same-title replacement safe when the completed archive target disappears", async () => {
-    const ctx = context({
+    const ctx = slashCommandFixture({
       listedThreads: [thread({ id: "replacement", name: "Alpha" })],
-      threadCommandTarget: { command: "archive", threadId: "gone", title: "Alpha" },
+      inputSnapshot: { ...emptyComposerInputSnapshot(), threadCommandTarget: { command: "archive", threadId: "gone", title: "Alpha" } },
     });
 
     await ctx.execute("archive", "Alpha");
@@ -136,17 +135,20 @@ describe("thread slash commands", () => {
     expect(ctx.addSystemMessage).toHaveBeenCalledExactlyOnceWith("Completed thread is no longer available: Alpha");
   });
 
-  it("opens a side chat from the active thread", async () => {
-    const openSideChat = vi.fn().mockResolvedValue(undefined);
-    const ctx = context({ activeThreadId: "active-thread", openSideChat });
+  it.each([
+    ["", undefined],
+    ["A quick question", "A quick question"],
+  ] as const)("opens a side chat from the active thread with message '%s'", async (message, expected) => {
+    const ctx = slashCommandFixture({ activeThread: thread({ id: "active-thread" }) });
 
-    await ctx.execute("btw", "");
+    await ctx.execute("btw", message);
 
-    expect(openSideChat).toHaveBeenCalledWith("active-thread");
+    const calls = vi.mocked(ctx.openSideChat).mock.calls;
+    expect(calls.map(([threadId, question]) => ({ threadId, question }))).toEqual([{ threadId: "active-thread", question: expected }]);
   });
 
   it("rejects /rollback without an active thread", async () => {
-    const ctx = context({ activeThreadId: null });
+    const ctx = slashCommandFixture({ activeThread: null });
 
     await ctx.execute("rollback", "");
 
@@ -158,7 +160,7 @@ describe("thread slash commands", () => {
     { otherTitle: "Alpha", archiveCalls: [["thread-beta", undefined, undefined]], messages: [] },
     { otherTitle: "Beta thread", archiveCalls: [], messages: [expect.stringContaining("Multiple matching threads:")] },
   ])("archives a quoted title only when it is unambiguous (other title=$otherTitle)", async ({ otherTitle, archiveCalls, messages }) => {
-    const ctx = context({
+    const ctx = slashCommandFixture({
       listedThreads: [thread({ id: "thread-alpha", name: otherTitle }), thread({ id: "thread-beta", name: "Beta thread" })],
     });
 
@@ -172,7 +174,7 @@ describe("thread slash commands", () => {
   it("adopts the panel target only when archiving the active thread is published", async () => {
     const archived = deferred<void>();
     const archiveThread = vi.fn<SlashCommandExecutionContext["threadCommands"]["archiveThread"]>(() => archived.promise);
-    const ctx = context();
+    const ctx = slashCommandFixture();
     ctx.threadCommands.archiveThread = archiveThread;
 
     const archiving = ctx.execute("archive", '"Current"');
@@ -189,7 +191,7 @@ describe("thread slash commands", () => {
   });
 
   it("trims /rename names before saving", async () => {
-    const ctx = context({
+    const ctx = slashCommandFixture({
       listedThreads: [thread({ id: "thread-beta", name: "Beta thread" })],
     });
 

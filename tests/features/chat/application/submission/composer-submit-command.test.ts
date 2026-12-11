@@ -30,6 +30,7 @@ import { sessionFixture } from "../../support/state";
 import { threadActivationFixture } from "../../support/thread-activation";
 import { sessionStreamItems } from "../../support/thread-stream";
 import { pendingWebSubmissionFixture } from "../../support/web-submission";
+import { runtimeCommandsFixture, settingsPortFixture } from "../runtime/settings-commands.fixture";
 import { panelSlashHost } from "../slash-commands/panel-host.test-support";
 import { submissionFixture } from "./submission.test-support";
 
@@ -78,6 +79,7 @@ function createHost(draft: string, options: { subagent?: boolean; input?: Partia
     resolveFileReference: options.input?.noteCandidateProvider?.resolveFileReference ?? (() => null),
     composer: fixture.input,
     ...slashHost,
+    connectionAvailable: () => true,
     ensureConnected,
     startThread: starter,
     ...status,
@@ -88,6 +90,21 @@ function createHost(draft: string, options: { subagent?: boolean; input?: Partia
 }
 
 describe("submitComposer", () => {
+  it.each(["regular", "side chat"])("routes /compact from a %s through thread commands before connecting", async (panel) => {
+    const { host, input, sessionActor, ensureConnected } = createHost("");
+    if (panel === "side chat") openSideChatFixture(sessionActor, "thread");
+    else resumeActiveThread(sessionActor, "thread");
+    host.connectionAvailable = () => false;
+    ensureConnected.mockResolvedValue(false);
+    input.setDraft("/compact");
+
+    await submitComposer(host);
+
+    expect(host.threadCommands.compactThread).toHaveBeenCalledExactlyOnceWith("thread");
+    expect(ensureConnected).not.toHaveBeenCalled();
+    expect(input.draft).toBe("");
+  });
+
   it.each(["help", "doctor", "reconnect", "clear", "resume"] as const)(
     "executes /%s without first restoring an unavailable saved thread",
     async (command) => {
@@ -304,6 +321,32 @@ describe("submitComposer", () => {
     expect(host.addSystemMessage).toHaveBeenCalledExactlyOnceWith("turn failed");
   });
 
+  it("retries an unconfirmed Plan mode change before sending the accompanying message", async () => {
+    const { host, input, sessionActor, startTurn } = createHost("");
+    sessionActor.send(resumedThreadFixture("thread", { model: "gpt-5.5", collaborationMode: "default" }));
+    const retry = deferred<{ kind: "accepted" }>();
+    const updateThreadSettings = vi.fn().mockResolvedValueOnce({ kind: "unknown" }).mockReturnValueOnce(retry.promise);
+    const settings = runtimeCommandsFixture(sessionActor, settingsPortFixture({ updateThreadSettings }), [], {}, [
+      {},
+      { collaborationMode: "plan" },
+    ]);
+    input.setDraft("/plan Summarize");
+    const submitting = submitComposer({
+      ...host,
+      runtimeSettings: settings,
+      applyPendingThreadSettings: settings.applyPendingThreadSettings,
+    });
+
+    await waitForAsyncWork(() => expect(updateThreadSettings).toHaveBeenCalledTimes(2));
+    expect(startTurn).not.toHaveBeenCalled();
+    retry.resolve({ kind: "accepted" });
+    await submitting;
+
+    expect(sessionActor.getSnapshot().context.runtime.active.collaborationMode).toBe("plan");
+    expect(startTurn).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ input: [{ type: "text", text: "Summarize" }] }));
+    expect(input.draft).toBe("");
+  });
+
   it("restores the original slash draft when prepared web input cannot start a turn", async () => {
     const { host, input, startTurn, sessionActor } = createHost("/web https://example.com [[Note]]");
     const prepared = [
@@ -432,6 +475,47 @@ describe("submitComposer", () => {
     expect(prepareInput(input.draft).input).toContainEqual({ type: "localImage", path: "Codex Attachments/diagram.png" });
     expect(host.sessionActor.getSnapshot().context.inputClaim).toBeNull();
     expect(startTurn).not.toHaveBeenCalled();
+    expect(host.addSystemMessage).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["/refer Missing Where is this?", "/refer Missing Where is this?"],
+    ["/web", ""],
+  ])("settles the draft after rejecting %s before preparing input", async (draft, expected) => {
+    const { host, input, startTurn } = createHost(draft);
+
+    await submitComposer(host);
+
+    expect(input.draft).toBe(expected);
+    expect(host.addSystemMessage).toHaveBeenCalledOnce();
+    expect(startTurn).not.toHaveBeenCalled();
+  });
+
+  it("keeps the command editable if the connection disappears before dispatch", async () => {
+    const draft = "/model example-model";
+    const { host, input } = createHost(draft);
+    host.connectionAvailable = () => false;
+
+    await submitComposer(host);
+
+    expect(host.runtimeSettings.requestModel).not.toHaveBeenCalled();
+    expect(input.draft).toBe(draft);
+  });
+
+  it("reports the pending setting without promising to restore the consumed command", async () => {
+    const { host, input, sessionActor, startTurn } = createHost("");
+    resumeActiveThread(sessionActor, "thread");
+    const messages: string[] = [];
+    const port = settingsPortFixture({ updateThreadSettings: async () => ({ kind: "unknown" }) });
+    host.runtimeSettings = runtimeCommandsFixture(sessionActor, port, messages);
+    input.setDraft("/model example-model");
+
+    await submitComposer(host);
+
+    expect(input.draft).toBe("");
+    expect(startTurn).not.toHaveBeenCalled();
+    expect(messages).toEqual([expect.stringMatching(/retried before your next message/i)]);
+    expect(messages[0]).not.toMatch(/draft/i);
     expect(host.addSystemMessage).not.toHaveBeenCalled();
   });
 

@@ -10,7 +10,7 @@ interface WebContextReaderOptions {
   resolveFileReference: NoteCandidateProvider["resolveFileReference"];
   viewWindow: () => Window | null;
   requestTimeoutMs?: number;
-  isCurrent?: () => boolean;
+  isCurrent: () => boolean;
 }
 
 export async function readWebUrl(
@@ -53,7 +53,7 @@ async function fetchWebPage(options: WebContextReaderOptions, url: string): Prom
 }
 
 function assertCurrentWebImport(options: WebContextReaderOptions): void {
-  if (options.isCurrent?.() === false) throw new Error("Web import cancelled.");
+  if (!options.isCurrent()) throw new Error("Web import cancelled.");
 }
 
 function requestWebPage(options: WebContextReaderOptions, url: string, timeoutMs: number): Promise<RequestUrlResponse> {
