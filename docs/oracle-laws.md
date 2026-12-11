@@ -324,7 +324,7 @@ flowchart TD
 
 - earlier excerpt mistaken for later capture
 
-[Law and model](../tests/features/chat/application/composer/selection-context.model.ts) · [Oracle test](../tests/features/chat/application/composer/selection-context.oracle.test.ts)
+[Law and model](../tests/features/chat/application/composer/selection-context.model.ts) · [Oracle test](../tests/features/chat/application/composer/selection-context.oracle.obsidian.test.ts)
 
 ## composer.draft-claim
 
