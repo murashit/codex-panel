@@ -20,6 +20,8 @@ oracleProperty({
   ...definition,
   check: definition.check,
   owns: [
+    "src/features/chat/host/toolbar/view-projection.ts#selectChatPanelToolbar",
+    "src/features/chat/host/toolbar/view-projection.ts#projectChatPanelToolbar",
     "src/features/chat/host/session/session.ts#ChatPanelSession.openPanelSnapshot",
     "src/features/threads/picker/modal.obsidian.ts#ThreadPickerModal.start",
     "src/features/threads/view/session.ts#ThreadsViewSession.loadMore",

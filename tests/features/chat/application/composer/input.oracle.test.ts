@@ -23,6 +23,10 @@ oracleProperty({
   ...definition,
   check: definition.check,
   owns: [
+    "src/features/chat/application/slash-commands/execute.ts#executePanelSlashCommand",
+    "src/features/chat/application/slash-commands/execute-context.ts#executeGoalCommand",
+    "src/features/chat/application/slash-commands/execute-thread.ts#resume",
+    "src/features/chat/application/slash-commands/execute-thread.ts#rollback",
     "src/app-server/services/turns.ts#steerTurn",
     "src/features/chat/application/submission/input-claim.ts",
     "src/features/chat/application/submission/submission-workflow.ts#runSubmission",

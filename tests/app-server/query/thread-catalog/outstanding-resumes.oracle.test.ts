@@ -10,10 +10,10 @@ oracleProperty({
   owns: ["src/app-server/query/thread-catalog/thread-catalog.ts"],
   async driver({ second, target, fact, order, duringFirstReply }, observe) {
     function apply(change: History["fact"]) {
-      if (change === "archive") catalog.facts.apply({ type: "thread-archived", threadId: target });
+      if (change === "archive") catalog.acceptFacts({ type: "thread-archived", threadId: target });
       else if (change === "pin" || change === "unpin")
-        catalog.facts.apply({ type: "thread-pinned", threadId: target, isPinned: change === "pin" });
-      else catalog.facts.apply({ type: "thread-renamed", threadId: target, name: change === "rename" ? "confirmed" : null });
+        catalog.acceptFacts({ type: "thread-pinned", threadId: target, isPinned: change === "pin" });
+      else catalog.acceptFacts({ type: "thread-renamed", threadId: target, name: change === "rename" ? "confirmed" : null });
     }
     const { catalog } = threadCatalogFixture(async () => ids.map((id) => threadListRecord({ id, name: "listed" })), {
       onPublishedFacts(facts) {
@@ -21,7 +21,7 @@ oracleProperty({
       },
     });
     await catalog.fetchActiveThreads();
-    if (fact === "unpin") catalog.facts.apply({ type: "thread-pinned", threadId: target, isPinned: true });
+    if (fact === "unpin") catalog.acceptFacts({ type: "thread-pinned", threadId: target, isPinned: true });
     function start(id: string) {
       const gate = deferred<void>();
       const done = catalog.withResumePublication(id, async (publish) => {

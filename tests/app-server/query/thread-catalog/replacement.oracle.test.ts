@@ -10,7 +10,6 @@ oracleProperty({
   check: definition.check,
   owns: [
     "src/app-server/query/thread-catalog/pending-replacement.ts",
-    "src/app-server/query/thread-catalog/thread-catalog.ts#applyBatch",
     "src/app-server/query/thread-catalog/thread-catalog.ts#ThreadCatalog.acceptFacts",
     "src/app-server/query/thread-catalog/thread-catalog.ts#threadIdForFact",
     "src/app-server/query/thread-catalog/thread-catalog.ts#ThreadCatalog.beginReplacement",
@@ -22,7 +21,7 @@ oracleProperty({
       const { catalog } = threadCatalogFixture(async () => ["source-a", "source-b"].map((id) => threadListRecord({ id })), {
         onPublishedFacts: (facts) => {
           if (facts.some((fact) => fact.type === "thread-upserted" && fact.thread.id === "a")) {
-            for (const id of ["a", "b"]) catalog.facts.apply({ type: "thread-renamed", threadId: id, name: `${id} renamed` });
+            for (const id of ["a", "b"]) catalog.acceptFacts({ type: "thread-renamed", threadId: id, name: `${id} renamed` });
           }
         },
       });
@@ -132,10 +131,10 @@ oracleProperty({
       const replacement = catalog.beginReplacement("source");
       replacement.attach(thread({ id: "child" }));
       if (schedule[1] === "restore") {
-        catalog.facts.apply({ type: "thread-archived", threadId: "source" });
-        catalog.facts.apply({ type: "thread-unarchived", threadId: "source" });
+        catalog.acceptFacts({ type: "thread-archived", threadId: "source" });
+        catalog.acceptFacts({ type: "thread-unarchived", threadId: "source" });
       } else {
-        catalog.facts.apply({ type: "thread-renamed", threadId: "source", name: "Renamed source" });
+        catalog.acceptFacts({ type: "thread-renamed", threadId: "source", name: "Renamed source" });
       }
       replacement.finish(true);
       observe("published lists", {
@@ -190,7 +189,11 @@ oracleProperty({
     for (const event of schedule) {
       if (event === "finish-a") a.finish(false);
       else if (event === "finish-b") b.finish(false);
-      else catalog.facts.applyBatch(["a", "b"].map((threadId) => ({ type: "thread-renamed", threadId, name: "Renamed" })));
+      else
+        catalog.acceptFacts(
+          { type: "thread-renamed", threadId: "a", name: "Renamed" },
+          { type: "thread-renamed", threadId: "b", name: "Renamed" },
+        );
 
       observe(event, [...renamed].sort());
     }

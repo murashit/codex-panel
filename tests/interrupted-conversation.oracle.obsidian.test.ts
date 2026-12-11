@@ -22,6 +22,7 @@ oracleProperty({
     "src/app-server/services/turns.ts#steerTurn",
     "src/app-server/services/turns.ts#interruptTurn",
     "src/features/chat/app-server/session-gateway.ts#createChatTurnAdapter",
+    "src/features/chat/host/obsidian/web-context.obsidian.ts#readWebUrl",
     "src/features/chat/application/submission/submission-workflow.ts#submissionDestination",
     "src/features/chat/application/submission/submission-workflow.ts#deliverTurn",
     "src/features/chat/application/submission/submission-workflow.ts#steerTurn",
