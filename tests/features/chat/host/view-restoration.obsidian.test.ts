@@ -252,7 +252,7 @@ describe("CodexChatView workspace restoration", () => {
     const host = chatHost();
     const view = await chatView({ host });
 
-    await view.setState({ threadId: "thread-named" }, {} as never);
+    await view.setState({ threadId: "thread-named", threadTitle: "Saved title" }, {} as never);
     await view.onOpen();
     const unrelated = panelThread({ id: "other", name: "Unrelated" });
     host.receiveActiveThreads([unrelated, panelThread({ id: "thread-named", name: "  Work   notes  " })]);
@@ -266,6 +266,13 @@ describe("CodexChatView workspace restoration", () => {
     expect(view.getDisplayText()).toBe("Codex: Initial request");
     await waitForAsyncWork(() => {
       expect(view.contentEl.querySelector(".codex-panel__conversation-title")?.textContent).toBe("Initial request");
+    });
+
+    host.receiveActiveThreads([unrelated, panelThread({ id: "thread-named", name: null, preview: "" })]);
+    expect(view.getDisplayText()).toBe("Codex: thread-n");
+    expect(view.getState()).toEqual({ version: 1, threadId: "thread-named" });
+    await waitForAsyncWork(() => {
+      expect(view.contentEl.querySelector(".codex-panel__conversation-title")?.textContent).toBe("Untitled thread · thread-n");
     });
 
     await view.setState({ threadId: "019e061e-0000-7000-8000-000000000001" }, {} as never);

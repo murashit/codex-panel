@@ -35,6 +35,7 @@ import { modelMetadataFixture } from "../../../../support/model-metadata";
 import { panelThreadFixture } from "../../../../support/panel-thread";
 import { runtimeConfigFromAppServerFixture } from "../../../../support/runtime-config";
 import { threadGoalFixture } from "../../../../support/thread-goal";
+import { applyPersistentForkFixture } from "../../support/activation-event";
 import { assistantDialogueFixture, userDialogueFixture } from "../../support/dialogue";
 import { chatComposerSharedValuesFixture, chatToolbarSharedValuesFixture } from "../../support/shared-display-values";
 import { sessionFixture, transitionSession, withSessionPatch } from "../../support/state";
@@ -42,6 +43,7 @@ import { withStableItems } from "../../support/thread-stream";
 import { projectThreadStream, threadStreamDependenciesFixture } from "../../support/thread-stream-dependencies";
 import { toolbarActionsFixture } from "../../support/toolbar-actions";
 import { transcriptFromItems } from "../../support/transcript";
+import { pendingWebSubmissionFixture } from "../../support/web-submission";
 
 installObsidianDomShims();
 
@@ -152,6 +154,33 @@ describe("chat panel projection integration", () => {
     expect(renameButtons).toHaveLength(1);
     expect(renameButtons[0]?.disabled).toBe(true);
     unmountUiRoot(parent);
+  });
+
+  it.each(["web", "fork"] as const)("disables new chat until the pending %s operation finishes", (operation) => {
+    const actor = createChatSessionActor();
+    if (operation === "fork") applyPersistentForkFixture(actor);
+    const revision = actor.getSnapshot().context.panelTargetRevision;
+    const submission = pendingWebSubmissionFixture(null);
+    actor.send({ type: "ui.panel-set", panel: "chat-actions" });
+    const disabled = () => {
+      const parent = renderToolbar(actor.getSnapshot(), emptyToolbarShared);
+      const action = [...parent.querySelectorAll<HTMLElement>(".codex-panel__chat-actions-panel-item")].find(
+        (item) => item.textContent === "Start new chat",
+      );
+      unmountUiRoot(parent);
+      return action?.classList.contains("is-disabled");
+    };
+    try {
+      expect(disabled()).toBe(false);
+      actor.send(operation === "fork" ? { type: "creation.requested", revision } : { type: "web-submission.pending", submission });
+      expect(disabled()).toBe(true);
+      actor.send(
+        operation === "fork" ? { type: "creation.finished", revision } : { type: "web-submission.cancelled", submissionId: submission.id },
+      );
+      expect(disabled()).toBe(false);
+    } finally {
+      actor.stop();
+    }
   });
 
   it("disables subagent chat actions except starting a new chat", () => {
