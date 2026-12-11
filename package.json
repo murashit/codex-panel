@@ -44,7 +44,7 @@
     "docs:laws": "node scripts/oracles/catalog.mjs"
   },
   "devDependencies": {
-    "@biomejs/biome": "^2.6.9",
+    "@biomejs/biome": "^2.6.10",
     "@codemirror/state": "6.7.6",
     "@codemirror/view": "6.43.13",
     "@commitlint/cli": "^21.3.0",
@@ -69,9 +69,9 @@
     "istanbul-lib-source-maps": "^5.0.6",
     "jscpd": "^5.4.3",
     "jsdom": "^31.0.1",
-    "knip": "^6.50.0",
+    "knip": "^6.51.0",
     "moment": "^2.31.0",
-    "obsidian": "^1.14.4",
+    "obsidian": "^1.16.0",
     "remark-cli": "^12.0.1",
     "remark-validate-links": "^13.1.0",
     "typescript": "^6.0.3",
