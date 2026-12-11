@@ -12,12 +12,16 @@ export function registerReadingSourceSections(plugin: Plugin): void {
   plugin.register(() => renders.delete(plugin.app));
 }
 
+function isElement(node: Node): node is Element {
+  return node.nodeType === Node.ELEMENT_NODE;
+}
+
 export function readingSourceSection(app: App, root: HTMLElement, range: Range, path: string): SourceSection | undefined {
   const sections = renders.get(app);
   const common = range.commonAncestorContainer;
   const win = root.ownerDocument.defaultView;
   if (!win) return;
-  const container = common.instanceOf(win.Element) ? common : common.parentElement;
+  const container = isElement(common) ? common : common.parentElement;
   if (!sections || !container?.isConnected || !root.contains(container)) return;
   if (
     container.closest(".internal-embed") ||

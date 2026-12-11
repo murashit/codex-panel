@@ -23,6 +23,7 @@ setupVaultComposerContextReferenceProvider();
 describe("Composer active note context", () => {
   it.each([
     "same note",
+    "same note in popout",
     "no section",
     "reordered sections",
     "foreign section",
@@ -30,7 +31,8 @@ describe("Composer active note context", () => {
     "embedded content",
     "replaced before acceptance",
   ] as const)("sends the selected Reading excerpt with only a verified enclosing source section (%s)", (scenario) => {
-    const { app, provider, root } = readingFixture();
+    const doc = scenario === "same note in popout" ? popoutWindow().document : document;
+    const { app, provider, root } = readingFixture(doc);
     const plugin = new (class extends Plugin {})(app, {} as never);
     const register = vi.spyOn(plugin, "registerMarkdownPostProcessor");
     registerReadingSourceSections(plugin);
@@ -42,7 +44,7 @@ describe("Composer active note context", () => {
       return { text: "", lineStart, lineEnd: lineStart + 1 };
     });
     ["Train leaves", " at ", "noon"].forEach((text, index) => {
-      const el = root.appendChild(document.createElement("span"));
+      const el = root.appendChild(doc.createElement("span"));
       el.textContent = text;
       if (scenario === "embedded content" && index === 1) el.className = "internal-embed";
       void processor(el, {
@@ -53,12 +55,12 @@ describe("Composer active note context", () => {
         getSectionInfo: () => sectionInfo(index),
       });
     });
-    const range = document.createRange();
+    const range = doc.createRange();
     range.setStart(root, 0);
     range.setEnd(root, root.childNodes.length);
     root.dispatchEvent(new Event("pointerdown", { bubbles: true }));
-    document.getSelection()?.removeAllRanges();
-    document.getSelection()?.addRange(range);
+    doc.getSelection()?.removeAllRanges();
+    doc.getSelection()?.addRange(range);
     root.dispatchEvent(new Event("pointerup", { bubbles: true }));
     const { input, edit, insertFirstSuggestion, prepareInput } = createInput({ contextReferenceProvider: provider });
     edit("@selection");
@@ -69,7 +71,7 @@ describe("Composer active note context", () => {
     const context = prepareInput(input.draft).input.find((item) => item.type === "additionalContext")?.value;
     const citation = '[[Alpha]] "Train leaves at noon"';
     const source =
-      scenario === "same note"
+      scenario === "same note" || scenario === "same note in popout"
         ? "Source section: Alpha.md, lines 3–8"
         : "Alpha.md (viewed note context, not verified excerpt provenance or an edit location; inline excerpt below)";
     expect(context).toBe(
