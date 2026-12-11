@@ -48,9 +48,9 @@ oracleProperty({
     if (selectionEdit) {
       if (editSeparator) {
         const index = selectionEdit === "before" ? input.draft.indexOf("\n") : input.draft.lastIndexOf("\n");
-        edit(input.draft.slice(0, index) + "~" + input.draft.slice(index + 1));
+        edit(`${input.draft.slice(0, index)}~${input.draft.slice(index + 1)}`);
       }
-      edit(input.draft + " follow-up");
+      edit(`${input.draft} follow-up`);
       select(input.draft.length - 2, input.draft.length);
     }
     const pendingDraft = input.draft;
@@ -77,7 +77,7 @@ oracleProperty({
     ]);
     if (selectionEdit) {
       const selection = view.selection();
-      edit(input.draft.slice(0, selection.start) + "on" + input.draft.slice(selection.end));
+      edit(`${input.draft.slice(0, selection.start)}on${input.draft.slice(selection.end)}`);
       observe("edit the selected suffix", input.draft.endsWith("follow-on"));
     }
   },

@@ -39,17 +39,17 @@ oracleProperty({
           const text = sent.find((item) => item.type === "text")?.text.replaceAll("`", "") ?? "";
           const metadata = sent.find((item) => item.type === "additionalContext")?.value ?? "";
           const labels = metadata.split("\n");
-          const sources = markers.map((marker) => labels.find((line) => line.startsWith("- " + marker + " -> ")));
+          const sources = markers.map((marker) => labels.find((line) => line.startsWith(`- ${marker} -> `)));
           return {
             locations: sources.map(
               (line) => line?.match(/source range ([\d:-]+)/)?.[1] ?? line?.match(/Source section: .*?, lines ([\d–]+)/u)?.[1] ?? null,
             ),
             intact:
-              sources.every((line) => line?.includes("Alpha.md")) && markers.every((marker) => metadata.includes(marker + ":\n" + excerpt)),
+              sources.every((line) => line?.includes("Alpha.md")) && markers.every((marker) => metadata.includes(`${marker}:\n${excerpt}`)),
             order: text === markers.join("\n"),
           };
         }
-        edit(second + "\n" + first);
+        edit(`${second}\n${first}`);
         observe("reordered paragraphs", delivered([second, first]));
         const repeated = capture([second, first], editorReference(prefix, 19));
         observe("selecting the same paragraph again", delivered([second, first, repeated]));
