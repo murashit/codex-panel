@@ -7,8 +7,7 @@ import { AppServerQueryScope } from "../../src/app-server/query/query-scope";
 import { ThreadCatalog } from "../../src/app-server/query/thread-catalog/thread-catalog";
 import type { HookItem, ReasoningEffort } from "../../src/domain/runtime/catalog";
 import { createThreadMutationAdapter } from "../../src/features/threads/app-server/workflow-adapters";
-import type { SettingsResources } from "../../src/settings/application/resources";
-import type { SettingsTabHost } from "../../src/settings/host/contracts";
+import type { SettingsResources, SettingsTabHost } from "../../src/settings/contracts";
 import { type CodexPanelSettings, DEFAULT_SETTINGS } from "../../src/settings/preferences";
 import { threadListRecord } from "../support/thread-catalog";
 

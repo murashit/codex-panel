@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 
-import { describe, expect, it, onTestFinished, vi } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import type { ServerNotification } from "../../../../../../src/app-server/connection/rpc-messages";
 import { createChatInboundHandler } from "../../../../../../src/features/chat/app-server/inbound/handler";
 import { createLocalIdSource } from "../../../../../../src/features/chat/application/local-id-source";
@@ -10,7 +10,7 @@ import { textContents } from "../../../../../support/dom";
 import { sessionFixture } from "../../../support/state";
 import { sessionStreamItems } from "../../../support/thread-stream";
 import { setupThreadStreamRendering } from "./setup";
-import { projectedThreadStream, renderThreadStreamBlocksInAct, testDisclosures, unmountUiRootInAct } from "./test-helpers";
+import { projectedThreadStream, renderThreadStreamBlocksInAct, testDisclosures } from "./test-helpers";
 
 setupThreadStreamRendering();
 
@@ -50,7 +50,6 @@ function reviewDisplay() {
     createLocalIdSource({ nowMs: () => 1, seed: "guardian-display" }),
   );
   const parent = document.createElement("div");
-  onTestFinished(() => unmountUiRootInAct(parent));
   const items = () => sessionStreamItems(store.getSnapshot());
   return {
     parent,
