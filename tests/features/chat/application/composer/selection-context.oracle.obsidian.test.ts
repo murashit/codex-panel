@@ -1,18 +1,34 @@
+// @vitest-environment jsdom
 import { oracleProperty } from "@tanstack/oracles";
+import { Plugin } from "obsidian";
+import { vi } from "vitest";
 import type {
   SelectionContextReference,
   SelectionContextSnapshot,
 } from "../../../../../src/features/chat/application/composer/context-references";
 import { prepareComposerInput } from "../../../../../src/features/chat/application/composer/prepared-input";
 import { captureSelectionContext, selectionContextMatches } from "../../../../../src/features/chat/application/composer/selection-context";
+import { registerReadingSourceSections } from "../../../../../src/features/chat/host/obsidian/reading-source-section.obsidian";
+import { installObsidianDomShims } from "../../../../support/dom";
+import {
+  readingFixture,
+  selectNodeText,
+  setupVaultComposerContextReferenceProvider,
+} from "../../host/obsidian/vault-composer-context-reference-provider.fixture";
 import { contextProvider, createInput, editorReference, readingReference } from "../../support/composer-input-fixture";
 import { reading } from "./selection-context.fixture";
 import { definition } from "./selection-context.model";
 
+installObsidianDomShims();
+setupVaultComposerContextReferenceProvider();
+
 oracleProperty({
   ...definition,
   check: definition.check,
-  owns: ["src/features/chat/application/composer/selection-context.ts"],
+  owns: [
+    "src/features/chat/application/composer/selection-context.ts",
+    "src/features/chat/host/obsidian/reading-source-section.obsidian.ts",
+  ],
   driver(history: Parameters<typeof definition.model>[0], observe) {
     if (history === "paragraph provenance") {
       const prefix = "same text";
@@ -60,19 +76,36 @@ oracleProperty({
         observe("after selecting in the editor again", delivered([readingMarker, editorMarker]));
 
         const otherExcerpt = "section excerpt";
-        const known: SelectionContextReference = {
-          ...readingReference("third", otherExcerpt),
-          range: null,
-          selectionId: "third",
-          sourceSection: { firstLine: 12, lastLine: 15 },
-        };
-        const earlierMarker = capture([], known);
-        const sameSection = capture([earlierMarker], { ...known, selectionId: "fourth" });
+        const { app, provider, root } = readingFixture();
+        const plugin = new (class extends Plugin {})(app, {} as never);
+        const register = vi.spyOn(plugin, "registerMarkdownPostProcessor");
+        registerReadingSourceSections(plugin);
+        const paragraph = root.appendChild(document.createElement("p"));
+        paragraph.textContent = otherExcerpt;
+        const unregistered = root.appendChild(document.createElement("p"));
+        unregistered.textContent = otherExcerpt;
+        void register.mock.calls[0]?.[0](paragraph, {
+          docId: "reading",
+          sourcePath: "Alpha.md",
+          frontmatter: null,
+          addChild: vi.fn(),
+          getSectionInfo: () => ({ text: "", lineStart: 11, lineEnd: 14 }),
+        });
+        function selectParagraph(before: string[], target: HTMLElement) {
+          root.dispatchEvent(new Event("pointerdown", { bubbles: true }));
+          selectNodeText(target);
+          root.dispatchEvent(new Event("pointerup", { bubbles: true }));
+          const selected = provider.contextReferences("source-section").selection;
+          if (!selected) throw new Error("Expected selected paragraph");
+          return capture(before, selected);
+        }
+        const earlierMarker = selectParagraph([], paragraph);
+        const sameSection = selectParagraph([earlierMarker], paragraph);
         observe("Reading view reselects a known section", delivered([earlierMarker, sameSection], otherExcerpt));
-        const uncertain = capture([sameSection], readingReference("unknown section", otherExcerpt));
+        const uncertain = selectParagraph([sameSection], unregistered);
         edit(uncertain);
         observe("Reading view selects the text without a known section", delivered([uncertain], otherExcerpt));
-        const stillUncertain = capture([uncertain], readingReference("different capture", otherExcerpt));
+        const stillUncertain = selectParagraph([uncertain], unregistered);
         observe("Reading view repeats an unlocated selection", delivered([uncertain, stillUncertain], otherExcerpt));
       } finally {
         dispose();
