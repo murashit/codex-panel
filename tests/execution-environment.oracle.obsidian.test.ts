@@ -25,6 +25,8 @@ oracleProperty({
   ...definition,
   check: definition.check,
   owns: [
+    "src/execution-runtime.ts#CodexExecutionRuntime.dispose",
+
     "src/plugin-runtime.ts#CodexPanelRuntime.applySettings",
     "src/features/chat/host/session/session.ts#ChatPanelSession.cancelForkDraft",
     "src/workspace/panel-coordinator.ts#WorkspacePanelCoordinator.returnFromForkDraftScoped",
