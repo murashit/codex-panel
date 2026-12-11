@@ -20,6 +20,7 @@ oracleProperty({
   ...definition,
   check: definition.check,
   owns: [
+    "src/features/chat/application/slash-commands/arguments.ts#resolveThreadCommand",
     "src/features/chat/app-server/adapters/thread-reference-resolver.ts",
     "src/features/chat/domain/threads/reference-context.ts",
     "src/app-server/services/threads.ts#readReferencedThreadTranscriptPage",

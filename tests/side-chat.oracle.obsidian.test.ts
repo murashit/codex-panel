@@ -25,6 +25,10 @@ oracleProperty({
   ...definition,
   check: definition.check,
   owns: [
+    "src/features/chat/host/session/turn.ts#createSessionTurn",
+    "src/features/chat/host/session/thread.ts#createSessionThreadCommands",
+    "src/features/chat/application/slash-commands/execute-runtime.ts#model",
+    "src/features/chat/application/slash-commands/execute-thread.ts#btw",
     "src/workspace/panel-coordinator.ts#WorkspacePanelCoordinator.openForkDraftScoped",
     "src/features/chat/app-server/adapters/side-chat.ts",
     "src/features/chat/application/threads/fork-draft.ts#sideChatDraft",
