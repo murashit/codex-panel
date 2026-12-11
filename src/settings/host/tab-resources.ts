@@ -12,7 +12,7 @@ import { errorMessage } from "../../domain/text/error-message";
 import type { Thread } from "../../domain/threads/model";
 import type { ObservedResult } from "../../shared/async/observed-result";
 
-import type { SettingsResources } from "../application/resources";
+import type { SettingsResources } from "../contracts";
 
 type SettingsResourceLifecycleState = { kind: "idle" } | { kind: "loading" } | { kind: "failed"; error: string };
 

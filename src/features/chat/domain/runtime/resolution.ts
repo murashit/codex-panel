@@ -118,14 +118,16 @@ function serviceTierValue(
   effective: ServiceTier | null,
   source: RuntimeLayeredValue<ServiceTier>["source"],
 ): RuntimeLayeredValue<ServiceTier> {
-  return runtimeLayeredValue<ServiceTier>({
-    configured: config.serviceTier,
-    active: snapshot.active.serviceTier,
+  const configured = config.serviceTier ?? null;
+  const active = snapshot.active.serviceTier ?? null;
+  return {
+    configured,
+    active,
     pending: { kind: "unchanged" },
-    activeKnown: snapshot.active.serviceTierKnown,
+    ...confirmedRuntimeValue(configured, active, snapshot.active.serviceTierKnown),
     effective,
     source,
-  });
+  };
 }
 
 function resolveAutoReview(reviewer: RuntimeLayeredValue<ApprovalsReviewer>): AutoReviewResolution {
@@ -230,28 +232,6 @@ interface RuntimeLayeredValue<T, Pending = T> {
   readonly confirmedSource: RuntimeValueSource;
   readonly effective: T | null;
   readonly source: RuntimeValueSource;
-}
-
-function runtimeLayeredValue<T, Pending = T>(input: {
-  configured: T | null | undefined;
-  active: T | null | undefined;
-  pending: PendingRuntimeIntent<Pending>;
-  activeKnown: boolean;
-  effective: T | null;
-  source: RuntimeValueSource;
-}): RuntimeLayeredValue<T, Pending> {
-  const configured = input.configured ?? null;
-  const active = input.active ?? null;
-  const { confirmed, confirmedSource } = confirmedRuntimeValue(configured, active, input.activeKnown);
-  return {
-    configured,
-    active,
-    pending: input.pending,
-    confirmed,
-    confirmedSource,
-    effective: input.effective,
-    source: input.source,
-  };
 }
 
 function resolveRuntimeValue<T, Pending extends T | null = T>(input: {

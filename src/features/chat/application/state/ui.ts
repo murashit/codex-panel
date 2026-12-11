@@ -1,5 +1,5 @@
-import { approvalDetailsDisclosureId } from "../../domain/pending-requests/disclosure-ids";
 import type { PendingRequestId } from "../../domain/pending-requests/model";
+import { approvalDetailsDisclosureId } from "../../domain/pending-requests/model";
 import { patchObject } from "./patch";
 
 export interface GoalDraft {

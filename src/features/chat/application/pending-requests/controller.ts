@@ -1,7 +1,7 @@
-import { answersForPendingUserInput } from "../../domain/pending-requests/drafts";
 import { contentForPendingMcpElicitation } from "../../domain/pending-requests/mcp-elicitation";
 import {
   type ApprovalAction,
+  answersForPendingUserInput,
   type McpElicitationAction,
   type McpElicitationContentValue,
   type McpElicitationFieldEdit,

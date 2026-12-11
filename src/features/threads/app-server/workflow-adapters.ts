@@ -1,4 +1,4 @@
-import type { AppServerClientAccess } from "../../../app-server/connection/client-access";
+import type { AppServerClientAccess } from "../../../app-server/connection/client";
 import type { EphemeralStructuredTurnRunner } from "../../../app-server/services/ephemeral-structured-turn";
 import type { AppServerRequestClient } from "../../../app-server/services/request-client";
 import {

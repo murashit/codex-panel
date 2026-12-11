@@ -16,34 +16,27 @@ interface ThreadReferenceResolverHost {
 export type ThreadReferenceResolver = (thread: Thread, message: string, snapshot: ComposerInputSnapshot) => Promise<PreparedInput>;
 
 export function createThreadReferenceResolver(host: ThreadReferenceResolverHost): ThreadReferenceResolver {
-  return (thread, message, snapshot) => referencedThreadInput(host, thread, message, snapshot);
-}
-
-async function referencedThreadInput(
-  host: ThreadReferenceResolverHost,
-  thread: Thread,
-  message: string,
-  snapshot: ComposerInputSnapshot,
-): Promise<PreparedInput> {
-  const client = host.currentClient();
-  if (!client) throw new Error("Cannot reference a thread because Codex app-server is not connected.");
-  const transcript = await readReferencedThreadTranscriptPage(client, thread.id);
-  if (transcript.turns.length === 0) {
-    throw new Error("Referenced thread has no readable turns.");
-  }
-  const messageInput = prepareComposerInput(message, snapshot, host.resolveFileReference);
-  const reference = referencedThreadContext(thread, transcript);
-  const visibleText = `${threadReferenceMarkdown(thread)}\n\n${messageInput.text}`;
-  return {
-    text: visibleText,
-    input: codexTextInputWithAttachments(visibleText, [
-      {
-        type: "additionalContext",
-        key: "codex_panel_referenced_thread",
-        kind: "untrusted",
-        value: reference,
-      },
-      ...messageInput.input,
-    ]),
+  return async (thread, message, snapshot) => {
+    const client = host.currentClient();
+    if (!client) throw new Error("Cannot reference a thread because Codex app-server is not connected.");
+    const transcript = await readReferencedThreadTranscriptPage(client, thread.id);
+    if (transcript.turns.length === 0) {
+      throw new Error("Referenced thread has no readable turns.");
+    }
+    const messageInput = prepareComposerInput(message, snapshot, host.resolveFileReference);
+    const reference = referencedThreadContext(thread, transcript);
+    const visibleText = `${threadReferenceMarkdown(thread)}\n\n${messageInput.text}`;
+    return {
+      text: visibleText,
+      input: codexTextInputWithAttachments(visibleText, [
+        {
+          type: "additionalContext",
+          key: "codex_panel_referenced_thread",
+          kind: "untrusted",
+          value: reference,
+        },
+        ...messageInput.input,
+      ]),
+    };
   };
 }

@@ -22,7 +22,7 @@ import type { ThreadsViewHost } from "./features/threads/view/session";
 import type { ThreadsRuntimeView } from "./features/threads/view/view.obsidian";
 import { createThreadAutoTitleWork, type ThreadAutoTitleWork } from "./features/threads/workflows/thread-auto-title-work";
 import { createThreadMutationCommands } from "./features/threads/workflows/thread-mutation-commands";
-import type { SettingsResources } from "./settings/application/resources";
+import type { SettingsResources } from "./settings/contracts";
 import type { CodexPanelSettings } from "./settings/preferences";
 import { secretEnvironment } from "./settings/secret-environment";
 import { createKeyedOperationCoordinator } from "./shared/async/keyed-operation-coordinator";

@@ -219,3 +219,7 @@ export class AppServerClient {
     return transport;
   }
 }
+
+export interface AppServerClientAccess {
+  withClient<T>(operation: (client: AppServerClient) => Promise<T>): Promise<T>;
+}

@@ -1,4 +1,4 @@
-import { hasPendingRequests, pendingRequestCountsFromQueues } from "./aggregate";
+import { hasPendingRequests } from "./aggregate";
 import type { PendingApproval, PendingMcpElicitation, PendingUserInput } from "./model";
 
 export function pendingRequestFocusSignature(
@@ -6,9 +6,7 @@ export function pendingRequestFocusSignature(
   inputs: readonly PendingUserInput[],
   mcpElicitations: readonly PendingMcpElicitation[],
 ): string {
-  if (
-    !hasPendingRequests(pendingRequestCountsFromQueues({ approvals, pendingUserInputs: inputs, pendingMcpElicitations: mcpElicitations }))
-  ) {
+  if (!hasPendingRequests({ approvals, pendingUserInputs: inputs, pendingMcpElicitations: mcpElicitations })) {
     return "";
   }
   return JSON.stringify({

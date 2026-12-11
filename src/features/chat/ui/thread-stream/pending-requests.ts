@@ -1,9 +1,9 @@
 import { type McpServerRegistration, mcpServerRegistrationLabel } from "../../../../domain/runtime/tool-inventory";
-import { defaultPendingApprovalOptions } from "../../domain/pending-requests/drafts";
 import { contentForPendingMcpElicitation, type McpElicitationFieldIssue } from "../../domain/pending-requests/mcp-elicitation";
 import {
   type ApprovalAction,
   approvalActionKind,
+  defaultPendingApprovalOptions,
   type PendingApproval,
   type PendingMcpElicitation,
   type PendingUserInput,
