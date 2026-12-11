@@ -1,6 +1,19 @@
 import { shortThreadId, type Thread } from "../../../../domain/threads/model";
 import { threadMeaningfulTitle } from "../../../../domain/threads/title";
-import { type ChatSessionSnapshot, isSideChatLifetime, newConversationEphemeral } from "../../application/state/model";
+import {
+  activeThreadState,
+  awaitingResumeThreadState,
+  type ChatSessionSnapshot,
+  isSideChatLifetime,
+  newConversationEphemeral,
+  panelThreadId,
+} from "../../application/state/model";
+
+export function panelThreadTitle(state: ChatSessionSnapshot, threads: readonly Thread[]): string | null {
+  const id = panelThreadId(state);
+  const thread = threads.find((row) => row.id === id) ?? activeThreadState(state);
+  return thread ? threadMeaningfulTitle(thread) : (awaitingResumeThreadState(state)?.fallbackTitle ?? null);
+}
 
 export function conversationIdentity(state: ChatSessionSnapshot, threads: readonly Thread[]): { title: string; ephemeral: boolean | null } {
   const panel = state.context.panel;
@@ -16,8 +29,7 @@ export function conversationIdentity(state: ChatSessionSnapshot, threads: readon
   }
   if (!("thread" in panel) && !("threadId" in panel)) throw new Error("Missing thread identity");
   const id = "thread" in panel ? panel.thread.id : panel.threadId;
-  const listed = threads.find((thread) => thread.id === id);
-  const title = listed ? threadMeaningfulTitle(listed) : "threadId" in panel ? panel.fallbackTitle : threadMeaningfulTitle(panel.thread);
+  const title = panelThreadTitle(state, threads);
   return {
     title: title || `Untitled thread · ${shortThreadId(id)}`,
     ephemeral: "thread" in panel ? panel.thread.lifetime.kind === "ephemeral" : null,
