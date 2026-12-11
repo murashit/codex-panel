@@ -55,11 +55,9 @@ export function renderFlowThreadStream(
   mountedRoots.push(parent);
   const controller = createChatThreadStreamScrollBinding();
   let currentHeights = heights;
-  let currentKeys = keys;
   let viewport = options.viewport ?? { width: 240, height: 100 };
 
   const render = (nextKeys: readonly string[], nextHeights: Record<string, number>) => {
-    currentKeys = nextKeys;
     currentHeights = nextHeights;
     void act(() => {
       renderUiRoot(
@@ -77,7 +75,6 @@ export function renderFlowThreadStream(
   const scrollViewport = threadStreamViewport(parent);
   installFlowMetrics(
     scrollViewport,
-    () => currentKeys,
     () => currentHeights,
     () => viewport,
   );
@@ -109,36 +106,42 @@ function threadStreamViewport(parent: HTMLElement): HTMLElement {
 
 function installFlowMetrics(
   scrollViewport: HTMLElement,
-  keys: () => readonly string[],
   heights: () => Record<string, number>,
   viewport: () => { width: number; height: number },
 ): void {
-  const initialScrollTop = scrollViewport.scrollTop;
+  let scrollTop = scrollViewport.scrollTop;
+  const blocks = () => Array.from(scrollViewport.querySelectorAll<HTMLElement>(".codex-panel__thread-stream-block"));
+  const heightOf = (block: HTMLElement) => heights()[block.dataset["codexPanelBlockKey"] ?? ""] ?? 0;
   Object.defineProperties(scrollViewport, {
     clientHeight: { get: () => viewport().height, configurable: true },
     offsetHeight: { get: () => viewport().height, configurable: true },
     clientWidth: { get: () => viewport().width, configurable: true },
     offsetWidth: { get: () => viewport().width, configurable: true },
     scrollHeight: {
-      get: () => keys().reduce((total, key) => total + (heights()[key] ?? 0), 0),
+      get: () => blocks().reduce((total, block) => total + heightOf(block), 0),
       configurable: true,
     },
   });
 
   Object.defineProperty(scrollViewport, "scrollTop", {
-    get: () => viewportScrollTop.get(scrollViewport) ?? 0,
+    get: () => scrollTop,
     set: (value: number) => {
       const max = Math.max(0, scrollViewport.scrollHeight - scrollViewport.clientHeight);
-      viewportScrollTop.set(scrollViewport, Math.max(0, Math.min(value, max)));
+      scrollTop = Math.max(0, Math.min(value, max));
     },
     configurable: true,
   });
-  scrollViewport.scrollTop = initialScrollTop;
+  scrollViewport.scrollTop = scrollTop;
 
-  scrollViewport.getBoundingClientRect = () => blockRect(0, viewport().height);
-  Array.from(scrollViewport.querySelectorAll<HTMLElement>(".codex-panel__thread-stream-block")).forEach((element) => {
-    installBlockRect(element, scrollViewport, heights);
-  });
+  scrollViewport.getBoundingClientRect = () => new DOMRect(0, 0, 240, viewport().height);
+  for (const element of blocks()) {
+    element.getBoundingClientRect = () => {
+      const siblings = blocks();
+      const preceding = siblings.slice(0, Math.max(0, siblings.indexOf(element)));
+      const top = preceding.reduce((offset, block) => offset + heightOf(block), -scrollViewport.scrollTop);
+      return new DOMRect(0, top, 240, heightOf(element));
+    };
+  }
 }
 
 export function installScrollToCapture(scrollViewport: HTMLElement): CapturedScrollToOptions[] {
@@ -151,8 +154,6 @@ export function installScrollToCapture(scrollViewport: HTMLElement): CapturedScr
   }) as typeof scrollViewport.scrollTo;
   return calls;
 }
-
-const viewportScrollTop = new WeakMap<HTMLElement, number>();
 
 let notifyResize: (target: Element) => void;
 
@@ -169,30 +170,4 @@ export function createTestMatchMedia(matches: boolean): typeof window.matchMedia
     removeListener: () => undefined,
     dispatchEvent: () => false,
   })) as typeof window.matchMedia;
-}
-
-function installBlockRect(element: HTMLElement, scrollViewport: HTMLElement, heights: () => Record<string, number>): void {
-  element.getBoundingClientRect = () => {
-    const key = element.dataset["codexPanelBlockKey"] ?? "";
-    const siblings = Array.from(scrollViewport.querySelectorAll<HTMLElement>(".codex-panel__thread-stream-block"));
-    const index = siblings.indexOf(element);
-    const top = siblings
-      .slice(0, Math.max(0, index))
-      .reduce((total, candidate) => total + (heights()[candidate.dataset["codexPanelBlockKey"] ?? ""] ?? 0), -scrollViewport.scrollTop);
-    return blockRect(top, heights()[key] ?? 0);
-  };
-}
-
-function blockRect(top: number, height: number): DOMRect {
-  return {
-    x: 0,
-    y: top,
-    top,
-    right: 240,
-    bottom: top + height,
-    left: 0,
-    width: 240,
-    height,
-    toJSON: () => ({}),
-  };
 }
