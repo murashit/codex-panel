@@ -540,10 +540,7 @@ describe("ChatPanelShell", () => {
     statusBar.className = "status-bar";
     document.body.appendChild(statusBar);
     document.body.appendChild(container);
-    Object.defineProperty(statusBar, "getBoundingClientRect", {
-      configurable: true,
-      value: () => ({ height: 26, width: 100, top: 0, right: 100, bottom: 26, left: 0, x: 0, y: 0, toJSON: () => ({}) }),
-    });
+    vi.spyOn(statusBar, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 0, 100, 26));
 
     await act(async () => {
       statusBar.style.display = "flex";
