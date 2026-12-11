@@ -17,6 +17,7 @@ import {
 import { deferred, expectPending } from "../../../../support/async";
 import { modelMetadataFixture } from "../../../../support/model-metadata";
 import { runtimeConfigFixture } from "../../../../support/runtime-config";
+import { slashSubmissionFixture } from "../../support/slash-command-ports";
 import { sessionFixture } from "../../support/state";
 import { panelSlashHost } from "../slash-commands/panel-host.test-support";
 import { applySettingsNotification, modelFixture, runtimeCommandsFixture, settingsPortFixture } from "./settings-commands.fixture";
@@ -260,11 +261,11 @@ describe("createChatRuntimeSettingsCommands", () => {
     await expect(commands.requestPermissionProfile(":workspace")).resolves.toBe(true);
     await expect(commands.requestReasoningEffort("high")).resolves.toBe(true);
     const slash = settingsSlashCommand(store, commands, messages);
-    await expect(slash("fast")).resolves.toBeUndefined();
-    await expect(slash("auto-review")).resolves.toBeUndefined();
-    await expect(slash("plan", "Review the draft")).resolves.toEqual({ sendText: "Review the draft" });
+    await expect(slash("fast")).resolves.toEqual({ kind: "consumed" });
+    await expect(slash("auto-review")).resolves.toEqual({ kind: "consumed" });
+    await expect(slash("plan", "Review the draft")).resolves.toEqual({ kind: "send-text", text: "Review the draft" });
     expect(store.getSnapshot().context.runtime.pending.collaborationMode).toEqual({ kind: "set", value: "plan" });
-    await expect(slash("plan")).resolves.toBeUndefined();
+    await expect(slash("plan")).resolves.toEqual({ kind: "consumed" });
 
     expect(port.updateThreadSettings).not.toHaveBeenCalled();
     expect(store.getSnapshot().context.runtime.pending.model).toEqual({ kind: "set", value: "gpt-5.5" });
@@ -722,5 +723,5 @@ function settingsSlashCommand(
   messages: string[],
 ) {
   const host = panelSlashHost(store, { runtimeSettings, addSystemMessage: (text) => messages.push(text) });
-  return (name: SlashCommandName, args = "") => executePanelSlashCommand(host, name, args);
+  return (name: SlashCommandName, args = "") => executePanelSlashCommand(host, { command: name, args }, slashSubmissionFixture());
 }
