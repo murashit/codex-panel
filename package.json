@@ -70,6 +70,7 @@
     "@tanstack/oracles": "0.0.1",
     "@types/mdast": "^4.0.4",
     "@types/node": "^26.6.11",
+    "@typescript/cli": "npm:typescript@^7.0.2",
     "@vitest/coverage-v8": "^5.1.2",
     "concurrently": "^10.1.0",
     "esbuild": "^0.28.2",
@@ -89,7 +90,7 @@
     "oxlint-tsgolint": "^7.0.2009",
     "remark-cli": "^12.0.1",
     "remark-validate-links": "^13.1.0",
-    "typescript": "^6.0.3",
+    "typescript": "npm:@typescript/typescript6@^6.0.2",
     "vitest": "^5.0.0"
   },
   "engines": {
