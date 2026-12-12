@@ -33,7 +33,7 @@ oracleProperty({
 
         observe("retry", [activeThreadId(test.sessionActor.getSnapshot()), test.archiveSource.mock.calls, visible()]);
       }
-      const sent = deferred<void>();
+      const sent = deferred();
       const acknowledgement = deferred<{ turnId: string }>();
       test.startTurn.mockImplementationOnce(() => {
         sent.resolve();

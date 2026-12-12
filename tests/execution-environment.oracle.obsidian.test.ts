@@ -53,9 +53,7 @@ oracleProperty({
     const tab = new CodexPanelSettingTab(plugin.app, plugin, plugin.runtime.settingTabHost());
     const original = currentChatHost(plugin).workspace;
     const originalOpen = Modal.prototype.open;
-    let modal: Modal | undefined;
     const mount = vi.spyOn(Modal.prototype, "open").mockImplementation(function (this: Modal) {
-      modal = this;
       document.body.append(this.contentEl);
       originalOpen.call(this);
     });
@@ -64,13 +62,21 @@ oracleProperty({
       originalClose.call(this);
       this.contentEl.remove();
     });
-    const dialogOpen = () =>
-      !!modal?.contentEl.isConnected &&
-      Array.from(modal.contentEl.querySelectorAll("button")).some(
-        (button) => button.textContent === "Discard and return" && !button.disabled,
+    const lastDialog = () => {
+      const modal = mount.mock.contexts.at(-1);
+      return modal instanceof Modal ? modal : undefined;
+    };
+    const dialogOpen = () => {
+      const modal = lastDialog();
+      return (
+        !!modal?.contentEl.isConnected &&
+        Array.from(modal.contentEl.querySelectorAll("button")).some(
+          (button) => button.textContent === "Discard and return" && !button.disabled,
+        )
       );
+    };
     const dialogButton = (label: string) =>
-      Array.from(modal?.contentEl.querySelectorAll("button") ?? []).find((button) => button.textContent === label);
+      Array.from(lastDialog()?.contentEl.querySelectorAll("button") ?? []).find((button) => button.textContent === label);
     const confirming = () => !!tab.containerEl.querySelector(".codex-panel-settings__archived-delete-confirm");
     try {
       await panel.onOpen();
@@ -111,7 +117,7 @@ oracleProperty({
       });
       if (history === "keep editing" || history === "dismiss the dialog") {
         if (history === "keep editing") dialogButton("Keep editing")?.click();
-        else modal?.close();
+        else lastDialog()?.close();
         await flushPromises();
         const input = composerElement(panel);
         observe("decline discard", {
@@ -145,6 +151,7 @@ oracleProperty({
         });
       }
     } finally {
+      const modal = lastDialog();
       modal?.close();
       modal?.contentEl.remove();
       mount.mockRestore();

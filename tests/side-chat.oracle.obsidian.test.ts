@@ -50,8 +50,8 @@ oracleProperty({
     let sideCommandStarted = false;
     const named = history !== "late child after parent reply";
     const vaultInstructions = "Use plain language in this vault.";
-    const forkReply = deferred<void>();
-    const boundaryReply = deferred<void>();
+    const forkReply = deferred();
+    const boundaryReply = deferred();
     let boundary: { destination: string; boundary: string } | undefined;
     const released: string[] = [];
     const modelChanges: string[][] = [];
@@ -61,7 +61,7 @@ oracleProperty({
       mode: "plan",
       settings: { model: "research-model", reasoning_effort: "high", developer_instructions: null },
     } as const;
-    const planConfirmed = deferred<void>();
+    const planConfirmed = deferred();
     const unconfirmed = history === "unconfirmed parent model";
     let childAccess: unknown;
 

@@ -46,7 +46,7 @@ oracleProperty({
     }
     const generation = deferred<string | null>();
     const client = clientMock();
-    const connection = deferred<void>();
+    const connection = deferred();
     let connecting = false;
     const { mutations } = operationsFixture({
       clientAccess: {
@@ -114,7 +114,7 @@ oracleProperty({
 
 async function titleWritesAfterSwitch(itemsView: "summary" | "notLoaded") {
   const writes: string[][] = [];
-  const canFinish = deferred<void>();
+  const canFinish = deferred();
   const client = connectedClient({
     "thread/start": vi.fn(async () => resumedThread("thread", { name: null })),
     "thread/resume": resumeRequestedThread(),

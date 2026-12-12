@@ -17,7 +17,7 @@ oracleProperty({
     const { reopened, replaced } = history;
     const { controller: original, client, notify } = controllerFixture();
     let controller = original;
-    const write = deferred<void>();
+    const write = deferred();
     client.requestHandlers["config/batchWrite"].mockReturnValueOnce(write.promise);
     const mutation = controller.trustHook(hook({ trustStatus: "untrusted" }));
     controller.dispose();
@@ -29,7 +29,7 @@ oracleProperty({
     if (reopened) controller.activate();
 
     observe("pending", controller.lifecycle("hooks").kind);
-    const nextWrite = deferred<void>();
+    const nextWrite = deferred();
     let current: Promise<void> | undefined;
     if (replaced && reopened) {
       replacement.client.requestHandlers["config/batchWrite"].mockReturnValueOnce(nextWrite.promise);

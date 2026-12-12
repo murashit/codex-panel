@@ -190,7 +190,7 @@ function subscriptionInterleavings(initialAttachments: string[]) {
 
   function beginActivation(threadId: string | null): void {
     const result = `activation-${activations.length}`;
-    const activation: Activation = { epoch, threadId, gate: deferred<void>(), entered: false, finished: false, done: Promise.resolve() };
+    const activation: Activation = { epoch, threadId, gate: deferred(), entered: false, finished: false, done: Promise.resolve() };
     activations.push(activation);
     activation.done = subscriptions
       .activate(threadId, () => {

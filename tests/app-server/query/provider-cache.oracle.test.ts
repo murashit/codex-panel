@@ -16,7 +16,7 @@ oracleProperty({
       vi.useRealTimers();
     });
     if (first === "replace during subscription" || first === "replace before reply") {
-      const oldReply = deferred<void>();
+      const oldReply = deferred();
       const oldNotifications: Array<string[] | null> = [];
       let replaced = false;
       const replace = () => {
@@ -47,7 +47,7 @@ oracleProperty({
       observe("old reply after replacement", { oldNotifications, current });
       return;
     }
-    const replies = { alpha: deferred<void>(), beta: deferred<void>() };
+    const replies = { alpha: deferred(), beta: deferred() };
     const scope = queryScopeWithHandlers({
       "model/list": async (params) => {
         const provider = params && typeof params === "object" && "modelProvider" in params && params.modelProvider;

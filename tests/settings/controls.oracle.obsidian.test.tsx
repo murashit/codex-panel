@@ -31,8 +31,8 @@ oracleProperty({
       history === "choose original while save is queued"
     ) {
       const storage = settingsTabHost({ settings: { codexPath: "original" } });
-      const entered = deferred<void>(),
-        finish = deferred<void>();
+      const entered = deferred(),
+        finish = deferred();
       const tab = new CodexPanelSettingTab({} as never, {} as never, {
         ...storage,
         reloadSettings: async () => {
