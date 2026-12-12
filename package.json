@@ -69,7 +69,7 @@
     "istanbul-lib-source-maps": "^5.0.6",
     "jscpd": "^5.4.3",
     "jsdom": "^31.0.1",
-    "knip": "^6.51.0",
+    "knip": "^6.51.1",
     "moment": "^2.31.0",
     "obsidian": "^1.16.0",
     "remark-cli": "^12.0.1",
