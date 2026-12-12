@@ -15,8 +15,6 @@ const desktop = await readMap("reports/desktop/coverage.json");
 desktop.merge(await readMap("reports/desktop/coverage-restart.json"));
 const desktopSources = await sourceMaps.createSourceMapStore().transformCoverage(desktop);
 
-// V8 and Istanbul can assign different statement and branch IDs. Compare hits by
-// original source line, using the full Vitest project's executable lines as the denominator.
 function lineHits(map) {
   return new Map(map.files().map((file) => [path.resolve(file), map.fileCoverageFor(file).getLineCoverage()]));
 }

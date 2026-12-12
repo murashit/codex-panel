@@ -1,7 +1,6 @@
 import { expect, it, vi } from "vitest";
 import { contextFixture, leaseHandlers, routeDynamicTool, wireRequestExamples } from "./context-connection.fixture";
 
-// Drive a real connection lease and panel handlers for a single dynamic-tool call.
 it.each(["success", "resolver fails", "reply fails"] as const)(
   "delivers a dynamic tool result only in its owning panel (%s)",
   async (outcome) => {
@@ -84,9 +83,7 @@ it("rejects invalid input at the wire boundary and still routes subsequent valid
       const id = `invalid-${index}`;
       try {
         server.transport.emitLine({ ...request, id });
-      } catch {
-        // The peer still needs an invalid-params response for this ID.
-      }
+      } catch {}
       return id;
     });
     const errors = server.transport.sent.flatMap((message) => ("error" in message && message.error.code === -32602 ? [message.id] : []));

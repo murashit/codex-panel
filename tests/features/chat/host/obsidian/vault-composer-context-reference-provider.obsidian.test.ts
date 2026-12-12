@@ -375,7 +375,6 @@ describe("Composer selection context", () => {
 
     if (change === "text" && fixture.root.firstChild) fixture.root.firstChild.textContent = "changed text";
     else fixture.root.textContent = "new rendered content";
-    // A send/completion can run before the MutationObserver callback.
     expect(fixture.provider.contextReferences().selection).toEqual(reference);
     expect(highlights.has("codex-panel-reading-selection")).toBe(false);
     expect(fixture.provider.retainSelectionEmphasis(reference)).toBeNull();
@@ -603,8 +602,6 @@ describe("Composer selection context", () => {
   });
 });
 
-// jsdom does not paint CSS highlights; double only that browser registry boundary.
-// DOM Range, selection, focus, events, and mutation delivery remain real.
 function installHighlights(ownerDocument: Document): Map<string, Set<Range>> {
   const ownerWindow = ownerDocument.defaultView;
   if (!ownerWindow) throw new Error("Missing owner window");

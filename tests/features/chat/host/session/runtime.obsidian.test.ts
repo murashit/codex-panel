@@ -250,7 +250,6 @@ describe("chat panel session runtime", () => {
       else runtime.connection.coordinator.handleExit();
 
       expect(generateTitle.mock.calls[0]?.[1].aborted).toBe(true);
-      // Clearing the active identity also resets its UI; cancellation itself does not.
       expect(renameState()).toEqual(scope === "active-thread" ? undefined : { kind: "editing", draft: "Keep my draft", canAutoName: true });
       if (scope === "active-thread") rename.start("thread");
       await waitForAutoName();

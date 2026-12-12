@@ -430,12 +430,7 @@ describe("CodexThreadsView", () => {
     const button = view.containerEl.querySelector<HTMLButtonElement>('[aria-label="Rename thread"]');
     if (!button) throw new Error("Missing rename button");
     button.focus();
-    // Chromium fires focusout on removal of a focused element; jsdom does not.
-    const remove = button.remove.bind(button);
-    const removeSpy = vi.spyOn(button, "remove").mockImplementation(() => {
-      button.blur();
-      remove();
-    });
+    const removeSpy = simulateChromiumFocusOutOnRemoval(button);
     try {
       act(() => {
         button.click();
@@ -719,11 +714,18 @@ function renameInput(view: CodexThreadsView): HTMLInputElement {
   return input;
 }
 
+function simulateChromiumFocusOutOnRemoval(button: HTMLButtonElement) {
+  const remove = button.remove.bind(button);
+  return vi.spyOn(button, "remove").mockImplementation(() => {
+    button.blur();
+    remove();
+  });
+}
+
 function moveOutsideThreadsView(): void {
   const outside = document.body.appendChild(document.createElement("button"));
   onTestFinished(() => outside.remove());
   outside.focus();
-  // jsdom retains :hover after .click(); move the pointer as well as focus off-row.
   outside.dispatchEvent(new MouseEvent("mouseover", { bubbles: true }));
 }
 

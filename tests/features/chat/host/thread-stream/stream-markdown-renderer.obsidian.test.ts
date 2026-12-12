@@ -12,7 +12,6 @@ describe("renderStreamMarkdown", () => {
     const parse = vi.spyOn(DOMParser.prototype, "parseFromString");
     const notation = "[link](https://example.com) ![image](https://example.com/image.png) <https://example.com>";
     renderStreamMarkdown(parent, `**bold** ${notation}`);
-    // Disable element generation itself; removing images after parse could already be too late.
     expect(parse).not.toHaveBeenCalledWith(expect.stringMatching(/<(?:a|img)\b/i), "text/html");
     expect(parent.querySelector("a, img")).toBeNull();
     expect(parent.querySelector("strong")?.textContent).toBe("bold");

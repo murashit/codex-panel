@@ -50,7 +50,6 @@ describe("GoalPanel", () => {
     expect(details.hidden).toBe(true);
     expect(content.classList.contains("codex-panel__goal-objective--collapsed")).toBe(false);
 
-    // A narrower layout now clips the same objective; jsdom supplies no geometry.
     measurements.scrollHeight = 120;
     measurements.clientHeight = 90;
     await act(async () => notifyResize(content));
@@ -66,7 +65,6 @@ describe("GoalPanel", () => {
       details.open = true;
       details.dispatchEvent(new Event("toggle"));
     });
-    // The control closes itself after opening. Its close notification must not request expansion again.
     expect(details.open).toBe(false);
     await act(async () => {
       details.dispatchEvent(new Event("toggle"));
@@ -157,7 +155,6 @@ describe("GoalPanel", () => {
       expect(textarea.style.height).toBe("90px");
       expect(textarea.style.overflowY).toBe("hidden");
 
-      // Exercise the edit-to-measurement binding; jsdom does not measure the text itself.
       measuredHeight.mockReturnValue(300);
       await input(parent, "textarea", "long objective");
       expect(textarea.style.height).toBe("180px");

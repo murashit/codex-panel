@@ -57,7 +57,6 @@ describe("navigation row action availability", () => {
 
   it("releases the clipped action slot while the pointer is over the row", () => {
     const { style, row, slot, button } = mountRow();
-    // jsdom has no pointer hit testing. Supply hover and exercise the authored cascade.
     style.textContent = style.textContent.replaceAll(":hover", "[data-test-hover]");
     row.setAttribute("data-test-hover", "");
     expectExposed(slot, button);

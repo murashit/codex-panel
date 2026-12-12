@@ -43,7 +43,6 @@ function completedReview(overrides: Partial<CompletedReview["params"]> = {}): Co
 
 function reviewDisplay() {
   const store = createChatSessionActor(sessionFixture({ activeThread: { id: "thread" } }));
-  // The effect boundary would name the thread or execute a tool. Neither is part of notification presentation.
   const handler = createChatInboundHandler(
     store,
     { maybeNameThread: vi.fn(), executeDynamicTool: vi.fn(() => ({ success: false, contentItems: [] })) },
@@ -106,7 +105,6 @@ describe("Guardian notification presentation", () => {
     const display = reviewDisplay();
     display.start();
     const notification = completedReview();
-    // The notification envelope can carry a discriminator newer than the local bindings.
     Object.assign(notification.params, { action: { type: "futureAction", reason: "Inspect project metadata" } });
     display.send(notification);
     expect(display.render(true)).toEqual(["Auto-review approved: Inspect project metadata"]);

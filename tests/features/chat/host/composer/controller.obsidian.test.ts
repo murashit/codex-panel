@@ -1,5 +1,3 @@
-import { expectPresent } from "../../../../support/expect-present";
-import { applyPersistentForkFixture } from "../../support/activation-event";
 // @vitest-environment jsdom
 
 import { h } from "preact";
@@ -24,6 +22,8 @@ import { ComposerShell } from "../../../../../src/features/chat/ui/composer/comp
 import { renderUiRoot, unmountUiRoot } from "../../../../../src/shared/ui/preact-root.dom";
 import { deferred } from "../../../../support/async";
 import { changeInputValue, installObsidianDomShims } from "../../../../support/dom";
+import { expectPresent } from "../../../../support/expect-present";
+import { applyPersistentForkFixture } from "../../support/activation-event";
 import {
   attachmentFixture,
   attachmentSaveResult,
@@ -134,6 +134,18 @@ function composerControllerFixture(
     prepareInput: (text, snapshot = controller.input.captureInputSnapshot()) =>
       prepareComposerInput(text, snapshot, (target) => controllerOptions.noteCandidateProvider.resolveFileReference(target)),
   };
+}
+
+function ObservedComposer({
+  controller,
+  selection,
+  actions,
+}: {
+  controller: ChatComposerController;
+  selection: { readonly value: ReturnType<typeof selectChatPanelComposer> };
+  actions: ChatComposerRenderActions;
+}) {
+  return h(ComposerShell, controller.renderState(selection.value, actions));
 }
 
 describe("ChatComposerController", () => {
@@ -339,16 +351,11 @@ describe("ChatComposerController", () => {
     const session = observeSelection(sessionActor.select((state) => state));
     const selection = displaySelection(() => selector(session.value));
     const actions = { submit: vi.fn() };
-    // biome-ignore lint/correctness/noComponentHookFactories: The test creates this component once, outside any render.
-    function ObservedComposer() {
-      const model = selection.value;
-      return h(ComposerShell, controller.renderState(model, actions));
-    }
     document.body.append(parent);
     renderedComposerParents.add(parent);
     trackComposerControllerTestCleanup(() => parent.remove());
 
-    await act(() => renderUiRoot(parent, h(ObservedComposer, {})));
+    await act(() => renderUiRoot(parent, h(ObservedComposer, { controller, selection, actions })));
     await act(() => {
       composer(parent).value = "[[bet";
       composer(parent).setSelectionRange(5, 5);
