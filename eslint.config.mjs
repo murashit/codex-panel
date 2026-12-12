@@ -5,6 +5,7 @@ import vitest from "@vitest/eslint-plugin";
 import { defineConfig, globalIgnores } from "eslint/config";
 import obsidianmd from "eslint-plugin-obsidianmd";
 import tseslint from "typescript-eslint";
+import { domTooltip } from "./scripts/lint/dom-tooltip.mjs";
 import { replayableInputs } from "./scripts/lint/replayable-inputs.mjs";
 
 const sourceFiles = ["src/**/*.{ts,tsx}"];
@@ -31,13 +32,15 @@ export default defineConfig([
     name: "panel/source",
     files: sourceFiles,
     extends: [tseslint.configs.strictTypeCheckedOnly, query.configs["flat/recommended"]],
-    plugins: { signals },
+    plugins: { signals, panel: { rules: { "dom-tooltip": domTooltip } } },
     languageOptions: {
       sourceType: "module",
       parserOptions: typedProject,
     },
     rules: {
       ...signalRules,
+      // A model and a DOM node can both have a title. GritQL cannot resolve the receiver type.
+      "panel/dom-tooltip": "error",
       // A generated RPC union can grow when the CLI changes. A narrowing cast silently skips the new variants.
       "@typescript-eslint/no-unsafe-type-assertion": "error",
       // Obsidian and Panel callbacks can promise completion even when all their work is synchronous.
