@@ -1,5 +1,3 @@
-// Order the reply, deadline and disconnect for a single request. The earliest settlement determines what
-// the caller receives.
 import { differs, pass } from "@tanstack/oracles";
 import { eventOrders } from "../../support/event-orders";
 import type { OracleDefinition } from "../../support/oracle-definition";

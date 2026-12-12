@@ -1,5 +1,3 @@
-// The same thread ID can refer to two different conversations. Keep the settings page and
-// a chat panel open together so that a switch has to retire both pending decisions.
 import { differs, pass } from "@tanstack/oracles";
 import type { OracleDefinition } from "./support/oracle-definition";
 

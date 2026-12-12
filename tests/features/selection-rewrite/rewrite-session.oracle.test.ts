@@ -60,7 +60,6 @@ oracleProperty({
         await settle();
         observe("active attempts", requests.length);
         observe("previous failure cleared", session.getSnapshot().context.debugText == null);
-        // The captured wire method identifies its generated request type.
         const sent = server.request.mock.calls.find(([method]) => method === "turn/start")?.[1] as
           | ClientRequestParams<"turn/start">
           | undefined;
@@ -78,8 +77,6 @@ oracleProperty({
           additionalProperties: false,
         });
         const delivered = sent?.input?.find((item) => item.type === "text")?.text ?? "";
-        // Codex must receive a distinct editable passage and contextual material. Their
-        // order, delimiters and exact excerpt size do not belong to the wire contract.
         const near = passage === "short note" ? note : `Immediately before. ${selection}${after}`;
         const aside = delivered.replace(selection, "");
         const omitted = /…|\.{3}|omitted|truncated/iu;
@@ -101,7 +98,6 @@ oracleProperty({
           model: sent?.model ?? null,
           effort: sent?.effort ?? null,
         });
-        // A missing outbound turn is itself a failed submission, not a server that can send callbacks.
         if (!sent) return;
         if (index === 0) {
           const reject = vi.fn<(code: number, message: string) => void>();

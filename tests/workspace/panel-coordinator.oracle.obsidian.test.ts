@@ -174,7 +174,6 @@ oracleProperty({
       });
       const coordinator = panels(plugin);
       const pending = coordinator.activateView();
-      // Obsidian replaces the view and no longer enumerates the leaf as a chat.
       selected.view = { getViewType: () => "empty" };
       leaves.splice(leaves.indexOf(selected), 1);
       reveal.resolve();

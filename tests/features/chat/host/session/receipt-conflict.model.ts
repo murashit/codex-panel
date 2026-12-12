@@ -1,5 +1,3 @@
-// A conflict means the reader's acknowledgement was not accepted. Refresh for display,
-// but do not mark the newly reported revision read on behalf of a user who hasn't acted again.
 import { differs, pass } from "@tanstack/oracles";
 import type { OracleDefinition } from "../../../../support/oracle-definition";
 

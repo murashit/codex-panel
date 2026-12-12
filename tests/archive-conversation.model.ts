@@ -1,5 +1,3 @@
-// A saved note and the server conversation have separate lifetimes. Follow the conversation
-// through the archived list, restoration and a subsequent send, then read the same note.
 import { differs, pass } from "@tanstack/oracles";
 import type { OracleDefinition } from "./support/oracle-definition";
 

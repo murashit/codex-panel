@@ -1,5 +1,3 @@
-// Interrupting one turn releases the same conversation for a new message. A delayed event for
-// the interrupted turn cannot finish the new answer or insert the old reply into its transcript.
 import { differs, pass } from "@tanstack/oracles";
 import type { OracleDefinition } from "./support/oracle-definition";
 

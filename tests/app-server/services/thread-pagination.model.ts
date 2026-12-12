@@ -1,5 +1,3 @@
-// A cursor can lead through empty or entirely hidden pages. Collect interactive rows in server order and
-// stop with an error if the cursor repeats.
 import { differs, pass } from "@tanstack/oracles";
 import * as fc from "fast-check";
 import type { OracleDefinition } from "../../support/oracle-definition";

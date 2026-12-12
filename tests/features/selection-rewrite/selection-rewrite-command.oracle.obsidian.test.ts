@@ -154,9 +154,7 @@ oracleProperty({
           run();
         });
         opened = !!document.querySelector('[role="dialog"]');
-      } catch {
-        // The selection was valid, so failure to open violates the command contract.
-      }
+      } catch {}
       observe("invoke Rewrite", opened);
       if (!opened) return;
       await startGeneration();
@@ -208,7 +206,6 @@ oracleProperty({
       void act(() => button("Apply").click());
       observe("apply", [cm.state.doc.toString(), !!document.querySelector('[role="dialog"]')]);
     } catch (error) {
-      // The host could not finish this user operation. Its incomplete trace must be judged by the law.
       observe("Rewrite operation failed", String(error));
     } finally {
       try {

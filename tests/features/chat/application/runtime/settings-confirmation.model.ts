@@ -1,5 +1,3 @@
-// An acknowledgement can precede a disconnect or another edit. The caller must still find the intended
-// value on the live connection when it resumes.
 import { differs, pass } from "@tanstack/oracles";
 import type { OracleDefinition } from "../../../../support/oracle-definition";
 

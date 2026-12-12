@@ -1,5 +1,3 @@
-// A failed archive can already have written a note. The reported file must be usable
-// then, and both retry choices must leave the user’s subsequent edit intact.
 import { differs, pass } from "@tanstack/oracles";
 import type { OracleDefinition } from "../../../support/oracle-definition";
 

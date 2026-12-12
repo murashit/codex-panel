@@ -1,5 +1,3 @@
-// Group panels by persistent thread. Attachment and active status determine eligible survivors, including
-// ties where either leaf is valid.
 import { differs, pass } from "@tanstack/oracles";
 import * as fc from "fast-check";
 import type { OracleDefinition } from "../support/oracle-definition";
@@ -63,7 +61,6 @@ export const definition = {
       },
     ],
   },
-  // Any tied owner can survive. Classify the input independently of which leaf survived.
   reached: ({ panels }, _trace, eligible) =>
     eligible.some((group) => group.length > 1 && group.some((index) => panels[index]?.attached)) ? ["equally ranked attached owners"] : [],
   model: eligibleOwners,

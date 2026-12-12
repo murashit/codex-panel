@@ -64,7 +64,6 @@ oracleProperty({
         received.set(provider, resource?.value?.map((model) => model.id) ?? null);
       }),
     );
-    // One client explicitly reads the catalog while the other panel relies on its subscription to load it.
     const read = (provider: typeof first) =>
       queries.fetchModels(provider).then(
         (models) => models?.map((model) => model.id) ?? null,
@@ -77,7 +76,6 @@ oracleProperty({
       published: providers.map((provider) => received.get(provider) ?? null),
     });
     replies[first].resolve();
-    // The other response remains withheld even if a cache-key regression coalesced both reads.
     await vi.runAllTimersAsync();
     observe("first reply", snapshots());
     replies[other].resolve();

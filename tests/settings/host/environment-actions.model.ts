@@ -1,5 +1,3 @@
-// A thread ID identifies a conversation within one Codex environment. An external preference
-// update can preserve that environment or replace it while the settings view remains open.
 import { differs, pass } from "@tanstack/oracles";
 import type { OracleDefinition } from "../../support/oracle-definition";
 

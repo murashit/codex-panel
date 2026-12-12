@@ -38,7 +38,6 @@ oracleProperty({
           thread: { ...archivedThread(), historyMode: paginated ? "paginated" : "legacy", turns: params.includeTurns ? [turn] : [] },
         };
       if (method === "thread/turns/list") {
-        // Codex lists turns newest first unless ascending order is requested.
         const ids = params.sortDirection === "asc" ? ["first", "next"] : ["next", "first"];
         const index = params.cursor == null ? 0 : 1;
         return { data: [{ ...turn, id: ids[index], items: [] }], nextCursor: index === 0 ? "second" : null };

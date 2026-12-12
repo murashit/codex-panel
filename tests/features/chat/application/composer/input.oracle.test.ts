@@ -291,7 +291,6 @@ oracleProperty({
       const nextClaim = await input.claimSubmission();
       claim?.settle("failed");
       claim?.adoptPanelTarget("obsolete");
-      // Another send is still excluded. The identity or storage of the active claim is private.
       const duplicate = await input.claimTextSubmission("duplicate");
       observe("exclusive claim", { duplicateRefused: duplicate === null, draft: input.draft });
       input.setDraft("later message");

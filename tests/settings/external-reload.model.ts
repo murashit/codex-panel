@@ -1,5 +1,3 @@
-// An external reload and a local edit affect distinct fields. Track confirmed values per field and compare
-// the visible settings and persisted record.
 import { differs, pass } from "@tanstack/oracles";
 import type { OracleDefinition } from "../support/oracle-definition";
 

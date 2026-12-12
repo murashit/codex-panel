@@ -1,6 +1,3 @@
-// Three operations can use the same leaves: repair chooses a persistent owner, restore reopens saved
-// conversations, and activation decides whether the original panel should receive focus. Only repair
-// admits several valid answers.
 import { differs, pass } from "@tanstack/oracles";
 import { eventOrders } from "../support/event-orders";
 import type { OracleDefinition } from "../support/oracle-definition";

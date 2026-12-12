@@ -1,5 +1,3 @@
-// Overlap inventory reads for separate threads. Each caller should see the registrations belonging to its
-// own requested thread in either completion order.
 import { differs, pass } from "@tanstack/oracles";
 import type { OracleDefinition } from "../../support/oracle-definition";
 

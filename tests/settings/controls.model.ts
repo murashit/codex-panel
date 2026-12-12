@@ -1,5 +1,3 @@
-// A focused input holds text that has not been committed. Reload settings during the edit, then unmount
-// before another commit event.
 import { differs, pass } from "@tanstack/oracles";
 import type { OracleDefinition } from "../support/oracle-definition";
 

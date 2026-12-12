@@ -26,7 +26,8 @@ oracleProperty({
   check: definition.check,
   owns: [
     "src/execution-runtime.ts#CodexExecutionRuntime.dispose",
-
+    "src/features/chat/host/view.obsidian.ts#CodexChatView.detachRuntime",
+    "src/shared/obsidian/runtime-item-view.obsidian.ts#RuntimeItemView.detachRuntime",
     "src/plugin-runtime.ts#CodexPanelRuntime.applySettings",
     "src/features/chat/host/session/session.ts#ChatPanelSession.cancelForkDraft",
     "src/workspace/panel-coordinator.ts#WorkspacePanelCoordinator.returnFromForkDraftScoped",

@@ -1,5 +1,3 @@
-// A failed submission returns the text borrowed from its own draft. Text entered since the claim belongs
-// after it, and navigation can retire the claim.
 import { differs, pass } from "@tanstack/oracles";
 import type { OracleDefinition } from "../../../../support/oracle-definition";
 

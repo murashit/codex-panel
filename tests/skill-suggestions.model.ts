@@ -1,5 +1,3 @@
-// skills/changed invalidates the catalog, not just the list of newly installed names.
-// The open picker follows the enabled, matching entries in the replacement catalog.
 import { differs, pass } from "@tanstack/oracles";
 import type { OracleDefinition } from "./support/oracle-definition";
 
