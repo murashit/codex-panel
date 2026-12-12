@@ -8,6 +8,7 @@ import { deferred } from "../../support/async";
 import { installObsidianDomShims } from "../../support/dom";
 import {
   appServerThread,
+  archivedActions,
   flushPromises,
   hook,
   model,
@@ -159,6 +160,7 @@ describe("settings tab", () => {
     restore.click();
     await flushPromises();
 
+    expect(archivedActions(client)).toHaveLength(1);
     expect(client.request).toHaveBeenCalledWith("thread/unarchive", { threadId: "thread-archived" });
   });
 

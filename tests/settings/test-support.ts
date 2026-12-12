@@ -83,6 +83,14 @@ export function settingsClient(
   return { requestHandlers, request };
 }
 
+export function archivedActions({ request }: ReturnType<typeof settingsClient>) {
+  return request.mock.calls.flatMap(([method, params]) => {
+    if (method !== "thread/delete" && method !== "thread/unarchive") return [];
+    const { threadId, savedSideChatIds } = params as { threadId: string; savedSideChatIds?: string[] };
+    return [[method, threadId, ...(savedSideChatIds ?? [])] as const];
+  });
+}
+
 export function settingsResources(client = settingsClient()) {
   const clientAccess = { withClient: <T>(use: (client: AppServerClient) => Promise<T>) => use(client as unknown as AppServerClient) };
   const scope = new AppServerQueryScope({ codexPath: "codex", vaultPath: "/vault" }, clientAccess);
