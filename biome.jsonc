@@ -15,6 +15,26 @@
       "includes": ["**/src/features/chat/app-server/inbound/notification-routing.ts"]
     },
     {
+      "path": "./scripts/grit/dom/obsidian-controls.grit",
+      "includes": ["**/src/**/*.{ts,tsx}"]
+    },
+    {
+      "path": "./scripts/grit/dom/jsx-controls.grit",
+      "includes": ["**/src/**/*.tsx"]
+    },
+    {
+      "path": "./scripts/grit/dom/no-direct-aria-label.grit",
+      "includes": ["**/src/**/*.{ts,tsx}", "!**/src/shared/ui/icon.dom.tsx", "!**/src/settings/ui/secret-environment.obsidian.ts"]
+    },
+    {
+      "path": "./scripts/grit/dom/icon-labels.grit",
+      "includes": ["**/src/shared/ui/icon.dom.tsx"]
+    },
+    {
+      "path": "./scripts/grit/dom/settings-labels.grit",
+      "includes": ["**/src/settings/ui/secret-environment.obsidian.ts"]
+    },
+    {
       "path": "./scripts/grit/source-shape/no-handwritten-reexports.grit",
       "includes": ["**/*.{ts,tsx,mjs}"]
     },

@@ -1,0 +1,19 @@
+language js
+
+or {
+  JsxAttribute(name="title") as $problem where {
+    $problem <: within or {
+      JsxOpeningElement(name=$tag),
+      JsxSelfClosingElement(name=$tag)
+    } where { $tag <: r"^(?:[a-z].*|Icon|IconButton)$" },
+    register_diagnostic(span=$problem, message="A title adds a browser tooltip. Use Icon or IconButton for icons and visible text elsewhere.", severity="error")
+  },
+  JsxAttribute(name="label", initializer=$label) as $attribute where {
+    $label <: r"^=\{?[\"']\s*[\"']\}?$",
+    $attribute <: within or {
+      JsxSelfClosingElement(name=r"^(?:Icon|IconButton)$"),
+      JsxOpeningElement(name=r"^(?:Icon|IconButton)$")
+    },
+    register_diagnostic(span=$attribute, message="An icon without a name is silent to screen readers. Set label to the action or status.", severity="error")
+  }
+}

@@ -1,0 +1,10 @@
+language js
+
+or {
+  JsxAttribute(name="aria-label") as $problem where { not $problem <: within JsFunctionDeclaration(id=r"^(?:Icon|IconButton)$") },
+  JsCallExpression(callee=JsStaticMemberExpression(member=r"^(?:setAttribute|setAttr)$"), arguments=JsCallArguments(args=[
+    $key, $value
+  ])) as $problem where { $key <: r"^[\"']?aria-label[\"']?$" }
+} where {
+  register_diagnostic(span=$problem, message="Obsidian displays aria-label as a tooltip. Set the JSX label inside Icon or IconButton only.", severity="error")
+}

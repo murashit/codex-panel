@@ -1,0 +1,34 @@
+language js
+
+private pattern tooltip_key() { r"^[\"']?(?:title|aria-label)[\"']?$" }
+
+or {
+  or {
+    JsCallExpression(callee=JsStaticMemberExpression(member=r"^(?:setAttribute|setAttr)$"), arguments=JsCallArguments(args=[
+      $key, $value
+    ])) as $problem where { $key <: r"^[\"']?title[\"']?$" },
+    JsPropertyObjectMember(name=tooltip_key()) as $problem where {
+      $problem <: within or {
+        JsCallExpression(callee=JsStaticMemberExpression(member="setAttrs")),
+        JsPropertyObjectMember(name="attr")
+      }
+    }
+  } where {
+    register_diagnostic(span=$problem, message="Obsidian displays aria-label as a tooltip and title adds a browser tooltip. Use Icon or IconButton for icons and visible text or aria-labelledby elsewhere.", severity="error")
+  },
+  or {
+    JsCallExpression(callee=JsStaticMemberExpression(object=$button, member="setTooltip")) as $call where {
+      not $button <: JsCallExpression(callee=JsStaticMemberExpression(member="setIcon"))
+    },
+    JsCallExpression(callee=`setTooltip`) as $call,
+    JsImport() as $call where {
+      $call <: contains JsModuleSource() as $source where { $source <: r"^[\"']obsidian[\"']$" },
+      $call <: contains or {
+        JsNamedImportSpecifier(name="setTooltip"),
+        JsShorthandNamedImportSpecifier(local_name="setTooltip")
+      }
+    }
+  } where {
+    register_diagnostic(span=$call, message="Tooltips duplicate visible text. Use setIcon(icon).setTooltip(label) for an icon button or show the action in the button text.", severity="error")
+  }
+}
