@@ -5,7 +5,8 @@ import type { OracleDefinition } from "../../../../support/oracle-definition";
 const law = {
   statement:
     "A reconnect preserves distinct submissions, their note references, their order and streamed text through late history and completion. After reopening a completed turn, a follow-up still appears as steering in its work details even if the initial question is missing; the initial question alone is not steering.",
-  authority: "docs/design.md: keep conversation items recognizable as they move from a live response into history; PRs #386 and #387.",
+  authority:
+    "Two equal sends remain distinct on reconnect. An echo can replace only the matching send. See [#386](https://github.com/murashit/codex-panel/pull/386) and [#387](https://github.com/murashit/codex-panel/pull/387).",
   limits:
     "Two equal-text submissions, separate item receipts and completion summaries, partial then complete history on reconnect, the same dialogue opened in another conversation, and a fresh panel with only one of the two submissions visible in completed history.",
 };

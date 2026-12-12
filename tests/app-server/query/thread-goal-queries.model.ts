@@ -4,7 +4,8 @@ import type { OracleDefinition } from "../../support/oracle-definition";
 const law = {
   statement:
     "A failed goal read reports its cause until a notification updates or clears the goal. A read that settles after the notification cannot overwrite it.",
-  authority: "Thread goal query public subscription contract",
+  authority:
+    "[Which state wins](design.md#which-state-wins). A goal cleared by notification stays cleared even if a pending read returns the old objective.",
   limits: "Update or clear around a failed read, or before a successful late read.",
 };
 

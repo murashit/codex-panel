@@ -7,7 +7,8 @@ export const definition = {
   law: {
     statement:
       "A conversation beyond the first page can be found by title or by loading another page. A failed page leaves the current rows available. Opening the result restores its history and sends the next message to that conversation. With an unsent draft in the current panel, the Threads list and Ctrl+Enter use an available panel and preserve the draft. Enter in the picker opens the result in the current panel. Choosing a row from a panel’s own toolbar opens it in that panel.",
-    authority: "Maintainer-approved Open thread search and retry from the Threads view.",
+    authority:
+      "[Manage conversations](../README.md#manage-conversations). With an unsent draft, Ctrl+Enter opens the result in an available panel. Enter targets the current panel.",
     limits: "Two conversations on separate pages and two panels. The retry route has one rejected expansion.",
   },
   histories: ["search", "retry next page", "search in available panel", "load next page", "toolbar list"] as Route[],

@@ -5,7 +5,8 @@ import type { OracleDefinition } from "../../support/oracle-definition";
 const law = {
   statement:
     "The first reply, deadline, or disconnect settles the caller. A server error preserves the method, code and details. On success the response is adopted before subsequent notifications. The first late reply to a recent timeout is ignored; another reply to a settled request on a live transport is diagnosed. After repeated deadlines the connection can still settle a new request.",
-  authority: "JSON-RPC client response and transport lifetime contract",
+  authority:
+    "After a [request deadline](https://github.com/murashit/codex-panel/commit/71ccc64b00402f061ed5a77f714cd880cff903c7), the test expects the caller to ignore its late reply and a new request on the same transport to succeed.",
   limits:
     "One request with a 10 ms deadline, a repeated reply, and an unrelated request pending until disconnect. Events begin at 9 ms and cover all six orderings. A separate history expires a batch of outstanding requests before a new read.",
 };

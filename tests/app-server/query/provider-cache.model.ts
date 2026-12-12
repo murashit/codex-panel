@@ -12,7 +12,8 @@ export const definition = {
   law: {
     statement:
       "Concurrent model reads return, publish and cache the catalog for each requested provider regardless of completion order. Replacing the connection stops the old catalog from publishing into the new environment.",
-    authority: "Provider-scoped model requests and snapshots",
+    authority:
+      "A [model list request](../src/generated/app-server/v2/ModelListParams.ts) can select a provider. A late reply for provider A cannot supply the choices for provider B.",
     limits:
       "Two providers within one connection, or the same provider across two connections switched during subscription or before its reply.",
   },

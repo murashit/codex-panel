@@ -13,7 +13,8 @@ export const definition = {
   law: {
     statement:
       "A Reading-view quote survives focusing Panel and redrawing the same note. Changing or switching the note, clearing the selection or selecting across the note boundary retires it. Only a fresh selection in the current note replaces it.",
-    authority: "README @selection and Reading-view source ownership",
+    authority:
+      "Redrawing an unchanged note keeps the [selected quote](../README.md#connect-your-notes-and-codex). Switching notes requires a fresh selection so the old quote cannot be attributed to the new note.",
     limits:
       "Mouse and keyboard capture, deselection and cross-boundary selection in two notes; redraw, modification and file switch before a fresh quote.",
   },

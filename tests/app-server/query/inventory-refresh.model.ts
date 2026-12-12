@@ -7,7 +7,8 @@ export const definition = {
   law: {
     statement:
       "A partial refresh shows the new inventory from the successful source and the previous inventory and error from the failed source. A successful retry updates both lists and clears the error.",
-    authority: "Maintainer-approved tool inventory refresh and recovery in the panel diagnostics.",
+    authority:
+      "[Independent refreshes](https://github.com/murashit/codex-panel/commit/51994c67778c916f1ee29772506008b5d3684115) let plugins update even if the last MCP page fails. The test keeps the previous complete inventory so a missing page cannot hide tools.",
     limits:
       "One open conversation, installed plugins and two pages of MCP registrations. On refresh the plugins or the final MCP page can fail.",
   },

@@ -5,7 +5,8 @@ import type { OracleDefinition } from "../support/oracle-definition";
 const law = {
   statement:
     "Duplicate repair selects only panels that share a persistent thread. Prefer an attached owner, then the active leaf. Equally ranked leaves can keep either owner.",
-  authority: "docs/design.md — independent working surfaces and existing workspace repair contract.",
+  authority:
+    "[Which state wins](design.md#which-state-wins). Prefer a live owner over a deferred one. When neither live owner is active, either may survive.",
   limits: "Layout of up to 30 panels, three persistent threads.",
 };
 

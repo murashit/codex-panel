@@ -5,7 +5,8 @@ import type { OracleDefinition } from "../../support/oracle-definition";
 const law = {
   statement:
     "Result delivery requires both an accepted start and completion before abort. Settlement disconnects exactly once and suppresses late progress.",
-  authority: "Ephemeral structured turn port contract",
+  authority:
+    "In one test history the driver delivers [completion](../src/generated/app-server/v2/TurnCompletedNotification.ts) before the [start reply](../src/generated/app-server/v2/TurnStartResponse.ts). Aborting in between must prevent delivery of the cancelled result.",
   limits: "All six delivery orders for one turn.",
 };
 

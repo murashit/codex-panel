@@ -4,7 +4,8 @@ import type { OracleDefinition } from "../../../../support/oracle-definition";
 const law = {
   statement:
     "An acknowledged change consumes its intent only if the connection has remained live and the latest settings still match when the caller resumes. An unconfirmed change is retried before sending. A rejected change reports the reason and is discarded. A model change that also normalizes effort is not confirmed by a snapshot matching just one field.",
-  authority: "Thread settings confirmation and retry contract",
+  authority:
+    "The [thread settings](../src/generated/app-server/v2/ThreadSettings.ts) report both model and effort. If the model change also adjusts effort, matching the model alone leaves the change unconfirmed.",
   limits:
     "One thread, a model change with or without effort normalization, and a notification burst with optional connection loss and restoration before or after acknowledgement.",
 };

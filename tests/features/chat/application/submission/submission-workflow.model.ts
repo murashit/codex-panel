@@ -5,7 +5,8 @@ import type { OracleDefinition } from "../../../../support/oracle-definition";
 const law = {
   statement:
     "The first accepted turn commits one replacement fork, even after retries. Archive the unchanged source only after acceptance. If the source advanced, could not be checked, or could not be archived, keep both conversations available and explain why.",
-  authority: "Maintainer-approved fork replacement workflow; docs/design.md — do not discard established thread facts.",
+  authority:
+    "A failed first turn leaves the fork source intact. Even after acceptance the test expects a [source check](https://github.com/murashit/codex-panel/commit/f40107faf902dc529afeaf1f1308cf16731175f5) to protect newer work on the original.",
   limits:
     "A fork explicitly prepared to replace its source. Zero to five failed direct or web turns, then acceptance. Ordinary forks do not request replacement.",
 };

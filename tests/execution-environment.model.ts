@@ -7,7 +7,7 @@ export const definition = {
     statement:
       "An open decision belongs to the environment and panel that presented it. Replacing the execution environment retires old navigation and confirmations and permits new actions there. Closing just the panel retires its dialog and preserves the settings page's confirmation. In the same environment, keeping or dismissing an edited fork leaves its text editable; only an explicit discard returns to its source.",
     authority:
-      "Execution runtime and panel lifetimes in docs/design.md and the maintainer-approved settings and fork confirmation contracts.",
+      "[Which state wins](design.md#which-state-wins). Closing a panel retires its dialog but leaves the settings confirmation available. Replacing the environment retires both.",
     limits:
       "A chat panel and the archive settings start open. A settings change can preserve or replace the environment, or the panel can close independently. Both environments contain an archived thread with the same ID.",
   },

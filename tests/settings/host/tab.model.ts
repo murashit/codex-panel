@@ -4,7 +4,8 @@ import type { OracleDefinition } from "../../support/oracle-definition";
 const law = {
   statement:
     "A corrupt mapping is recoverable. Renaming preserves the selected secret. Linking validates the selection at commit time and saves only its ID. The order of stored mappings is immaterial.",
-  authority: "Obsidian keychain mapping editor contract",
+  authority:
+    "Remove the selected [Obsidian secret](../README.md#work-with-codex-in-obsidian) before saving a link. Rejecting the stale selection prevents a mapping to an unintended secret.",
   limits:
     "Secret stays available or disappears during linking. Edit, cancel or unlink one of two mappings. A pending edit excludes conflicting row actions. A missing entry needs an explicit replacement. With an empty keychain the user can cancel, add a secret, and retry.",
 };

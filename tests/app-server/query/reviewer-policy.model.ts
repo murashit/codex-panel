@@ -21,7 +21,7 @@ export const definition = {
     statement:
       "The shield shows the thread’s reviewer when Codex reports one, otherwise the vault default. The shield and /auto-review both request the opposite reviewer only if requirements permit it; otherwise the current selection stays in place.",
     authority:
-      "Managed reviewer decision across both controls; Codex ThreadResumeResponse.approvalsReviewer and ConfigRequirements.allowedApprovalsReviewers.",
+      "Both controls must respect [allowedApprovalsReviewers](../src/generated/app-server/v2/ConfigRequirements.ts). A resumed thread uses [approvalsReviewer](../src/generated/app-server/v2/ThreadResumeResponse.ts) when present.",
     limits:
       "A new panel uses the vault default. A resumed conversation uses the reviewer in the server response. Managed requirements can fix either selection.",
   },
