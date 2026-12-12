@@ -1,0 +1,9 @@
+{
+  "id": "premature-command-completion",
+  "source": "src/features/chat/domain/thread-stream/items.ts",
+  "find": "RUNNING_EXECUTION_STATE: ThreadStreamExecutionState = \"running\"",
+  "replace": "RUNNING_EXECUTION_STATE: ThreadStreamExecutionState = \"completed\"",
+  "intent": "Show a still-running command as complete before its completion notification.",
+  "author": "Panel oracle review",
+  "oracle": "stream.chunk-boundaries"
+}

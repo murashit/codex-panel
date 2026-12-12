@@ -1,0 +1,9 @@
+{
+  "id": "double-archive-transcript",
+  "source": "src/features/threads/workflows/archive-export.ts",
+  "find": "archivedThreadMarkdown(thread, now, settings)",
+  "replace": "archivedThreadMarkdown({ ...thread, transcriptEntries: thread.transcriptEntries.concat(thread.transcriptEntries) }, now, settings)",
+  "intent": "The saved note contains the entire exchange twice, in the right order both times.",
+  "author": "Panel oracle review",
+  "oracle": "archive.export-retry"
+}
