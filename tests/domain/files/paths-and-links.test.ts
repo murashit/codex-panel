@@ -12,7 +12,7 @@ describe("file path helpers", () => {
         const root = windows ? "C:\\Vault" : "/Vault";
         const nested = [root, ...segments].join(separator);
         const file = `${nested}${separator}note.md`;
-        const escapingFile = `${nested}${separator}${(`..${separator}`).repeat(segments.length + 1)}outside.md`;
+        const escapingFile = `${nested}${separator}${`..${separator}`.repeat(segments.length + 1)}outside.md`;
         const siblingFile = `${root}-other${separator}note.md`;
 
         expect(vaultRelativePath(root, file)).toBe(`${segments.join("/")}/note.md`);

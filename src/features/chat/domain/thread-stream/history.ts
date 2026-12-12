@@ -69,8 +69,10 @@ export function reconcileHistory(
   return new ThreadTranscript([...entries, ...appended]);
 }
 
-export interface PromptContext
-  extends Pick<UserThreadStreamDialogueItem, "id" | "turnId" | "clientId" | "referencedFiles" | "contextAttachments"> {
+export interface PromptContext extends Pick<
+  UserThreadStreamDialogueItem,
+  "id" | "turnId" | "clientId" | "referencedFiles" | "contextAttachments"
+> {
   readonly source: "canonical" | "optimistic" | "unconfirmed steer";
 }
 

@@ -28,8 +28,10 @@ interface ArchiveThreadOptions {
   afterArchive?: () => void;
 }
 
-export interface ThreadMutationCommands
-  extends Pick<ThreadMutationPort, "renameThread" | "setThreadPinned" | "restoreThread" | "deleteThread"> {
+export interface ThreadMutationCommands extends Pick<
+  ThreadMutationPort,
+  "renameThread" | "setThreadPinned" | "restoreThread" | "deleteThread"
+> {
   archiveThread(threadId: string, options?: ArchiveThreadOptions): Promise<ArchiveThreadResult>;
 }
 
