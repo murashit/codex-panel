@@ -8,7 +8,6 @@ describe("UI icons", () => {
   it("renders the host icon on the labelled button", () => {
     const parent = document.createElement("div");
     onTestFinished(() => unmountUiRoot(parent));
-    // The Obsidian icon renderer owns the contents of the element it receives.
     const renderIcon = (element: HTMLElement, name: string) => {
       const image = document.createElement("img");
       image.alt = name;

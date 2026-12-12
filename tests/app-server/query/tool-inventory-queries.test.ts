@@ -151,7 +151,7 @@ describe("tool inventory queries", () => {
     stop();
   });
 
-  it("keeps MCP startup diagnostics in the thread-scoped query until a successful refresh", async () => {
+  it("keeps an identical startup failure received during refresh until a later refresh succeeds", async () => {
     const initial = deferred<{ data: ReturnType<typeof mcpStatus>[]; nextCursor: null }>();
     const mcpServers = vi
       .fn()

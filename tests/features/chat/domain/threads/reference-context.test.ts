@@ -44,7 +44,6 @@ describe("thread reference context", () => {
   const dialogueBudgetBytes = 18_000;
 
   it("keeps the newest complete turns within the reference budget", () => {
-    // Either long turn fits with the latest turn. Including both exceeds the 18 KB dialogue budget.
     const longText = fc
       .tuple(
         fc.constantFrom("a", "é", "日", "😀"),

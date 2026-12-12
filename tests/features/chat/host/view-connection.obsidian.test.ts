@@ -149,7 +149,6 @@ describe("CodexChatView connection lifecycle", () => {
     await view.surface.activateThread("thread-1", { focus: false });
     await waitForAsyncWork(() => expectRequestTimes(client, "thread/read", 1));
 
-    // Goal and lifecycle events never manufacture unread; Codex's receipt policy owns eligibility.
     connectionMockState().onNotification?.({
       method: "thread/goal/updated",
       params: {
@@ -265,7 +264,6 @@ describe("CodexChatView connection lifecycle", () => {
     const view = await openedChatView(client);
     const opening = view.surface.activateThread("thread-1", { focus: false });
     await waitForAsyncWork(() => expectRequestTimes(client, "thread/resume", 1));
-    // App-server sends the snapshot before replay, without a turn/started notification.
     connectionMockState().onNotification?.({
       method: "item/agentMessage/delta",
       params: { threadId: "thread-1", turnId: "running", itemId: "answer", delta: "Snapshot" },
@@ -788,7 +786,6 @@ describe("CodexChatView connection lifecycle", () => {
     const source = await chatView({ host });
     await source.onOpen();
     await source.surface.activateThread("source");
-    // The parent may be outside the loaded pages when a side chat is opened.
     host.receiveActiveThreads([]);
     connectionMockState().onNotification?.({
       method: "turn/started",

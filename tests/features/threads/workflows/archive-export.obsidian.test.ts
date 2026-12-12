@@ -91,7 +91,6 @@ async function fileVault(beforeWrite?: () => Promise<void>) {
   onTestFinished(() => rm(temp, { recursive: true, force: true }));
   const root = join(temp, "vault");
   await mkdir(root);
-  // The Obsidian API boundary uses actual directory and exclusive file creation.
   const vault = {
     getAbstractFileByPath: (path: string) => (existsSync(join(root, path)) ? { path } : null),
     createFolder: (path: string) => mkdir(join(root, path)),

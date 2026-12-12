@@ -232,7 +232,6 @@ describe("panel thread stream rendering and action menu", () => {
   it.each(["response", "plan"] as const)("keeps a streaming %s inert and renders Obsidian links after completion", async (kind) => {
     const parent = document.createElement("div");
     const markdown = "**Answer** [[Note]]";
-    // The host owns wiki-link resolution. Supply its rendered link at the Obsidian API boundary.
     vi.spyOn(MarkdownRenderer, "render").mockImplementationOnce((_app, body, element) => {
       expect(body).toBe(markdown);
       element.createEl("a", { text: "Note", attr: { href: "Note.md" } });
@@ -299,7 +298,6 @@ describe("panel thread stream rendering and action menu", () => {
     render("latest");
     await vi.waitFor(() => expect(content()).toBe("latest"));
     slow.resolve();
-    // Flush the host render and its continuation before checking the final DOM.
     await new Promise((resolve) => setTimeout(resolve, 0));
     expect(content()).toBe("latest");
     expect([...liveChildren]).toEqual(["latest"]);

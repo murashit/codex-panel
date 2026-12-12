@@ -128,8 +128,6 @@ describe("thread stream surface", () => {
       context.app.workspace.getActiveFile.mockReturnValue(tFile("file:/outside/Source.md"));
       const parent = document.createElement("div");
       document.body.append(parent);
-      // Native Obsidian can resolve or create vault-root notes from these absolute spellings.
-      // Panel instead normalizes actual in-vault filesystem paths and refuses the others, including /AGENTS.md.
       const hrefs = [
         "../A%20B.md#Heading",
         `${vaultPath}/Docs/A[1]%20B.md#Heading%20value`,
@@ -199,7 +197,6 @@ describe("thread stream surface", () => {
       const staging = render.mock.calls[0]?.[2];
       const postprocess = register.mock.calls[0]?.[0];
       if (!staging || !postprocess) throw new Error("Expected render root and registered Markdown postprocessor");
-      // Synthetic rendered nodes test Panel's callback, not Obsidian's parsing or embed-loading order.
       for (const src of ["/vault/Docs/Note.md#Heading", "/outside/New.md", "Docs/Relative.md"]) {
         staging.createSpan({ cls: "internal-embed", attr: { src } });
       }

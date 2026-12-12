@@ -73,7 +73,6 @@ describe("selection rewrite prompt", () => {
         const context = prompt.match(/Current note context:\n```text\n([\s\S]*?)\n```\n\nReminder:/u)?.[1];
 
         expect(prompt).toContain(`Selected text:\n\`\`\`text\n${selectedText}\n\`\`\``);
-        // Two omission markers can occupy four characters of the note budget.
         expect(context).toContain(selectedText.slice(0, contextLimit - 4));
         expect(context?.length).toBeLessThanOrEqual(contextLimit);
       }),
@@ -552,7 +551,6 @@ async function generateInstructionHistoryItem(instructionText: string): Promise<
 function popoverOptions(overrides: Partial<SelectionRewritePopoverOptions> = {}): SelectionRewritePopoverOptions {
   return {
     editor: editorFixture().editor,
-    // Popover-only cases replace the external editor target; command tests exercise real CodeMirror tracking.
     target: {
       anchorRect: () => new DOMRect(100, 100, 20, 20),
       resolve: () => (overrides.input ?? rewriteInput()).targetRange,
