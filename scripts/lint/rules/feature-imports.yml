@@ -1,0 +1,69 @@
+id: pure-dependencies
+language: tsx
+severity: error
+files: ['**/src/domain/**', '**/src/features/*/domain/**', '**/src/features/chat/application/**', '**/src/features/threads/workflows/**']
+rule:
+  matches: import-source
+  any:
+    - not: {regex: '^(\.\.?/|(node:)?path$|mdast$|mdast-util-(from|to)-markdown$|unist-util-visit$|xstate$)'}
+    - regex: '/(main|constants|execution-runtime|plugin-runtime)(\.[cm]?[jt]s)?$'
+    - regex: '\.(dom|measure|obsidian)(\.[cm]?[jt]sx?)?$'
+message: Domain logic and workflows must run without the host. Pass observations as data and external operations through a port.
+---
+id: domain-imports
+language: tsx
+severity: error
+files: ['**/src/domain/**', '**/src/features/*/domain/**']
+rule:
+  matches: import-source
+  any:
+    - regex: '^(\.\./)+(app-server|application|features|host|settings|shared|ui|workflows|workspace)(/|$)'
+    - regex: '^(\.\./){2,}(chat|selection-rewrite|threads/(app-server|ui|workflows|catalog|picker|view))/'
+message: Domain logic must run without outer layers. Move shared values to src/domain and pass observations as data.
+---
+id: workflow-imports
+language: tsx
+severity: error
+files: ['**/src/features/chat/application/**', '**/src/features/threads/workflows/**']
+rule:
+  matches: import-source
+  any:
+    - regex: '/(app-server|features|host|ui|catalog|picker|view|settings)/'
+    - regex: '^(\.\./){2,}(chat|selection-rewrite|threads)/'
+    - regex: '/shared/'
+      not: {regex: '/shared/(async|vault)/'}
+message: Workflows must run independently of UI and adapters. Pass external operations through a port and use domain values.
+---
+id: chat-adapters
+language: tsx
+severity: error
+files: ['**/src/features/chat/app-server/**']
+rule:
+  matches: import-source
+  regex: '/(host|ui)/'
+message: Chat adapters translate the protocol. Deliver data to the host through application contracts.
+---
+id: chat-presentation
+language: tsx
+severity: error
+files: ['**/src/features/chat/host/**']
+ignores: ['**/src/features/chat/host/session/**']
+rule:
+  matches: import-source
+  regex: '/app-server/'
+message: Chat presentation receives app-server data through session composition. Use a host contract.
+---
+id: chat-rendering
+language: tsx
+severity: error
+files: ['**/src/features/chat/ui/**']
+rule:
+  matches: import-source
+  any:
+    - regex: '/(application|workflows|app-server|host|picker|view|catalog|selection-rewrite|settings)/'
+    - not: {regex: '^(\.\.?/|preact(/|$)|@preact/)'}
+    - regex: '/(main|execution-runtime|plugin-runtime)(\.[cm]?[jt]s)?$'
+    - regex: '\.obsidian(\.[cm]?[jt]sx?)?$'
+    - regex: '/shared/'
+      not: {regex: '/shared/ui/'}
+message: Chat UI must render without host or execution dependencies. Pass render-ready props and actions.

@@ -24,82 +24,9 @@
     },
 
     {
-      "path": "./scripts/grit/import-boundaries/no-domain-outer-layer-imports.grit",
-      "includes": ["**/src/domain/**/*.{ts,tsx}", "**/src/features/*/domain/**/*.{ts,tsx}"]
-    },
-    {
-      "path": "./scripts/grit/import-boundaries/no-core-outer-layer-imports.grit",
-      "includes": ["**/src/app-server/**/*.{ts,tsx}", "**/src/shared/**/*.{ts,tsx}"]
-    },
-
-    {
-      "path": "./scripts/grit/import-boundaries/no-app-server-connection-boundary-imports.grit",
-      "includes": [
-        "**/src/app-server/protocol/**/*.{ts,tsx}",
-        "**/src/domain/**/*.{ts,tsx}",
-        "**/src/shared/**/*.{ts,tsx}",
-        "**/src/features/selection-rewrite/**/*.{ts,tsx}"
-      ]
-    },
-    {
-      "path": "./scripts/grit/import-boundaries/no-external-app-server-query-imports.grit",
-      "includes": ["**/src/**/*.{ts,tsx}", "!**/src/app-server/query/**", "!**/src/execution-runtime.ts"]
-    },
-    {
-      "path": "./scripts/grit/import-boundaries/no-app-server-protocol-boundary-imports.grit",
-      "includes": ["**/src/**/*.{ts,tsx}", "!**/src/app-server/**"]
-    },
-    {
-      "path": "./scripts/grit/import-boundaries/no-generated-app-server-boundary-imports.grit",
-      "includes": [
-        "**/src/**/*.{ts,tsx}",
-        "!**/src/app-server/connection/**",
-        "!**/src/app-server/protocol/**",
-        "!**/src/features/chat/app-server/inbound/**"
-      ]
-    },
-    {
       "path": "./scripts/grit/runtime/no-app-server-direct-rpcs.grit",
       "includes": ["**/src/**/*.{ts,tsx}", "!**/src/app-server/**", "!**/src/features/chat/app-server/**"]
     },
-    {
-      "path": "./scripts/grit/import-boundaries/no-query-cache-imports.grit",
-      "includes": ["**/src/**/*.{ts,tsx}", "!**/src/app-server/query/**"]
-    },
-    {
-      "path": "./scripts/grit/import-boundaries/no-feature-workspace-boundary-imports.grit",
-      "includes": ["**/src/features/**/*.{ts,tsx}"]
-    },
-    {
-      "path": "./scripts/grit/import-boundaries/no-external-feature-domain-imports.grit",
-      "includes": ["**/src/**/*.{ts,tsx}", "!**/src/features/*/domain/**"]
-    },
-    {
-      "path": "./scripts/grit/import-boundaries/no-workspace-chat-internal-imports.grit",
-      "includes": ["**/src/workspace/**/*.{ts,tsx}"]
-    },
-    {
-      "path": "./scripts/grit/import-boundaries/no-thread-workflow-outer-layer-imports.grit",
-      "includes": ["**/src/features/threads/workflows/**/*.{ts,tsx}"]
-    },
-
-    {
-      "path": "./scripts/grit/import-boundaries/no-chat-application-outer-layer-imports.grit",
-      "includes": ["**/src/features/chat/application/**/*.{ts,tsx}"]
-    },
-    {
-      "path": "./scripts/grit/import-boundaries/no-chat-app-server-outer-layer-imports.grit",
-      "includes": ["**/src/features/chat/app-server/**/*.{ts,tsx}"]
-    },
-    {
-      "path": "./scripts/grit/import-boundaries/no-chat-host-presentation-app-server-imports.grit",
-      "includes": ["**/src/features/chat/host/**/*.{ts,tsx}", "!**/src/features/chat/host/session/**"]
-    },
-    {
-      "path": "./scripts/grit/import-boundaries/no-chat-ui-outer-layer-imports.grit",
-      "includes": ["**/src/features/chat/ui/**/*.{ts,tsx}"]
-    },
-
     {
       "path": "./scripts/grit/runtime/no-direct-ambient-effects.grit",
       "includes": [
@@ -194,7 +121,7 @@
       },
       "style": {
         "useUnifiedTypeSignatures": "error",
-        // Import-boundary plugins cover ESM imports, not require().
+        // require() would bypass the static import checks in scripts/lint.
         "noCommonJs": "error"
       },
       "suspicious": {

@@ -1,0 +1,9 @@
+id: import-source
+language: tsx
+rule:
+  kind: string_fragment
+  inside:
+    kind: string
+    not: {has: {kind: escape_sequence}}
+    inside: {kind: import_statement, field: source}
+  not: {matches: indirect-path}
