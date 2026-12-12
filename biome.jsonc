@@ -111,9 +111,11 @@
             ]
           }
         },
+        "noDynamicDelete": "error",
         "noUnmodifiedLoopCondition": "error"
       },
       "style": {
+        "useUnifiedTypeSignatures": "error",
         // require() would bypass the static import checks in scripts/lint.
         "noCommonJs": "error"
       },

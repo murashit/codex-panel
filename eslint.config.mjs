@@ -30,7 +30,7 @@ export default defineConfig([
   {
     name: "panel/source",
     files: sourceFiles,
-    extends: [tseslint.configs.strictTypeChecked, query.configs["flat/recommended"]],
+    extends: [tseslint.configs.strictTypeCheckedOnly, query.configs["flat/recommended"]],
     plugins: { signals },
     languageOptions: {
       sourceType: "module",
@@ -42,7 +42,7 @@ export default defineConfig([
       "@typescript-eslint/no-unsafe-type-assertion": "error",
       // Obsidian and Panel callbacks can promise completion even when all their work is synchronous.
       "@typescript-eslint/require-await": "off",
-      // Keep Obsidian's promise rule active after strictTypeChecked. Obsidian components have a chainable then().
+      // Keep Obsidian's promise rule active after strictTypeCheckedOnly. Obsidian components have a chainable then().
       "@typescript-eslint/no-misused-promises": "off",
       // The plugin treats product names and MCP as ordinary capitalized words unless registered here.
       "obsidianmd/ui/sentence-case": [
