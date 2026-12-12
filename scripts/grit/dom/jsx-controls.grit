@@ -15,5 +15,13 @@ or {
       JsxOpeningElement(name=r"^(?:Icon|IconButton)$")
     },
     register_diagnostic(span=$attribute, message="An icon without a name is silent to screen readers. Set label to the action or status.", severity="error")
+  },
+  or {
+    JsxOpeningElement(name=r"^(?:button|IconButton)$", attributes=$attributes) as $button,
+    JsxSelfClosingElement(name=r"^(?:button|IconButton)$", attributes=$attributes) as $button
+  } where {
+    $attributes <: contains JsxAttribute(name=r"^on(?:(?:Mouse|Pointer)(?:Down|Up)|Touch(?:Start|End))$"),
+    not $attributes <: contains JsxAttribute(name="onClick"),
+    register_diagnostic(span=$button, message="Pointer-only buttons miss keyboard activation. Handle the action in onClick and reserve pointer handlers for focus.", severity="error")
   }
 }
