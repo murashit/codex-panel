@@ -3,6 +3,10 @@ import { relative, resolve, sep } from "node:path";
 import { transformSync } from "esbuild";
 import ts from "typescript";
 
+export function authoredControls() {
+  return globSync("scripts/oracles/mutants/*.json").flatMap((path) => JSON.parse(readFileSync(path, "utf8")));
+}
+
 export const repoPath = (path) => relative(".", resolve(path)).split(sep).join("/");
 export const parseSource = (file) => ts.createSourceFile(file, readFileSync(file, "utf8"), ts.ScriptTarget.Latest, true);
 export function oracleProject(oracleFiles) {
@@ -100,7 +104,7 @@ export function verifySources(declarations, changed, setupFiles, project) {
       continue;
     throw new Error(`Missing independent oracle for ${file}. Declare it in the law that exercises it.`);
   }
-  return closure([...declarations.keys(), ...setupFiles]);
+  return { owners, inputs: closure([...declarations.keys(), ...setupFiles]) };
 }
 
 function isTypeOnly(file) {
