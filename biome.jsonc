@@ -189,9 +189,11 @@
           "level": "error",
           "options": { "entries": [{ "object": "Reflect", "property": "get" }, { "object": "Reflect", "property": "apply" }] }
         },
+        "noDynamicDelete": "error",
         "noUnmodifiedLoopCondition": "error"
       },
       "style": {
+        "useUnifiedTypeSignatures": "error",
         // Import-boundary plugins cover ESM imports, not require().
         "noCommonJs": "error"
       },
