@@ -516,6 +516,38 @@ describe("settings tab", () => {
     tab.containerEl.remove();
   });
 
+  it("defers a reload across a blur commit until focus leaves the next text field", async () => {
+    const host = settingsTabHost();
+    const tab = new CodexPanelSettingTab({} as never, {} as never, {
+      ...host,
+      reloadSettings: async () => {
+        host.settings.value = { ...host.settings.peek(), showToolbar: false };
+        return null;
+      },
+    });
+    onTestFinished(() => {
+      tab.hide();
+      tab.containerEl.remove();
+    });
+    tab.display();
+    document.body.appendChild(tab.containerEl);
+    const executable = inputForSetting(tab, "Codex executable");
+    const folder = inputForSetting(tab, "Attachment folder");
+    if (!executable || !folder) throw new Error("Missing settings controls");
+    executable.focus();
+    executable.value = "/opt/codex";
+    await tab.reloadSettings();
+    folder.focus();
+    await flushPromises();
+    expect(host.settings.peek().codexPath).toBe("/opt/codex");
+    expect(document.activeElement).toBe(folder);
+    expect(inputForSetting(tab, "Show chat toolbar")?.checked).toBe(true);
+    folder.blur();
+    await flushPromises();
+    expect(inputForSetting(tab, "Show chat toolbar")?.checked).toBe(false);
+    expect(inputForSetting(tab, "Codex executable")?.value).toBe("/opt/codex");
+  });
+
   it("retries a rejected hook toggle and refreshes its controls after enabling and disabling", async () => {
     const hooks = [hook({ enabled: false })];
     const client = settingsClient({ hooks });
