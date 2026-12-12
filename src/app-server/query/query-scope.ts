@@ -26,7 +26,8 @@ export class AppServerQueryScope {
   dispose(): void {
     if (this.disposed) return;
     this.disposed = true;
-    for (const unsubscribe of [...this.observerUnsubscribes]) unsubscribe();
+    const subscriptions = [...this.observerUnsubscribes];
+    for (const unsubscribe of subscriptions) unsubscribe();
     this.observerUnsubscribes.clear();
     this.client.clear();
   }
