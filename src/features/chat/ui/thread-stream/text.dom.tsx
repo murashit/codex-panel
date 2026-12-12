@@ -66,7 +66,11 @@ function TextHeader({ view, context }: { view: ThreadStreamTextView; context: Te
     ) : null;
 
   return (
-    <div ref={roleRef} className={`codex-panel__stream-item-role${forkMenuOpen ? " codex-panel__stream-item-role--fork-open" : ""}`}>
+    <div
+      data-message-actions=""
+      ref={roleRef}
+      className={`codex-panel__stream-item-role${forkMenuOpen ? " codex-panel__stream-item-role--fork-open" : ""}`}
+    >
       <span>{view.roleLabel}</span>
       {forkMenuOpen && fork ? (
         <TextAction
