@@ -1,7 +1,6 @@
 import { setImmediate as nextTask } from "node:timers/promises";
 import { expect } from "vitest";
 
-/** Check the caller's promise while the test still holds its dependency open. */
 export async function expectPending(operation: Promise<unknown>): Promise<void> {
   const outcome = await Promise.race([operation.then(() => "settled"), nextTask("pending")]);
   expect(outcome).toBe("pending");

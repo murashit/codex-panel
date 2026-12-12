@@ -1,5 +1,3 @@
-// @vitest-environment jsdom
-
 import { type Signal, signal } from "@preact/signals";
 import { afterEach, beforeEach, expect, vi } from "vitest";
 import type { AppServerClient } from "../../../../src/app-server/connection/client";
@@ -130,7 +128,6 @@ export function setupViewConnectionHarness(): void {
     for (const scope of createdQueryScopes) scope.dispose();
     createdQueryScopes = [];
     document.body.replaceChildren();
-    // DOM cleanup queues jsdom's focus frame; finish it before discarding the fake clock.
     if (vi.isFakeTimers()) await vi.runOnlyPendingTimersAsync();
   });
 }

@@ -27,7 +27,6 @@ export function commandHarness(options: { noteText?: string; anchor?: number; he
     doc: noteText,
     selection: { anchor: options.anchor ?? 0, head: options.head ?? noteText.length },
   });
-  // jsdom does not measure CodeMirror's DOM selection geometry.
   vi.spyOn(cm, "coordsAtPos").mockReturnValue(new DOMRect(100, 100, 20, 20));
   const posToOffset = (position: EditorPosition): number => cm.state.doc.line(position.line + 1).from + position.ch;
   const editor = {

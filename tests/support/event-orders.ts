@@ -1,4 +1,3 @@
-/** All six delivery orders for three distinct events, as named it.each cases. */
 export function eventOrders<const T extends string>(a: T, b: T, c: T) {
   return (
     [
