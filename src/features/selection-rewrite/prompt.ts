@@ -65,8 +65,6 @@ function selectionCenteredNoteContext(input: SelectionRewriteInput): string {
   const text = input.noteText;
   if (text.length <= MAX_NOTE_CONTEXT_CHARS) return text;
 
-  // Reserve both omission markers; slide one bounded window toward the selection.
-  // If the target itself is larger, show its beginning here; the full target is sent separately.
   const budget = MAX_NOTE_CONTEXT_CHARS - "…\n".length - "\n…".length;
   const { from, to } = input.selectionOffsets;
   const leadingContext = Math.max(0, Math.floor((budget - (to - from)) / 2));

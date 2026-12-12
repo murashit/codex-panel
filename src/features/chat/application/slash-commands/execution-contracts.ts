@@ -46,8 +46,6 @@ export interface SlashCommandExecutionContext extends SlashCommandExecutionPorts
   submission: Pick<ComposerSubmissionClaim, "inputSnapshot" | "isCurrent" | "adoptPanelTarget">;
 }
 
-// The outcome describes what happens to the submitted draft. A command can
-// consume it even when the command reports an error to the user.
 export type SlashCommandExecutionResult =
   | { kind: "consumed" }
   | { kind: "keep-draft" }

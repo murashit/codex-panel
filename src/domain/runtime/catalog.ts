@@ -124,7 +124,6 @@ export function reasoningEffortNormalizationForModel(
   if (!metadata) return { kind: "unchanged" };
   const supportedEfforts = supportedEffortsForModelMetadata(metadata);
   const [fallbackEffort] = supportedEfforts;
-  // A model change preserves the server effort; null updates cannot clear it.
   if (!fallbackEffort || supportedEfforts.includes(currentEffort)) return { kind: "unchanged" };
   const defaultEffort = normalizeReasoningEffort(metadata.defaultReasoningEffort);
   return {

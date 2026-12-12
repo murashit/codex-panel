@@ -41,7 +41,6 @@ function autoAttachedThreadId(notification: ServerNotification): string | undefi
   if (notification.method === "thread/started") return notification.params.thread.id;
   if (notification.method !== "item/started") return;
   const { item } = notification.params;
-  // A live spawn already gets child updates, even before its rollout is readable.
   return item.type === "subAgentActivity" && item.kind === "started" ? item.agentThreadId : undefined;
 }
 
@@ -153,7 +152,6 @@ export class AppServerContextConnection implements AppServerClientAccess {
         case "item/commandExecution/requestApproval":
         case "item/fileChange/requestApproval":
         case "item/permissions/requestApproval":
-          // An approval can race unsubscribe. Codex owns retention and resume replay.
           return;
       }
       responder.reject(-32601, `No Codex Panel view can handle app-server request: ${request.method}`);

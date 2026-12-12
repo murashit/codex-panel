@@ -154,7 +154,6 @@ export function reduceThreadStreamSlice(state: ChatThreadStreamState, action: Th
     case "thread-stream.pending-steer-added": {
       if (!action.item.clientId) return state;
       if (state.pendingSteers.some((item) => item.clientId === action.item.clientId)) return state;
-      // Keep the link targets even if the connection drops before Codex echoes this follow-up.
       const notes = promptContext([action.item], true);
       return patchObject(state, {
         pendingSteers: [...state.pendingSteers, action.item],
@@ -301,8 +300,6 @@ function updateActiveSegment(
   return patchObject(state, { activeSegment: update(segment) });
 }
 
-// Session rows retain their arrival position. A server row always names its
-// own turn; an unacknowledged prompt cannot claim it by arrival time.
 function belongsInActiveDisplay(
   segment: ChatThreadStreamActiveSegment | null,
   item: ThreadStreamItem,

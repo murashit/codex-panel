@@ -59,7 +59,6 @@ function reuseSelection(existing: SelectionContextSnapshot, reference: Selection
       previous.sourceSection?.lastLine === reference.sourceSection?.lastLine)
   )
     return existing;
-  // A shared citation can identify either capture; only their common provenance is reliable.
   const { sourceSection: _section, ...shared } = reference;
   return { ...existing, reference: shared };
 }

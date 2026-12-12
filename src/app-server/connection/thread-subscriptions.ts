@@ -62,7 +62,6 @@ function subscriptionMachine(client: AppServerClient, threadId: string, reportFa
   });
 }
 
-/** Thread subscriptions belong to the shared connection, not the panel that resumed them. */
 export class ThreadSubscriptions {
   private readonly tracked = new Map<string, ActorRefFrom<ReturnType<typeof subscriptionMachine>>>();
   private readonly activations = new Map<string | null, number>();

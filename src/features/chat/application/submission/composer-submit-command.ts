@@ -40,7 +40,6 @@ export async function submitComposer(host: ComposerSubmitCommandHost): Promise<v
     }
     return;
   }
-  // Resume can reveal a different direct-input policy for this thread.
   if (initial.actionDisabled && !initial.blockedMessage) return;
   if (initial.action === "interrupt") return interruptTurn(host, state);
   if (!draft) {

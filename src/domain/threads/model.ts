@@ -54,7 +54,6 @@ export interface ThreadActivationSnapshot extends RuntimePermissionState, Runtim
   reasoningEffort: ReasoningEffort | null;
 }
 
-/** Presentation interest; upstream-acquired threads may only support release. */
 export interface ThreadSubscriptionInterest {
   readonly threadId: string;
   readonly canResume: boolean;

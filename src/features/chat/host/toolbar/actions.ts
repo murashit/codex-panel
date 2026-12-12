@@ -186,7 +186,6 @@ function runtimeDebugDetails(input: ToolbarUiActionDependencies["debugDetails"])
         rateLimit: input.rateLimit(),
         serverDiagnostics: {
           probes: input.metadataDiagnostics().probes,
-          // Preserve the copied debug format. Startup notifications contain no auth status or tool count.
           mcpServers: (input.toolInventory()?.mcpDiagnostics ?? []).map((server) => ({ ...server, authStatus: null, toolCount: null })),
         },
       },

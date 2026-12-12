@@ -11,9 +11,6 @@ export interface TranscriptTurn {
   readonly items: readonly ThreadStreamItem[];
 }
 
-// Entries preserve display position, including session notices interleaved
-// with a turn. Only explicit turn membership belongs to conversation history.
-// Both projections share the same immutable rows and keep empty named turns.
 export class ThreadTranscript {
   #turns?: readonly TranscriptTurn[];
   #flatItems?: readonly ThreadStreamItem[];
@@ -52,7 +49,6 @@ export class ThreadTranscript {
     return previous ? this.replaceItem(previous, mergeThreadStreamItem(previous, item)) : this.append(item);
   }
 
-  // Updates can give an unscoped optimistic row its canonical turn identity.
   replaceItem(previous: ThreadStreamItem, next: ThreadStreamItem): ThreadTranscript {
     const source = this.entries.find((entry) => entry.items.includes(previous));
     if (!source || previous === next) return this;
