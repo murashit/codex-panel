@@ -627,7 +627,7 @@ describe("settings tab", () => {
     expect(buttonByLabel(tab, "Delete thread").ariaDisabled).toBe("true");
 
     retry.resolve(undefined);
-    host.resources.threadCatalog.facts.apply({ type: "thread-deleted", threadId: "thread-archived" });
+    host.resources.threadCatalog.acceptFacts({ type: "thread-deleted", threadId: "thread-archived" });
     await flushPromises();
 
     expect(tab.containerEl.textContent).toContain("No archived threads.");

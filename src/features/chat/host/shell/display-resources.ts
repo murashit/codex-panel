@@ -7,8 +7,7 @@ import type { RateLimitSnapshot } from "../../../../domain/runtime/usage";
 import type { ThreadGoal } from "../../../../domain/threads/goal";
 import type { Thread } from "../../../../domain/threads/model";
 import type { ObservedPaginatedResult } from "../../../../shared/async/observed-result";
-import type { ThreadCatalogPaginatedActiveReader } from "../../../threads/catalog/thread-catalog";
-import type { ChatMetadataSource, ChatThreadGoalQueries, CodexChatHost } from "../contracts";
+import type { ChatMetadataSource, ChatThreadGoalQueries, ChatThreadSource, CodexChatHost } from "../contracts";
 import { observedSignal } from "./observed-signal";
 
 // Keep the external observation while the selected key is unchanged.
@@ -17,11 +16,7 @@ export function resourceFor<K, V>(key: ReadonlySignal<K>, observe: (key: K) => R
   return computed(() => resource.value.value);
 }
 
-export function chatResourceSignals(
-  metadata: ChatMetadataSource,
-  catalog: ThreadCatalogPaginatedActiveReader,
-  provider: ReadonlySignal<string | undefined>,
-) {
+export function chatResourceSignals(metadata: ChatMetadataSource, catalog: ChatThreadSource, provider: ReadonlySignal<string | undefined>) {
   return {
     threads: observeActiveThreadsResource(catalog),
     models: resourceFor(provider, (key) => observeModelsResource(metadata, key)),
@@ -65,7 +60,7 @@ const INITIAL_RATE_LIMITS: MetadataDisplayResource<RateLimitSnapshot | null> = {
   probe: INITIAL_METADATA_DIAGNOSTICS.probes.rateLimits,
 };
 
-function observeActiveThreadsResource(threadCatalog: ThreadCatalogPaginatedActiveReader) {
+function observeActiveThreadsResource(threadCatalog: ChatThreadSource) {
   return observedSignal(INITIAL_ACTIVE_THREADS, (publish, current) =>
     threadCatalog.observeActiveThreadsResult((result) => {
       publish(activeThreadsDisplayResource(result, current()));

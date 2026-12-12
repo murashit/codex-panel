@@ -80,7 +80,7 @@ export class CodexExecutionRuntime {
         }
         const fact = threadFactFromLifecycleNotification(notification);
         if (fact) {
-          this.threadCatalog.facts.apply(fact);
+          this.threadCatalog.acceptFacts(fact);
           return true;
         }
         if (notification.method === "skills/changed") {
@@ -167,7 +167,6 @@ export class CodexExecutionRuntime {
       toolInventoryQueries: this.toolInventoryQueries,
       threadGoalQueries: this.threadGoalQueries,
       threadCatalog: this.threadCatalog,
-      threadFacts: this.threadCatalog.facts,
       threadMutations: this.threadMutations,
       threadTitlePort: this.threadTitlePort,
       threadAutoTitleWork: this.threadAutoTitleWork,

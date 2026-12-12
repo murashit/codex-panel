@@ -44,8 +44,8 @@ describe("Open thread picker", () => {
       .mockResolvedValue([recent, older, threadListRecord({ id: "oldest", name: "Another target" })]);
     const { catalog, type, shows } = picker(read);
     await shows(["recent", "older"]);
-    catalog.facts.apply({ type: "thread-upserted", thread: thread({ id: recent.id, name: recent.name }) });
-    catalog.facts.apply({ type: "thread-pinned", threadId: older.id, isPinned: true });
+    catalog.acceptFacts({ type: "thread-upserted", thread: thread({ id: recent.id, name: recent.name }) });
+    catalog.acceptFacts({ type: "thread-pinned", threadId: older.id, isPinned: true });
     await shows(["older", "recent"]);
     expect(read).toHaveBeenCalledOnce();
     type("target");
