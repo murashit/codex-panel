@@ -59,7 +59,14 @@ export function clientMock() {
     request: vi.fn(
       (
         method: string,
-        _params: { threadId?: string; name?: string; cursor?: string | null; sortDirection?: "asc" | "desc"; includeTurns?: boolean },
+        _params: {
+          threadId?: string;
+          turnId?: string | null;
+          name?: string;
+          cursor?: string | null;
+          sortDirection?: "asc" | "desc";
+          includeTurns?: boolean;
+        },
       ) => {
         if (method === "thread/name/set") return Promise.resolve({});
         if (method === "thread/section/move") return Promise.resolve({});
