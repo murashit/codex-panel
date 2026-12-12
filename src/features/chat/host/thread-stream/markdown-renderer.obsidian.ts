@@ -105,7 +105,6 @@ function prepareRenderedEmbeds(parent: HTMLElement, context: RenderedMarkdownLin
     }
     const blocked = parent.createSpan({
       text: `Cannot embed this file: ${embed.getAttribute("alt") || href}`,
-      attr: { title: href },
     });
     embed.replaceWith(blocked);
   });

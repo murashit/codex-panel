@@ -42,14 +42,13 @@ export function ObsidianDropdown({
       container.empty();
     };
   }, [onChangeRef]);
-  // biome-ignore lint/correctness/useExhaustiveDependencies(optionsRef.current): use the semantic option key rather than array identity to synchronize the native control.
   useLayoutEffect(() => {
     const dropdown = dropdownRef.current;
     if (!dropdown) return;
     dropdown.selectEl.replaceChildren();
     for (const option of optionsRef.current) dropdown.addOption(option.value, option.label);
     dropdown.setValue(value);
-  }, [optionsKey, value]);
+  }, [optionsKey, optionsRef, value]);
 
   return <span ref={ref} />;
 }
@@ -119,6 +118,12 @@ export function ObsidianCommitTextInput({
   return <span ref={ref} />;
 }
 
+export function setButtonIcon(button: ButtonComponent | ExtraButtonComponent, icon: string, label: string): void {
+  button.setIcon(icon).setTooltip(label);
+  const element = "buttonEl" in button ? button.buttonEl : button.extraSettingsEl;
+  element.ariaLabel = label;
+}
+
 export function ObsidianExtraButton({
   icon,
   label,
@@ -155,8 +160,7 @@ export function ObsidianExtraButton({
   useLayoutEffect(() => {
     const button = buttonRef.current;
     if (!button) return;
-    button.setIcon(icon).setTooltip(label);
-    button.extraSettingsEl.ariaLabel = label;
+    setButtonIcon(button, icon, label);
     for (const classPart of classPartsRef.current) button.extraSettingsEl.classList.remove(classPart);
     const classParts = className?.split(" ").filter(Boolean) ?? [];
     for (const classPart of classParts) button.extraSettingsEl.classList.add(classPart);

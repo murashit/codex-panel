@@ -66,10 +66,13 @@
 
 .codex-panel-settings__secret-list {
   margin-top: 0;
+}
+
+.codex-panel-settings__no-tooltip {
   --no-tooltip: true;
 }
 
-.codex-panel-settings__secret-list .clickable-icon {
+.codex-panel-settings__no-tooltip .clickable-icon {
   --no-tooltip: false;
 }
 
@@ -108,7 +111,6 @@
 .codex-panel-settings__secret-fields > :is(input, select) {
   min-width: 0;
   max-width: 100%;
-  --no-tooltip: true;
 }
 
 .codex-panel-settings__secret-row > .setting-item-control {

@@ -1,9 +1,16 @@
 import { type App, ButtonComponent, DropdownComponent, Notice, Setting, TextComponent } from "obsidian";
 import { loadSecretVariables, type SecretVariable, saveSecretVariables } from "../secret-environment";
 
+import { setButtonIcon } from "./controls.obsidian";
+
+function labelWithoutTooltip(element: HTMLElement, label: string): void {
+  element.addClass("codex-panel-settings__no-tooltip");
+  element.setAttribute("aria-label", label);
+}
+
 function iconButton(button: ButtonComponent, icon: string, label: string): ButtonComponent {
-  button.buttonEl.ariaLabel = label;
-  return button.setClass("clickable-icon").setIcon(icon).setTooltip(label);
+  setButtonIcon(button, icon, label);
+  return button.setClass("clickable-icon");
 }
 
 export function renderSecretEnvironment(
@@ -61,7 +68,7 @@ export function renderSecretEnvironment(
     addEditor.addClass("codex-panel-settings__secret-editor--with-list");
     list = content.createDiv({ cls: "setting-items codex-panel-settings__dynamic-list codex-panel-settings__secret-list" });
     list.setAttribute("role", "region");
-    list.setAttribute("aria-label", "Linked environment variables");
+    labelWithoutTooltip(list, "Linked environment variables");
     list.tabIndex = 0;
     const restored: { editButton?: HTMLButtonElement } = {};
     for (const row of [...rows].sort((left, right) => left.name.localeCompare(right.name))) {
@@ -108,9 +115,9 @@ export function renderSecretEnvironment(
     }
     const fields = editor.createDiv({ cls: "codex-panel-settings__secret-fields" });
     const name = new TextComponent(fields).setPlaceholder("VARIABLE_NAME").setValue(original?.name ?? "");
-    name.inputEl.setAttribute("aria-label", "Environment variable name");
+    labelWithoutTooltip(name.inputEl, "Environment variable name");
     const secret = new DropdownComponent(fields).addOption("", "-");
-    secret.selectEl.setAttribute("aria-label", "Existing Obsidian secret");
+    labelWithoutTooltip(secret.selectEl, "Existing Obsidian secret");
     for (const id of secretIds) secret.addOption(id, id);
     secret.setValue(original && secretIds.includes(original.secretId) ? original.secretId : "").setDisabled(!secretIds.length);
     const status = editor.createDiv({ cls: "setting-item-description" });
