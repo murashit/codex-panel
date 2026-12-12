@@ -71,6 +71,7 @@
     "@types/mdast": "^4.0.4",
     "@types/node": "^26.6.11",
     "@typescript/cli": "npm:typescript@^7.0.2",
+    "@vitest/coverage-istanbul": "^5.1.2",
     "@vitest/coverage-v8": "^5.1.2",
     "concurrently": "^10.1.0",
     "esbuild": "^0.28.2",

@@ -1,11 +1,47 @@
 import { execFileSync, spawnSync } from "node:child_process";
 import { appendFileSync, globSync, mkdtempSync, readFileSync, rmSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
+import { diffLines } from "diff";
+import { ordinaryTest } from "../ci.mjs";
 import { verifyModel } from "./independence.mjs";
-import { oracleProject, repoPath, sameRuntimeSource, verifySources } from "./sources.mjs";
+import { authoredControls, oracleProject, repoPath, sameRuntimeSource, verifySources } from "./sources.mjs";
 
-function verify(declarations, registrations, modules) {
+function checkCalls(id, files, cases, coverage) {
+  const called = new Set(cases.flatMap((test) => test.meta().called ?? []));
+  for (const file of new Set(files)) {
+    const source = coverage.fileCoverageFor(resolve(file));
+    if (Object.keys(source.f).length) {
+      if (!called.has(resolve(file)))
+        throw new Error(`${id} did not call a function in ${file}. Exercise it in a history or correct owns.`);
+    } else if (!authoredControls().some((control) => control.source === file && control.oracle === id)) {
+      throw new Error(`${file} has no function calls to measure. Add a production mutation that ${id} detects.`);
+    }
+  }
+}
+
+function checkChangedLines(changes, coverage) {
+  if (!coverage) throw new Error("Missing PR coverage. Run the full suite with Istanbul enabled.");
+  for (const path of coverage.files()) {
+    const file = repoPath(path);
+    if (!changes.has(file)) continue;
+    const hits = coverage.fileCoverageFor(path).getLineCoverage();
+    const missed = [];
+    let line = 1;
+    for (const part of diffLines(changes.get(file), readFileSync(file, "utf8"))) {
+      if (part.removed) continue;
+      const end = line + part.count;
+      if (part.added) {
+        for (let n = line; n < end; n++) if (hits[n] === 0) missed.push(`${file}:${n}`);
+      }
+      line = end;
+    }
+    if (missed.length)
+      throw new Error(`No test executed these changed lines. Exercise the behavior and assert its result:\n${missed.join("\n")}`);
+  }
+}
+
+function verify(declarations, registrations, modules, coverage) {
   const suites = new Map(modules.map((suite) => [repoPath(suite.moduleId), suite]));
   const registered = new Set();
   const lawTests = new Set();
@@ -23,6 +59,7 @@ function verify(declarations, registrations, modules) {
     if (cases.some((test) => test.result().state !== "passed")) throw new Error(`Incomplete law: ${id}`);
     const checks = typeof histories === "number" ? cases.slice(histories) : cases;
     if (!checks.some((test) => test.name.startsWith("calibration: "))) throw new Error(`Missing calibration: ${id}`);
+    if (coverage) checkCalls(id, declarations.get(path).get(id), cases, coverage);
     declarations.get(path).delete(id);
   }
   for (const [file, missing] of declarations) {
@@ -39,14 +76,27 @@ function changedSources() {
     if (!/^[a-f0-9]{40}$/.test(base)) throw new Error("Expected a full base commit SHA");
   } else {
     const main = spawnSync("git", ["rev-parse", "--verify", "--quiet", "refs/remotes/origin/main"], { encoding: "utf8" });
-    if (main.status !== 0) return new Set();
+    if (main.status !== 0) return new Map();
     base = git("merge-base", "HEAD", main.stdout.trim());
   }
-  const paths = [
-    ...git("diff", "--no-renames", "--name-only", "-z", base).split("\0"),
-    ...git("ls-files", "--others", "--exclude-standard", "-z").split("\0"),
-  ].filter(Boolean);
-  const changed = new Set(paths.filter((file) => file.startsWith("src/")));
+  const paths = git("ls-files", "--others", "--exclude-standard", "-z").split("\0").filter(Boolean);
+  const renamed = new Map();
+  const entries = git("diff", "--find-renames", "--name-status", "-z", base).split("\0");
+  for (let i = 0; i < entries.length - 1;) {
+    const status = entries[i++];
+    const path = entries[i++];
+    paths.push(path);
+    if (status.startsWith("R")) {
+      const dest = entries[i++];
+      paths.push(dest);
+      renamed.set(dest, path);
+    }
+  }
+  const changed = new Map(
+    paths
+      .filter((file) => file.startsWith("src/") && /\.tsx?$/.test(file) && !file.startsWith("src/generated/app-server/"))
+      .map((file) => [file, ""]),
+  );
   const allowTypeChanges =
     !globSync("src/**/tsconfig*.json").length &&
     !paths.some(
@@ -54,21 +104,29 @@ function changedSources() {
         /(?:^|\/)(?:tsconfig[^/]*\.json|package\.json)$/.test(file) ||
         ["esbuild.config.mjs", "package-lock.json", "vitest.config.mts", "scripts/oracles/vitest.config.mts"].includes(file),
     );
-  for (const file of changed) {
-    if (!/\.tsx?$/.test(file)) continue;
-    const previous = spawnSync("git", ["show", `${base}:${file}`], { encoding: "utf8" });
+  for (const file of changed.keys()) {
+    const previous = spawnSync("git", ["show", `${base}:${renamed.get(file) ?? file}`], { encoding: "utf8" });
     if (previous.status !== 0) continue;
+    changed.set(file, previous.stdout);
     try {
       const current = readFileSync(file, "utf8");
-      if (sameRuntimeSource(file, previous.stdout, current, allowTypeChanges)) changed.delete(file);
+      if (!renamed.has(file) && sameRuntimeSource(file, previous.stdout, current, allowTypeChanges)) changed.delete(file);
     } catch {}
   }
   return changed;
 }
 
 export default class OracleReporter {
+  constructor({ measure }) {
+    this.measure = measure;
+  }
+
   onInit(context) {
     this.context = context;
+  }
+
+  onCoverage(map) {
+    this.coverage = map;
   }
 
   async onTestRunStart(specs) {
@@ -96,13 +154,20 @@ export default class OracleReporter {
     const project = oracleProject(files);
     this.declarations = new Map(files.map((file) => [file, verifyModel(file, project)]));
     if (full) {
-      const inputs = verifySources(
+      const sources = changedSources();
+      this.changes = this.measure && this.wholeSuite ? sources : undefined;
+      const { owners, inputs } = verifySources(
         this.declarations,
-        changedSources(),
+        sources,
         this.context.projects.flatMap((project) => project.config.setupFiles.map(repoPath)),
         project,
       );
+      if (this.changes) config.coverage.include = [...owners];
       if (strict) {
+        for (const path of inputs) {
+          if (ordinaryTest(path))
+            throw new Error(`Oracle inputs include an ordinary test: ${path}. Move shared code into a helper before implementation.`);
+        }
         const changed = execFileSync("git", ["diff", "--name-only", "--no-renames", "-z", "HEAD", "--", "tests"], { encoding: "utf8" });
         const late = changed.split("\0").filter((file) => inputs.has(file));
         if (late.length) throw new Error(`Commit oracle helpers before implementation: ${late.join(", ")}`);
@@ -127,7 +192,18 @@ export default class OracleReporter {
         .trim()
         .split("\n")
         .map((line) => JSON.parse(line));
-      verify(this.declarations, registrations, modules);
+      if (this.changes) checkChangedLines(this.changes, this.coverage);
+      verify(this.declarations, registrations, modules, this.changes && this.coverage);
+      if (this.wholeSuite && process.env.CI) {
+        for (const suite of modules) {
+          for (const test of suite.children.allTests()) {
+            if (test.result().state !== "passed")
+              throw new Error(
+                `CI requires the complete Vitest suite. Restore the skipped test in ${repoPath(suite.moduleId)}: ${test.fullName}`,
+              );
+          }
+        }
+      }
       if (process.env.PANEL_ORACLE_BASE && process.env.GITHUB_OUTPUT)
         appendFileSync(process.env.GITHUB_OUTPUT, `verified_suite=${this.wholeSuite ? "full" : "oracles"}\n`);
     } finally {

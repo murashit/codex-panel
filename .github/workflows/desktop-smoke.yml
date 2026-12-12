@@ -11,14 +11,23 @@ jobs:
     steps:
       - uses: actions/checkout@v7.0.1
         with:
+          fetch-depth: 2
           persist-credentials: false
       - uses: actions/setup-node@v7.2.0
         with:
           node-version-file: .node-version
           cache: npm
-      - run: npm ci
-      - run: bash scripts/smoke/install-cli.sh
+      - id: changes
+        if: github.event_name == 'pull_request'
+        run: node scripts/ci.mjs
+      - name: Install smoke dependencies
+        if: steps.changes.outputs.skip_smoke != 'true'
+        shell: bash
+        run: |
+          npm ci
+          bash scripts/smoke/install-cli.sh
       - run: bash scripts/smoke/desktop.sh
+        if: steps.changes.outputs.skip_smoke != 'true'
         env:
           GH_TOKEN: ${{ github.token }}
       - uses: actions/upload-artifact@v7.0.2

@@ -4,12 +4,11 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { verifyModel } from "./independence.mjs";
-import { oracleProject } from "./sources.mjs";
+import { authoredControls, oracleProject } from "./sources.mjs";
 
 const paths = process.argv.slice(2);
 const controlsOnly = paths.length === 1 && paths[0] === "--controls";
-const mutants = "scripts/oracles/mutants";
-const controls = globSync(`${mutants}/*.json`).flatMap((path) => JSON.parse(readFileSync(path, "utf8")));
+const controls = authoredControls();
 function ownedSources() {
   const suites = globSync("tests/**/*.oracle{,.obsidian}.test.{ts,tsx}");
   const project = oracleProject(suites);

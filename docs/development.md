@@ -18,9 +18,9 @@ Apply [interaction principles](design.md#interaction-principles). Trace placemen
 
 ### Tests
 
-Identify the action, the result a user or caller relies on, and what would go wrong if that result changed. Exercise the production path and assert that result. A correct implementation of the same contract must pass. For example, clear a thread, advance past the input deadline, and verify that no answer was sent. Counting timers cannot establish that outcome.
+Derive the expected result from the user workflow or the caller’s contract. Check protocol semantics against the supported producer. Exercise the production path and assert the result. For example, clear a thread, advance past the input deadline, and verify that no answer was sent. Counting timers cannot establish that outcome.
 
-Cross the actual wait or state capture when timing matters. Use a test double only when exercising an external effect, failure or timing boundary directly is impractical. Name the outcome the test protects. Check protocol semantics against the supported producer.
+Name the outcome the test protects. Cross the actual wait or state capture when timing matters. Use a test double only when exercising an external effect, failure or timing boundary directly is impractical.
 
 Workers share modules. Restore DOM overrides and dispose fixture-owned resources.
 
@@ -28,17 +28,26 @@ Exercise development scripts with representative inputs. For each new or changed
 
 ### Stateful behavior and oracles
 
-Explain the expected verdict for a representative history and how it changes for an existing law. Drive the public API and calibrate the checker against a plausible wrong trace. See the archive [model](../tests/archive-conversation.model.ts) and [driver](../tests/archive-conversation.oracle.obsidian.test.ts) for a working example.
+Use an ordinary test for a fixed outcome. Use a model when it can predict how changing a history affects the result or which outcomes are equally valid. Start from a workflow, protocol or earlier fix. Predict the result and how a nearby history changes it independently of the implementation. Identify any extra assumptions the test makes.
 
-Review the [law catalog](oracle-laws.md) against the intended guarantee after `npm run fix`. Keep changes to one guarantee together so a reviewer can judge it independently of the implementation. Consult the [commit checks](../scripts/oracles/changes.mjs) when splitting the work.
+Compare that prediction with the model and what the driver observes through the public API. The [archive model](../tests/archive-conversation.model.ts) expects each message once and in order. The [driver](../tests/archive-conversation.oracle.obsidian.test.ts) must read the saved note and preserve repetitions to detect a duplicated exchange. Calibrate the checker with a plausible wrong result. After `npm run fix`, check the examples and scope in the [law catalog](oracle-laws.md).
 
-Run the focused test while implementing. Use the seed and path printed on failure to replay a history. Run `npm run review:oracle-gaps -- --controls` to reproduce the PR regression checks.
+For a new or changed [guarantee](../AGENTS.md#oracle-changes), explain the expected result of a representative history and how it changes. In the same PR, commit the model and driver before the first product change. Keep ordinary tests and shared helpers in separate commits from oracle files. A matching `.fixture.ts` or `.fixture.tsx` and the catalog can accompany the oracle. Commit oracle helpers, tooling and changes to the [CI selection script](../scripts/ci.mjs) and its tests before implementation. See the [commit checks](../scripts/oracles/changes.mjs) for the exact boundaries.
 
-For broader mutation evidence, run `npm run review:oracle-gaps -- src/path/to/owned.ts` from a clean checkout. Omit the paths to check all owned sources. Read the gap count even when the command succeeds. Classify each surviving change against the user promise. Record the key and supporting evidence for a type-only change or an explicitly permitted outcome. An unexpected exception or timeout is insufficient evidence of a law violation.
+Declare an oracle owner for each module that defines a state machine and for changed executable TypeScript modules. Choose a law that observes the affected behavior. Use `owns` to direct mutations to a test that can detect a specific defect. A file entry selects the whole file. A `#function` entry follows static references and can pull in other modules.
+
+When [PR coverage](#reproduce-pr-checks) runs, Istanbul checks execution.
+
+- During a non-calibration test, each law must call a function in each module it names directly in `owns`. Importing a module or calling it in an earlier test does not count. For a module with no functions, add a [production mutation](../scripts/oracles/mutants/running-state.json) that the owning law detects.
+- For non-generated TypeScript in `src/`, every added or modified line that Istanbul counts as executable must run. An ordinary test can cover a fixed outcome. Exercise the affected path and assert its result.
+
+The call check identifies the module. It cannot tell whether the named `#function` ran or which branches a covered line took. Use an injected defect to check what the law can detect.
 
 ### Focused test runs
 
-Run `npm test -- <file>` offline. Use .obsidian.test.ts(x) for simulated Obsidian. For native contracts, set PANEL_CODEX_BINARY to the absolute path of the patch in [compatibility.json](../src/app-server/compatibility.json) and run `npm run test:cli`.
+Run `npm test -- <file>` offline. Use `.obsidian.test.ts(x)` for simulated Obsidian. For a generated failure, use the full replay command printed by the test. Substitute `npm test --` for `vitest run` to use the installed version. For order-dependent failures use `npm run test:order -- --sequence.seed <reported-seed>`.
+
+For native contracts, export `PANEL_CODEX_BINARY` with the absolute path to the executable for the patch in [compatibility.json](../src/app-server/compatibility.json) and run `npm run test:cli`.
 
 ## Review and simplify a change
 
@@ -56,7 +65,9 @@ After structural changes, run `npm run review:duplication`. Review pairs marked 
 
 For each case, identify the defect its failure would reveal. If a valid refactor would fail an assertion, replace it with a check on the result or remove it. Compare the input history and the outcome with existing cases and oracle laws. Retire a duplicate or a test double when the remaining tests catch the same regression. Keep cases that expose a distinct failure, such as a stale reply arriving after a thread switch.
 
-For a regression fix, show that the same expectation fails on the affected revision and passes with the fix. Use `npm run review:mutation` to investigate surviving and uncovered mutations. Add coverage when a mutation exposes a missing behavioral guarantee. Simplify equivalent branches where appropriate. There is no score target.
+For a regression fix or a change to an [adopted guarantee](../AGENTS.md#oracle-changes), show the new expectation failing on the old product and passing on the updated one. When changing a model, driver or test double, try a plausible defect in the production path. Verify that the intended assertion catches it. A timeout or unrelated exception leaves that question open.
+
+Use `npm run review:mutation` to investigate changes since `origin/main`. To check a particular oracle owner, run `npm run review:oracle-gaps -- src/path/to/owned.ts` from a clean checkout. Omit the paths for all owned sources. Read the gap count even on success. Add a test for a missed regression. For an equivalent or permitted change, record the mutation key and why the result is valid.
 
 For Linux coverage, set `PANEL_CODEX_BINARY` to the supported native executable and run `npm run test:coverage` with the desktop smoke prerequisites below. The command combines Vitest, native CLI contracts and the pinned Obsidian desktop smoke, including restart. For a fast local Vitest measurement, use `npm run test:coverage:unit`. `reports/coverage-lines.json` lists uncovered Panel source lines using the Vitest executable-line denominator. The command prints the report path. Vitest alone writes `coverage/coverage-final.json`.
 
@@ -68,10 +79,25 @@ For Linux coverage, set `PANEL_CODEX_BINARY` to the supported native executable 
 | Prose | `npm run check:docs`, verify instructions against implementation, applicable review |
 | Compatibility declarations, dependency pins or baseline logic | Also run `npm run api:baseline` and read `reports/api-baseline.json` |
 | Versions, runtime floor, compatibility history or release checks | Also `npm run release:check` with release tags available |
-| Rewritten history | Compare the final tree with the validated tree. Reuse passing tree-only checks for identical content. Rerun checks affected by content differences or changed history inputs, including the [final commit range](#prepare-the-pull-request) and applicable [oracle commit boundaries and ordering](#stateful-behavior-and-oracles). |
+| Rewritten history | Compare the final tree with the validated tree. Reuse passing tree-only checks for identical content. Rerun checks affected by content differences or changed history inputs, including the [final commit range](#prepare-the-pull-request) and [oracle commit boundaries](#stateful-behavior-and-oracles). |
 | Release | All code and metadata checks above, then [Release](release.md) |
 
-See [Check](../.github/workflows/check.yml) for binding verification triggers. Replay an order-dependent failure with `npm run test:order -- --sequence.seed <reported-seed>`. On POSIX use `CI=1 npm run check` to reproduce the full CI check mode.
+### Reproduce PR checks
+
+[Check](../.github/workflows/check.yml) validates commit order, formatting, documentation, the law catalog, API compatibility metadata and release metadata on every PR. [Selection](../scripts/ci.mjs) compares the merged tree with the PR base. Read the first matching row, ignoring accompanying documentation.
+
+| Changed files | Additional PR checks |
+| --- | --- |
+| Only README, AGENTS or Markdown under `docs/` or `.agents/skills/` | None |
+| Only ordinary `tests/**/*.test.ts(x)` files | Full `npm run check`, including the oracles and skip guard |
+| Only files under `tests/`, `scripts/oracles/` or `vitest.config.mts` | Full check with PR coverage and parallel [production mutations](../scripts/oracles/mutants/) |
+| Any other change, including product code, dependencies or workflows | Same plus native CLI and Obsidian smoke tests |
+
+The required `npm run check` status combines validation and the parallel mutation job. The mutation job skips installation and testing for documentation and ordinary tests alone. Changes to [binding inputs](../scripts/ci.mjs) also trigger source pin verification and binding regeneration.
+
+Run `node scripts/oracles/changes.mjs <base> <head>` to check commit order and identify the revision before implementation. CI merges that revision with the base to preserve new expectations. It reruns the oracles on the merged product with the earlier inputs only when helpers or tooling differ under `tests/`, `scripts/` or in `vitest.config.mts`. Ordinary test entries do not trigger replay. Oracles and setup must import shared helpers separately. Commit those helpers before implementation.
+
+Use `node scripts/ci.mjs <base> <merged> [<earlier-tree>]` to see the selection. To reproduce PR coverage on POSIX, run `CI=1 PANEL_ORACLE_BASE=<base-sha> npm run check` with the full base commit SHA. Use `npm run review:oracle-gaps -- --controls` for the mutations.
 
 ### Validate in Obsidian
 
@@ -114,4 +140,4 @@ The [scheduled update](../.github/workflows/codex-cli-update.yml) proposes newer
 
 ## Prepare the pull request
 
-Prefer Jujutsu. Group commits by concern and fold in corrections. Mark breaking changes explicitly. Check the final range with `npm run commitlint -- --from <base> --to <head> --verbose`. Describe the final diff's purpose, behavior, checks and limitations. Match recent PR language and verify before publication.
+Prefer Jujutsu. Review the commits from the base in order. Group them by concern and fold corrections into the relevant change. Mark breaking changes explicitly. Check the final range with `npm run commitlint -- --from <base> --to <head> --verbose`. Describe the final diff's purpose, behavior, checks and limitations. Match recent PR language and verify before publication.

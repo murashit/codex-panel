@@ -15,8 +15,7 @@ on:
 
 concurrency:
   group: check-${{ github.event_name == 'pull_request' && github.ref || 'main-release' }}
-  cancel-in-progress: false
-  # Keep release/recovery events queued; retain the latest pending PR check.
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
   queue: ${{ github.event_name == 'pull_request' && 'single' || 'max' }}
 
 permissions:
@@ -24,7 +23,7 @@ permissions:
 
 jobs:
   check:
-    name: npm run check
+    name: Validate merged tree
     runs-on: ubuntu-latest
     timeout-minutes: 30
     outputs:
@@ -70,24 +69,6 @@ jobs:
             fi
           fi
 
-      - name: Detect binding-generation inputs
-        if: github.event_name == 'pull_request'
-        id: changes
-        run: |
-          if ! git diff --quiet "$BASE_SHA" "$HEAD_SHA" -- \
-            .github/workflows/check.yml \
-            .gitmodules \
-            upstream/codex \
-            .node-version \
-            package.json \
-            package-lock.json \
-            scripts/app-server \
-            scripts/version.mjs \
-            src/app-server/compatibility.json \
-            src/generated/app-server; then
-            echo "bindings=true" >> "$GITHUB_OUTPUT"
-          fi
-
       - name: Setup Node.js
         uses: actions/setup-node@v7.2.0
         with:
@@ -121,7 +102,7 @@ jobs:
             exit 1
           fi
 
-      - name: Locate the reviewed contract inputs
+      - name: Check commit order and select PR checks
         if: github.event_name == 'pull_request'
         id: contract
         run: |
@@ -136,25 +117,28 @@ jobs:
           contract=$(node "$policy" "$BASE_SHA" "$HEAD_SHA")
           tree=$(git merge-tree --write-tree "$BASE_SHA" "$contract")
           node "$policy" --verify-tree "$tree" "$GITHUB_SHA"
-          if ! git diff --quiet "$tree" "$GITHUB_SHA" -- tests scripts vitest.config.mts; then
-            echo "tree=$tree" >> "$GITHUB_OUTPUT"
-          fi
+          node scripts/ci.mjs "$BASE_SHA" "$GITHUB_SHA" "$tree"
+
+      - name: Check documentation and the generated catalog
+        if: steps.contract.outputs.scope == 'docs'
+        run: |
+          npm run check:format
+          npm run check:docs
+          npm run check:laws
 
       - name: Check
+        if: steps.contract.outputs.scope != 'docs'
         id: check
         env:
           PANEL_ORACLE_BASE: ${{ github.event.pull_request.base.sha }}
+          PANEL_CHECK_SCOPE: ${{ steps.contract.outputs.scope }}
         run: npm run check
 
       - name: Require completed oracle verification
-        if: github.event_name == 'pull_request' && steps.check.outputs.verified_suite != 'full'
+        if: github.event_name == 'pull_request' && steps.contract.outputs.scope != 'docs' && steps.check.outputs.verified_suite != 'full'
         run: |
           echo "::error::npm run check did not complete the full Vitest suite and oracle verification"
           exit 1
-
-      - name: Check authored production regressions
-        if: github.event_name == 'pull_request'
-        run: npm run review:oracle-gaps -- --controls
 
       - name: Check API baseline metadata
         run: npm run api:baseline
@@ -164,15 +148,15 @@ jobs:
         run: npm run release:check
 
       - name: Verify upstream Codex source pin
-        if: github.event_name == 'push' || steps.changes.outputs.bindings == 'true' || (github.event_name == 'workflow_dispatch' && hashFiles('scripts/app-server/source-pin.sh') != '')
+        if: github.event_name == 'push' || steps.contract.outputs.bindings == 'true' || (github.event_name == 'workflow_dispatch' && hashFiles('scripts/app-server/source-pin.sh') != '')
         run: bash scripts/app-server/source-pin.sh check
 
       - name: Install recorded Codex CLI
-        if: github.event_name != 'pull_request' || steps.changes.outputs.bindings == 'true'
+        if: github.event_name != 'pull_request' || steps.contract.outputs.bindings == 'true'
         run: npm install --global "@openai/codex@$(node scripts/app-server/compatibility.mjs --tested-cli-version)"
 
       - name: Check generated app-server bindings
-        if: github.event_name != 'pull_request' || steps.changes.outputs.bindings == 'true'
+        if: github.event_name != 'pull_request' || steps.contract.outputs.bindings == 'true'
         run: npm run generate:app-server-types:check
 
       - name: Audit runtime dependencies
@@ -189,14 +173,14 @@ jobs:
           npm run commitlint -- --from "$previous" --to "$TAG" --verbose
           PREVIOUS_RELEASE_TAG="$previous" RELEASE_VERSION="$TAG" npm run release:check
 
-      - name: Run models with differing pre-implementation test inputs
+      - name: Run models with differing pre-implementation helpers or tooling
         if: steps.contract.outputs.tree != ''
         env:
           CONTRACT_TREE: ${{ steps.contract.outputs.tree }}
           PANEL_ORACLE_BASE: ${{ github.event.pull_request.base.sha }}
         run: |
           git restore --source="$CONTRACT_TREE" --staged --worktree -- tests scripts vitest.config.mts
-          node_modules/.bin/vitest run --config ./vitest.config.mts .oracle
+          node_modules/.bin/vitest run --config ./vitest.config.mts --no-coverage .oracle
 
       - name: Stage checked release assets
         if: github.event_name != 'pull_request'
@@ -215,6 +199,42 @@ jobs:
           path: ${{ runner.temp }}/release-assets/
           if-no-files-found: error
           retention-days: 7
+
+  regressions:
+    if: github.event_name == 'pull_request'
+    name: Test production mutations
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+
+      - uses: actions/setup-node@v7.2.0
+        with:
+          node-version-file: .node-version
+          cache: npm
+
+      - id: changes
+        run: node scripts/ci.mjs
+
+      - name: Run production regression checks
+        if: steps.changes.outputs.scope != 'docs' && steps.changes.outputs.scope != 'unit'
+        run: |
+          npm ci
+          npm run review:oracle-gaps -- --controls
+
+  required:
+    name: npm run check
+    needs: [check, regressions]
+    if: always() && github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Require validation and mutation checks
+        run: |
+          test "${{ needs.check.result }}" = success
+          test "${{ needs.regressions.result }}" = success
 
   release:
     name: Maintain release PR or publish checked draft
