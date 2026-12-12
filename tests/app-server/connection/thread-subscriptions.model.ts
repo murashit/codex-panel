@@ -6,8 +6,10 @@ import type { OracleDefinition } from "../../support/oracle-definition";
 const law = {
   statement:
     "Serialize subscription updates across activation and reset. Successful replies converge to current panel demand without extra RPCs.",
-  authority: "Thread subscription interleavings and six two-panel handoffs in the merged subscription contract.",
-  limits: "Two panels, two thread IDs, at most 60 generated events, upstream-only interest permits either attachment state.",
+  authority:
+    "[Subscription handoffs](design.md#subscription-handoffs). A resume reply between owners requires release and a new resume. If the next panel already claimed the thread, the same reply serves that panel. A reset requires fresh confirmation.",
+  limits:
+    "Two panels and two threads, up to 60 events. Upstream-only interest permits either attachment state. The driver finishes activations, reconciles after failures and delivers successful replies before checking convergence. Exact RPC sequences cover simple handoffs and the four wire scenarios. For all generated interleavings, each request must still have a reason when issued.",
 };
 
 const thread = fc.constantFrom("a", "b");
@@ -107,8 +109,20 @@ function expectedMethods(events: Event[]) {
   });
 }
 
+function redundantRequest(timeline: string[]) {
+  let attached: boolean | undefined = false;
+  for (const event of timeline) {
+    if (event === "reset" || event === "released") attached = false;
+    if (event === "confirmed") attached = true;
+    if (event === "upstream" && !attached) attached = undefined;
+    if (event === "thread/resume" && attached) return event;
+    if (event === "thread/unsubscribe" && attached === false) return event;
+  }
+  return null;
+}
+
 export interface SubscriptionObservation {
-  methods: string[][];
+  timelines: string[][];
   attached: boolean[];
   violations: string[];
 }
@@ -118,8 +132,18 @@ export const definition = {
   law,
   histories: {
     arbitrary: fc.oneof({ weight: 8, arbitrary: events }, { weight: 1, arbitrary: fc.constantFrom(...wireHistories) }),
-    states: ["owner released before pending resume settles"],
+    states: ["owner released before pending resume settles", "resume succeeds after reset"],
     constructed: [
+      {
+        name: "resume succeeds after reset",
+        enters: ["resume succeeds after reset"],
+        build: (history) => [
+          { kind: "reset" },
+          { kind: "interest", panel: 0, thread: "b", mode: "resume" },
+          { kind: "complete", slot: 0, success: true },
+          ...(Array.isArray(history) ? history.slice(0, 57) : []),
+        ],
+      },
       {
         name: "owner released before pending resume settles",
         enters: ["owner released before pending resume settles"],
@@ -134,6 +158,15 @@ export const definition = {
     runs: 200,
     fixedSeeds: [20261206],
     fixed: [
+      {
+        name: "a new connection needs its own resume",
+        history: [
+          { kind: "interest", panel: 0, thread: "b", mode: "resume" },
+          { kind: "complete", slot: 0, success: true },
+          { kind: "reset" },
+          { kind: "interest", panel: 0, thread: "b", mode: "resume" },
+        ],
+      },
       ...wireHistories.map((history) => ({ name: history, history })),
       {
         name: "failed resume awaits renewed demand",
@@ -176,20 +209,24 @@ export const definition = {
       { name: "single resumable owner", history: [{ kind: "interest", panel: 0, thread: "b", mode: "resume" }] },
     ],
   },
-  reached: (history) =>
-    Array.isArray(history) &&
-    history[0]?.kind === "interest" &&
-    history[0].mode === "resume" &&
-    history[1]?.kind === "interest" &&
-    history[1].panel === history[0].panel &&
-    history[1].thread === history[0].thread &&
-    history[1].mode === "none" &&
-    history[2]?.kind === "complete" &&
-    history[2].success
+  reached: (history, trace) => {
+    if (!Array.isArray(history)) return [];
+    const result = trace[0]?.value as SubscriptionObservation | undefined;
+    if (history[0]?.kind === "reset" && result?.timelines[1]?.slice(0, 3).join() === "reset,thread/resume,confirmed")
+      return ["resume succeeds after reset"];
+    return history[0]?.kind === "interest" &&
+      history[0].mode === "resume" &&
+      history[1]?.kind === "interest" &&
+      history[1].panel === history[0].panel &&
+      history[1].thread === history[0].thread &&
+      history[1].mode === "none" &&
+      history[2]?.kind === "complete" &&
+      history[2].success
       ? ["owner released before pending resume settles"]
-      : [],
+      : [];
+  },
   model: owedSubscriptions,
-  check: (_history, trace, expected) => {
+  check: (history, trace, expected) => {
     const result = trace[0]?.value as SubscriptionObservation | undefined;
     return (
       differs(
@@ -205,30 +242,55 @@ export const definition = {
         result?.attached.map((actual, index) => (expected.required[index] === null ? null : actual)),
         expected.required,
       ) ??
-      (expected.methods && differs("handoff", "handoff", result?.methods, expected.methods)) ??
+      (Array.isArray(history) ? differs("redundant RPC", "necessity", result?.timelines.map(redundantRequest), [null, null]) : null) ??
+      (expected.methods &&
+        differs(
+          "handoff",
+          "handoff",
+          result?.timelines.map((events) => events.filter((event) => event.startsWith("thread/"))),
+          expected.methods,
+        )) ??
       pass
     );
   },
   calibrations: [
     {
+      name: "a successful resume is repeated in the replacement connection",
+      law: "necessity",
+      history: { fixed: "a new connection needs its own resume" },
+      corrupt: () => [
+        {
+          checkpoint: "transport",
+          value: {
+            violations: [],
+            attached: [false, true],
+            timelines: [[], ["thread/resume", "confirmed", "reset", "thread/resume", "confirmed", "thread/resume"]],
+          },
+        },
+      ],
+    },
+    {
       name: "one owner causes two sequential resume requests",
       law: "handoff",
       history: { fixed: "single resumable owner" },
       corrupt: () => [
-        { checkpoint: "transport", value: { violations: [], attached: [false, true], methods: [[], ["thread/resume", "thread/resume"]] } },
+        {
+          checkpoint: "transport",
+          value: { violations: [], attached: [false, true], timelines: [[], ["thread/resume", "thread/resume"]] },
+        },
       ],
     },
     {
       name: "resumable owner lost its subscription",
       law: "demand",
       history: { fixed: "release-first / claim-second / resume-reply" },
-      corrupt: () => [{ checkpoint: "transport", value: { violations: [], attached: [false, false], methods: [] } }],
+      corrupt: () => [{ checkpoint: "transport", value: { violations: [], attached: [false, false], timelines: [] } }],
     },
     {
       name: "handoff lost the release between panel owners",
       law: "handoff",
       history: { fixed: "release-first / resume-reply / claim-second with reconciliation" },
-      corrupt: () => [{ checkpoint: "transport", value: { violations: [], attached: [true, false], methods: [["thread/resume"], []] } }],
+      corrupt: () => [{ checkpoint: "transport", value: { violations: [], attached: [true, false], timelines: [["thread/resume"], []] } }],
     },
   ],
 } satisfies OracleDefinition<History, ReturnType<typeof owedSubscriptions>>;
