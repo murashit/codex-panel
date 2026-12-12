@@ -6,9 +6,9 @@ Use [.node-version](../.node-version) and `npm ci` for project tools. Prose and 
 
 ## Implement the behavior
 
-Trace the caller to the owner. Keep feature rules local, shared pure rules in `src/domain/`, reusable execution and UI support in `src/shared/`. Group by responsibility. Translate protocol at adapters. Runtime and workspace coordinate across features. Colocate host adapters (.obsidian, .dom, .measure) with their consumers. In Chat, application contracts expose values and actions to UI. Group host projections by area and display transformations by consumer. Keep composition and session lifetime with their owners.
+Trace the caller to the owner. Keep feature-specific decisions with the feature. Put reusable execution and UI helpers in `src/shared/`. Colocate host adapters with their consumers. In Chat, group host projections by area and display transformations by consumer. Keep composition and session lifetime with their owners.
 
-Name modules for their responsibilities. Prefer functions and factories. Classes suit mutable resources, external class APIs and errors. Trigger each new or changed lint diagnostic and check that its message alone explains what it flags, why it matters and how to fix it.
+Name modules for their responsibilities. Prefer functions and factories. Classes suit mutable resources, external class APIs and errors.
 
 For an Obsidian Community review finding, reproduce the reported check locally where possible. Before merging, run [Review branch](https://docs.obsidian.md/community-directory/manage-entry#fix-a-failed-review) on the proposed commit and verify the finding is gone.
 
@@ -20,21 +20,21 @@ Apply [interaction principles](design.md#interaction-principles). Trace placemen
 
 Identify the action, the result a user or caller relies on, and what would go wrong if that result changed. Exercise the production path and assert that result. A correct implementation of the same contract must pass. For example, clear a thread, advance past the input deadline, and verify that no answer was sent. Counting timers cannot establish that outcome.
 
-Cross the actual wait or state capture when timing matters. Double an external effect, failure or timing boundary only when exercising it directly is impractical, and explain what the test covers. Check protocol semantics against the supported producer. Exercise development scripts with representative inputs and source policies through their enforcing lint checks.
+Cross the actual wait or state capture when timing matters. Use a test double only when exercising an external effect, failure or timing boundary directly is impractical. Name the outcome the test protects. Check protocol semantics against the supported producer.
 
 Workers share modules. Restore DOM overrides and dispose fixture-owned resources.
 
+Exercise development scripts with representative inputs. For each new or changed lint diagnostic, try both a violation and a similar valid example. The diagnostic alone should explain the problem, its impact and the correction.
+
 ### Stateful behavior and oracles
 
-Use a dedicated commit when adding or retiring an oracle, or changing which histories or outcomes it accepts. This applies to test-only PRs too. Keep the model, driver, calibrations and generated catalog update together. A sibling fixture with the same filename stem can accompany them (for example, `updates.fixture.ts` with `updates.model.ts`). Put shared helper edits and ordinary test changes in separate commits. Explain the expected verdict for a representative history and, for an existing oracle, how that verdict changes. For a stateful product change, place the oracle commit before the implementation. Export the law definition, including its histories, model, checker and calibrations, as a typed object in a sibling `*.model.ts`. Drive the public API from a `*.oracle.test.ts[x]` or `*.oracle.obsidian.test.ts[x]` file. Register the contract with `oracleProperty`, declare its production files in `owns`, and calibrate the checker against a plausible wrong trace.
+Explain the expected verdict for a representative history and how it changes for an existing law. Drive the public API and calibrate the checker against a plausible wrong trace. See the archive [model](../tests/archive-conversation.model.ts) and [driver](../tests/archive-conversation.oracle.obsidian.test.ts) for a working example.
 
-Use the [law catalog](oracle-laws.md) to review guarantees alongside model predictions. Refresh it with `npm run docs:laws` or `npm run fix` and commit the updated Markdown. `npm run check:laws` (included in `npm run check`) verifies that the published catalog matches the declarations and model predictions.
+Review the [law catalog](oracle-laws.md) against the intended guarantee after `npm run fix`. Keep changes to one guarantee together so a reviewer can judge it independently of the implementation. Consult the [commit checks](../scripts/oracles/changes.mjs) when splitting the work.
 
-PR checks run the authored production regressions with `npm run review:oracle-gaps -- --controls`. Each must reach its owning law and fail the comparison. For broader mutation evidence, run `npm run review:oracle-gaps -- src/path/to/owned.ts` from a clean checkout. Omit the paths to check all owned sources. The report starts with a baseline, tests mutated production through its owning oracles, and prints the report location. Read the reported gap count even when the command exits successfully. Classify surviving changes individually against the user promise. Record the key and supporting evidence for a type-only change or an explicitly permitted outcome. An unexpected exception or timeout is insufficient evidence of a law violation.
+Run the focused test while implementing. Use the seed and path printed on failure to replay a history. Run `npm run review:oracle-gaps -- --controls` to reproduce the PR regression checks.
 
-Run the focused test while implementing. Use the seed and path printed on failure to replay a history. A full run checks direct ownership of changed executable modules against the merge base with origin/main when available. The checker can exempt type-only edits with unchanged runtime output; existing reachability and state-machine requirements still apply.
-
-PR validation checks each commit that touches an oracle declaration or model, including deletions. It accepts only declarations, models, their matching sibling fixtures and `docs/oracle-laws.md` in that commit, and checks ordering against product changes. Reviewers check that edits within the permitted files serve the same guarantee. CI reruns the oracles against the merged product when the pre-implementation test or tooling files differ.
+For broader mutation evidence, run `npm run review:oracle-gaps -- src/path/to/owned.ts` from a clean checkout. Omit the paths to check all owned sources. Read the gap count even when the command succeeds. Classify each surviving change against the user promise. Record the key and supporting evidence for a type-only change or an explicitly permitted outcome. An unexpected exception or timeout is insufficient evidence of a law violation.
 
 ### Focused test runs
 
@@ -100,7 +100,7 @@ To reproduce desktop smoke on Linux with Docker, gh, curl and jq, export PANEL_C
 
 ### Obsidian
 
-Keep the obsidian types current independently of manifest.minAppVersion. Guard newer APIs with requireApiVersion(). Manually review dynamic, type-only, unannotated and runtime-dependent uses. On a floor increase, record the previous released version and minimum in versions.json.
+Keep the obsidian types current independently of manifest.minAppVersion. Guard newer APIs with requireApiVersion(). Manually review dynamic, type-only, unannotated and runtime-dependent uses.
 
 ### Codex App-Server
 
@@ -114,4 +114,4 @@ The [scheduled update](../.github/workflows/codex-cli-update.yml) proposes newer
 
 ## Prepare the pull request
 
-Prefer Jujutsu. Group commits by concern and fold in corrections. Use Conventional Commits, marking breaking changes. Check the final range with `npm run commitlint -- --from <base> --to <head> --verbose`. Describe the final diff's purpose, behavior, checks and limitations. Match recent PR language and verify before publication.
+Prefer Jujutsu. Group commits by concern and fold in corrections. Mark breaking changes explicitly. Check the final range with `npm run commitlint -- --from <base> --to <head> --verbose`. Describe the final diff's purpose, behavior, checks and limitations. Match recent PR language and verify before publication.
