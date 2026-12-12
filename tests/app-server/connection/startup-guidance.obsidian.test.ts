@@ -12,7 +12,7 @@ it.each([
   ["Error: windows.require_mxc = true requires MXC to be selected on this Windows host", "sandbox"],
   ['Error: approval_policy = "untrusted" is no longer supported; remove this setting', "approval policy"],
 ] as const)("guides the reader after the startup diagnostic %s", async (diagnostic, action) => {
-  const handshake = deferred<void>();
+  const handshake = deferred();
   const server = contextFixture({}, { initialize: handshake.promise });
   const view = await chatView({ host: { ...chatHost(), appServerConnection: server.connection } });
   vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });

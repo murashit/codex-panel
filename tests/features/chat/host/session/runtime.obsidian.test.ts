@@ -594,7 +594,7 @@ describe("chat panel session runtime", () => {
   );
 
   it("invalidates an inline rename before releasing the panel runtime", async () => {
-    const renamed = deferred<void>();
+    const renamed = deferred();
     const renameThread = vi.fn<ReturnType<typeof threadMutationCommandsMock>["renameThread"]>(() => renamed.promise);
     const { runtime } = sessionRuntimeFixture({
       environment: {

@@ -165,7 +165,7 @@ function subscriptionFixture(request: ReturnType<typeof vi.fn>) {
 }
 
 function startCreationDuringChildRestore() {
-  const created = deferred<void>();
+  const created = deferred();
   const request = vi.fn().mockResolvedValue({});
   const fixture = subscriptionFixture(request);
   const creating = fixture.subscriptions.activate(null, () => created.promise);

@@ -12,8 +12,8 @@ import { panelThreadFixture } from "../../../support/panel-thread";
 
 describe("archive export workflow", () => {
   it("saves concurrent exports to distinct notes in a normalized literal folder", async () => {
-    const writing = deferred<void>();
-    const release = deferred<void>();
+    const writing = deferred();
+    const release = deferred();
     const { vault, root } = await fileVault(async () => {
       writing.resolve();
       await release.promise;

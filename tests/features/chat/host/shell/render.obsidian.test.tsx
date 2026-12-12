@@ -388,7 +388,7 @@ describe("ChatPanelShell", () => {
           signal.addEventListener("abort", () => reject(new Error("cancelled")), { once: true });
         }),
       renameThread: () => {
-        saving = deferred<void>();
+        saving = deferred();
         return saving.promise;
       },
     });

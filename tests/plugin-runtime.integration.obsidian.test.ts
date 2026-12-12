@@ -42,8 +42,8 @@ describe("CodexPanelPlugin runtime integration", () => {
 
   it("keeps the confirmed name in the catalog and reopened panel after an older resume arrives", async () => {
     let serverName = "Before";
-    const gate = deferred<void>();
-    const captured = deferred<void>();
+    const gate = deferred();
+    const captured = deferred();
     const resume = resumeRequestedThread(async (id) => {
       const snapshot = resumedThread(id, { name: serverName });
       captured.resolve();
@@ -573,7 +573,7 @@ describe("CodexPanelPlugin runtime integration", () => {
   it("persists the new context before restarting its runtime", async () => {
     const plugin = await pluginWithLeaves([]);
     const firstContext = currentChatHost(plugin).appServerContext;
-    const save = deferred<void>();
+    const save = deferred();
     const saveSettings = vi.spyOn(plugin, "saveData").mockReturnValue(save.promise);
 
     const publication = plugin.runtime.settingTabHost().publishSettings({ ...plugin.preferences.peek(), codexPath: "codex-next" });
@@ -706,7 +706,7 @@ describe("CodexPanelPlugin runtime integration", () => {
       const host = plugin.runtime.settingTabHost();
       const original = { ...plugin.preferences.peek() };
       const candidate = { ...original, ...changes };
-      const write = deferred<void>();
+      const write = deferred();
       const save = vi.spyOn(plugin, "saveData").mockReturnValue(write.promise);
       const pending = host.publishSettings(candidate);
       expect(save).toHaveBeenCalledExactlyOnceWith(candidate);

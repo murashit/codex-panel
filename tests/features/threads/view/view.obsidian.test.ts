@@ -24,7 +24,7 @@ describe("CodexThreadsView", () => {
   setupView();
 
   it.each(["thread", "new-panel"])("reports %s navigation failure only while the view is open", async (target) => {
-    const pending = deferred<void>();
+    const pending = deferred();
     const navigate = vi.fn().mockRejectedValueOnce(new Error("Could not open panel")).mockReturnValueOnce(pending.promise);
     const host = threadsHost(target === "thread" ? { openThreadInAvailableView: navigate } : { openNewPanel: navigate });
     const view = await threadsView(host);
@@ -152,7 +152,7 @@ describe("CodexThreadsView", () => {
   });
 
   it("keeps archive confirmation through title pointerdown, then clears it before navigation", async () => {
-    const opened = deferred<void>();
+    const opened = deferred();
     const archiveThread = vi
       .fn<ThreadsViewHost["threadMutations"]["archiveThread"]>()
       .mockResolvedValue({ kind: "archived", exportedPath: null });
@@ -417,7 +417,7 @@ describe("CodexThreadsView", () => {
   });
 
   it("locks a rename save, restores its draft on failure, and closes after a successful retry", async () => {
-    const saved = deferred<void>();
+    const saved = deferred();
     const renameThreadRequest = vi
       .fn<ThreadsViewHost["threadMutations"]["renameThread"]>()
       .mockReturnValueOnce(saved.promise)
@@ -537,7 +537,7 @@ describe("CodexThreadsView", () => {
 
   it("keeps loading auto-name history while a rename save is in flight", async () => {
     const history = deferred<ThreadTitleContext | null>();
-    const saved = deferred<void>();
+    const saved = deferred();
     const titlePort = titlePortFixture();
     titlePort.persistedContext.mockReturnValue(history.promise);
     titlePort.generateTitle.mockResolvedValue("Generated title");

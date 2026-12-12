@@ -41,7 +41,7 @@ describe("WorkspacePanelCoordinator", () => {
     const plugin = await pluginWithLeaves(leaves);
     const view = chatView(CodexChatView, target);
     const activated = vi.spyOn(view.surface, "activateThread").mockResolvedValue(true);
-    const pending = deferred<void>();
+    const pending = deferred();
     target.setViewState.mockImplementation(async () => {
       target.view = view;
       leaves.push(target);
@@ -70,7 +70,7 @@ describe("WorkspacePanelCoordinator", () => {
     const plugin = await pluginWithLeaves(leaves);
     const firstView = chatView(CodexChatView, first);
     const secondView = chatView(CodexChatView, second);
-    const pending = deferred<void>();
+    const pending = deferred();
     const firstActivation = vi.spyOn(firstView.surface, "activateThread").mockResolvedValue(true);
     const secondActivation = vi.spyOn(secondView.surface, "activateThread").mockResolvedValue(true);
     first.setViewState.mockImplementation(async () => {
@@ -162,7 +162,7 @@ describe("WorkspacePanelCoordinator", () => {
     first.view = owner;
     await owner.setState({ threadId: "same" }, { history: false });
     const duplicate = leaf({ state: { threadId: "same" } });
-    const write = deferred<void>();
+    const write = deferred();
     duplicate.setViewState.mockReturnValueOnce(write.promise);
     const coordinator = panels(await pluginWithLeaves([first, duplicate]));
     coordinator.reconcileWorkspacePanels();
@@ -197,7 +197,7 @@ describe("WorkspacePanelCoordinator", () => {
     const leaves = [other.panelLeaf, restored];
     const plugin = await pluginWithLeaves(leaves);
     const view = chatView(CodexChatView, restored);
-    const connecting = deferred<void>();
+    const connecting = deferred();
     const connect = vi.spyOn(view.surface, "connect").mockReturnValue(connecting.promise);
     const hydrate = vi.spyOn(view.surface, "activateThread").mockResolvedValue(true);
     const start = vi.spyOn(view.surface, "startNewThread").mockResolvedValue(undefined);
@@ -223,7 +223,7 @@ describe("WorkspacePanelCoordinator", () => {
     const plugin = await pluginWithLeaves([panel]);
     const view = chatView(CodexChatView, panel);
     panel.view = view;
-    const connecting = deferred<void>();
+    const connecting = deferred();
     const connect = vi.spyOn(view.surface, "connect").mockReturnValue(connecting.promise);
     const hydrate = vi.spyOn(view.surface, "activateThread");
     const focus = vi.spyOn(view.surface, "focusComposer");
@@ -253,7 +253,7 @@ describe("WorkspacePanelCoordinator", () => {
     const restored = leaf({ state: { threadId: "recoverable" } });
     const plugin = await pluginWithLeaves([restored]);
     const coordinator = panels(plugin);
-    const pending = deferred<void>();
+    const pending = deferred();
     const view = chatView(CodexChatView, restored);
     const activate = vi.spyOn(view.surface, "activateThread").mockResolvedValue(true);
     restored.loadIfDeferred.mockReturnValueOnce(pending.promise).mockImplementationOnce(async () => {
@@ -310,7 +310,7 @@ describe("WorkspacePanelCoordinator", () => {
       const plugin = await pluginWithLeaves([restored, other.panelLeaf]);
       const lifetime = new AbortController();
       const coordinator = panels(plugin, lifetime);
-      const loading = deferred<void>();
+      const loading = deferred();
       restored.loadIfDeferred.mockImplementation(async () => {
         await loading.promise;
         restored.view = restoredView;
@@ -339,8 +339,8 @@ describe("WorkspacePanelCoordinator", () => {
   it("deduplicates concurrent restored-panel loads for each leaf", async () => {
     const firstLeaf = leaf({ state: { threadId: "first" } });
     const secondLeaf = leaf({ state: { threadId: "second" } });
-    const firstLoad = deferred<void>();
-    const secondLoad = deferred<void>();
+    const firstLoad = deferred();
+    const secondLoad = deferred();
     firstLeaf.loadIfDeferred.mockReturnValue(firstLoad.promise);
     secondLeaf.loadIfDeferred.mockReturnValue(secondLoad.promise);
     const plugin = await pluginWithLeaves([firstLeaf, secondLeaf]);
@@ -467,8 +467,8 @@ describe("WorkspacePanelCoordinator", () => {
     const secondFocusThread = vi.spyOn(secondView.surface, "activateThread").mockResolvedValue(true);
     const firstFocusComposer = vi.spyOn(firstView.surface, "focusComposer");
     const secondFocusComposer = vi.spyOn(secondView.surface, "focusComposer");
-    const firstReveal = deferred<void>();
-    const secondReveal = deferred<void>();
+    const firstReveal = deferred();
+    const secondReveal = deferred();
     (plugin.app.workspace.revealLeaf as ReturnType<typeof vi.fn>).mockImplementation(async (target) => {
       if (target === firstLeaf) {
         await firstReveal.promise;

@@ -6,20 +6,21 @@ import { uniqueVaultPath, type VaultPathDestination, withVaultWriteLock } from "
 
 describe("vault write locks", () => {
   it("does not keep accumulating retired vaults across equal batches of successful and refused writes", async () => {
-    class RetiredVault {}
+    class RetiredVault {
+      destination(): VaultPathDestination {
+        return {
+          writeLockKey: this,
+          normalizePath: (path) => path,
+          exists: async () => false,
+          createFolder: async () => undefined,
+        };
+      }
+    }
     async function finishBatch() {
       for (let i = 0; i < 8; i++) {
-        await withVaultWriteLock(
-          {
-            writeLockKey: new RetiredVault(),
-            normalizePath: (path) => path,
-            exists: async () => false,
-            createFolder: async () => undefined,
-          },
-          async () => {
-            if (i % 2) throw new Error("write refused");
-          },
-        ).catch((error: unknown) => {
+        await withVaultWriteLock(new RetiredVault().destination(), async () => {
+          if (i % 2) throw new Error("write refused");
+        }).catch((error: unknown) => {
           if (!(error instanceof Error) || error.message !== "write refused") throw error;
         });
       }
