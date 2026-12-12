@@ -53,6 +53,7 @@
     "@codemirror/view": "6.43.13",
     "@commitlint/cli": "^21.3.0",
     "@commitlint/config-conventional": "^21.2.0",
+    "@eslint-community/eslint-utils": "^4.9.1",
     "@mizchi/mutator": "0.5.7",
     "@preact/eslint-plugin-signals": "^0.3.0",
     "@tanstack/eslint-plugin-oracles": "0.0.1",

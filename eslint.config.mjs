@@ -5,9 +5,11 @@ import vitest from "@vitest/eslint-plugin";
 import { defineConfig, globalIgnores } from "eslint/config";
 import obsidianmd from "eslint-plugin-obsidianmd";
 import tseslint from "typescript-eslint";
+import { replayableInputs } from "./scripts/lint/replayable-inputs.mjs";
 
 const sourceFiles = ["src/**/*.{ts,tsx}"];
 const testFiles = ["tests/**/*.{ts,tsx,mjs}", "scripts/smoke/**/*.{ts,mts}"];
+const typedProject = { tsconfigRootDir: import.meta.dirname, projectService: true };
 const moduleMock = "Module mocks can leak between tests in a shared worker. Pass a fake dependency to the code under test.";
 const modelFiles = "tests/**/*.model.ts";
 
@@ -32,10 +34,7 @@ export default defineConfig([
     plugins: { signals },
     languageOptions: {
       sourceType: "module",
-      parserOptions: {
-        tsconfigRootDir: import.meta.dirname,
-        projectService: true,
-      },
+      parserOptions: typedProject,
     },
     rules: {
       ...signalRules,
@@ -54,6 +53,24 @@ export default defineConfig([
           brands: ["Codex", "Codex Panel", "Obsidian"],
         },
       ],
+    },
+  },
+  {
+    name: "panel/replay",
+    files: [
+      "src/domain/**/*.{ts,tsx}",
+      "src/features/*/domain/**/*.{ts,tsx}",
+      "src/features/chat/application/state/**/*.{ts,tsx}",
+      "src/**/*-{facts,projection}.{ts,tsx}",
+      modelFiles,
+    ],
+    // The oracle plugin follows predictions in the registration file. Panel keeps them in sibling model modules.
+    languageOptions: { parser: tseslint.parser, parserOptions: typedProject },
+    plugins: { replay: { rules: { inputs: replayableInputs } } },
+    rules: {
+      // Obsidian suggests host APIs for app, fetch and localStorage. These modules must receive their results instead.
+      "no-restricted-globals": "off",
+      "replay/inputs": "error",
     },
   },
   {
@@ -84,35 +101,6 @@ export default defineConfig([
       "vitest/valid-expect": ["error", { maxArgs: 2 }],
       "vitest/prefer-hooks-in-order": "error",
       "vitest/no-restricted-vi-methods": ["error", { mock: moduleMock, doMock: moduleMock }],
-    },
-  },
-
-  {
-    // The upstream pure-model rule follows functions in the registration file.
-    // Panel's independent predictions live in sibling modules.
-    files: ["tests/**/*.model.ts"],
-    rules: {
-      "no-restricted-properties": [
-        "error",
-        ...[
-          ["Date", "now"],
-          ["Math", "random"],
-          ["performance", "now"],
-          ["crypto", "getRandomValues"],
-          ["crypto", "randomUUID"],
-        ].map(([object, property]) => ({
-          object,
-          property,
-          message: "Predict from the supplied history so a saved seed reproduces the result.",
-        })),
-      ],
-      "no-restricted-globals": [
-        "error",
-        ...["setTimeout", "setInterval", "setImmediate", "queueMicrotask"].map((name) => ({
-          name,
-          message: "Model elapsed time as input so the prediction can be replayed.",
-        })),
-      ],
     },
   },
 ]);
