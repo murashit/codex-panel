@@ -24,6 +24,7 @@ oracleProperty({
     "src/features/chat/host/thread-stream/view-projection.ts#selectChatPanelThreadStream",
     "src/features/chat/host/thread-stream/view-projection.ts#projectThreadStreamBlocks",
     "src/features/chat/ui/thread-stream/blocks.ts#historyViewBlocks",
+    "src/features/chat/ui/thread-stream/text.dom.tsx#TextHeader",
     "src/features/chat/application/threads/history-controller.ts#HistoryController.loadOlder",
   ],
   async driver(depth, observe) {
