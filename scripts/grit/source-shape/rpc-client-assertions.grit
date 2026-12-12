@@ -1,0 +1,19 @@
+language js
+
+or {
+  TsTypeAssertionExpression() as $cast,
+  TsAsExpression() as $cast where {
+    not $cast <: `$value as unknown`,
+    not $cast <: or {
+      `value as R`,
+      `{ id, method, params } as RpcOutboundMessage`
+    } where { $cast <: within JsMethodClassMember(name="request") },
+    not $cast <: or {
+      `value as unknown as ServerRequest`,
+      `value as unknown as ServerNotification`,
+      `value as unknown as RpcInboundMessage`
+    } where { $cast <: within JsFunctionDeclaration(id="rpcInboundMessage") }
+  }
+} where {
+  register_diagnostic(span=$cast, message="An unchecked RPC cast can pair a payload with the wrong method. Keep the original request fields or narrow the value with a runtime check.", severity="error")
+}

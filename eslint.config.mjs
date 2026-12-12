@@ -69,7 +69,7 @@ export default defineConfig([
       },
     },
     rules: {
-      // Narrow protocol and host values with runtime checks before relying on a more specific type.
+      // A generated RPC union can grow when the CLI changes. A narrowing cast silently skips the new variants.
       "@typescript-eslint/no-unsafe-type-assertion": "error",
       // Biome import restrictions do not cover `import("...").T`; keep that type syntax out before source-boundary lint runs.
       "@typescript-eslint/consistent-type-imports": "error",
@@ -101,6 +101,13 @@ export default defineConfig([
     plugins: { signals },
     // Signals exports rules individually. Include new checks automatically when the plugin is updated.
     rules: Object.fromEntries(Object.keys(signals.rules).map((name) => [`signals/${name}`, "error"])),
+  },
+  {
+    name: "panel/rpc-adapters",
+    files: ["src/app-server/connection/json-rpc-client.ts", "src/features/chat/app-server/inbound/notification-routing.ts"],
+    // TypeScript loses the method-to-payload pairing across pending requests and registry lookups.
+    // This rule has no per-expression options. Biome checks the exact conversions in these two files.
+    rules: { "@typescript-eslint/no-unsafe-type-assertion": "off" },
   },
   {
     name: "panel/vitest",

@@ -7,6 +7,14 @@
   },
   "plugins": [
     {
+      "path": "./scripts/grit/source-shape/rpc-client-assertions.grit",
+      "includes": ["**/src/app-server/connection/json-rpc-client.ts"]
+    },
+    {
+      "path": "./scripts/grit/source-shape/notification-assertions.grit",
+      "includes": ["**/src/features/chat/app-server/inbound/notification-routing.ts"]
+    },
+    {
       "path": "./scripts/grit/source-shape/no-handwritten-reexports.grit",
       "includes": ["**/*.{ts,tsx,mjs}"]
     },
