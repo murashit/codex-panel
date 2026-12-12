@@ -433,7 +433,6 @@ export function chatHost(overrides: ChatHostFixtureOverrides = {}): TestCodexCha
     appServerQueries,
     toolInventoryQueries: new AppServerToolInventoryQueries(queryScope),
     threadCatalog,
-    threadFacts: threadCatalog.facts,
   };
 }
 

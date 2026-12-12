@@ -42,14 +42,18 @@ export function threadGoalQueriesFixture(): CodexChatHost["threadGoalQueries"] {
   };
 }
 
-export function threadCatalogPublicationFixture(): Pick<
-  CodexChatHost["threadCatalog"],
-  "beginReplacement" | "visibleThreadId" | "withResumePublication"
-> {
+export function chatThreadCatalogFixture(overrides: Partial<CodexChatHost["threadCatalog"]> = {}): CodexChatHost["threadCatalog"] {
   return {
+    fetchActiveThreads: vi.fn().mockResolvedValue([]),
+    refreshActiveThreads: vi.fn().mockResolvedValue(undefined),
+    loadMoreActiveThreads: vi.fn().mockResolvedValue(undefined),
+    activeThreadsSnapshot: vi.fn(() => null),
+    observeActiveThreadsResult: vi.fn(() => () => undefined),
+    recordStartedThread: vi.fn(),
     withResumePublication: (_id, operation) => operation((thread) => thread),
     beginReplacement: vi.fn(() => ({ attach: vi.fn(), finish: vi.fn() })),
     visibleThreadId: vi.fn((_threads, threadId) => threadId),
+    ...overrides,
   };
 }
 

@@ -10,8 +10,8 @@ import { type CodexPanelSettings, DEFAULT_SETTINGS } from "../../src/settings/pr
 import { createKeyedOperationCoordinator } from "../../src/shared/async/keyed-operation-coordinator";
 import {
   appServerQueriesFixture,
+  chatThreadCatalogFixture,
   disconnectedChatLeaseFixture,
-  threadCatalogPublicationFixture,
   threadGoalQueriesFixture,
   threadTitlePortFixture,
   toolInventoryQueriesFixture,
@@ -126,20 +126,7 @@ function chatHostFixture(): CodexChatHost {
     appServerQueries: appServerQueriesFixture(),
     toolInventoryQueries: toolInventoryQueriesFixture(),
     threadGoalQueries: threadGoalQueriesFixture(),
-    threadCatalog: {
-      ...threadCatalogPublicationFixture(),
-      fetchActiveThreads: vi.fn(() => Promise.resolve([])),
-      refreshActiveThreads: vi.fn(() => Promise.resolve()),
-      activeThreadsSnapshot: vi.fn(() => null),
-      recentActiveThreadsSnapshot: vi.fn(() => null),
-      hasMoreActiveThreads: vi.fn(() => false),
-      loadMoreActiveThreads: vi.fn(() => Promise.resolve()),
-      observeActiveThreadsResult: vi.fn(() => () => undefined),
-    },
-    threadFacts: {
-      apply: vi.fn(),
-      applyBatch: vi.fn(),
-    },
+    threadCatalog: chatThreadCatalogFixture(),
   };
 }
 

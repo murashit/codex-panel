@@ -1,8 +1,9 @@
 import { vi } from "vitest";
 import type { SlashCommandExecutionContext } from "../../../../src/features/chat/application/slash-commands/execution-contracts";
+import { emptyComposerInputSnapshot } from "./composer-input";
 
-export function slashSubmissionFixture(): SlashCommandExecutionContext["submission"] {
-  return { isCurrent: vi.fn(() => true), adoptPanelTarget: vi.fn() };
+export function slashSubmissionFixture(inputSnapshot = emptyComposerInputSnapshot()) {
+  return { inputSnapshot, isCurrent: vi.fn(() => true), adoptPanelTarget: vi.fn() } satisfies SlashCommandExecutionContext["submission"];
 }
 
 export function slashRuntimeSettingsFixture(): SlashCommandExecutionContext["runtimeSettings"] {
@@ -10,30 +11,11 @@ export function slashRuntimeSettingsFixture(): SlashCommandExecutionContext["run
     toggleFastMode: vi.fn(),
     toggleCollaborationMode: vi.fn(),
     toggleAutoReview: vi.fn(),
-    requestModel: vi.fn(),
-    resetModelToConfig: vi.fn(),
-    requestPermissionProfile: vi.fn(),
-    resetPermissionProfileToConfig: vi.fn(),
-    requestReasoningEffort: vi.fn(),
-    resetReasoningEffortToConfig: vi.fn(),
-  };
-}
-
-export function slashThreadCommandsFixture(): SlashCommandExecutionContext["threadCommands"] {
-  return {
-    forkThread: vi.fn().mockResolvedValue(undefined),
-    rollbackThread: vi.fn().mockResolvedValue(undefined),
-    compactThread: vi.fn().mockResolvedValue(undefined),
-    archiveThread: vi.fn().mockResolvedValue(undefined),
-    renameThread: vi.fn().mockResolvedValue(undefined),
-  };
-}
-
-export function slashGoalsFixture(): SlashCommandExecutionContext["goals"] {
-  return {
-    activeGoal: vi.fn(() => null),
-    setObjective: vi.fn().mockResolvedValue(true),
-    setStatus: vi.fn().mockResolvedValue(true),
-    clear: vi.fn().mockResolvedValue(true),
+    requestModel: vi.fn().mockResolvedValue(true),
+    resetModelToConfig: vi.fn().mockResolvedValue(true),
+    requestPermissionProfile: vi.fn().mockResolvedValue(true),
+    resetPermissionProfileToConfig: vi.fn().mockResolvedValue(true),
+    requestReasoningEffort: vi.fn().mockResolvedValue(true),
+    resetReasoningEffortToConfig: vi.fn().mockResolvedValue(true),
   };
 }
