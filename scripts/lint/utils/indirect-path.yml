@@ -1,0 +1,6 @@
+id: indirect-path
+language: tsx
+rule:
+  any:
+    - regex: '^(file:|/|[A-Za-z]:/)|^(\.\./)*src/'
+    - regex: '//|/\./|^\./\.\./|[^./]/\.\./'

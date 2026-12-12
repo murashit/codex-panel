@@ -1,0 +1,79 @@
+id: static-imports
+language: tsx
+severity: error
+files: ['**/src/**']
+rule:
+  any:
+    - pattern: import($$$)
+    - kind: import_require_clause
+message: Dynamic imports, import() types and require aliases bypass boundary checks. Use an ES import or import type declaration.
+---
+id: canonical-import-path
+language: tsx
+severity: error
+files: ['**/src/**']
+rule:
+  inside:
+    kind: string
+    inside: {kind: import_statement, field: source}
+  any:
+    - kind: string_fragment
+      matches: indirect-path
+    - kind: escape_sequence
+message: Indirect paths can bypass module boundaries. Use a package name or the shortest relative path with forward slashes and no escapes.
+---
+id: production-imports
+language: tsx
+severity: error
+files: ['**/src/**']
+rule:
+  matches: import-source
+  regex: '^(\.\./)+(tests|scripts|upstream|node_modules|assets|(package(-lock)?|tsconfig|knip|versions|biome)\.jsonc?|[^/]+\.config\.[cm]?[jt]s)(/|$)'
+message: Production code must run without test or build files. Import modules inside src.
+---
+id: manifest-imports
+language: tsx
+severity: error
+files: ['**/src/**']
+ignores: ['**/src/constants.ts']
+rule:
+  matches: import-source
+  regex: '(^|/)manifest\.json$'
+message: Production modules share the plugin metadata. Read manifest values through constants.
+---
+id: feature-domain
+language: tsx
+severity: error
+files: ['**/src/**']
+rule:
+  matches: import-source
+  regex: '^(\.\.?/)+(features/)?[^./]+/domain(/|$)'
+message: Feature domain types are private. Move shared vocabulary to src/domain or expose a feature contract.
+---
+id: core-imports
+language: tsx
+severity: error
+files: ['**/src/{app-server,shared}/**']
+rule:
+  matches: import-source
+  regex: '^(\.\./)+(features|settings|workspace)(/|$)'
+message: Core modules cannot depend on feature or workspace composition. Pass the capability through a contract.
+---
+id: feature-workspace
+language: tsx
+severity: error
+files: ['**/src/features/**']
+rule:
+  matches: import-source
+  regex: '^(\.\./)+workspace(/|$)'
+message: Workspace coordinates features. Receive workspace capabilities through a host contract.
+---
+id: workspace-chat
+language: tsx
+severity: error
+files: ['**/src/workspace/**']
+rule:
+  matches: import-source
+  regex: '^(\.\./)+features/chat/'
+  not: {regex: '/chat/host/'}
+message: Workspace coordinates chat through its host. Import a chat host contract or view.

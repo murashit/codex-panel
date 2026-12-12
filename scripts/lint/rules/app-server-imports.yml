@@ -1,0 +1,58 @@
+id: query-cache
+language: tsx
+severity: error
+files: ['**/src/**']
+ignores: ['**/src/app-server/query/**']
+rule:
+  matches: import-source
+  regex: '^@tanstack/query-core(/|$)'
+message: Query cache ownership belongs to app-server/query. Consume observed results instead.
+---
+id: query-implementation
+language: tsx
+severity: error
+files: ['**/src/**']
+ignores: ['**/src/app-server/query/**', '**/src/execution-runtime.ts']
+rule:
+  matches: import-source
+  regex: '^(\.\.?/)+(app-server/)?query/'
+message: Only the execution runtime composes query implementations. Use a query contract in the host and pass results to consumers.
+---
+id: generated-protocol
+language: tsx
+severity: error
+files: ['**/src/**']
+ignores: ['**/src/app-server/{connection,protocol}/**', '**/src/features/chat/app-server/inbound/**']
+rule:
+  matches: import-source
+  regex: '^(\.\.?/)+generated/app-server/'
+message: Generated wire types change with the CLI. Translate them in connection, protocol or chat inbound adapters and expose Panel models.
+---
+id: connection-internals
+language: tsx
+severity: error
+files: ['**/src/app-server/protocol/**', '**/src/shared/**', '**/src/features/selection-rewrite/**']
+rule:
+  matches: import-source
+  regex: '^(\.\./)+(app-server/)?connection/'
+message: Connection internals belong to app-server adapters. Use a service or a Panel contract here.
+---
+id: protocol-internals
+language: tsx
+severity: error
+files: ['**/src/**']
+ignores: ['**/src/app-server/**', '**/src/features/chat/app-server/**']
+rule:
+  matches: import-source
+  regex: '^(\.\.?/)+app-server/protocol/'
+message: The wire protocol belongs to app-server. Use a Panel model or service.
+---
+id: chat-turn-protocol
+language: tsx
+severity: error
+files: ['**/src/features/chat/app-server/**']
+rule:
+  matches: import-source
+  regex: '^(\.\./)+app-server/protocol/'
+  not: {regex: '/protocol/turn(\.[cm]?[jt]s)?$'}
+message: Chat adapters translate only the turn protocol. Use a Panel service for other protocol operations.
