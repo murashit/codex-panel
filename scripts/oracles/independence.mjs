@@ -80,11 +80,9 @@ export function verifyModel(file, project) {
       if (!id || declarations.has(id)) throw new Error(`Register an independent definition from ${model} exactly once in ${file}`);
       const fields = fieldsOf(rest, file);
       const check = fields.get("check")?.initializer;
-      if (check) {
-        if (!ts.isPropertyAccessExpression(check) || check.name.text !== "check" || symbolOf(check.expression) !== symbolOf(ref))
-          throw new Error(`Register the checker from the independent law definition in ${file}`);
-        allowedReferences.add(check.expression);
-      } else if (fields.has("check")) throw new Error(`Cannot override the law checker in ${file}`);
+      if (!check || !ts.isPropertyAccessExpression(check) || check.name.text !== "check" || symbolOf(check.expression) !== symbolOf(ref))
+        throw new Error(`Register the checker from the independent law definition in ${file}`);
+      allowedReferences.add(check.expression);
       for (const name of ["id", "law", "histories", "model", "resolve", "label", "calibrations", "reached", "predict"]) {
         if (fields.has(name)) throw new Error(`Do not override ${name} from the law definition in ${file}`);
       }

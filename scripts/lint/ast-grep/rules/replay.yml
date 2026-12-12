@@ -1,0 +1,25 @@
+id: replay-construction
+language: tsx
+severity: error
+files: ['**/src/domain/**', '**/src/features/*/domain/**', '**/src/features/chat/application/state/**', '**/src/**/*-{facts,projection}.{ts,tsx}', '**/tests/**/*.model.ts']
+rule:
+  kind: new_expression
+  not:
+    has: {field: constructor, regex: '^(Array|Error|Intl\.Segmenter|Map|RegExp|Set|TextEncoder|ThreadTranscript)$'}
+message: Construction can acquire resources on replay. Use a value constructor or return an action for the host to perform.
+---
+id: replay-math
+language: tsx
+severity: error
+files: ['**/src/domain/**', '**/src/features/*/domain/**', '**/src/features/chat/application/state/**', '**/src/**/*-{facts,projection}.{ts,tsx}', '**/tests/**/*.model.ts']
+rule:
+  any: [{kind: identifier}, {kind: shorthand_property_identifier}]
+  regex: '^Math$'
+  not:
+    inside:
+      field: object
+      kind: member_expression
+      has:
+        field: property
+        not: {regex: '^random$|\\'}
+message: Randomness can change on replay. Use a deterministic Math member directly or pass the sampled value as input.

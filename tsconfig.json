@@ -3,6 +3,8 @@
     "target": "ES2022",
     "module": "ESNext",
     "moduleResolution": "Bundler",
+    "allowImportingTsExtensions": true,
+    "noEmit": true,
     "allowSyntheticDefaultImports": true,
     "resolveJsonModule": true,
     "verbatimModuleSyntax": true,
@@ -24,14 +26,5 @@
     "types": ["node", "vitest"],
     "lib": ["ES2022", "DOM"]
   },
-  "include": [
-    "src/**/*.ts",
-    "src/**/*.tsx",
-    "tests/**/*.ts",
-    "tests/**/*.tsx",
-    "vitest.config.mts",
-    "vitest.oracle.config.mts",
-    "scripts/smoke/**/*.ts",
-    "scripts/smoke/**/*.mts"
-  ]
+  "include": ["src/**/*.ts", "src/**/*.tsx", "tests/**/*.ts", "tests/**/*.tsx", "*.config.mts", "scripts/**/*.mts", "scripts/**/*.ts"]
 }

@@ -3,11 +3,12 @@ import { appendFileSync, globSync, mkdtempSync, readFileSync, rmSync, statSync }
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { verifyModel } from "./independence.mjs";
-import { oracleProject, removedProseOnly, repoPath, sameRuntimeSource, verifySources } from "./sources.mjs";
+import { oracleProject, repoPath, sameRuntimeSource, verifySources } from "./sources.mjs";
 
 function verify(declarations, registrations, modules) {
   const suites = new Map(modules.map((suite) => [repoPath(suite.moduleId), suite]));
   const registered = new Set();
+  const lawTests = new Set();
   for (const { file, id, histories } of registrations) {
     const path = repoPath(file);
     if (!declarations.get(path)?.has(id)) throw new Error(`Unexpected oracle registration: ${id} in ${path}`);
@@ -18,13 +19,17 @@ function verify(declarations, registrations, modules) {
     const groups = [...suites.get(path).children.allSuites()].filter((group) => group.name === id);
     if (groups.length !== 1) throw new Error(`Missing or ambiguous test group: ${id}`);
     const cases = [...groups[0].children.allTests()];
+    for (const test of cases) lawTests.add(test.id);
     if (cases.some((test) => test.result().state !== "passed")) throw new Error(`Incomplete law: ${id}`);
     const checks = typeof histories === "number" ? cases.slice(histories) : cases;
     if (!checks.some((test) => test.name.startsWith("calibration: "))) throw new Error(`Missing calibration: ${id}`);
     declarations.get(path).delete(id);
   }
-  for (const [file, missing] of declarations)
+  for (const [file, missing] of declarations) {
     if (missing.size) throw new Error(`Oracle never registered: ${[...missing.keys()].join(", ")} in ${file}`);
+    for (const test of suites.get(file).children.allTests())
+      if (!lawTests.has(test.id)) throw new Error(`Move ${test.name} in ${file} to a unit test. Oracle suites only run registered laws.`);
+  }
 }
 
 function changedSources() {
@@ -47,7 +52,7 @@ function changedSources() {
     !paths.some(
       (file) =>
         /(?:^|\/)(?:tsconfig[^/]*\.json|package\.json)$/.test(file) ||
-        ["esbuild.config.mjs", "package-lock.json", "vitest.config.mts", "vitest.oracle.config.mts"].includes(file),
+        ["esbuild.config.mjs", "package-lock.json", "vitest.config.mts", "scripts/oracles/vitest.config.mts"].includes(file),
     );
   for (const file of changed) {
     if (!/\.tsx?$/.test(file)) continue;
@@ -55,8 +60,7 @@ function changedSources() {
     if (previous.status !== 0) continue;
     try {
       const current = readFileSync(file, "utf8");
-      if (removedProseOnly(file, previous.stdout, current) || (allowTypeChanges && sameRuntimeSource(file, previous.stdout, current)))
-        changed.delete(file);
+      if (sameRuntimeSource(file, previous.stdout, current, allowTypeChanges)) changed.delete(file);
     } catch {}
   }
   return changed;

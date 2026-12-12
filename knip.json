@@ -2,12 +2,13 @@
   "entry": [
     "scripts/smoke/**/*.smoke.{ts,mts}",
     "scripts/oracles/changes.mjs",
-    "scripts/remark.config.mjs",
+    "scripts/**/*.config.{mts,mjs}",
     "scripts/smoke/{coverage-report,desktop,run-desktop}.mjs",
-    "*.config.{ts,mjs}",
+    "*.config.{ts,mts,mjs}",
     "tests/**/*.test.{ts,tsx}"
   ],
-  "project": ["scripts/smoke/**/*.{ts,mts}", "src/**/*.{ts,tsx}", "tests/**/*.{ts,tsx}", "scripts/**/*.mjs", "*.config.{ts,mjs}"],
+  "project": ["scripts/**/*.{ts,mts,mjs}", "src/**/*.{ts,tsx}", "tests/**/*.{ts,tsx}", "*.config.{ts,mts,mjs}"],
   "ignore": ["src/generated/**", "upstream/codex/**"],
+  "ignoreDependencies": ["obsidian-min"],
   "ignoreBinaries": ["codex"]
 }

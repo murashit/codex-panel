@@ -45,7 +45,8 @@ export function readingFixture(ownerDocument = document) {
     return { __obsidianMockCleanup: () => callbacks.delete(callback) } as unknown as EventRef;
   };
   const emit = (name: string, ...args: unknown[]): void => {
-    for (const callback of [...(listeners.get(name) ?? [])]) callback(...args);
+    const snapshot = [...(listeners.get(name) ?? [])];
+    for (const callback of snapshot) callback(...args);
   };
   const app = {
     workspace: {

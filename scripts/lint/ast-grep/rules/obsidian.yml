@@ -1,0 +1,8 @@
+id: vault-config
+language: tsx
+severity: error
+files: ['**/src/**']
+rule:
+  kind: string_fragment
+  regex: '(^|/)\.obsidian(/|$)'
+message: A vault may use a different settings directory. Resolve it from vault.configDir.

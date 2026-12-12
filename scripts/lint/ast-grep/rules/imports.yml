@@ -3,10 +3,8 @@ language: tsx
 severity: error
 files: ['**/src/**']
 rule:
-  any:
-    - pattern: import($$$)
-    - kind: import_require_clause
-message: Dynamic imports, import() types and require aliases bypass boundary checks. Use an ES import or import type declaration.
+  pattern: import($$$)
+message: Dynamic imports and import() types bypass boundary checks. Use an ES import or import type declaration.
 ---
 id: canonical-import-path
 language: tsx
@@ -28,7 +26,7 @@ severity: error
 files: ['**/src/**']
 rule:
   matches: import-source
-  regex: '^(\.\./)+(tests|scripts|upstream|node_modules|assets|(package(-lock)?|tsconfig|knip|versions|biome)\.jsonc?|[^/]+\.config\.[cm]?[jt]s)(/|$)'
+  regex: '^(\.\./)+(tests|scripts|upstream|node_modules|assets|(package(-lock)?|tsconfig|knip|versions|\.oxfmtrc)\.jsonc?|[^/]+\.config\.[cm]?[jt]s)(/|$)'
 message: Production code must run without test or build files. Import modules inside src.
 ---
 id: manifest-imports
@@ -77,3 +75,11 @@ rule:
   regex: '^(\.\./)+features/chat/'
   not: {regex: '/chat/host/'}
 message: Workspace coordinates chat through its host. Import a chat host contract or view.
+---
+id: handwritten-reexports
+language: tsx
+severity: error
+rule:
+  kind: export_statement
+  has: {field: source, kind: string}
+message: Re-exports hide dependency boundaries. Import directly from the owning module.

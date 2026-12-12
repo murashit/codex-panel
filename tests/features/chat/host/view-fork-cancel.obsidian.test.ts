@@ -158,14 +158,13 @@ describe("fork cancellation", () => {
 
 function mountedDiscardDialog(): () => Modal {
   const open = Modal.prototype.open;
-  let modal: Modal | undefined;
-  vi.spyOn(Modal.prototype, "open").mockImplementation(function (this: Modal) {
-    modal = this;
+  const opened = vi.spyOn(Modal.prototype, "open").mockImplementation(function (this: Modal) {
     document.body.append(this.contentEl);
     open.call(this);
   });
   return () => {
-    if (!modal) throw new Error("Missing discard dialog");
+    const modal = opened.mock.contexts.at(-1);
+    if (!(modal instanceof Modal)) throw new Error("Missing discard dialog");
     return modal;
   };
 }

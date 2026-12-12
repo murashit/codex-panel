@@ -27,9 +27,10 @@ export function structuredTurnServer(onCreate?: () => void) {
   const disconnect = vi.fn();
   const rpc = {
     "config/read": vi.fn(async (): Promise<{ config: Record<string, unknown> }> => ({ config: {} })),
-    "model/list": vi.fn(
-      async (): Promise<{ data: ReturnType<typeof modelMetadataFixture>[]; nextCursor: null }> => ({ data: [], nextCursor: null }),
-    ),
+    "model/list": vi.fn(async (): Promise<{ data: ReturnType<typeof modelMetadataFixture>[]; nextCursor: null }> => ({
+      data: [],
+      nextCursor: null,
+    })),
     "thread/start": vi.fn(async () => ({ thread: { id: "thread" } })),
     "turn/start": vi.fn(async () => ({ turn: turn([], { status: "inProgress" }) })),
   };

@@ -638,8 +638,10 @@ describe("chat panel session runtime", () => {
       const disposal = runtime.dispose(() => {
         if (unmount === "failed") throw new Error("unmount failed");
       });
-      const failure = await disposal.catch((error: Error) => error.message);
-      expect(failure).toBe(unmount === "failed" ? "unmount failed" : undefined);
+      const [outcome] = await Promise.allSettled([disposal]);
+      expect(outcome).toEqual(
+        unmount === "failed" ? { status: "rejected", reason: new Error("unmount failed") } : { status: "fulfilled", value: undefined },
+      );
       expect(request.mock.calls.map(([method]) => method)).not.toContain("turn/interrupt");
 
       transport.notify({

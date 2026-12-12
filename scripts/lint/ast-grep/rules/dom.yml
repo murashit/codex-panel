@@ -1,0 +1,59 @@
+id: workflow-dom
+language: tsx
+severity: error
+files: ['**/src/domain/**', '**/src/features/*/domain/**', '**/src/features/chat/application/**', '**/src/features/threads/workflows/**']
+utils:
+  handle:
+    regex: '^((HTML|SVG).*Element|Node|Element|Document|Window(Proxy)?|Selection|Range|NodeList(Of)?|HTMLCollection(Of)?|CSSStyleDeclaration|(Resize|Mutation|Intersection)Observer)$'
+rule:
+  any:
+    - kind: type_identifier
+      matches: handle
+    - kind: new_expression
+      has: {field: constructor, matches: handle}
+    - kind: member_expression
+      all:
+        - has: {field: object, regex: '^(globalThis|window|self)$'}
+        - has:
+            field: property
+            any: [{matches: handle}, {regex: '^(document|window|self)$'}]
+message: Workflows must run without a browser. Keep DOM handles in the UI or host and pass values and actions.
+---
+id: unsafe-html
+language: tsx
+severity: error
+files: ['**/src/**']
+rule:
+  any: [{kind: assignment_expression}, {kind: augmented_assignment_expression}]
+  has:
+    field: left
+    any:
+      - kind: member_expression
+        has: {field: property, regex: '^(inner|outer)HTML$'}
+      - kind: subscript_expression
+        has: {field: index, regex: '^["''`](inner|outer)HTML["''`]$'}
+message: Raw HTML can inject untrusted markup. Use Obsidian text helpers or the Markdown renderer.
+---
+id: static-style
+language: tsx
+severity: error
+files: ['**/src/**']
+rule:
+  any:
+    - pattern: $EL.setAttr("style", $VALUE)
+    - pattern: $EL.setAttribute("style", $VALUE)
+    - pattern: $EL.style.$PROP = $VALUE
+    - pattern: $EL.style.setProperty($PROP, $VALUE)
+constraints:
+  VALUE: {kind: string}
+message: Static inline styles override theme CSS. Use a Panel class and reserve inline values for runtime measurements.
+---
+id: window-instance
+language: tsx
+severity: error
+files: ['**/src/**']
+rule:
+  pattern: $EL instanceof $CLASS
+constraints:
+  CLASS: {regex: '^((HTML|SVG).*Element|Node|Element|Document|Window|Event)$'}
+message: Pop-out windows have separate DOM constructors. Use Obsidian's instanceOf helper across windows.

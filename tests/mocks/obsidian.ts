@@ -385,9 +385,9 @@ function renderSettingDefinitions(
       const control = definition.control;
       if (control?.type !== "dropdown") return;
       for (const [value, label] of Object.entries(control.options)) dropdown.addOption(value, label);
-      dropdown
-        .setValue(String(host.getControlValue(control.key) ?? control.defaultValue ?? ""))
-        .onChange((value) => host.setControlValue(control.key, value));
+      const value = host.getControlValue(control.key) ?? control.defaultValue ?? "";
+      if (typeof value !== "string") throw new TypeError(`Expected a string for dropdown ${control.key}`);
+      dropdown.setValue(value).onChange((value) => host.setControlValue(control.key, value));
     });
   }
 }

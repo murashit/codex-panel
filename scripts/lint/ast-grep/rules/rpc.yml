@@ -1,0 +1,52 @@
+id: direct-rpc
+language: tsx
+severity: error
+files: ['**/src/**']
+ignores: ['**/src/app-server/**', '**/src/features/chat/app-server/**']
+rule:
+  pattern: $CLIENT.request($$$)
+message: Direct RPCs bypass protocol translation. Call an app-server service or chat adapter.
+---
+id: rpc-assertion
+language: tsx
+severity: error
+files: ['**/src/app-server/connection/json-rpc-client.ts']
+rule:
+  kind: as_expression
+  not:
+    any:
+      - pattern: $VALUE as unknown
+      - any:
+          - pattern: value as R
+          - pattern: {context: 'const parsed = { id, method, params } as RpcOutboundMessage', selector: as_expression}
+        inside:
+          kind: method_definition
+          has: {field: name, regex: '^request$'}
+          stopBy: end
+      - any:
+          - pattern: value as unknown as ServerRequest
+          - pattern: value as unknown as ServerNotification
+          - pattern: value as unknown as RpcInboundMessage
+        inside:
+          kind: function_declaration
+          has: {field: name, regex: '^rpcInboundMessage$'}
+          stopBy: end
+message: An unchecked RPC cast can pair a payload with the wrong method. Keep the original request fields or narrow the value at runtime.
+---
+id: notification-assertion
+language: tsx
+severity: error
+files: ['**/src/features/chat/app-server/inbound/notification-routing.ts']
+rule:
+  kind: as_expression
+  not:
+    any:
+      - pattern: $VALUE as unknown
+      - any:
+          - pattern: SERVER_NOTIFICATION_REGISTRY[notification.method] as NotificationDescriptor<ServerNotificationMethod>
+          - pattern: {context: 'const parsed = { kind: descriptor.kind, notification } as ServerNotificationRoute', selector: as_expression}
+        inside:
+          kind: function_declaration
+          has: {field: name, regex: '^routeServerNotification$'}
+          stopBy: end
+message: A notification can reach the wrong handler. Use the descriptor for notification.method or narrow the value first.

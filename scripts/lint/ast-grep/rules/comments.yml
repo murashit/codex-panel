@@ -1,7 +1,7 @@
 id: no-explanatory-comments
 language: tsx
 severity: error
-ignores: ['**/tests/**/*.test.{ts,tsx}', '**/src/**/*.tsx']
+ignores: ['**/tests/**/*.test.{ts,tsx}']
 rule:
   kind: comment
 message: Comments can drift or hide regressions. Express intent in code or tests and fix diagnostics at their source.

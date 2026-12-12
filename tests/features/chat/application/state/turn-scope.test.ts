@@ -166,5 +166,5 @@ describe("active turn aggregate", () => {
 });
 
 function userItem(id: string, turnId?: string): UserThreadStreamDialogueItem {
-  return userDialogueFixture(id, id, { ...(turnId ? { turnId } : {}) });
+  return userDialogueFixture(id, id, turnId ? { turnId } : {});
 }

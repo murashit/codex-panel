@@ -1,0 +1,5 @@
+{
+  "$schema": "./node_modules/oxfmt/configuration_schema.json",
+  "printWidth": 140,
+  "ignorePatterns": ["package-lock.json", "src/generated/**", "upstream/**", "*.md", "*.yml", "*.yaml"]
+}

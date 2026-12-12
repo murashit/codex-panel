@@ -142,8 +142,7 @@ describe("thread stream surface", () => {
         for (const href of hrefs) {
           staging.createEl("a", { cls: "internal-link", attr: { "data-href": href } });
         }
-        postprocess(staging);
-        return Promise.resolve();
+        return postprocess(staging);
       });
       try {
         const renderer = new ThreadStreamMarkdownRenderer({
@@ -202,7 +201,7 @@ describe("thread stream surface", () => {
       }
       const externalLink = staging.createEl("a", { cls: "external-link", attr: { href: "file:///outside/Target.md" } });
       const image = staging.createEl("img", { attr: { src: "file:///outside/image.png" } });
-      postprocess(staging, {} as never);
+      const prepared = postprocess(staging, {} as never);
       expect(Array.from(staging.querySelectorAll(".internal-embed"), (embed) => embed.getAttribute("src"))).toEqual([
         "Docs/Note.md#Heading",
         "Docs/Relative.md",
@@ -213,11 +212,11 @@ describe("thread stream surface", () => {
       expect(open).toHaveBeenCalledWith("file:///outside/Target.md", "");
       const unownedRoot = staging.createDiv();
       const unownedEmbed = unownedRoot.createSpan({ cls: "internal-embed", attr: { src: "/outside/Unowned.md" } });
-      postprocess(unownedRoot, {} as never);
+      const skipped = postprocess(unownedRoot, {} as never);
       expect(unownedEmbed.parentElement).toBe(unownedRoot);
       expect(unownedEmbed.getAttribute("src")).toBe("/outside/Unowned.md");
-      await Promise.resolve();
-      await Promise.resolve();
+      await prepared;
+      await skipped;
       owner.unload();
       expect(unregister).toHaveBeenCalledWith(postprocess);
     } finally {
@@ -252,8 +251,7 @@ describe("thread stream surface", () => {
       expect(staging.ownerDocument).toBe(doc);
       expect(staging.isConnected).toBe(false);
       staging.createEl("a", { text: "Other", attr: { href: "codex://threads/thread-1" } });
-      postprocess(staging);
-      return Promise.resolve();
+      return postprocess(staging);
     });
     const { context, openThreadInAvailableView } = threadStreamSurface();
 
@@ -302,7 +300,7 @@ function markdownLinkContext(openLinkText = vi.fn(), vaultPath = "/vault", vault
         getActiveFile: vi.fn(() => tFile("Inbox.md")),
         openLinkText,
         getLeaf: vi.fn(() => ({})),
-        getLeftLeaf: vi.fn((): unknown | null => null),
+        getLeftLeaf: vi.fn(() => null),
         revealLeaf: vi.fn().mockResolvedValue(undefined),
       },
       vault: {
@@ -326,8 +324,7 @@ async function renderedAnchor(
   const postprocess = captureMarkdownPostprocessor();
   const renderMarkdown = vi.spyOn(MarkdownRenderer, "render").mockImplementationOnce((_app, _text, staging) => {
     staging.createEl("a", linkOptions);
-    postprocess(staging);
-    return Promise.resolve();
+    return postprocess(staging);
   });
   const markdownRenderer = new ThreadStreamMarkdownRenderer({
     app: context.app as never,
@@ -390,11 +387,11 @@ function markdownOwner(): Component {
   return owner;
 }
 
-function captureMarkdownPostprocessor(): (element: HTMLElement) => void {
+function captureMarkdownPostprocessor(): (element: HTMLElement) => Promise<void> {
   const register = vi.spyOn(MarkdownPreviewRenderer, "registerPostProcessor");
   return (element) => {
     const postprocess = register.mock.calls.at(-1)?.[0];
     if (!postprocess) throw new Error("Expected registered Markdown postprocessor");
-    postprocess(element, {} as never);
+    return Promise.resolve(postprocess(element, {} as never));
   };
 }
