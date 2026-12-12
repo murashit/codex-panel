@@ -153,7 +153,6 @@ export class AppServerToolInventoryQueries {
           const startup = this.mcpStartupDiagnostics(threadId);
           const inventory = await this.scope.runWithClient((client) => readMcpServerInventory(client, threadId, signal));
           if (revalidationRevision !== this.mcpRevalidationRevision(threadId)) continue;
-          // Every startup notification installs a new map, including an identical notification during a refresh.
           if (startup?.size && startup === this.mcpStartupDiagnostics(threadId)) {
             this.scope.client.setQueryData<McpStartupDiagnostics>(mcpStartupDiagnosticsQueryKey(threadId), new Map());
           }

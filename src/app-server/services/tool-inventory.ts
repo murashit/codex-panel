@@ -8,9 +8,6 @@ export async function readInstalledPluginInventory(
   cwd: string,
   signal?: AbortSignal,
 ): Promise<readonly ToolInventoryPlugin[]> {
-  // As of Codex CLI 0.142.3, app/list can enumerate the full app catalog and leave
-  // app-server CPU-bound after returning. Keep diagnostics on MCP/plugin data
-  // until the app-list API can provide a cheap installed-or-enabled summary.
   signal?.throwIfAborted();
   const response = await client.request("plugin/installed", { cwds: [cwd] });
   signal?.throwIfAborted();

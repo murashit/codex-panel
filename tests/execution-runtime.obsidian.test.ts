@@ -208,7 +208,7 @@ describe("CodexExecutionRuntime", () => {
     expect(rpcRequest).not.toHaveBeenCalled();
   });
 
-  it("owns tool inventory and its notification revalidation once per execution context", async () => {
+  it("shares MCP and installed-plugin diagnostics across panels without enumerating the full app catalog", async () => {
     mockToolInventoryRequests();
     const runtime = executionRuntime();
     const first = attachChatHost(runtime);
@@ -217,7 +217,7 @@ describe("CodexExecutionRuntime", () => {
     const unsubscribeFirst = first.toolInventoryQueries.observe("thread", () => undefined);
     const unsubscribeSecond = second.toolInventoryQueries.observe("thread", () => undefined);
     await first.toolInventoryQueries.ensure("thread");
-    expect(rpcRequest).toHaveBeenCalledTimes(2);
+    expect(rpcRequest.mock.calls.map(([method]) => method).sort()).toEqual(["mcpServerStatus/list", "plugin/installed"]);
     rpcRequest.mockClear();
 
     notify({
