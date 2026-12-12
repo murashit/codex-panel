@@ -51,8 +51,7 @@ export async function connect(target) {
     call,
     evaluate,
     click,
-    // Some Electron versions don't acknowledge this command before quitting.
-    quitBrowser: () => socket.send(JSON.stringify({ id: ++seq, method: "Browser.close" })),
+    requestQuitWithoutWaitingForReply: () => socket.send(JSON.stringify({ id: ++seq, method: "Browser.close" })),
     close: () => socket.close(),
   };
 }
@@ -252,7 +251,7 @@ async function runProbe() {
       );
       const lastMapping = `${settingsPage}.querySelector(${JSON.stringify(mappings)}).lastElementChild`;
       const actionInRow = (label) => `${lastMapping}.querySelector(${JSON.stringify(`button[aria-label="${label}"]`)})`;
-      async function clickRowAction(label) {
+      async function clickRowActionInSettingsWindow(label) {
         const button = actionInRow(label);
         const bounds = await until(() =>
           evaluate(`(() => {
@@ -263,7 +262,6 @@ async function runProbe() {
           return button.contains(button.ownerDocument.elementFromPoint(...center)) && center;
         })()`),
         );
-        // Obsidian can open its settings in a separate Electron window.
         for (const target of await targets()) {
           if (target.type !== "page") continue;
           const window = await connect(target);
@@ -279,13 +277,13 @@ async function runProbe() {
         throw Error(`Could not reach the settings button "${label}"`);
       }
       const originalName = await evaluate(`${lastMapping}.querySelector(".setting-item-name").textContent`);
-      await clickRowAction("Edit variable");
+      await clickRowActionInSettingsWindow("Edit variable");
       const editName = `${lastMapping}.querySelector(${JSON.stringify(nameField)})`;
       await until(() => evaluate(`${editName}?.ownerDocument.activeElement === ${editName}`));
       assert.equal(await evaluate(`${editName}.value`), originalName);
       assert.equal(await evaluate(`${lastMapping}.querySelector(${JSON.stringify(secretField)}).value`), "panel-smoke");
       await setInputValue(evaluate, editName, "UNSAVED_CHANGE");
-      await clickRowAction("Cancel");
+      await clickRowActionInSettingsWindow("Cancel");
       await until(() => evaluate(`${lastMapping}.ownerDocument.activeElement === ${actionInRow("Edit variable")}`));
       assert.equal(await evaluate(`${lastMapping}.querySelector(".setting-item-name").textContent`), originalName);
       assert.equal(
@@ -305,7 +303,7 @@ async function runProbe() {
         true,
         "Unlinking removes the mapping without deleting its Obsidian secret",
       );
-      await clickRowAction("Edit variable");
+      await clickRowActionInSettingsWindow("Edit variable");
       await setInputValue(evaluate, editName, "AAA_RENAMED");
       const topBeforeSave = await evaluate(`(() => {
         const list = ${settingsPage}.querySelector(${JSON.stringify(mappings)});

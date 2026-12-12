@@ -2,6 +2,7 @@ import { globSync, readFileSync } from "node:fs";
 import { relative, resolve, sep } from "node:path";
 import { transformSync } from "esbuild";
 import ts from "typescript";
+import tseslint from "typescript-eslint";
 
 export const repoPath = (path) => relative(".", resolve(path)).split(sep).join("/");
 export const parseSource = (file) => ts.createSourceFile(file, readFileSync(file, "utf8"), ts.ScriptTarget.Latest, true);
@@ -51,7 +52,6 @@ export function oracleProject(oracleFiles) {
     }
     return reached;
   }
-  // Symbol identity only needs the suites and their test helpers. tsc checks the full project.
   const tests = closure(oracleFiles, (file) => file.startsWith("tests/"));
   const program = ts.createProgram([...tests], { ...options, noLib: true, types: [], noResolve: true });
   return {
@@ -118,11 +118,19 @@ function isTypeOnly(file) {
   return outputText.replace(/export\s*\{\s*\}\s*;?/g, "").trim() === "";
 }
 
-// Compare exact emitted text: comments may contain bundler directives, and
-// export {} preserves module identity. Neither may be normalized away.
+export function removedProseOnly(filePath, before, after) {
+  if (after.length >= before.length) return false;
+  const parse = (source) => tseslint.parser.parseForESLint(source, { filePath, comment: true, tokens: true }).ast;
+  const { comments, ...original } = parse(before);
+  if (!comments.length || comments.some(({ value }) => /[@#]|^[/!]/.test(value))) return false;
+  const { comments: remaining, ...current } = parse(after);
+  const syntax = (tree) =>
+    JSON.stringify(tree, (key, value) => (key === "loc" || key === "range" || typeof value === "bigint" ? undefined : value));
+  return !remaining.length && syntax(original) === syntax(current);
+}
+
 export function sameRuntimeSource(file, before, after) {
   const { config, error } = ts.readConfigFile("tsconfig.json", ts.sys.readFile);
-  // Only the current self-contained root config is supported by this comparison.
   if (error || config.extends) return false;
   const emit = (source) => {
     const { outputText, diagnostics } = ts.transpileModule(source, {
@@ -140,8 +148,6 @@ export function sameRuntimeSource(file, before, after) {
   };
   const previous = emit(before);
   if (previous === null || previous !== emit(after)) return false;
-  // TS can erase JSX pragmas attached to a type declaration. Check the bundler's
-  // transform too so those directives cannot hide an executable change.
   const bundle = (source) =>
     transformSync(source, {
       loader: file.endsWith(".tsx") ? "tsx" : "ts",

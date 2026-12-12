@@ -15,8 +15,6 @@ import { panelThreadFixture } from "../../../support/panel-thread";
 import { substringMatcher } from "../application/composer/fuzzy-matcher.test-support";
 import { threadActivationFixture } from "./thread-activation";
 
-// These providers stand in for Obsidian and shared app-server queries. The input,
-// reducer, suggestion preparation and claim lifecycle remain production code.
 export function composerInputOptions(
   sessionActor: ChatSessionActor,
   overrides: Partial<Omit<ComposerInputOptions, "sessionActor">> = {},
@@ -70,8 +68,6 @@ export function createInput({ sessionActor = createChatSessionActor(), ...overri
       cursor = { start, end, direction: "none" };
     },
     edit: (value: string) => {
-      // An input event exposes the new text before the reducer is updated.
-      // No renderer or second draft store is needed for this application port.
       liveValue = value;
       cursor = { start: value.length, end: value.length, direction: "none" };
       try {

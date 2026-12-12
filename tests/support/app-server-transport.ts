@@ -30,7 +30,6 @@ class RespondingTransport extends FakeTransport {
   }
 }
 
-// Route the real client's requests to the in-memory server at the subprocess boundary.
 export function installAppServerTransport(serve: ServeRequests): void {
   const ActualClient = client.AppServerClient;
   vi.spyOn(client, "AppServerClient").mockImplementation(

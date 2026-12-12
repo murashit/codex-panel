@@ -368,7 +368,6 @@ test.for(["new turn", "steer"] as const)(
     }
     expect(attachedMessages()).toHaveLength(1);
     expect(JSON.stringify(profile.modelRequest().input)).toContain("Plain follow-up");
-    // Resubmitting the same stable source distinguishes historical text from a still-active, deduplicated entry.
     const again = await sendAttachment();
     await profile.waitForTurn(again.turn.id);
     expect(attachedMessages()).toHaveLength(2);
@@ -474,7 +473,6 @@ test("history identifies Panel sends without claiming same-text input submitted 
   const { turn } = await startTurn(client, { threadId: thread.id, input, clientUserMessageId: "panel-prompt" });
   const finish = await pending;
   try {
-    // A legal app-server client, unlike Panel, can submit the same words without claiming a client id.
     await client.request("turn/steer", { threadId: thread.id, expectedTurnId: turn.id, input });
     const local = steerTurn(client, thread.id, turn.id, input, "panel-follow-up");
     if (local.kind === "not-dispatched") throw local.error;

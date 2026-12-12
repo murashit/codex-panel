@@ -3,7 +3,8 @@ import path from "node:path";
 
 const { GITHUB_REPOSITORY: repository, GITHUB_SHA: workflowSha, CHECKED_SHA: sourceSha, TAG: tag } = process.env;
 const repositoryUrl = `https://github.com/${repository}`;
-// The repaired main workflow is the builder; the immutable tag is the source.
+const signingWorkflow = { uri: `git+${repositoryUrl}@refs/heads/main`, digest: { gitCommit: workflowSha } };
+const checkedSource = { uri: `git+${repositoryUrl}@refs/tags/${tag}`, digest: { gitCommit: sourceSha } };
 const predicate = {
   buildDefinition: {
     buildType: "https://actions.github.io/buildtypes/workflow/v1",
@@ -18,12 +19,7 @@ const predicate = {
         runner_environment: process.env.RUNNER_ENVIRONMENT,
       },
     },
-    // GitHub validates the first dependency against the signing workflow context.
-    // Keep the separately checked build source as an additional dependency.
-    resolvedDependencies: [
-      { uri: `git+${repositoryUrl}@refs/heads/main`, digest: { gitCommit: workflowSha } },
-      { uri: `git+${repositoryUrl}@refs/tags/${tag}`, digest: { gitCommit: sourceSha } },
-    ],
+    resolvedDependencies: [signingWorkflow, checkedSource],
   },
   runDetails: {
     builder: { id: `${repositoryUrl}/.github/workflows/check.yml@refs/heads/main` },

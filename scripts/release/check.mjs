@@ -39,8 +39,6 @@ for (const versionKey of versionKeys) {
   }
 }
 
-// Compare the candidate with the latest reachable release, including ordinary PRs
-// that raise the runtime floor before tagpr proposes the next version.
 const previousTag = process.env.PREVIOUS_RELEASE_TAG || runGit(["describe", "--tags", "--abbrev=0", "HEAD"]);
 const previousManifest = JSON.parse(runGit(["show", `${previousTag}:manifest.json`]));
 if (previousManifest.minAppVersion !== manifestJson.minAppVersion && versionsJson[previousTag] !== previousManifest.minAppVersion) {

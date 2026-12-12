@@ -22,7 +22,6 @@ const verifyTag = () => {
 };
 verifyTag();
 
-// Normal publication and recovery obtain notes from the same merged source PR.
 const pullRequests = run("gh", [
   "api",
   `repos/${repository}/commits/${sha}/pulls`,
@@ -58,9 +57,8 @@ const assets = await Promise.all(
   }),
 );
 
-// Match gh's pending-tag lookup: REST may expose an untagged placeholder for drafts.
 const [owner, name] = repository.split("/");
-const findRelease = () => {
+const findReleaseByPendingOrPublishedTag = () => {
   const result = JSON.parse(
     run("gh", [
       "api",
@@ -75,12 +73,12 @@ const findRelease = () => {
       `tagName=${tag}`,
     ]),
   );
-  const pending = result.data?.repository?.release;
-  if (result.errors?.length || pending === undefined) throw new Error(`Release lookup failed: ${JSON.stringify(result)}`);
-  if (pending === null) return null;
-  if (!Number.isSafeInteger(pending.databaseId) || pending.databaseId <= 0) throw new Error("Invalid release ID");
-  const release = api(`releases/${pending.databaseId}`);
-  if (release.id !== pending.databaseId || release.draft !== pending.isDraft) throw new Error("Release changed during lookup");
+  const match = result.data?.repository?.release;
+  if (result.errors?.length || match === undefined) throw new Error(`Release lookup failed: ${JSON.stringify(result)}`);
+  if (match === null) return null;
+  if (!Number.isSafeInteger(match.databaseId) || match.databaseId <= 0) throw new Error("Invalid release ID");
+  const release = api(`releases/${match.databaseId}`);
+  if (release.id !== match.databaseId || release.draft !== match.isDraft) throw new Error("Release changed during lookup");
   return release;
 };
 const verifyContents = (release) => {
@@ -93,10 +91,10 @@ const verifyContents = (release) => {
   }
 };
 
-let release = findRelease();
+let release = findReleaseByPendingOrPublishedTag();
 if (!release) {
   run("gh", ["release", "create", tag, "--draft", "--verify-tag", "--title", tag, "--notes-file", "-", "--repo", repository], body);
-  release = findRelease();
+  release = findReleaseByPendingOrPublishedTag();
   if (!release) throw new Error("Draft creation was not confirmed");
 }
 if (!release.draft) {
@@ -109,7 +107,7 @@ if (!release.draft) {
 if (release.name !== tag || release.body !== body) throw new Error("Draft title or notes differ from the approved PR");
 const releaseId = release.id;
 const pinnedRelease = () => {
-  const current = findRelease();
+  const current = findReleaseByPendingOrPublishedTag();
   if (current?.id !== releaseId) throw new Error("Pending tag changed release during publication");
   return current;
 };
@@ -122,7 +120,6 @@ draft();
 run("gh", ["release", "upload", tag, ...assets.map((asset) => asset.file), "--clobber", "--repo", repository]);
 verifyContents(draft());
 verifyTag();
-// Explicit --tag preserves the pending tag when GitHub publishes the draft.
 run("gh", ["release", "edit", tag, "--tag", tag, "--draft=false", "--repo", repository]);
 const published = pinnedRelease();
 if (published.draft || published.tag_name !== tag) throw new Error("Release publication for the intended tag was not confirmed");
