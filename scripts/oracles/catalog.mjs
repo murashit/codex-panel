@@ -31,8 +31,6 @@ function reviewCases({ id, histories, label, calibrations }) {
   );
 }
 
-// A model may use a default or rest parameter for observations.
-// Reading the unavailable trace must never yield a fabricated prediction.
 const unavailable = Symbol("observation-dependent");
 function unavailableObservation() {
   throw unavailable;

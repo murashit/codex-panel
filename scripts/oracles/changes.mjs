@@ -1,4 +1,3 @@
-// Run from the base checkout. The PR cannot change the policy inspecting its commits.
 import { execFileSync } from "node:child_process";
 
 const oracleSuffix = /(?:\.model\.ts|\.oracle(?:\.obsidian)?\.test\.tsx?)$/;
@@ -40,8 +39,6 @@ function main() {
   const list = git("rev-list", "--reverse", "--topo-order", `${base}..${head}`).split("\n").filter(Boolean);
   const commits = list.map((sha) => {
     const parents = git("show", "-s", "--format=%P", sha).split(" ");
-    // Each parent's commits are inspected separately. For a merge, only an
-    // actual resolution introduces a new change of its own.
     const paths = (
       parents.length === 1
         ? git("diff", "--no-renames", "--name-only", "-z", parents[0], sha)
