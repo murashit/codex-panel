@@ -249,10 +249,11 @@ describe("WorkspacePanelCoordinator", () => {
     expect(focus).not.toHaveBeenCalled();
   });
 
-  it("retries a failed restored-panel load and hydrates the recovered view", async () => {
+  it.each(["open", "closed"])("retries a failed panel load only in an open workspace (%s)", async (state) => {
     const restored = leaf({ state: { threadId: "recoverable" } });
     const plugin = await pluginWithLeaves([restored]);
-    const coordinator = panels(plugin);
+    const lifetime = new AbortController();
+    const coordinator = panels(plugin, lifetime);
     const pending = deferred();
     const view = chatView(CodexChatView, restored);
     const activate = vi.spyOn(view.surface, "activateThread").mockResolvedValue(true);
@@ -264,10 +265,15 @@ describe("WorkspacePanelCoordinator", () => {
     expect(restored.loadIfDeferred).toHaveBeenCalledOnce();
     pending.reject(new Error("Transient host failure"));
     await pending.promise.catch(() => undefined);
+    if (state === "closed") lifetime.abort();
     coordinator.reconcileWorkspacePanels(null, "restore");
     await Promise.resolve();
 
-    expect(restored.loadIfDeferred).toHaveBeenCalledTimes(2);
+    expect(restored.loadIfDeferred).toHaveBeenCalledTimes(state === "closed" ? 1 : 2);
+    if (state === "closed") {
+      plugin.runtime.reset();
+      return;
+    }
     expect(restored.view).toBe(view);
     coordinator.activeLeafChanged(restored as never);
     expect(activate).toHaveBeenCalledWith(undefined, { focus: false });

@@ -7,6 +7,7 @@ import { describe, expect, it, onTestFinished } from "vitest";
 import type { ThreadTranscript } from "../../../../src/domain/threads/transcript";
 import { exportArchivedThreadMarkdown } from "../../../../src/features/threads/workflows/archive-export";
 import { createObsidianVaultMarkdownDestination } from "../../../../src/shared/vault/write-destination.obsidian";
+import { savedMessages } from "../../../support/archive-note";
 import { deferred, expectPending } from "../../../support/async";
 import { panelThreadFixture } from "../../../support/panel-thread";
 
@@ -43,11 +44,10 @@ describe("archive export workflow", () => {
     const paths = await Promise.all([first, second]);
     const folder = "Codex Archives/Café/{{date}}";
     expect(paths).toEqual([`${folder}/My-Café- abcdef12.md`, `${folder}/My-Café- abcdef12 2.md`]);
-    const [firstNote, secondNote] = await Promise.all(paths.map((path) => readFile(join(root, path), "utf8")));
-    expect(firstNote).toContain('thread_id: "abcdef12-9999"');
-    expect(firstNote).toContain('tags: ["codex", "archive"]');
-    expect(firstNote).toContain("First transcript");
-    expect(secondNote).toContain("Second transcript");
+    const notes = await Promise.all(paths.map((path) => readFile(join(root, path), "utf8")));
+    expect(notes[0]).toContain('thread_id: "abcdef12-9999"');
+    expect(notes[0]).toContain('tags: ["codex", "archive"]');
+    expect(notes.map(savedMessages)).toEqual([["First transcript"], ["Second transcript"]]);
   });
 
   it("expands the full thread ID and local date and time into one sanitized Markdown filename", async () => {
