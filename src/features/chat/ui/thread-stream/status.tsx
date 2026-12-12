@@ -130,8 +130,8 @@ function AgentSummaryRows({
     <ul className="codex-panel__agent-list codex-panel__agent-list--summary">
       {view.rows.map((agent) => (
         <li key={agent.threadId} className="codex-panel__agent-row-shell">
-          {/* biome-ignore lint/a11y/noStaticElementInteractions lint/a11y/useKeyWithClickEvents: Agent summary rows follow the toolbar subpanel nav-item pattern: pointer-first rows with visible text as the interaction target. */}
-          <div
+          <button
+            type="button"
             className="codex-panel-ui__nav-item codex-panel__agent-row codex-panel__agent-row--interactive"
             onClick={(event) => {
               event.preventDefault();
@@ -140,10 +140,8 @@ function AgentSummaryRows({
             }}
           >
             <span className="codex-panel__agent-thread">{agent.threadLabel}</span>
-            <span className="codex-panel__agent-status" title={agent.status}>
-              {agent.status}
-            </span>
-          </div>
+            <span className="codex-panel__agent-status">{agent.status}</span>
+          </button>
         </li>
       ))}
       {view.additionalAgents > 0 ? (

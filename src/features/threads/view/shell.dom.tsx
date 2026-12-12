@@ -1,6 +1,6 @@
 import { Fragment, type ComponentChild as UiNode } from "preact";
 import { renderObsidianUiRoot } from "../../../shared/obsidian/preact-root.obsidian";
-import { ToolbarIconAction, type ToolbarIconActionProps } from "../../../shared/ui/icon.dom";
+import { IconButton, type IconButtonProps } from "../../../shared/ui/icon.dom";
 import { NavRow } from "../../../shared/ui/nav-row.dom";
 import { unmountUiRoot } from "../../../shared/ui/preact-root.dom";
 import { ThreadActionControls, type ThreadRenameControlActions, threadRenameControls } from "../ui/thread-controls.dom";
@@ -120,7 +120,6 @@ function ThreadRow({ row, actions }: { row: ThreadsRowModel; actions: ThreadsVie
   return (
     <NavRow
       onFocusOut={rename?.onFocusOut}
-      onKeyDown={rename?.onKeyDown}
       className={rowClassName}
       persistentActions={rename !== null || archiveConfirm.active}
       main={
@@ -129,10 +128,9 @@ function ThreadRow({ row, actions }: { row: ThreadsRowModel; actions: ThreadsVie
             <div className="codex-panel-threads__rename-field">{rename.input}</div>
           </div>
         ) : (
-          // biome-ignore lint/a11y/noStaticElementInteractions lint/a11y/useKeyWithClickEvents: Thread rows intentionally follow Obsidian's native file explorer nav rows: pointer-first div items with selection represented by classes, while row actions stay as real icon buttons.
-          <div className={mainClassName} onClick={open}>
+          <button type="button" className={mainClassName} aria-current={row.selected} onClick={open}>
             <span className="codex-panel-threads__row-title">{row.title}</span>
-          </div>
+          </button>
         )
       }
       actions={
@@ -183,9 +181,9 @@ function ThreadsToolbarButton({
 }: {
   icon: string;
   label: string;
-} & Omit<ToolbarIconActionProps, "className" | "icon" | "label">): UiNode {
+} & Omit<IconButtonProps, "className" | "icon" | "label">): UiNode {
   return (
-    <ToolbarIconAction
+    <IconButton
       {...props}
       icon={icon}
       label={label}

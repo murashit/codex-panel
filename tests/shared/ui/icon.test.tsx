@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 
 import { describe, expect, it, onTestFinished, vi } from "vitest";
-import { IconButton, IconRendererProvider, ToolbarIconAction } from "../../../src/shared/ui/icon.dom";
+import { IconButton, IconRendererProvider } from "../../../src/shared/ui/icon.dom";
 import { renderUiRoot, unmountUiRoot } from "../../../src/shared/ui/preact-root.dom";
 
 describe("UI icons", () => {
@@ -31,10 +31,10 @@ describe("UI icons", () => {
 
     renderUiRoot(
       parent,
-      <ToolbarIconAction icon="refresh-cw" label="Refresh threads" className="clickable-icon nav-action-button" onClick={onClick} />,
+      <IconButton icon="refresh-cw" label="Refresh threads" className="clickable-icon nav-action-button" onClick={onClick} />,
     );
 
-    let action = parent.querySelector<HTMLElement>('[aria-label="Refresh threads"]');
+    let action = parent.querySelector<HTMLButtonElement>('button[aria-label="Refresh threads"]');
     expect(action?.classList.contains("clickable-icon")).toBe(true);
     expect(action?.classList.contains("nav-action-button")).toBe(true);
     action?.click();
@@ -42,17 +42,11 @@ describe("UI icons", () => {
 
     renderUiRoot(
       parent,
-      <ToolbarIconAction
-        icon="refresh-cw"
-        label="Refresh threads"
-        className="clickable-icon nav-action-button"
-        disabled
-        onClick={onClick}
-      />,
+      <IconButton icon="refresh-cw" label="Refresh threads" className="clickable-icon nav-action-button" disabled onClick={onClick} />,
     );
 
-    action = parent.querySelector<HTMLElement>('[aria-label="Refresh threads"]');
-    expect(action?.classList.contains("is-disabled")).toBe(true);
+    action = parent.querySelector<HTMLButtonElement>('button[aria-label="Refresh threads"]');
+    expect(action?.disabled).toBe(true);
     action?.click();
     expect(onClick).toHaveBeenCalledOnce();
   });

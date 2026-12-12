@@ -416,7 +416,8 @@ describe("panel thread stream item rendering", () => {
     expect(summary.textContent).toContain("Agents 1 running, 1 done");
     expect(summary.textContent).not.toContain("donecompleted");
     expect(summary.querySelector<HTMLButtonElement>('[aria-label="Open agent thread"]')).toBeNull();
-    const open = expectPresent(summary.querySelector<HTMLElement>(".codex-panel__agent-row--interactive"));
+    const open = expectPresent(summary.querySelector<HTMLButtonElement>("button.codex-panel__agent-row--interactive"));
+    expect(open.querySelector("[title], [aria-label]")).toBeNull();
     expect(open.textContent).toBe(`running${"x".repeat(95)}...`);
     open.click();
     expect(openThreadInNewView).toHaveBeenCalledWith("running");

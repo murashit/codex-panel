@@ -2,7 +2,7 @@ import {
   type ButtonHTMLAttributes,
   type ComponentChildren,
   createContext,
-  type HTMLAttributes,
+  type MouseEventHandler,
   type Ref,
   type ComponentChild as UiNode,
 } from "preact";
@@ -16,17 +16,19 @@ export function IconRendererProvider({ renderer, children }: { renderer: IconRen
   return <IconRendererContext.Provider value={renderer}>{children}</IconRendererContext.Provider>;
 }
 
-export type IconProps = Omit<HTMLAttributes<HTMLSpanElement>, "icon"> & {
-  icon: string;
-};
+type IconProps = { icon: string; className: string } & (
+  | { label: string }
+  | { "aria-hidden": "true"; onMouseDown: MouseEventHandler<HTMLSpanElement> }
+);
 
-export function Icon({ icon, ...props }: IconProps): UiNode {
+export function Icon(props: IconProps): UiNode {
   const ref = useRef<HTMLSpanElement | null>(null);
-  useRenderedIcon(ref, icon);
-  return <span {...props} ref={ref} aria-hidden="true" />;
+  useRenderedIcon(ref, props.icon);
+  if ("label" in props) return <span className={props.className} ref={ref} role="img" aria-label={props.label} />;
+  return <span className={props.className} ref={ref} aria-hidden="true" onMouseDown={props.onMouseDown} />;
 }
 
-export interface IconButtonProps extends Omit<ButtonHTMLAttributes, "children"> {
+export interface IconButtonProps extends Omit<ButtonHTMLAttributes, "children" | "title" | "aria-label"> {
   children?: never;
   icon: string;
   label: string;
@@ -51,42 +53,15 @@ export function IconButton({ icon, label, buttonRef, ...props }: IconButtonProps
   );
 }
 
-export type ToolbarIconActionProps = Omit<HTMLAttributes<HTMLDivElement>, "className"> & {
-  icon: string;
-  label: string;
-  actionRef?: Ref<HTMLDivElement> | undefined;
-  className?: string | undefined;
-  disabled?: boolean | undefined;
-};
-
-export function ToolbarIconAction({ icon, label, actionRef, className, disabled, onClick, ...props }: ToolbarIconActionProps): UiNode {
-  const ref = useRef<HTMLDivElement | null>(null);
-  useRenderedIcon(ref, icon);
-  return (
-    // biome-ignore lint/a11y/noStaticElementInteractions lint/a11y/useAriaPropsSupportedByRole lint/a11y/useKeyWithClickEvents: Obsidian-style toolbar actions are pointer-first div elements with aria-label tooltips.
-    <div
-      {...props}
-      ref={(element) => {
-        ref.current = element;
-        assignRef(actionRef, element);
-      }}
-      className={[className, disabled ? "is-disabled" : ""].filter(Boolean).join(" ")}
-      aria-label={label}
-      onClick={disabled ? undefined : onClick}
-    />
-  );
-}
-
 function useRenderedIcon(ref: { readonly current: HTMLElement | null }, icon: string): void {
   const renderer = useContext(IconRendererContext);
-  // biome-ignore lint/correctness/useExhaustiveDependencies(ref.current): the ref object is stable; icon and renderer changes drive repainting its current element.
   useLayoutEffect(() => {
     const element = ref.current;
     if (!element) return;
     element.replaceChildren();
     element.dataset["icon"] = icon;
     renderer?.(element, icon);
-  }, [icon, renderer]);
+  }, [icon, renderer, ref]);
 }
 
 function assignRef<T>(ref: Ref<T> | undefined, value: T | null): void {

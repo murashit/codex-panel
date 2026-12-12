@@ -380,8 +380,8 @@ function ComposerMetaPickerButton({
   onMouseDown: () => void;
 }): UiNode {
   return (
-    // biome-ignore lint/a11y/noStaticElementInteractions: Composer meta triggers are visual pointer shortcuts; screen readers get the status summary and full runtime controls remain available through the toolbar and slash commands.
     <span
+      aria-hidden="true"
       ref={triggerRef}
       className={[
         "codex-panel__composer-meta-trigger",
@@ -431,8 +431,8 @@ function ComposerMetaChoice({ choice, onClose }: { choice: RuntimeChoice; onClos
     onClose();
   };
   return (
-    // biome-ignore lint/a11y/noStaticElementInteractions: Composer meta choices belong to the visual shortcut popover instead of the accessible control path.
     <div
+      aria-hidden="true"
       className={["codex-panel__composer-meta-option", choice.disabled ? "is-disabled" : ""].filter(Boolean).join(" ")}
       onMouseDown={(event) => {
         event.preventDefault();

@@ -1,5 +1,5 @@
 import { Fragment, type ComponentChild as UiNode } from "preact";
-import { ToolbarIconAction, type ToolbarIconActionProps } from "../../../../shared/ui/icon.dom";
+import { IconButton, type IconButtonProps } from "../../../../shared/ui/icon.dom";
 import { NavRow } from "../../../../shared/ui/nav-row.dom";
 import { ThreadActionControls, type ThreadRenameControlActions, threadRenameControls } from "../../../threads/ui/thread-controls.dom";
 import type { RateLimitSummary, ToolbarStatusRow, ToolbarStatusSection, ToolbarThreadRow, ToolbarViewModel } from "./model";
@@ -50,12 +50,14 @@ export function Toolbar({ model, actions }: { model: ToolbarViewModel; actions: 
         <div className="nav-buttons-container codex-panel__toolbar-buttons">
           <ToolbarIconButton
             icon="history"
+            aria-expanded={historyOpen}
             label={historyOpen ? "Hide thread list" : "Show thread list"}
             className={["codex-panel__history-toggle", historyOpen ? "is-active" : ""].filter(Boolean).join(" ")}
             onClick={actions.primary.toggleHistory}
           />
           <ToolbarIconButton
             icon="messages-square"
+            aria-expanded={chatActionsOpen}
             label={chatActionsOpen ? "Hide chat actions" : "Show chat actions"}
             className={["codex-panel__new-chat", chatActionsOpen ? "is-active" : ""].filter(Boolean).join(" ")}
             onClick={actions.primary.toggleChatActions}
@@ -77,9 +79,9 @@ function ToolbarIconButton({
   icon: string;
   label: string;
   className?: string;
-} & Omit<ToolbarIconActionProps, "className" | "icon" | "label">): UiNode {
+} & Omit<IconButtonProps, "className" | "icon" | "label">): UiNode {
   return (
-    <ToolbarIconAction
+    <IconButton
       {...props}
       icon={icon}
       label={label}
@@ -93,6 +95,7 @@ function StatusButton({ model, actions }: { model: ToolbarViewModel; actions: To
   return (
     <ToolbarIconButton
       icon="waypoints"
+      aria-expanded={statusOpen}
       label={statusOpen ? "Hide status" : "Show status"}
       className={["codex-panel__status-menu-toggle", statusOpen ? "is-active" : ""].filter(Boolean).join(" ")}
       onClick={actions.toggleStatusPanel}
@@ -338,7 +341,6 @@ function ThreadListRow({ thread, actions }: { thread: ToolbarThreadRow; actions:
   return (
     <NavRow
       onFocusOut={rename?.onFocusOut}
-      onKeyDown={rename?.onKeyDown}
       className={[
         "codex-panel__thread-row",
         thread.selected ? "codex-panel__thread-row--selected" : "",
@@ -445,18 +447,8 @@ function ToolbarPanelItem({
     return <div className={itemClassName}>{content}</div>;
   }
   return (
-    // biome-ignore lint/a11y/noStaticElementInteractions lint/a11y/useKeyWithClickEvents: Toolbar panel rows intentionally match Obsidian's native file explorer nav rows: pointer-first div items with state expressed by classes, while row icon actions remain real buttons.
-    <div
-      className={itemClassName}
-      onClick={
-        disabled
-          ? undefined
-          : () => {
-              onClick?.();
-            }
-      }
-    >
+    <button type="button" className={itemClassName} disabled={disabled} aria-current={selected} onClick={onClick}>
       {content}
-    </div>
+    </button>
   );
 }

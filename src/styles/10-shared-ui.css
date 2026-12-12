@@ -63,6 +63,9 @@
 }
 
 .codex-panel-ui__toolbar-action {
+  height: auto;
+  background: transparent;
+  box-shadow: none;
   --icon-size: var(--codex-panel-control-icon-size);
   --icon-stroke: var(--icon-m-stroke-width, 1.75px);
 }
@@ -73,15 +76,15 @@
   color: var(--icon-color);
 }
 
-.codex-panel-ui__toolbar-action:hover:not(.is-disabled),
-.codex-panel-ui__toolbar-action:focus-visible:not(.is-disabled) {
+.codex-panel-ui__toolbar-action:disabled {
+  opacity: 0.45;
+}
+
+.codex-panel-ui__toolbar-action:hover:not(:disabled),
+.codex-panel-ui__toolbar-action:focus-visible:not(:disabled) {
   background: var(--background-modifier-hover);
   box-shadow: none;
   color: var(--icon-color);
-}
-
-.codex-panel-ui__toolbar-action.is-disabled {
-  opacity: 0.45;
 }
 
 .codex-panel-ui__icon-button svg,
@@ -129,6 +132,9 @@
 }
 
 .codex-panel-ui__nav-item {
+  height: auto;
+  text-align: start;
+  font: inherit;
   box-sizing: border-box;
   width: 100%;
   min-width: 0;

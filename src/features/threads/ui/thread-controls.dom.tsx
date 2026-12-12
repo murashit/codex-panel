@@ -128,8 +128,12 @@ export function threadRenameControls({
   input: UiNode;
   action: UiNode;
   onFocusOut: (event: TargetedFocusEvent<HTMLElement>) => void;
-  onKeyDown: (event: TargetedKeyboardEvent<HTMLElement>) => void;
 } {
+  const cancelOnEscape = (event: TargetedKeyboardEvent<HTMLElement>) => {
+    if (event.key !== "Escape" || busy) return;
+    event.preventDefault();
+    actions.cancel(threadId);
+  };
   const busy = state.kind !== "editing";
   const generating = state.kind === "generating";
   const save = (value: string) => {
@@ -145,10 +149,12 @@ export function threadRenameControls({
           actions.updateDraft(threadId, value);
         }}
         onSave={save}
+        onKeyDown={cancelOnEscape}
       />
     ),
     action: (
       <ThreadControlButton
+        onKeyDown={cancelOnEscape}
         icon={generating ? "x" : "sparkles"}
         label={generating ? "Cancel auto-name" : "Auto-name thread"}
         data-thread-rename-control=""
@@ -171,11 +177,6 @@ export function threadRenameControls({
       const input = event.currentTarget.querySelector<HTMLInputElement>("input[data-thread-rename-control]");
       if (input) save(input.value);
     },
-    onKeyDown: (event) => {
-      if (event.key !== "Escape" || busy) return;
-      event.preventDefault();
-      actions.cancel(threadId);
-    },
   };
 }
 
@@ -185,12 +186,14 @@ function ThreadRenameInput({
   busy,
   onUpdate,
   onSave,
+  onKeyDown,
 }: {
   className: string;
   value: string;
   busy: boolean;
   onUpdate: (value: string) => void;
   onSave: (value: string) => void;
+  onKeyDown: (event: TargetedKeyboardEvent<HTMLElement>) => void;
 }): UiNode {
   const inputRef = useRef<HTMLInputElement | null>(null);
   const labelId = useRef<string | null>(null);
@@ -219,8 +222,7 @@ function ThreadRenameInput({
           if (event.key === "Enter") {
             event.preventDefault();
             if (!event.isComposing && !busy) onSave(event.currentTarget.value);
-            return;
-          }
+          } else onKeyDown(event);
         }}
       />
     </>

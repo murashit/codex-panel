@@ -649,10 +649,12 @@ describe("CodexThreadsView", () => {
     });
     expect(view.containerEl.querySelector(".codex-panel-threads__rename-input")).toBeNull();
     expect(
-      [...view.containerEl.querySelectorAll(".codex-panel-threads__row button")].map((button) => button.getAttribute("aria-label")),
+      [...view.containerEl.querySelectorAll(".codex-panel-threads__row button[aria-label]")].map((button) =>
+        button.getAttribute("aria-label"),
+      ),
     ).toEqual(["Rename thread", "Archive thread", "Pin thread"]);
     moveOutsideThreadsView();
-    expect(view.containerEl.querySelector(".codex-panel-threads__row-title")?.textContent).toBe("Thread preview");
+    expect(view.containerEl.querySelector("button:not([aria-label]) .codex-panel-threads__row-title")?.textContent).toBe("Thread preview");
     expect(host.threadMutations.renameThread).not.toHaveBeenCalled();
   });
 

@@ -26,10 +26,8 @@ export function ConversationHeader({ title, persistence, thread, actions }: Conv
         })
       : null;
   return (
-    // biome-ignore lint/a11y/noStaticElementInteractions: The header delegates bubbled Escape from native rename controls; it is not a separate keyboard target.
     <div
       onFocusOut={rename?.onFocusOut}
-      onKeyDown={rename?.onKeyDown}
       className={`codex-panel__conversation-header${thread?.archiveConfirm.active ? " codex-panel__archive-confirm codex-panel__conversation-header--confirming" : ""}`}
     >
       {persistence?.kind === "selectable" ? (
@@ -41,13 +39,11 @@ export function ConversationHeader({ title, persistence, thread, actions }: Conv
           onClick={persistence.onToggle}
         />
       ) : persistence ? (
-        <span
+        <Icon
           className="codex-panel-ui__nav-row-action codex-panel__conversation-persistence"
-          role="img"
-          aria-label={persistence.ephemeral ? "Temporary conversation" : "Regular conversation"}
-        >
-          <Icon icon={icon} />
-        </span>
+          icon={icon}
+          label={persistence.ephemeral ? "Temporary conversation" : "Regular conversation"}
+        />
       ) : (
         <span className="codex-panel-ui__nav-row-action codex-panel__conversation-persistence" aria-hidden="true" />
       )}

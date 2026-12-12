@@ -77,6 +77,7 @@ describe("ComposerShell decisions", () => {
     const statusVisual = parent.querySelector<HTMLElement>(".codex-panel__composer-meta-status-visual");
     expect(statusSummary?.textContent).toBe("Context 42%, plan on, auto-review off, fast on, model gpt-5.5, reasoning effort high");
     expect(statusVisual?.getAttribute("aria-hidden")).toBe("true");
+    expect(statusVisual?.querySelector("button, [tabindex], [aria-label]")).toBeNull();
     expect(parent.querySelector(".codex-panel__composer-meta-context")?.textContent).toBe("⣿⣶⣀⣀42%");
     const contextDots = [...parent.querySelectorAll<HTMLElement>(".codex-panel__composer-meta-context-dot")];
     expect(contextDots.map((dot) => dot.classList.contains("is-placeholder"))).toEqual([false, false, true, true]);
@@ -121,13 +122,14 @@ describe("ComposerShell decisions", () => {
     expect(parent.querySelector(".codex-panel__composer-meta-popover")).toBeNull();
   });
 
-  it("toggles composer runtime controls and opens separate lightweight pickers", async () => {
+  it("uses mouse-down shortcuts without moving focus out of the composer", async () => {
     const parent = document.createElement("div");
     const callbacks = composerCallbacks();
     const selectModel = vi.fn();
     const selectEffort = vi.fn();
 
-    mountComposerShell(parent, {
+    document.body.append(parent);
+    const { composer } = mountComposerShell(parent, {
       callbacks,
       meta: {
         ...activeComposerMetaFixture(),
@@ -142,16 +144,24 @@ describe("ComposerShell decisions", () => {
       },
     });
 
-    const [planButton, reviewButton, fastButton] = Array.from(parent.querySelectorAll<HTMLElement>(".codex-panel__composer-meta-icon"));
-    planButton?.dispatchEvent(new MouseEvent("mousedown", { bubbles: true }));
-    reviewButton?.dispatchEvent(new MouseEvent("mousedown", { bubbles: true }));
-    fastButton?.dispatchEvent(new MouseEvent("mousedown", { bubbles: true }));
+    composer.focus();
+    const pressShortcut = (selector: string, index = 0) => {
+      const shortcut = parent.querySelectorAll<HTMLElement>(selector)[index];
+      if (!shortcut) throw new Error(`Missing shortcut ${selector}`);
+      const press = new MouseEvent("mousedown", { bubbles: true, cancelable: true });
+      shortcut.dispatchEvent(press);
+      expect(press.defaultPrevented).toBe(true);
+      expect(document.activeElement).toBe(composer);
+    };
+    pressShortcut(".codex-panel__composer-meta-icon");
+    pressShortcut(".codex-panel__composer-meta-icon", 1);
+    pressShortcut(".codex-panel__composer-meta-icon", 2);
     expect(callbacks.onTogglePlan).toHaveBeenCalledOnce();
     expect(callbacks.onToggleAutoReview).toHaveBeenCalledOnce();
     expect(callbacks.onToggleFast).toHaveBeenCalledOnce();
 
     const openModelMenu = async () => {
-      parent.querySelector<HTMLElement>(".codex-panel__composer-meta-model")?.dispatchEvent(new MouseEvent("mousedown", { bubbles: true }));
+      pressShortcut(".codex-panel__composer-meta-model");
       await waitForAsyncWork(() => expect(parent.querySelector('[data-codex-panel-composer-meta-kind="model"]')).not.toBeNull());
     };
     const expectMenuClosed = () => waitForAsyncWork(() => expect(parent.querySelector(".codex-panel__composer-meta-popover")).toBeNull());
@@ -161,20 +171,18 @@ describe("ComposerShell decisions", () => {
       expect(Array.from(options, (option) => option.textContent)).toEqual(["gpt-5.5", "gpt-5.4"]);
     });
 
-    parent.querySelector<HTMLElement>(".codex-panel__composer-meta-effort")?.dispatchEvent(new MouseEvent("mousedown", { bubbles: true }));
+    pressShortcut(".codex-panel__composer-meta-effort");
     await waitForAsyncWork(() => {
       expect(parent.querySelector('[data-codex-panel-composer-meta-kind="model"]')).toBeNull();
       expect(parent.querySelector('[data-codex-panel-composer-meta-kind="effort"]')?.textContent).toBe("mediumhigh");
     });
 
-    parent.querySelector<HTMLElement>(".codex-panel__composer-meta-option")?.dispatchEvent(new MouseEvent("mousedown", { bubbles: true }));
+    pressShortcut(".codex-panel__composer-meta-option");
     expect(selectEffort).toHaveBeenCalledOnce();
     await expectMenuClosed();
 
     await openModelMenu();
-    parent
-      .querySelectorAll<HTMLElement>(".codex-panel__composer-meta-option")[1]
-      ?.dispatchEvent(new MouseEvent("mousedown", { bubbles: true }));
+    pressShortcut(".codex-panel__composer-meta-option", 1);
     expect(selectModel).toHaveBeenCalledOnce();
     await expectMenuClosed();
 
