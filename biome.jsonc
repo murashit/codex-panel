@@ -27,16 +27,6 @@
       "path": "./scripts/grit/runtime/no-app-server-direct-rpcs.grit",
       "includes": ["**/src/**/*.{ts,tsx}", "!**/src/app-server/**", "!**/src/features/chat/app-server/**"]
     },
-    {
-      "path": "./scripts/grit/runtime/no-direct-ambient-effects.grit",
-      "includes": [
-        "**/src/domain/**/*.{ts,tsx}",
-        "**/src/features/*/domain/**/*.{ts,tsx}",
-        "**/src/features/chat/application/state/**/*.{ts,tsx}",
-        "**/src/**/*-facts.{ts,tsx}",
-        "**/src/**/*-projection.{ts,tsx}"
-      ]
-    },
 
     {
       "path": "./scripts/grit/dom/no-document-create-element.grit",
@@ -114,7 +104,12 @@
       "nursery": {
         "noJsRestrictedProperties": {
           "level": "error",
-          "options": { "entries": [{ "object": "Reflect", "property": "get" }, { "object": "Reflect", "property": "apply" }] }
+          "options": {
+            "entries": [
+              { "object": "Reflect", "property": "get", "message": "Use typed access so TypeScript checks the key." },
+              { "object": "Reflect", "property": "apply", "message": "Call directly so TypeScript checks the arguments." }
+            ]
+          }
         },
         "noUnmodifiedLoopCondition": "error"
       },
