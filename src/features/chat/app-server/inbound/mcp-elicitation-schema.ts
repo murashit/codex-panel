@@ -92,7 +92,6 @@ function optionalMcpLength(value: unknown): number | undefined | null {
 function optionalMcpCardinality(value: unknown): bigint | undefined | null {
   if (value === undefined) return undefined;
   if (typeof value === "bigint") return value >= 0n ? value : null;
-  // JSON transport supplies numbers even though the generated Rust u64 binding is bigint.
   const count = optionalMcpLength(value);
   return count === null || count === undefined ? count : BigInt(count);
 }

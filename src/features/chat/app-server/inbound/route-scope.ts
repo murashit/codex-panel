@@ -11,9 +11,6 @@ export interface AppServerRouteScope {
 }
 
 export function isAppServerRouteScopeInActiveRouteScope(routeScope: AppServerRouteScope, activeScope: ActiveRouteScope): boolean {
-  // A scoped message requires a panel that owns its thread. Unscoped messages remain
-  // eligible for every panel, and turn lifecycle routing decides whether an idle owner
-  // may adopt a newly started turn.
   if (routeScope.threadId && routeScope.threadId !== activeScope.activeThreadId) return false;
   if (routeScope.turnId && activeScope.activeTurnId && routeScope.turnId !== activeScope.activeTurnId) return false;
   return true;

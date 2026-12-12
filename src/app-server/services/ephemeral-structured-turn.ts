@@ -62,7 +62,6 @@ export async function runEphemeralStructuredTurn(
     },
     onLog: () => undefined,
     onExit: () => {
-      // The client rejects pending RPCs before announcing its exit. Preserve that diagnostic.
       queueMicrotask(() => {
         send({ type: "exit" });
       });
@@ -196,7 +195,7 @@ function structuredTurnMachine(options: StructuredTurnOptions & { cwd: string },
               try {
                 options.onProgress?.(event.progress);
               } catch {
-                // A preview observer can fail independently of the app-server turn.
+                return;
               }
             },
           },

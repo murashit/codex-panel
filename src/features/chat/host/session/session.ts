@@ -123,7 +123,6 @@ export class ChatPanelSession implements ChatPanelHandle {
     const text = initialMessage?.trim();
     if (!text) return true;
     if (preparation.draft.kind !== "side-chat") return this.runtime.turn.sendText(text);
-    // Closing this child must release the command in the parent even if Codex is still creating the fork.
     return new Promise<boolean>((resolve, reject) => {
       const stop = listenDomEvent(
         this.lifetime.signal,

@@ -17,7 +17,6 @@ export async function readAllowedApprovalsReviewers(
     const response = await client.request("configRequirements/read", undefined);
     return response.requirements?.allowedApprovalsReviewers ?? null;
   } catch {
-    // Codex still validates every submitted change.
     return undefined;
   }
 }

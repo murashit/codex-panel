@@ -4,7 +4,6 @@ export interface ObservedResult<T> {
   readonly isFetching: boolean;
 }
 
-/** Receives the current query result on subscription, then each change until teardown. */
 export type ResultListener<T> = (result: ObservedResult<T>) => void;
 
 export interface ObservedPaginatedResult<T> extends ObservedResult<T> {

@@ -110,7 +110,6 @@ async function createAndActivateThread(
   const isCurrent = () => activeThreadTargetIsCurrent(host.sessionActor.getSnapshot(), target);
   if (!isCurrent()) return null;
   if (draft?.kind === "persistent") {
-    // The subscription guard covers creation and adoption. Hydrate after releasing it.
     await host.hydrateCreatedFork(target.threadId);
     if (!isCurrent()) return null;
   }

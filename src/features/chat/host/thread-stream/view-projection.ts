@@ -42,7 +42,6 @@ export interface ChatThreadStreamDependencies extends Pick<ThreadStreamContext, 
   requests: PendingRequestActions;
 }
 
-/** Completed turns share neither layout groups nor text actions with a running turn. */
 export function projectHistoryDuringTurn(
   stableItems: readonly ThreadStreamItem[],
   activeTurnId: string | null,

@@ -32,7 +32,6 @@ export class ThreadStreamMarkdownRenderer {
   constructor(private readonly options: ThreadStreamMarkdownRendererOptions) {
     const postprocess = (element: HTMLElement): void => {
       if (!this.renderRoots.has(element)) return;
-      // Run synchronously before native embed loading captures targets or adds nested previews.
       bindRenderedFileLinks(element, this.options);
       bindCodexThreadLinks(element, this.options);
       bindRenderedTags(element, this.options);

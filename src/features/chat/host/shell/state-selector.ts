@@ -13,7 +13,6 @@ export function observeSelection<T>(source: Readable<T>): ReadonlySignal<T> {
   });
 }
 
-/** The selectors return records. Keep their identity across unrelated actor events. */
 export function displaySelection<T extends object>(read: () => T): ReadonlySignal<T> {
   let previous: T | undefined;
   return computed(() => {

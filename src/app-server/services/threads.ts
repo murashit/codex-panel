@@ -336,7 +336,6 @@ export async function deleteThread(client: AppServerRequestClient, threadId: str
   try {
     await client.request("thread/delete", { threadId });
   } catch (error) {
-    // thread/delete currently reports this constraint as text, without a structured error code.
     if (error instanceof Error && error.message === `cannot delete thread ${threadId}: forked history still references it`) {
       throw new Error("Another forked thread still references this thread's history.", { cause: error });
     }

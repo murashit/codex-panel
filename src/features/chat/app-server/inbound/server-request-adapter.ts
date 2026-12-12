@@ -273,7 +273,6 @@ function commandApprovalOptionId(decision: CommandApprovalDecision, index: numbe
 }
 
 function commandApprovalDecisions(value: unknown): readonly [CommandApprovalDecision, ...CommandApprovalDecision[]] | null {
-  // The supported app-server supplies a nonempty list; a fallback would offer decisions it did not send.
   if (!Array.isArray(value)) return null;
   const candidates: unknown[] = value;
   const first = candidates[0];

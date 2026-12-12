@@ -27,13 +27,11 @@ const MAX_SELECTION_REWRITE_EDIT_LENGTH = 400;
 function selectionLines(text: string): string[] {
   if (!text) return [];
   const lines = text.split(/\r?\n/u);
-  // The preview displays a changed final line break with its own marker.
   if (text.endsWith("\n")) lines.pop();
   return lines;
 }
 
 function lineChanges(originalLines: string[], replacementLines: string[]): ContentLine[] {
-  // Empty text and a single line break have no visible content besides the marker.
   if (originalLines.length <= 1 && !originalLines[0] && replacementLines.length <= 1 && !replacementLines[0]) return [];
   const changes =
     diffArrays(originalLines, replacementLines, { maxEditLength: MAX_SELECTION_REWRITE_EDIT_LENGTH }) ??
@@ -45,7 +43,6 @@ function lineChanges(originalLines: string[], replacementLines: string[]): Conte
   });
 }
 
-// When the edit budget is exhausted, keep the common ends and replace the middle.
 function linearLineChanges(before: string[], after: string[]) {
   const limit = Math.min(before.length, after.length);
   let start = 0;

@@ -66,7 +66,6 @@ export class ThreadsViewSession {
       if (this.observation) this.listing.value = { catalog: this.observation.read(), activity: this.host.threadActivity.peek() };
     };
     this.stopObservingActivity = this.host.threadActivity.subscribe(() => {
-      // A replacement can commit its catalog facts after publishing panel activity in the same turn.
       if (this.observation) this.activityPublication.schedule(publish);
     });
     this.observation = this.host.threadCatalog.watchActiveThreads(publish);

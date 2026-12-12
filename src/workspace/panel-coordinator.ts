@@ -164,7 +164,6 @@ export class WorkspacePanelCoordinator {
       await load();
       const target = this.captureTarget(isCurrent, leaf, focus);
       if (!target) return null;
-      // Dispatch hands loading/fork ownership to the session before releasing materialization.
       result = operation(target);
     } finally {
       if (this.materializingPanels.get(leaf) === claim) this.materializingPanels.delete(leaf);
@@ -297,7 +296,6 @@ export class WorkspacePanelCoordinator {
     const existing = this.panelLeaves().find((leaf) => leaf.getRoot() === workspace.rightSplit);
     if (!existing) return workspace.getRightLeaf(false);
 
-    // Obsidian declares WorkspaceSplit here, but inserts into the supplied leaf parent.
     const sidebar: { createLeafInParent(parent: WorkspaceLeaf["parent"], index: number): WorkspaceLeaf } = workspace;
     return sidebar.createLeafInParent(existing.parent, Number.MAX_SAFE_INTEGER);
   }
@@ -366,7 +364,6 @@ export class WorkspacePanelCoordinator {
     const panels = this.capturePanels(leaves);
     const duplicateCandidates = duplicatePanels(panels);
     const duplicates = new Set([...duplicateCandidates].map((panel) => panel.leaf));
-    // Host mutations can synchronously emit another layout or activity event.
     if (this.repairingDuplicates) {
       this.scheduleWorkspacePanelReconcile({ restore: false });
       return duplicates;

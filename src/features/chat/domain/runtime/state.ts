@@ -72,12 +72,17 @@ export function initialChatRuntimeState(): ChatRuntimeState {
   };
 }
 
+export function matchingIntentKeys<T extends PendingRuntimeIntentState>(pending: T, intents: Partial<T>): (keyof T)[] {
+  const matches: (keyof T)[] = [];
+  for (const key in intents) {
+    if (Object.hasOwn(intents, key) && pending[key] === intents[key]) matches.push(key);
+  }
+  return matches;
+}
+
 export function confirmRuntimeIntentState(state: ChatRuntimeState, intents: Partial<PendingRuntimeIntentState>): ChatRuntimeState {
   const pending = { ...state.pending };
-  // eslint-disable-next-line @typescript-eslint/no-unsafe-type-assertion -- Confirmation intents are owned patches constructed from PendingRuntimeIntentState fields, not unparsed records.
-  for (const key of Object.keys(intents) as (keyof PendingRuntimeIntentState)[]) {
-    if (pending[key] === intents[key]) pending[key] = unchangedRuntimeIntent();
-  }
+  for (const key of matchingIntentKeys(state.pending, intents)) pending[key] = unchangedRuntimeIntent();
   return { ...state, pending };
 }
 

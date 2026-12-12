@@ -4,8 +4,6 @@ export type CollaborationModeSelection = ModeKind;
 export type ActiveCollaborationMode = CollaborationModeSelection | null;
 export type CollaborationModeIntent = { readonly kind: "unchanged" } | { readonly kind: "set"; readonly value: CollaborationModeSelection };
 
-// Pending runtime intents are panel-side user requests, not app-server protocol values.
-// They are projected for display and reduced into panel-owned runtime settings patches before app-server protocol adaptation.
 export type PendingRuntimeIntent<T> =
   | { readonly kind: "unchanged" }
   | { readonly kind: "set"; readonly value: T }

@@ -43,11 +43,7 @@ export function createSessionSharedResources(
     display,
     ensureModels: async () => {
       const key = modelProvider.get();
-      // Common metadata already loads the default catalog, including optional failures.
-      if (typeof key === "string")
-        await queries.fetchModels(key).catch(() => {
-          // Catalog failures are reported by the resource probe, not as connection failures.
-        });
+      if (typeof key === "string") await queries.fetchModels(key).catch(() => {});
     },
     runtimeConfigSnapshot: () => queries.metadataSnapshot("runtimeConfig"),
     rateLimitsSnapshot: () => queries.metadataSnapshot("rateLimits"),

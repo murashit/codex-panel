@@ -10,7 +10,6 @@ import type { ObservedPaginatedResult } from "../../../../shared/async/observed-
 import type { ChatMetadataSource, ChatThreadGoalQueries, ChatThreadSource, CodexChatHost } from "../contracts";
 import { observedSignal } from "./observed-signal";
 
-// Keep the external observation while the selected key is unchanged.
 export function resourceFor<K, V>(key: ReadonlySignal<K>, observe: (key: K) => ReadonlySignal<V>) {
   const resource = computed(() => observe(key.value));
   return computed(() => resource.value.value);
