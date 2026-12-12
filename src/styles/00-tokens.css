@@ -31,7 +31,6 @@
   --codex-panel-status-bar-clearance: 0px;
   --codex-panel-bottom-safe-area: max(env(safe-area-inset-bottom, 0px), var(--codex-panel-status-bar-clearance));
   --codex-panel-toolbar-text-size: var(--font-ui-small);
-  --codex-panel-toolbar-meta-size: var(--font-ui-smaller);
   --codex-panel-toolbar-line-height: var(--line-height-tight);
   --codex-panel-content-font: var(--font-text);
   --codex-panel-content-font-size: calc(var(--font-text-size, 16px) * 0.9375);

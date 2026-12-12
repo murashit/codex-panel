@@ -42,6 +42,8 @@
 }
 
 .codex-panel-threads__row-main {
+  height: auto;
+  justify-content: flex-start;
   position: relative;
   display: flex;
   align-items: center;

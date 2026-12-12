@@ -11,7 +11,6 @@ export interface ThreadActionControlsProps {
   isPinned?: boolean | undefined;
   renameDisabled?: boolean | undefined;
   archiveDisabled?: boolean | undefined;
-  restoreFocusOnSynchronousArchiveTransition?: boolean | undefined;
   archiveConfirm: ThreadRowCoreProjection["archiveConfirm"];
   classNames: {
     action: string;
@@ -30,7 +29,6 @@ export function ThreadActionControls({
   isPinned,
   renameDisabled,
   archiveDisabled,
-  restoreFocusOnSynchronousArchiveTransition,
   archiveConfirm,
   classNames,
   onRename,
@@ -47,8 +45,7 @@ export function ThreadActionControls({
     }
   }, [archiveConfirm.active]);
   const rememberFocus = (event: TargetedMouseEvent<HTMLButtonElement>): void => {
-    focusOnTransition.current =
-      restoreFocusOnSynchronousArchiveTransition === true && event.currentTarget === event.currentTarget.ownerDocument.activeElement;
+    focusOnTransition.current = event.currentTarget === event.currentTarget.ownerDocument.activeElement;
   };
   const confirmArchive = (saveMarkdown: boolean, event: TargetedMouseEvent<HTMLButtonElement>): void => {
     rememberFocus(event);
@@ -243,6 +240,9 @@ function ArchiveModeButton({
   return (
     <ThreadControlButton
       icon={saveMarkdown ? "save" : "trash"}
+      onKeyDown={(event) => {
+        if (event.key === "Enter" && event.repeat) event.preventDefault();
+      }}
       label={saveMarkdown ? "Save and archive thread" : "Archive thread without saving"}
       className={className}
       buttonRef={buttonRef}
