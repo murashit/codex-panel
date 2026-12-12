@@ -18,6 +18,7 @@ oracleProperty({
   ...definition,
   check: definition.check,
   owns: [
+    "src/features/chat/ui/composer/composer.tsx#ComposerShell",
     "src/domain/objects/optional-properties.ts#definedPatch",
     "src/app-server/services/turns.ts#startTurn",
     "src/app-server/services/turns.ts#steerTurn",
