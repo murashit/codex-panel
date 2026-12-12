@@ -1,5 +1,3 @@
-// Two callers can wait on one transport. Mark retirement at the event boundary, since a late initialization
-// or exit can otherwise settle the wrong callers.
 import { differs, pass } from "@tanstack/oracles";
 import * as fc from "fast-check";
 import type { OracleDefinition } from "../../support/oracle-definition";

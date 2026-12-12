@@ -1,5 +1,3 @@
-// Read and acknowledge by revision. An older response cannot mark newer activity as read, including when
-// the thread ID has stayed the same.
 import { differs, pass } from "@tanstack/oracles";
 import type { OracleDefinition } from "../../../../support/oracle-definition";
 

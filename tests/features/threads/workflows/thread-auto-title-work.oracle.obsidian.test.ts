@@ -67,7 +67,6 @@ oracleProperty({
     try {
       fixture.work.submit("thread", titleContext());
       await nextTurn();
-      // Another completion may request a title before the first suggestion is ready.
       fixture.work.submit("thread", titleContext());
       if (event === "empty then retry" || event === "failure then retry") {
         if (event === "empty then retry") generation.resolve(null);
@@ -129,7 +128,6 @@ async function titleWritesAfterSwitch(itemsView: "summary" | "notLoaded") {
   connectServer.mockReturnValue(client);
   const target = leaf();
   const plugin = await pluginWithLeaves([target]);
-  // A deterministic generator makes the chosen exchange observable in the actual rename request.
   vi.spyOn(currentChatHost(plugin).threadTitlePort, "generateTitle").mockImplementation(async ({ userRequest, assistantResponse }) => {
     await canFinish.promise;
     return `${userRequest} / ${assistantResponse}`;

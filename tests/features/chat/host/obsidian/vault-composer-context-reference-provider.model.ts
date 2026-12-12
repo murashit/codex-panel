@@ -1,5 +1,3 @@
-// Each panel remembers its own selection. Switch the foreground panel before closing one to reveal who
-// should paint or release the highlight.
 import { differs, pass } from "@tanstack/oracles";
 import type { OracleDefinition } from "../../../../support/oracle-definition";
 

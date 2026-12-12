@@ -1,5 +1,3 @@
-// A secret selected in the editor can disappear before commit. Consult the available IDs at commit time and
-// inspect the mapping saved to settings.
 import { differs, pass } from "@tanstack/oracles";
 import type { OracleDefinition } from "../../support/oracle-definition";
 

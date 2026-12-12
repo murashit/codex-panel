@@ -1,5 +1,3 @@
-// Hold one vault write pending and start another writer. A different vault can proceed, while the waiting
-// writer may proceed after either settlement.
 import { differs, pass } from "@tanstack/oracles";
 import type { OracleDefinition } from "../../support/oracle-definition";
 

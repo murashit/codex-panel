@@ -1,5 +1,3 @@
-// Join the supplied chunks in order to predict the complete content. Fragment boundaries can split markup
-// or Unicode while item identity stays stable.
 import { differs, pass } from "@tanstack/oracles";
 import * as fc from "fast-check";
 import type { OracleDefinition } from "../../../../support/oracle-definition";

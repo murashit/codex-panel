@@ -1,5 +1,3 @@
-// Reorder captures from the same file with overlapping text. Their original excerpts identify the correct
-// references even when their displayed prefixes collide.
 import { differs, pass } from "@tanstack/oracles";
 import * as fc from "fast-check";
 import type { OracleDefinition } from "../../../../support/oracle-definition";

@@ -1,5 +1,3 @@
-// Each attempt owns its preview and completion. Let an earlier attempt report progress after a retry to
-// check that only the current result is presented.
 import { differs, pass } from "@tanstack/oracles";
 import type { OracleDefinition } from "../../support/oracle-definition";
 

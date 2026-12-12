@@ -89,7 +89,6 @@ oracleProperty({
       }),
       "thread/fork": vi.fn(async (raw: unknown) => {
         const params = raw as ClientRequestParams<"thread/fork">;
-        // Codex rejects ephemeral forks of paginated conversations when asked for their full turn history.
         if (parent.historyMode === "paginated" && params.ephemeral && !params.excludeTurns)
           throw new Error("Full fork history unavailable");
         ephemeralFork = params.threadId === "parent" && params.ephemeral === true;

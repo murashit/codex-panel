@@ -1,4 +1,3 @@
-// A reader forks from the middle of a source page. Only its earlier pages belong before the chosen turn.
 import { differs, pass } from "@tanstack/oracles";
 import type { OracleDefinition } from "../../../support/oracle-definition";
 

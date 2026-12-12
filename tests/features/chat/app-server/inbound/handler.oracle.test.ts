@@ -54,7 +54,6 @@ oracleProperty({
             }
           : {}),
       });
-      // Closing the old scope is not a decision. Only a replay installs a live responder again.
       if (phase === "approval scope closes") handler.handleServerRequest(childRequest);
       const retry = commandApprovalAction(handler, 81, "accept");
       handler.pendingRequests.resolveApproval(81, retry);

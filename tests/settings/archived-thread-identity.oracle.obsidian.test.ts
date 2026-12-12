@@ -23,13 +23,10 @@ oracleProperty({
         const id = (params as { threadId: string }).threadId;
         return [[method === "thread/unarchive" ? "restore" : "delete", id === chosen ? "chosen" : id]];
       });
-    // Use the visible identifier, not array order, private row state, or an exact abbreviation.
     const target = () => {
       const rows = Array.from(tab.containerEl.querySelectorAll(".setting-item")).filter((row) => !row.querySelector(".setting-item"));
       const matches = rows.filter((row) => {
         const text = row.textContent ?? "";
-        // A visually marked suffix is meaningful even when that short fragment occurs
-        // elsewhere in the neighbor's ID (e.g. "…b" vs "…d").
         const suffixes = text.toLowerCase().match(/(?<=…|\.\.\.)[a-f0-9-]+\b/g) ?? [];
         return (
           suffixes.some((suffix) => chosen.endsWith(suffix) && !neighbor.endsWith(suffix)) ||

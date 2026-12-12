@@ -1,4 +1,3 @@
-// Both navigation routes must open the actual older conversation and route the next message to it.
 import { differs, pass } from "@tanstack/oracles";
 import type { OracleDefinition } from "./support/oracle-definition";
 

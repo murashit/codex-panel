@@ -26,8 +26,6 @@ oracleProperty({
       const adopted: string[] = [];
       const atNotification: string[][] = [];
       const connection = connectedClient({ onLog, onNotification: () => atNotification.push([...adopted]) }).catch(() => null);
-      // The fixture has delivered a successful initialize reply. Let its request deadline expire
-      // so dropping that reply produces a caller outcome even under the controlled clock.
       await vi.advanceTimersByTimeAsync(500);
       const ready = await Promise.race([connection, Promise.resolve(null)]);
       if (!ready) {
@@ -40,7 +38,6 @@ oracleProperty({
           client.request("fs/readFile", { path: "/vault/busy.md" }, { timeoutMs: 1 }).catch(failureKind),
         );
         try {
-          // A synchronous loop in a deadline handler would also block a Promise-based timeout.
           runInNewContext("expire()", { expire: () => vi.advanceTimersByTime(1) }, { timeout: 2000 });
           await vi.advanceTimersByTimeAsync(0);
           const timedOut = await Promise.race([Promise.all(expired), Promise.resolve().then(() => undefined)]);
@@ -85,7 +82,6 @@ oracleProperty({
           : serverError === true
             ? { id: sent.id, error: { code: -32001, message: "Cannot read note", data: { path: "missing.md" } } }
             : { id: sent.id, result: { dataBase64: btoa("file") } };
-      // No reply is sent for this request. Replaying the first ID must never fulfill it.
       let independentPending = true;
       const independent = client.request("fs/readFile", { path: "/tmp/other.jsonl" }, { timeoutMs: 100 }).then(
         () => {
@@ -97,7 +93,6 @@ oracleProperty({
           return failureKind(reason);
         },
       );
-      // Neither envelope is a reply. The caller still owns this ID when the real reply arrives.
       transport.emitLine({ id: sent.id });
       transport.emitLine({ id: sent.id, result: { dataBase64: "invalid" }, error: { code: -32603, message: "invalid" } });
       onLog.mockClear();

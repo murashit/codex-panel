@@ -1,5 +1,3 @@
-// Returning to the same ID and selecting the same model makes an old and new
-// request indistinguishable by their values. Only the current request's reply counts.
 import { differs, pass } from "@tanstack/oracles";
 import type { OracleDefinition } from "../../../../support/oracle-definition";
 

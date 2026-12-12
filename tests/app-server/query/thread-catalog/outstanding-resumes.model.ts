@@ -1,5 +1,3 @@
-// A resume reports an earlier snapshot. Track confirmed changes separately per field so a late name cannot
-// undo a pin or hide a different thread.
 import { differs, pass } from "@tanstack/oracles";
 import { eventOrders } from "../../../support/event-orders";
 import type { OracleDefinition } from "../../../support/oracle-definition";
@@ -66,7 +64,6 @@ histories.push(
   { second: "a", target: "a", fact: "pin", order: ["fact", "rename", "first reply", "second reply"] },
 );
 
-// Both RPCs were outstanding when the field changed twice. The second may finish on either side of the reversal.
 for (const [first, last] of [
   ["rename", "clear"],
   ["clear", "rename"],

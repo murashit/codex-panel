@@ -1,5 +1,3 @@
-// A request may have multiple willing handlers in a synthetic lease test, but only one may answer.
-// The operation does not promise which eligible handler wins a tie.
 import { differs, pass } from "@tanstack/oracles";
 import type { OracleDefinition } from "../../support/oracle-definition";
 
@@ -68,8 +66,6 @@ export const definition = {
   check: (_, trace, expected) => {
     const outcomes = trace.map((entry, index) => {
       if (expected[index]?.value !== "one live claimant") return entry;
-      // Compare the actual wire replies against each admissible singleton. A duplicate, a passive
-      // handler or an expired lease cannot satisfy either alternative.
       for (const name of ["a", "b"]) {
         const candidate = [{ answers: { note: { answers: [name] } } }];
         if (!differs("claimant", "routing", entry.value, candidate)) return { ...entry, value: "one live claimant" };

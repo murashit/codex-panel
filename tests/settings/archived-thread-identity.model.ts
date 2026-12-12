@@ -1,5 +1,3 @@
-// When archived threads share a title and update time, the identifier in the row must still
-// distinguish the conversation the user intends to restore or delete.
 import { differs, pass } from "@tanstack/oracles";
 import type { OracleDefinition } from "../support/oracle-definition";
 

@@ -1,5 +1,3 @@
-// A save belongs to one editor and its submitted draft. Closing and reopening an editor with identical text
-// still creates a different editing session.
 import { differs, pass } from "@tanstack/oracles";
 import type { OracleDefinition } from "../../../../support/oracle-definition";
 

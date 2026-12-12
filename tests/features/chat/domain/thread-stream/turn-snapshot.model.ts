@@ -1,4 +1,3 @@
-// A sender name or matching prose is not an identity. Predict note ownership from the submission that supplied each receipt.
 import { differs, pass } from "@tanstack/oracles";
 import * as fc from "fast-check";
 import type { OracleDefinition } from "../../../../support/oracle-definition";

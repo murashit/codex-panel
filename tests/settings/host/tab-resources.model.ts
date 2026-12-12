@@ -1,5 +1,3 @@
-// Close and reopen the hook view during a write. A view may receive that completion only if it represents
-// the same resource generation.
 import { differs, pass } from "@tanstack/oracles";
 import type { OracleDefinition } from "../../support/oracle-definition";
 

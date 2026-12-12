@@ -12,7 +12,6 @@ export const definition = {
   },
   histories: ["permissions", "limits"] as const,
   model: (failure: Failure) => {
-    // Compare public window names and values, not the order in which the toolbar renders them.
     const initial = { "5h": "17%", "1w": "29%", monthly: "$9 / $100" };
     const updated = { "5h": "43%", "1w": "51%", monthly: "$37 / $100" };
     const recovered = { "5h": "62%", monthly: "$54 / $100" };

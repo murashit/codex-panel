@@ -1,5 +1,3 @@
-// A side conversation has a separate destination and history. Follow the answer back to the
-// parent panel and send another message there while an old child notification can still arrive.
 import { differs, pass } from "@tanstack/oracles";
 import type { OracleDefinition } from "./support/oracle-definition";
 

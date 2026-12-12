@@ -1,4 +1,3 @@
-// The provider whose catalog finishes last cannot change which models the other caller receives or can read back.
 import { differs, pass } from "@tanstack/oracles";
 import type { OracleDefinition } from "../../support/oracle-definition";
 

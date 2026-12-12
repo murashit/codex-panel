@@ -85,8 +85,6 @@ oracleProperty({
       const restored = schedule[1] === "restored";
       if (restored) active = ["source", "returning"];
       else archived = ["filed", "returning"];
-      // The stalled fork has not yet returned its child id. The restored thread already
-      // existed, and an unrelated archive entry cannot be this unpublished child.
       const refreshing = restored ? catalog.refreshActiveThreads() : catalog.refreshArchivedThreads();
       await nextTurn();
       observe(
@@ -108,7 +106,6 @@ oracleProperty({
       const publication = catalog.beginReplacement("source");
       publication.attach(thread({ id: "child" }));
       serverArchived = true;
-      // Another list request can already see the server move before the archive command settles in Panel.
       await Promise.all([catalog.refreshActiveThreads(), catalog.refreshArchivedThreads()]);
       const view = () => ({
         active: catalog
@@ -156,7 +153,6 @@ oracleProperty({
         visible()
           .map((row) => row.id)
           .sort();
-      // Both the Threads view and the panel toolbar mark an existing row, never a raw ID.
       const selected = (rows: readonly Thread[] = visible()) => {
         const selectedId = catalog.visibleThreadId(rows, "child");
         return rows.find((row) => row.id === selectedId)?.id ?? null;
