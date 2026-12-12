@@ -76,6 +76,7 @@ function renderingContext(overrides: Partial<ThreadStreamContext>): ThreadStream
     onRollback: () => {},
     onFork: () => {},
     openThreadInNewView: () => {},
+    showTooltip: () => {},
     renderObsidianMarkdown: (element, text) => {
       renderText(element, text);
       return () => {};
