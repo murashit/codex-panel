@@ -5,7 +5,8 @@ import type { OracleDefinition } from "../../../../support/oracle-definition";
 const law = {
   statement:
     "An optional question warns the reader before it times out two minutes after receipt or the last edit. A replay changes the responder, not the deadline. On timeout only the latest responder receives an empty answer, and the expired draft is discarded.",
-  authority: "Optional user-input deadline contract",
+  authority:
+    "Codex marks a [question](../src/generated/app-server/v2/ToolRequestUserInputParams.ts) as blocking or optional. The two-minute interval is a Panel expectation. Editing restarts the clock, while replay to a different responder leaves it running.",
   limits: "One request, up to twelve edits and replays.",
 };
 

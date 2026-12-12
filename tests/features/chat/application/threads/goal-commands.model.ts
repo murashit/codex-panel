@@ -4,7 +4,8 @@ import type { OracleDefinition } from "../../../../support/oracle-definition";
 const law = {
   statement:
     "A successful save closes only the editor that submitted an unchanged draft; later edits, reopened editors and failed saves keep their draft.",
-  authority: "Goal editor save and retry contract",
+  authority:
+    "An earlier [goal save](https://github.com/murashit/codex-panel/commit/dafdad6132b82b3c10d77927bba4f18343f72530) must preserve later edits. The test treats reopening the editor as a new edit even when the text matches.",
   limits: "One save interrupted by an edit or a same-text reopen.",
 };
 

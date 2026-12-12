@@ -4,7 +4,8 @@ import type { OracleDefinition } from "../support/oracle-definition";
 const law = {
   statement:
     "Concurrent external reload and local edits to distinct preferences preserve every confirmed field in memory and storage. A rejected save reports its failure and rolls back only its own field; the user can retry it.",
-  authority: "af7a667e, external settings update contract",
+  authority:
+    "Reload one preference while a local edit to another is queued. Saving the queued edit must preserve the reloaded value. See [the external edit fix](https://github.com/murashit/codex-panel/commit/af7a667e5c9d4f8aa9b5112b355565155fd90845).",
   limits: "External reload and pairs of disjoint UI edits, including one rejected save before a queued edit.",
 };
 

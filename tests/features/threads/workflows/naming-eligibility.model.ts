@@ -16,7 +16,8 @@ export const definition = {
   law: {
     statement:
       "Only an available conversation without a confirmed name may start automatic naming. Restoring availability does not discard its confirmed name.",
-    authority: "docs/design.md — Which state wins; README — rename, archive and restore conversations.",
+    authority:
+      "[Manual names take priority](https://github.com/murashit/codex-panel/commit/34aca42dc0630d6558691d30864a2c67d9d110d3) over automatic suggestions. The test applies this across archive and restore. Clearing the name makes it eligible again.",
     limits:
       "One thread across rename, archive, restore and upsert facts. Each request observes generation and the resulting thread/name/set call; ownership of outstanding work is checked separately.",
   },

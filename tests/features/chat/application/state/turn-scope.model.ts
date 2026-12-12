@@ -4,7 +4,8 @@ import type { OracleDefinition } from "../../../../support/oracle-definition";
 
 const law = {
   statement: "Each resumed conversation accepts only its current turn's deltas and terminal event.",
-  authority: "docs/design.md — conversation ownership and turn scope",
+  authority:
+    "A [turn completion](../src/generated/app-server/v2/TurnCompletedNotification.ts) identifies its thread and turn. A late completion from A cannot finish the turn running in B.",
   limits: "Two thread IDs, at most eight resumes and ten deliveries per visit.",
 };
 

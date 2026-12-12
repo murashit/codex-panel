@@ -4,7 +4,8 @@ import type { OracleDefinition } from "../../support/oracle-definition";
 const law = {
   statement:
     "A pending hook write remains busy across reopening. A failed write reports to an open view of its own environment, never a hidden view or a replacement; it cannot settle a different environment’s pending write.",
-  authority: "Settings view and execution context lifetimes",
+  authority:
+    "Reopening a view in the [same runtime context](design.md#which-state-wins) shows a pending hook write. A new environment can have its own independent write.",
   limits: "Hidden or reopened view with or without resource replacement.",
 };
 

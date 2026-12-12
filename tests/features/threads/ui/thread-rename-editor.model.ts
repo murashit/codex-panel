@@ -4,7 +4,8 @@ import type { OracleDefinition } from "../../../support/oracle-definition";
 const law = {
   statement:
     "A title suggestion requires an existing exchange, uses the selected conversation and stays in that row’s draft until saved. Archiving retires only that row; its late result cannot replace another editor.",
-  authority: "Thread list editor ownership",
+  authority:
+    "[Manage conversations](../README.md#manage-conversations). A generated suggestion is a draft for the original row. A different row must not inherit it when the original is archived.",
   limits:
     "An empty conversation and two rows with different completed exchanges, one after an unanswered request on an earlier page. Late success or rejection, and manual save after a history lookup or generation failure. No particular wording or model output is promised.",
 };

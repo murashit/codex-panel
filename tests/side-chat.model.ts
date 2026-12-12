@@ -6,7 +6,8 @@ export const definition = {
   law: {
     statement:
       "A /btw question and its answer stay in their temporary conversation. Closing it leaves the parent available for the next message. Panel requests the parent’s active model, reasoning effort, service tier and permissions for the child in the vault working directory. An unconfirmed parent setting stays with the parent for its next retry. A side question from a parent in Plan mode waits for that mode; when the parent reports no mode, Panel does not invent one. Closing it while the fork is pending releases the child and leaves the parent usable. The temporary conversation stays out of saved history. Before sending the side question, Panel marks inherited history as reference only in the child conversation and adds side-chat instructions without replacing the vault’s developer instructions.",
-    authority: "README — side chats and temporary conversations.",
+    authority:
+      "[Work with Codex in Obsidian](../README.md#work-with-codex-in-obsidian). Closing /btw during preparation must leave the next send on the parent, without a saved side conversation.",
     limits:
       "One parent and one temporary fork, with a child notification before or after the parent's next answer, closure while the server is preparing the fork, a parent model change that Codex could not confirm, or a side question awaiting Plan mode confirmation. The driver observes the boundary delivered to Codex, not how a model follows it.",
   },

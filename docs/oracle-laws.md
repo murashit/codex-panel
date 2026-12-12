@@ -172,7 +172,7 @@ flowchart TD
 
 For each field, an outstanding resume must reflect its latest confirmed name or pin change, including clearing the name or removing the pin. Archived threads stay removed and other threads still publish.
 
-**Authority:** docs/design.md — Which state wins; cbcd8366.
+**Authority:** Archive a thread while a resume is pending. The late reply must leave it archived. See [the stale resume fix](https://github.com/murashit/codex-panel/commit/cbcd83660d77d83c099a18b58af36f199675a7e2).
 
 **Limits:** Two outstanding reads and up to two later facts, including a fact delivered during publication, two thread IDs.
 
@@ -256,7 +256,7 @@ flowchart TD
 
 Each replacement releases its own queued facts; independent publications may finish in either order. A refresh shows the source until its child is published, then selects the child. Previously identified conversations remain available during a fork, and an archive refresh must not announce the source as archived before its replacement is published. A list containing neither must not highlight another row.
 
-**Authority:** docs/design.md — Which state wins
+**Authority:** [Which state wins](design.md#which-state-wins). During replacement the source is still a valid choice until the child is published. An empty page cannot justify selecting an unrelated row.
 
 **Limits:** Two concurrent replacements, or one replacement while its source is refreshed, renamed or restored.
 
@@ -291,7 +291,7 @@ flowchart TD
 
 An attachment save belongs to the draft that started it. An old completion never changes a new draft or reports an error there. The current draft cannot be sent until its own save settles; it keeps later edits on either success or failure.
 
-**Authority:** docs/design.md — composer ownership
+**Authority:** Start saving an [attachment](../README.md#connect-your-notes-and-codex), then return to the same thread with a fresh draft. Only a save started by that draft may hold up its send.
 
 **Limits:** One transfer either side of navigation, including return to the same thread.
 
@@ -335,7 +335,7 @@ flowchart TD
 
 Distinct captures survive rearrangement; damaged citation labels never select another source. Identical editor excerpts retain their original paragraph after reordering. Reading view keeps a known source section when the same section is selected again; a capture with uncertain provenance cannot claim another paragraph’s coordinates.
 
-**Authority:** Composer selection reference contract
+**Authority:** Capture the same words in two paragraphs using [@selection](../README.md#connect-your-notes-and-codex). Swapping the excerpts must swap their citations even though the text is identical.
 
 **Limits:** Two to six excerpts from one note, a second note with the same name, and identical text selected in two editor paragraphs and in Reading view.
 
@@ -376,7 +376,7 @@ flowchart TD
 
 Sending preserves subsequent typing. An unconfirmed follow-up stays out of the next send and appears once when echoed. If the current send is refused, its text returns ahead of the new draft. A command can supply replacement text or carry the draft into its intended conversation.
 
-**Authority:** Composer draft ownership and recovery contract
+**Authority:** Type B while sending A. [Preserving edits during submission](https://github.com/murashit/codex-panel/commit/fa211370f24fac7c54309b0c95ca259263216564) means acceptance leaves B alone. On refusal the test puts A ahead of B to retain typing order.
 
 **Limits:** Two overlapping claims, accepted or refused sends, /goal edit, /rollback, and /resume opening the intended or a different conversation.
 
@@ -414,7 +414,7 @@ flowchart TD
 
 Without retyping or reconnecting, an open skill picker offers the matching skills in the refreshed Codex catalog. A removed or disabled skill is no longer offered; a remaining or newly available match can be inserted.
 
-**Authority:** README — use existing Codex skills; skills/changed and the enabled flag in skills/list.
+**Authority:** The [skills/changed notification](../src/generated/app-server/v2/SkillsChangedNotification.ts) invalidates cached metadata. The open picker should reflect the refreshed enabled flags without another keystroke.
 
 **Limits:** One catalog change while a matching prefix is typed. Choice order and rendering are not prescribed.
 
@@ -471,7 +471,7 @@ flowchart TD
 
 An initialization retired by invalidation cannot publish status or metadata over its successor. The panel reports whether the current connection is starting, connected or failed.
 
-**Authority:** Runtime context ownership in docs/design.md
+**Authority:** [Which state wins](design.md#which-state-wins). If the old connection finishes initializing after replacement, the status still describes the new connection.
 
 **Limits:** Both settlement orders and success or failure for each context.
 
@@ -505,7 +505,7 @@ flowchart TD
 
 Live panels receive logs and notifications left unhandled by the context. Exactly one willing live panel answers an inbound request, without priority among equally eligible handlers. A reply from a closed connection cannot settle a request in the replacement process, even when its ID is reused. With no claimant, command, file-change and permission approvals stay pending for Codex to replay. Other valid unclaimed requests receive a method-not-found error.
 
-**Authority:** App-server connection lease contract
+**Authority:** Close the only panel that can answer. [Retaining approvals](https://github.com/murashit/codex-panel/commit/c76bf3a682f61ed6d398a01568055a4f7023d60a) assumes Codex can replay them. The test expects an error for other unclaimed requests so the caller can finish.
 
 **Limits:** Two claimants in both connection and disconnect orders, followed by replay to a new claimant. One reconnect reuses a request ID. The outcome is fixed when zero or one handler can claim the request.
 
@@ -548,7 +548,7 @@ flowchart TD
 
 Connect callers share one generation. Only its running transport can deliver, a retired initialization cannot succeed, and reconnection survives old exits.
 
-**Authority:** docs/design.md — retired runtime context
+**Authority:** [Which state wins](design.md#which-state-wins). After reconnecting, an exit from the previous process cannot disconnect the current transport.
 
 **Limits:** Up to sixty events with immediate, microtask and whole-turn boundaries.
 
@@ -699,7 +699,7 @@ flowchart TD
 
 Only the most recently requested open may adopt a conversation and its history. If it fails, earlier replies still cannot take its place. Successfully resumed threads remain visible in the shared list even when they are not selected.
 
-**Authority:** docs/design.md — Which state wins
+**Authority:** [Which state wins](design.md#which-state-wins). Open A then B. If B fails and A succeeds late, A can appear in the list without taking over the panel.
 
 **Limits:** Two to eight overlapping selections with reordered successes and failures.
 
@@ -816,7 +816,7 @@ flowchart TD
 
 A follow-up during a response steers the active turn. Interrupting it lets the same conversation accept a new message after its completion. A late completion for the old turn cannot interrupt or replace the new answer. A refused interrupt is reported without releasing the active turn.
 
-**Authority:** Maintainer-approved conversation workflow and README chat controls.
+**Authority:** [Work with Codex in Obsidian](../README.md#work-with-codex-in-obsidian). Once a new answer starts, a second completion of the interrupted turn cannot stop it.
 
 **Limits:** One open conversation, two turns and one additional completion for the interrupted turn delivered before or after the new answer; optionally an interrupt refusal before a successful retry.
 
@@ -899,7 +899,7 @@ flowchart TD
 
 A reconnect preserves distinct submissions, their note references, their order and streamed text through late history and completion. After reopening a completed turn, a follow-up still appears as steering in its work details even if the initial question is missing; the initial question alone is not steering.
 
-**Authority:** docs/design.md: keep conversation items recognizable as they move from a live response into history; PRs #386 and #387.
+**Authority:** Two equal sends remain distinct on reconnect. An echo can replace only the matching send. See [#386](https://github.com/murashit/codex-panel/pull/386) and [#387](https://github.com/murashit/codex-panel/pull/387).
 
 **Limits:** Two equal-text submissions, separate item receipts and completion summaries, partial then complete history on reconnect, the same dialogue opened in another conversation, and a fresh panel with only one of the two submissions visible in completed history.
 
@@ -1014,7 +1014,7 @@ flowchart TD
 
 Referencing another conversation attaches that conversation's recent exchange to the question sent in the current one. A failed lookup sends no question. The current conversation cannot reference itself. A different conversation with the same title can be referenced. If the target is invalid or ambiguous, Panel explains why without adding an unrelated error. The question stays editable and correcting it sends it once in the original conversation.
 
-**Authority:** README /refer workflow and maintainer decision
+**Authority:** [Work with Codex in Obsidian](../README.md#work-with-codex-in-obsidian). An ambiguous /refer target needs a correction before sending. A unique different thread with the same title as the current one is valid.
 
 **Limits:** The current conversation and up to two reference candidates. Reads the recent page, including a partial page. A failed read, an empty conversation, or a lost connection leaves the current question unsent.
 
@@ -1076,7 +1076,7 @@ flowchart TD
 
 A /btw question and its answer stay in their temporary conversation. Closing it leaves the parent available for the next message. Panel requests the parent’s active model, reasoning effort, service tier and permissions for the child in the vault working directory. An unconfirmed parent setting stays with the parent for its next retry. A side question from a parent in Plan mode waits for that mode; when the parent reports no mode, Panel does not invent one. Closing it while the fork is pending releases the child and leaves the parent usable. The temporary conversation stays out of saved history. Before sending the side question, Panel marks inherited history as reference only in the child conversation and adds side-chat instructions without replacing the vault’s developer instructions.
 
-**Authority:** README — side chats and temporary conversations.
+**Authority:** [Work with Codex in Obsidian](../README.md#work-with-codex-in-obsidian). Closing /btw during preparation must leave the next send on the parent, without a saved side conversation.
 
 **Limits:** One parent and one temporary fork, with a child notification before or after the parent's next answer, closure while the server is preparing the fork, a parent model change that Codex could not confirm, or a side question awaiting Plan mode confirmation. The driver observes the boundary delivered to Codex, not how a model follows it.
 
@@ -1203,7 +1203,7 @@ flowchart TD
 
 Each resumed conversation accepts only its current turn's deltas and terminal event.
 
-**Authority:** docs/design.md — conversation ownership and turn scope
+**Authority:** A [turn completion](../src/generated/app-server/v2/TurnCompletedNotification.ts) identifies its thread and turn. A late completion from A cannot finish the turn running in B.
 
 **Limits:** Two thread IDs, at most eight resumes and ten deliveries per visit.
 
@@ -1251,7 +1251,7 @@ flowchart TD
 
 A failed goal read reports its cause until a notification updates or clears the goal. A read that settles after the notification cannot overwrite it.
 
-**Authority:** Thread goal query public subscription contract
+**Authority:** [Which state wins](design.md#which-state-wins). A goal cleared by notification stays cleared even if a pending read returns the old objective.
 
 **Limits:** Update or clear around a failed read, or before a successful late read.
 
@@ -1337,7 +1337,7 @@ flowchart TD
 
 Submitting /goal set in an empty panel saves the objective on the newly created conversation. Opening another conversation while connection is pending keeps that conversation free of the earlier goal.
 
-**Authority:** Maintainer-approved empty-panel goal workflow.
+**Authority:** Set a [goal](../README.md#work-with-codex-in-obsidian) before connecting. A thread created for that goal may adopt it. Opening an existing conversation in the meantime does not authorize changing its goal.
 
 **Limits:** One pending connection, one objective, with or without navigation before initialization.
 
@@ -1366,7 +1366,7 @@ Model prediction
 
 A successful save closes only the editor that submitted an unchanged draft; later edits, reopened editors and failed saves keep their draft.
 
-**Authority:** Goal editor save and retry contract
+**Authority:** An earlier [goal save](https://github.com/murashit/codex-panel/commit/dafdad6132b82b3c10d77927bba4f18343f72530) must preserve later edits. The test treats reopening the editor as a new edit even when the text matches.
 
 **Limits:** One save interrupted by an edit or a same-text reopen.
 
@@ -1396,7 +1396,7 @@ Model prediction
 
 A stale history page cannot publish its cursor, report an obsolete failure, or displace a live completion. Restoring overlapping history keeps a session notice in its original place between or after the surrounding answers. Answers recorded before an in-flight live completion precede it, and a subsequent successful refresh removes text no longer recorded in a retained turn. After a refresh fails, the reader can retry the older page without losing their place.
 
-**Authority:** Conversation history and refresh contract
+**Authority:** [Which state wins](design.md#which-state-wins). A late page cannot erase a live completion. A later authoritative refresh may remove text absent from the recorded turn.
 
 **Limits:** All orders of two successful replies and a live completion, plus both orders of an older page failure and a refresh failure before retry; an overlapping restore with a notice before or after the latest live answer; one partial restore followed by an authoritative refresh.
 
@@ -1482,7 +1482,7 @@ flowchart TD
 
 Before sending anything in a fork, the reader can page back through the source conversation from the chosen turn. Later source turns stay out, and reading does not create the fork.
 
-**Authority:** README: Fork from a completed turn; the source-history pagination and first-send creation contracts.
+**Authority:** [Work with Codex in Obsidian](../README.md#work-with-codex-in-obsidian). Scroll back before sending in a fork. The selected turn bounds the readable history and reading alone cannot commit the fork.
 
 **Limits:** A connected panel forks from a completed turn before the newest source turn; zero, one, or two earlier pages.
 
@@ -1555,7 +1555,7 @@ flowchart TD
 
 Respond once to the original child request and attach the visible result to its original parent turn, including when newer work starts. A request resolved by the server disappears without a local answer; a different request pending in the same panel remains answerable on its original channel. A failed delivery is reported rather than shown as answered; a retry, or a replay after closure, can still settle the child request once.
 
-**Authority:** Conversation turn and subagent request ownership
+**Authority:** A [server resolution](../src/generated/app-server/v2/ServerRequestResolvedNotification.ts) names one request. Resolving a child request removes its control and leaves a different pending request actionable.
 
 **Limits:** An old answer during the next running turn or a subsequent optimistic start, and concurrent parent and child approvals that resolve in either order, fail delivery, or replay after closure.
 
@@ -1644,7 +1644,7 @@ flowchart TD
 
 Answering, skipping or cancelling a displayed request settles only that request once. Another open request retains its own answer and remains actionable.
 
-**Authority:** Maintainer decision on concurrent questions, command approvals and MCP forms.
+**Authority:** Answer one of two [open requests](../README.md#work-with-codex-in-obsidian) with the same field name. Its neighbor must retain its own draft and responder.
 
 **Limits:** Two requests of the same kind in one conversation. Both forms use the same field name. Each offered decision is exercised.
 
@@ -1686,7 +1686,7 @@ flowchart TD
 
 A partial refresh shows the new inventory from the successful source and the previous inventory and error from the failed source. A successful retry updates both lists and clears the error.
 
-**Authority:** Maintainer-approved tool inventory refresh and recovery in the panel diagnostics.
+**Authority:** [Independent refreshes](https://github.com/murashit/codex-panel/commit/51994c67778c916f1ee29772506008b5d3684115) let plugins update even if the last MCP page fails. The test keeps the previous complete inventory so a missing page cannot hide tools.
 
 **Limits:** One open conversation, installed plugins and two pages of MCP registrations. On refresh the plugins or the final MCP page can fail.
 
@@ -1787,7 +1787,7 @@ flowchart TD
 
 Permission choices and the usage meter update independently. A failed refresh retains that resource’s last displayed values until recovery, including every previously reported usage window. A successful read replaces the set: windows no longer reported do not linger.
 
-**Authority:** Maintainer decision on permission suggestions and usage limits during a partial metadata refresh
+**Authority:** While checking [usage](../README.md#work-with-codex-in-obsidian), a failed read leaves the last usage windows visible. A successful read that omits a window removes it.
 
 **Limits:** Two successful reads separated by one partial failure. Disallowed profiles never appear among the choices.
 
@@ -1850,7 +1850,7 @@ flowchart TD
 
 Concurrent model reads return, publish and cache the catalog for each requested provider regardless of completion order. Replacing the connection stops the old catalog from publishing into the new environment.
 
-**Authority:** Provider-scoped model requests and snapshots
+**Authority:** A [model list request](../src/generated/app-server/v2/ModelListParams.ts) can select a provider. A late reply for provider A cannot supply the choices for provider B.
 
 **Limits:** Two providers within one connection, or the same provider across two connections switched during subscription or before its reply.
 
@@ -1889,7 +1889,7 @@ flowchart TD
 
 A rejected read acknowledgement refreshes the unread revision without marking it read. A fresh activation may acknowledge that revision, whether it changed or not.
 
-**Authority:** Codex thread/readState/update expectedRevision contract: conflicts require a fresh user action
+**Authority:** The [expectedRevision contract](../src/generated/app-server/v2/ThreadReadStateUpdateParams.ts) requires fresh user action after a conflict. A refresh supplies the next revision. A new visit authorizes the next acknowledgement.
 
 **Limits:** One open thread, one conflict and a refresh returning the same or a newer unread revision.
 
@@ -2010,7 +2010,7 @@ flowchart TD
 
 An optional question warns the reader before it times out two minutes after receipt or the last edit. A replay changes the responder, not the deadline. On timeout only the latest responder receives an empty answer, and the expired draft is discarded.
 
-**Authority:** Optional user-input deadline contract
+**Authority:** Codex marks a [question](../src/generated/app-server/v2/ToolRequestUserInputParams.ts) as blocking or optional. The two-minute interval is a Panel expectation. Editing restarts the clock, while replay to a different responder leaves it running.
 
 **Limits:** One request, up to twelve edits and replays.
 
@@ -2070,7 +2070,7 @@ flowchart TD
 
 Rewrite is available for a nonblank selection in an open Markdown note. Changing or replacing the selected file or editing the target retires the proposal permanently. Surrounding edits preserve the chosen occurrence. Reopening Rewrite targets the new selection even if the previous request finishes later.
 
-**Authority:** README selection rewrite and editor invalidation contract
+**Authority:** While previewing a [rewrite](../README.md#connect-your-notes-and-codex), editing the preceding paragraph moves the target but leaves the proposal applicable. Editing the selected words invalidates the proposal even after undo.
 
 **Limits:** Changes inside or at either edge of the selection, restored text, replaced or renamed files, and closing a proposal on environment replacement or plugin unload.
 
@@ -2106,7 +2106,7 @@ flowchart TD
 
 Rewrite sends the whole selected passage, with nearby context and a visible indication when context is omitted. It asks Codex to preserve Obsidian markup unless the user requests a change. An unsupported server request gets a protocol error without interrupting the rewrite. Only the current generation supplies preview and final text; failures leave no applicable proposal, explain their cause, and allow retry.
 
-**Authority:** README selection rewrite and retry workflow
+**Authority:** [Connect your notes and Codex](../README.md#connect-your-notes-and-codex). A failed suggestion must leave nothing applicable. Only the retried request can provide the next preview.
 
 **Limits:** Checks the instructions sent, not whether a model follows them. Two settled attempts and a third cancelled by closing Rewrite, including duplicate submits and late progress. Covers short and oversized selections in long notes without requiring a particular excerpt length or exact diagnostic wording.
 
@@ -2178,7 +2178,7 @@ flowchart TD
 
 The first reply, deadline, or disconnect settles the caller. A server error preserves the method, code and details. On success the response is adopted before subsequent notifications. The first late reply to a recent timeout is ignored; another reply to a settled request on a live transport is diagnosed. After repeated deadlines the connection can still settle a new request.
 
-**Authority:** JSON-RPC client response and transport lifetime contract
+**Authority:** After a [request deadline](https://github.com/murashit/codex-panel/commit/71ccc64b00402f061ed5a77f714cd880cff903c7), the test expects the caller to ignore its late reply and a new request on the same transport to succeed.
 
 **Limits:** One request with a 10 ms deadline, a repeated reply, and an unrelated request pending until disconnect. Events begin at 9 ms and cover all six orderings. A separate history expires a batch of outstanding requests before a new read.
 
@@ -2237,7 +2237,7 @@ flowchart TD
 
 A private title or rewrite receives the last nonblank final answer, including an unclassified legacy answer. Commentary and partial answers never become the result, whether streamed or supplied in a completion snapshot.
 
-**Authority:** Private title and rewrite results; Codex 0.174 app-server turn completion summary (thread_state.rs, track_current_turn_event).
+**Authority:** Codex distinguishes [partial and final answers](../src/generated/app-server/MessagePhase.ts). A partial answer after a final one must leave the final result intact. For historical context see Codex 0.174, thread_state.rs, track_current_turn_event.
 
 **Limits:** Up to twelve agent and plan items, with unrelated thread output and either acknowledgement order.
 
@@ -2295,7 +2295,7 @@ flowchart TD
 
 Result delivery requires both an accepted start and completion before abort. Settlement disconnects exactly once and suppresses late progress.
 
-**Authority:** Ephemeral structured turn port contract
+**Authority:** In one test history the driver delivers [completion](../src/generated/app-server/v2/TurnCompletedNotification.ts) before the [start reply](../src/generated/app-server/v2/TurnStartResponse.ts). Aborting in between must prevent delivery of the cancelled result.
 
 **Limits:** All six delivery orders for one turn.
 
@@ -2343,7 +2343,7 @@ flowchart TD
 
 After leaving and revisiting the same thread, a late response cannot settle or report an error on the new selection. Selecting even the same model again can complete with the new response.
 
-**Authority:** docs/design.md: a retired result cannot update its replacement, even when the thread ID matches.
+**Authority:** Reopen a conversation and choose the same model again. A late response to the first choice cannot confirm the second. The test distinguishes local requests. Server [settings notifications](../src/generated/app-server/v2/ThreadSettingsUpdatedNotification.ts) carry no visit ID.
 
 **Limits:** Two visits with outstanding requests for the same model. The old request may succeed, be rejected, or lose its reply.
 
@@ -2379,7 +2379,7 @@ flowchart TD
 
 An open decision belongs to the environment and panel that presented it. Replacing the execution environment retires old navigation and confirmations and permits new actions there. Closing just the panel retires its dialog and preserves the settings page's confirmation. In the same environment, keeping or dismissing an edited fork leaves its text editable; only an explicit discard returns to its source.
 
-**Authority:** Execution runtime and panel lifetimes in docs/design.md and the maintainer-approved settings and fork confirmation contracts.
+**Authority:** [Which state wins](design.md#which-state-wins). Closing a panel retires its dialog but leaves the settings confirmation available. Replacing the environment retires both.
 
 **Limits:** A chat panel and the archive settings start open. A settings change can preserve or replace the environment, or the panel can close independently. Both environments contain an archived thread with the same ID.
 
@@ -2446,7 +2446,7 @@ flowchart TD
 
 The shield shows the thread’s reviewer when Codex reports one, otherwise the vault default. The shield and /auto-review both request the opposite reviewer only if requirements permit it; otherwise the current selection stays in place.
 
-**Authority:** Managed reviewer decision across both controls; Codex ThreadResumeResponse.approvalsReviewer and ConfigRequirements.allowedApprovalsReviewers.
+**Authority:** Both controls must respect [allowedApprovalsReviewers](../src/generated/app-server/v2/ConfigRequirements.ts). A resumed thread uses [approvalsReviewer](../src/generated/app-server/v2/ThreadResumeResponse.ts) when present.
 
 **Limits:** A new panel uses the vault default. A resumed conversation uses the reviewer in the server response. Managed requirements can fix either selection.
 
@@ -2480,7 +2480,7 @@ flowchart TD
 
 An acknowledged change consumes its intent only if the connection has remained live and the latest settings still match when the caller resumes. An unconfirmed change is retried before sending. A rejected change reports the reason and is discarded. A model change that also normalizes effort is not confirmed by a snapshot matching just one field.
 
-**Authority:** Thread settings confirmation and retry contract
+**Authority:** The [thread settings](../src/generated/app-server/v2/ThreadSettings.ts) report both model and effort. If the model change also adjusts effort, matching the model alone leaves the change unconfirmed.
 
 **Limits:** One thread, a model change with or without effort normalization, and a notification burst with optional connection loss and restoration before or after acknowledgement.
 
@@ -2526,7 +2526,7 @@ Model prediction
 
 Only the foreground panel paints its retained editor selection. Hiding, releasing, or closing one panel’s selection never clears the foreground selection of another.
 
-**Authority:** Panel ownership and Obsidian editor selection contract
+**Authority:** Close a background panel. Because panels are [independent working surfaces](design.md#which-state-wins), clearing its highlight must leave the foreground selection intact.
 
 **Limits:** Two retained selections in one editor, foreground switches, enabling and releasing a retention, and closing either panel first.
 
@@ -2594,7 +2594,7 @@ flowchart TD
 
 A Reading-view quote survives focusing Panel and redrawing the same note. Changing or switching the note, clearing the selection or selecting across the note boundary retires it. Only a fresh selection in the current note replaces it.
 
-**Authority:** README @selection and Reading-view source ownership
+**Authority:** Redrawing an unchanged note keeps the [selected quote](../README.md#connect-your-notes-and-codex). Switching notes requires a fresh selection so the old quote cannot be attributed to the new note.
 
 **Limits:** Mouse and keyboard capture, deselection and cross-boundary selection in two notes; redraw, modification and file switch before a fresh quote.
 
@@ -2653,7 +2653,7 @@ flowchart TD
 
 Same-named archived conversations remain distinguishable by ID. Restoring or confirming deletion affects only the chosen conversation, regardless of row order.
 
-**Authority:** Archive settings offer restore and permanent delete per conversation; the row shows its conversation identifier.
+**Authority:** Show two [archived conversations](../README.md#manage-conversations) with the same name in either order. Only the chosen ID can be restored or deleted.
 
 **Limits:** Two rows with identical names, timestamps and ID prefixes. No required abbreviation, date format or sort order.
 
@@ -2687,7 +2687,7 @@ flowchart TD
 
 Concurrent external reload and local edits to distinct preferences preserve every confirmed field in memory and storage. A rejected save reports its failure and rolls back only its own field; the user can retry it.
 
-**Authority:** af7a667e, external settings update contract
+**Authority:** Reload one preference while a local edit to another is queued. Saving the queued edit must preserve the reloaded value. See [the external edit fix](https://github.com/murashit/codex-panel/commit/af7a667e5c9d4f8aa9b5112b355565155fd90845).
 
 **Limits:** External reload and pairs of disjoint UI edits, including one rejected save before a queued edit.
 
@@ -2737,7 +2737,7 @@ Model prediction
 
 After a settings refresh, each section shows its last successful result and identifies its own failure, if any. Retrying updates failed sections and clears their errors.
 
-**Authority:** docs/design.md: failed refresh preserves established facts. The settings tab offers a single refresh for three independent Codex catalogs.
+**Authority:** During [settings refresh](https://github.com/murashit/codex-panel/commit/d72ceacd9433eed0bdd325edf3c87c1619e229f2), a failed hooks read leaves new model choices usable. The test expects retrying hooks to clear that section’s error.
 
 **Limits:** Previously loaded model choices, hooks and archived threads. A section's next read can fail while another succeeds; a subsequent retry succeeds.
 
@@ -2821,7 +2821,7 @@ flowchart TD
 
 Leaving a preference untouched preserves an external update. A focused preference field preserves its edited draft across external changes. Committing saves the chosen field, and reopening shows the saved value. A closed field ignores later edits.
 
-**Authority:** Settings editing contract
+**Authority:** A [settings reload](https://github.com/murashit/codex-panel/commit/c72d5b309f8251bea8a3d2ee846f27aa18daee3f) updates an untouched field. If the user has already typed, preserve the draft.
 
 **Limits:** Both blur and Enter commit; IME composition and stale events after unmount.
 
@@ -2857,7 +2857,7 @@ flowchart TD
 
 A pending hook write remains busy across reopening. A failed write reports to an open view of its own environment, never a hidden view or a replacement; it cannot settle a different environment’s pending write.
 
-**Authority:** Settings view and execution context lifetimes
+**Authority:** Reopening a view in the [same runtime context](design.md#which-state-wins) shows a pending hook write. A new environment can have its own independent write.
 
 **Limits:** Hidden or reopened view with or without resource replacement.
 
@@ -2892,7 +2892,7 @@ flowchart TD
 
 A corrupt mapping is recoverable. Renaming preserves the selected secret. Linking validates the selection at commit time and saves only its ID. The order of stored mappings is immaterial.
 
-**Authority:** Obsidian keychain mapping editor contract
+**Authority:** Remove the selected [Obsidian secret](../README.md#work-with-codex-in-obsidian) before saving a link. Rejecting the stale selection prevents a mapping to an unintended secret.
 
 **Limits:** Secret stays available or disappears during linking. Edit, cancel or unlink one of two mappings. A pending edit excludes conflicting row actions. A missing entry needs an explicit replacement. With an empty keychain the user can cancel, add a secret, and retry.
 
@@ -2988,7 +2988,7 @@ flowchart TD
 
 A recorded message replaces a Panel send and carries its notes only when their identities match, never just because their text or order matches. Replaying history or receiving a partial completion preserves already observed messages and their sources. When paging, a previously confirmed source follows its recorded message ID; an unconfirmed source follows its own submission receipt.
 
-**Authority:** README conversation stream; Panel sends and steers supply clientUserMessageId, and Codex permits independent untagged input.
+**Authority:** Panel sends a [clientUserMessageId](../src/generated/app-server/v2/TurnStartParams.ts). A foreign message with matching text but no matching ID cannot claim the notes attached to the send.
 
 **Limits:** Up to twenty same-turn submissions, including web inputs, foreign untagged messages, repeated text, and empty or last-answer-only completion summaries. History may page out and later restore a confirmed note or web source, or first contain an unrelated prompt before the matching web follow-up arrives.
 
@@ -3086,7 +3086,7 @@ Model prediction
 
 A pinned reader follows new content. A reader who has scrolled away keeps the same line in view when new content is appended or the last page of older history replaces the load-older control.
 
-**Authority:** docs/design.md — preserve the reader’s place
+**Authority:** [Interaction principles](design.md#interaction-principles). Append a response while the reader is scrolled up. Only a reader pinned to the bottom should follow it.
 
 **Limits:** Two append heights and both reading modes, plus a final history page either taller or shorter than the control it replaces.
 
@@ -3140,7 +3140,7 @@ flowchart TD
 
 The first accepted turn commits one replacement fork, even after retries. Archive the unchanged source only after acceptance. If the source advanced, could not be checked, or could not be archived, keep both conversations available and explain why.
 
-**Authority:** Maintainer-approved fork replacement workflow; docs/design.md — do not discard established thread facts.
+**Authority:** A failed first turn leaves the fork source intact. Even after acceptance the test expects a [source check](https://github.com/murashit/codex-panel/commit/f40107faf902dc529afeaf1f1308cf16731175f5) to protect newer work on the original.
 
 **Limits:** A fork explicitly prepared to replace its source. Zero to five failed direct or web turns, then acceptance. Ordinary forks do not request replacement.
 
@@ -3301,7 +3301,7 @@ Model prediction
 
 A conversation beyond the first page can be found by title or by loading another page. A failed page leaves the current rows available. Opening the result restores its history and sends the next message to that conversation. With an unsent draft in the current panel, the Threads list and Ctrl+Enter use an available panel and preserve the draft. Enter in the picker opens the result in the current panel. Choosing a row from a panel’s own toolbar opens it in that panel.
 
-**Authority:** Maintainer-approved Open thread search and retry from the Threads view.
+**Authority:** [Manage conversations](../README.md#manage-conversations). With an unsent draft, Ctrl+Enter opens the result in an available panel. Enter targets the current panel.
 
 **Limits:** Two conversations on separate pages and two panels. The retry route has one rejected expansion.
 
@@ -3385,7 +3385,7 @@ flowchart TD
 
 A title suggestion requires an existing exchange, uses the selected conversation and stays in that row’s draft until saved. Archiving retires only that row; its late result cannot replace another editor.
 
-**Authority:** Thread list editor ownership
+**Authority:** [Manage conversations](../README.md#manage-conversations). A generated suggestion is a draft for the original row. A different row must not inherit it when the original is archived.
 
 **Limits:** An empty conversation and two rows with different completed exchanges, one after an unanswered request on an earlier page. Late success or rejection, and manual save after a history lookup or generation failure. No particular wording or model output is promised.
 
@@ -3441,7 +3441,7 @@ flowchart TD
 
 A pending title belongs to its originating thread and job. A confirmed title, archive, deletion or disposal retires it, including a suggestion still waiting to publish; another thread and a newer job remain independent. An unsuccessful generation can be retried.
 
-**Authority:** docs/design.md — Which state wins
+**Authority:** [Which state wins](design.md#which-state-wins). A confirmed manual name wins even if a suggestion is already waiting to publish.
 
 **Limits:** Two threads, including a finished suggestion waiting to save and one retired request that finishes during its replacement. A pending first-turn title uses its originating exchange after the panel switches; the native completion carries only the last answer or no items.
 
@@ -3469,7 +3469,7 @@ Model prediction
 
 Only an available conversation without a confirmed name may start automatic naming. Restoring availability does not discard its confirmed name.
 
-**Authority:** docs/design.md — Which state wins; README — rename, archive and restore conversations.
+**Authority:** [Manual names take priority](https://github.com/murashit/codex-panel/commit/34aca42dc0630d6558691d30864a2c67d9d110d3) over automatic suggestions. The test applies this across archive and restore. Clearing the name makes it eligible again.
 
 **Limits:** One thread across rename, archive, restore and upsert facts. Each request observes generation and the resulting thread/name/set call; ownership of outstanding work is checked separately.
 
@@ -3504,7 +3504,7 @@ flowchart TD
 
 A pending write excludes its vault only. Queued writers get a turn in order after either success or failure.
 
-**Authority:** Vault write lock public contract
+**Authority:** Queue three [writes to vault A](https://github.com/murashit/codex-panel/commit/d36d180d0996135f36361d4074e7af80d150eac5) and one to B. B can finish while A waits. The test expects the two waiting writers in A to proceed in order even if the first write fails.
 
 **Limits:** Two vaults and three writes to the first; implicit and shared explicit keys. This observes concurrent access and handoff, not memory collection.
 
@@ -3539,7 +3539,7 @@ flowchart TD
 
 Opening a thread gives focus to the originally requested panel after activation and reveal. An obsolete open must not focus a replacement, steal focus from the panel where the user started typing, or create a panel after dismissal.
 
-**Authority:** docs/design.md — each panel is an independent working surface.
+**Authority:** [Which state wins](design.md#which-state-wins). Typing in another panel during a slow open must leave focus with the user.
 
 **Limits:** All six orders of activation, reveal and replacement, typing in a second panel during a resume, and dismissing the only or one of two panels.
 
@@ -3567,7 +3567,7 @@ Model prediction
 
 Duplicate repair selects only panels that share a persistent thread. Prefer an attached owner, then the active leaf. Equally ranked leaves can keep either owner.
 
-**Authority:** docs/design.md — independent working surfaces and existing workspace repair contract.
+**Authority:** [Which state wins](design.md#which-state-wins). Prefer a live owner over a deferred one. When neither live owner is active, either may survive.
 
 **Limits:** Layout of up to 30 panels, three persistent threads.
 
@@ -3599,7 +3599,7 @@ Model prediction
 
 Repairing duplicate persistent panels leaves one owner and keeps it on the next repair. A materialized panel takes precedence over a deferred one; between attached panels the active one remains.
 
-**Authority:** docs/design.md — independent working surfaces and the existing workspace repair contract.
+**Authority:** [Which state wins](design.md#which-state-wins). Once duplicate panels have been repaired, repeating repair must keep the surviving owner.
 
 **Limits:** Two leaves for one thread; all six materialization/repair orders and an explicit active selection. Broader rankings and ties belong to workspace.persistent-owner.
 
@@ -3628,7 +3628,7 @@ Model prediction
 
 Restoring a saved layout displays the saved conversation or empty slot. In a live workspace one unavailable panel remains retryable without preventing use of an available panel; a closed workspace does not reopen it.
 
-**Authority:** docs/design.md — independent working surfaces and retirement of a workspace.
+**Authority:** [Which state wins](design.md#which-state-wins). One unavailable thread leaves the other saved panel usable. Retrying after the workspace closes cannot reopen it.
 
 **Limits:** Two independent saved conversations, one refused load followed by a retry, or replacement by an empty saved slot. Host timing is controlled.
 

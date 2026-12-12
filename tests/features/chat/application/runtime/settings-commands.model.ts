@@ -6,7 +6,8 @@ export const definition = {
   law: {
     statement:
       "After leaving and revisiting the same thread, a late response cannot settle or report an error on the new selection. Selecting even the same model again can complete with the new response.",
-    authority: "docs/design.md: a retired result cannot update its replacement, even when the thread ID matches.",
+    authority:
+      "Reopen a conversation and choose the same model again. A late response to the first choice cannot confirm the second. The test distinguishes local requests. Server [settings notifications](../src/generated/app-server/v2/ThreadSettingsUpdatedNotification.ts) carry no visit ID.",
     limits: "Two visits with outstanding requests for the same model. The old request may succeed, be rejected, or lose its reply.",
   },
   histories: ["accepted", "rejected", "failed"] as const,

@@ -5,7 +5,8 @@ import type { OracleDefinition } from "../../support/oracle-definition";
 const law = {
   statement:
     "Connect callers share one generation. Only its running transport can deliver, a retired initialization cannot succeed, and reconnection survives old exits.",
-  authority: "docs/design.md — retired runtime context",
+  authority:
+    "[Which state wins](design.md#which-state-wins). After reconnecting, an exit from the previous process cannot disconnect the current transport.",
   limits: "Up to sixty events with immediate, microtask and whole-turn boundaries.",
 };
 

@@ -5,7 +5,8 @@ import type { OracleDefinition } from "../../../support/oracle-definition";
 const law = {
   statement:
     "For each field, an outstanding resume must reflect its latest confirmed name or pin change, including clearing the name or removing the pin. Archived threads stay removed and other threads still publish.",
-  authority: "docs/design.md — Which state wins; cbcd8366.",
+  authority:
+    "Archive a thread while a resume is pending. The late reply must leave it archived. See [the stale resume fix](https://github.com/murashit/codex-panel/commit/cbcd83660d77d83c099a18b58af36f199675a7e2).",
   limits: "Two outstanding reads and up to two later facts, including a fact delivered during publication, two thread IDs.",
 };
 

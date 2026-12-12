@@ -4,7 +4,8 @@ import type { OracleDefinition } from "../../../support/oracle-definition";
 const law = {
   statement:
     "A pending title belongs to its originating thread and job. A confirmed title, archive, deletion or disposal retires it, including a suggestion still waiting to publish; another thread and a newer job remain independent. An unsuccessful generation can be retried.",
-  authority: "docs/design.md — Which state wins",
+  authority:
+    "[Which state wins](design.md#which-state-wins). A confirmed manual name wins even if a suggestion is already waiting to publish.",
   limits:
     "Two threads, including a finished suggestion waiting to save and one retired request that finishes during its replacement. A pending first-turn title uses its originating exchange after the panel switches; the native completion carries only the last answer or no items.",
 };

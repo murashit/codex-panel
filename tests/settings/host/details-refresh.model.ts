@@ -11,7 +11,7 @@ export const definition = {
     statement:
       "After a settings refresh, each section shows its last successful result and identifies its own failure, if any. Retrying updates failed sections and clears their errors.",
     authority:
-      "docs/design.md: failed refresh preserves established facts. The settings tab offers a single refresh for three independent Codex catalogs.",
+      "During [settings refresh](https://github.com/murashit/codex-panel/commit/d72ceacd9433eed0bdd325edf3c87c1619e229f2), a failed hooks read leaves new model choices usable. The test expects retrying hooks to clear that section’s error.",
     limits:
       "Previously loaded model choices, hooks and archived threads. A section's next read can fail while another succeeds; a subsequent retry succeeds.",
   },
