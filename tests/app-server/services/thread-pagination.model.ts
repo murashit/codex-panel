@@ -5,7 +5,8 @@ import type { OracleDefinition } from "../../support/oracle-definition";
 const law = {
   statement:
     "The catalog visits each cursor once, preserves the server order of visible interactive threads and reports cycles. A pinned scan stays in the selected vault and pinned section on every page.",
-  authority: "Thread listing contract",
+  authority:
+    "[Lists and preferences](design.md#lists-and-preferences). A page with no visible rows can lead to another match. A repeated cursor must stop the scan.",
   limits: "Two to eight sparse pages in active and archived inventories, plus a pinned scan with another page.",
 };
 

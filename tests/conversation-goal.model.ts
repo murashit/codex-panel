@@ -6,7 +6,8 @@ export const definition = {
   law: {
     statement:
       "Submitting /goal set in an empty panel saves the objective on the newly created conversation. Opening another conversation while connection is pending keeps that conversation free of the earlier goal.",
-    authority: "Maintainer-approved empty-panel goal workflow.",
+    authority:
+      "[Drafts and selections](design.md#drafts-and-selections). Set a goal before connection. A new thread created for that goal may adopt it. A conversation opened in the meantime may not.",
     limits: "One pending connection, one objective, with or without navigation before initialization.",
   },
   histories: ["stay", "open another conversation"],

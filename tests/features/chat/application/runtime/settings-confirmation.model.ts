@@ -4,7 +4,8 @@ import type { OracleDefinition } from "../../../../support/oracle-definition";
 const law = {
   statement:
     "An acknowledged change consumes its intent only if the connection has remained live and the latest settings still match when the caller resumes. An unconfirmed change is retried before sending. A rejected change reports the reason and is discarded. A model change that also normalizes effort is not confirmed by a snapshot matching just one field.",
-  authority: "Thread settings confirmation and retry contract",
+  authority:
+    "[Which state wins](design.md#which-state-wins). A model change that normalizes effort still needs both fields confirmed. A matching model alone cannot clear the pending intent.",
   limits:
     "One thread, a model change with or without effort normalization, and a notification burst with optional connection loss and restoration before or after acknowledgement.",
 };

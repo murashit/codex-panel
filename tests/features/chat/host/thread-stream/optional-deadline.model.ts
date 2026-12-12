@@ -5,7 +5,8 @@ import type { OracleDefinition } from "../../../../support/oracle-definition";
 const law = {
   statement:
     "An optional question warns the reader before it times out two minutes after receipt or the last edit. A replay changes the responder, not the deadline. On timeout only the latest responder receives an empty answer, and the expired draft is discarded.",
-  authority: "Optional user-input deadline contract",
+  authority:
+    "[Conversation events](design.md#conversation-events). Edit after receipt to extend the deadline. Replaying to a different responder alone cannot extend it.",
   limits: "One request, up to twelve edits and replays.",
 };
 

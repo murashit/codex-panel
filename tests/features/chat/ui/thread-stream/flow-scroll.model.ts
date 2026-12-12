@@ -4,7 +4,8 @@ import type { OracleDefinition } from "../../../../support/oracle-definition";
 const law = {
   statement:
     "A pinned reader follows new content. A reader who has scrolled away keeps the same line in view when new content is appended or the last page of older history replaces the load-older control.",
-  authority: "docs/design.md — preserve the reader’s place",
+  authority:
+    "[Interaction principles](design.md#interaction-principles). Append a response while the reader is scrolled up. Only a reader pinned to the bottom should follow it.",
   limits: "Two append heights and both reading modes, plus a final history page either taller or shorter than the control it replaces.",
 };
 

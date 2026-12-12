@@ -4,7 +4,7 @@ import type { OracleDefinition } from "../../../../support/oracle-definition";
 
 const law = {
   statement: "Each resumed conversation accepts only its current turn's deltas and terminal event.",
-  authority: "docs/design.md — conversation ownership and turn scope",
+  authority: "[Conversation events](design.md#conversation-events). A late completion from A cannot finish the turn running in B.",
   limits: "Two thread IDs, at most eight resumes and ten deliveries per visit.",
 };
 

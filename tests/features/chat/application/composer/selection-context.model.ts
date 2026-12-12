@@ -5,7 +5,8 @@ import type { OracleDefinition } from "../../../../support/oracle-definition";
 const law = {
   statement:
     "Distinct captures survive rearrangement; damaged citation labels never select another source. Identical editor excerpts retain their original paragraph after reordering. Reading view keeps a known source section when the same section is selected again; a capture with uncertain provenance cannot claim another paragraph’s coordinates.",
-  authority: "Composer selection reference contract",
+  authority:
+    "[Drafts and selections](design.md#drafts-and-selections). Swap identical excerpts from two paragraphs. Their source coordinates must travel with the captures.",
   limits:
     "Two to six excerpts from one note, a second note with the same name, and identical text selected in two editor paragraphs and in Reading view.",
 };

@@ -20,7 +20,8 @@ export const definition = {
   law: {
     statement:
       "Answering, skipping or cancelling a displayed request settles only that request once. Another open request retains its own answer and remains actionable.",
-    authority: "Maintainer decision on concurrent questions, command approvals and MCP forms.",
+    authority:
+      "[Conversation events](design.md#conversation-events). Answer one of two forms with the same field name. Its neighbor must retain its own draft and responder.",
     limits: "Two requests of the same kind in one conversation. Both forms use the same field name. Each offered decision is exercised.",
   },
   histories: [

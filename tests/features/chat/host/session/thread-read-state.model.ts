@@ -4,7 +4,8 @@ import type { OracleDefinition } from "../../../../support/oracle-definition";
 const law = {
   statement:
     "Background activity stays unread on the server until the panel is foregrounded. Only acknowledgement of the newest revision marks it read.",
-  authority: "Read receipt state contract",
+  authority:
+    "[Lists and preferences](design.md#lists-and-preferences). If a new message arrives before the previous acknowledgement, the newer revision stays unread.",
   limits: "A background notification, panel activation and two stale completions, including an unread later notification.",
 };
 

@@ -78,7 +78,7 @@ export const definition = {
     statement:
       "A recorded message replaces a Panel send and carries its notes only when their identities match, never just because their text or order matches. Replaying history or receiving a partial completion preserves already observed messages and their sources. When paging, a previously confirmed source follows its recorded message ID; an unconfirmed source follows its own submission receipt.",
     authority:
-      "README conversation stream; Panel sends and steers supply clientUserMessageId, and Codex permits independent untagged input.",
+      "[Conversation events](design.md#conversation-events). A foreign message with matching text but no clientUserMessageId cannot claim the notes attached to a Panel send.",
     limits:
       "Up to twenty same-turn submissions, including web inputs, foreign untagged messages, repeated text, and empty or last-answer-only completion summaries. History may page out and later restore a confirmed note or web source, or first contain an unrelated prompt before the matching web follow-up arrives.",
   },

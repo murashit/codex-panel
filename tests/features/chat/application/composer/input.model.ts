@@ -4,7 +4,8 @@ import type { OracleDefinition } from "../../../../support/oracle-definition";
 const law = {
   statement:
     "Sending preserves subsequent typing. An unconfirmed follow-up stays out of the next send and appears once when echoed. If the current send is refused, its text returns ahead of the new draft. A command can supply replacement text or carry the draft into its intended conversation.",
-  authority: "Composer draft ownership and recovery contract",
+  authority:
+    "[Drafts and selections](design.md#drafts-and-selections). Type B while sending A. Refusal restores A ahead of B. Acceptance leaves B alone.",
   limits:
     "Two overlapping claims, accepted or refused sends, /goal edit, /rollback, and /resume opening the intended or a different conversation.",
 };

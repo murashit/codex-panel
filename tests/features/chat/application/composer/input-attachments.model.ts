@@ -4,7 +4,8 @@ import type { OracleDefinition } from "../../../../support/oracle-definition";
 const law = {
   statement:
     "An attachment save belongs to the draft that started it. An old completion never changes a new draft or reports an error there. The current draft cannot be sent until its own save settles; it keeps later edits on either success or failure.",
-  authority: "docs/design.md — composer ownership",
+  authority:
+    "[Drafts and selections](design.md#drafts-and-selections). Return to the same thread with a fresh draft. Only a save started by that draft may hold up its send.",
   limits: "One transfer either side of navigation, including return to the same thread.",
 };
 

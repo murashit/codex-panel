@@ -7,7 +7,8 @@ export const definition = {
   law: {
     statement:
       "Permission choices and the usage meter update independently. A failed refresh retains that resource’s last displayed values until recovery, including every previously reported usage window. A successful read replaces the set: windows no longer reported do not linger.",
-    authority: "Maintainer decision on permission suggestions and usage limits during a partial metadata refresh",
+    authority:
+      "[Lists and preferences](design.md#lists-and-preferences). A failed read preserves the last usage windows. A successful read that omits a window removes it.",
     limits: "Two successful reads separated by one partial failure. Disallowed profiles never appear among the choices.",
   },
   histories: ["permissions", "limits"] as const,

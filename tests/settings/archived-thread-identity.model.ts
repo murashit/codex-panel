@@ -11,7 +11,8 @@ export const definition = {
   law: {
     statement:
       "Same-named archived conversations remain distinguishable by ID. Restoring or confirming deletion affects only the chosen conversation, regardless of row order.",
-    authority: "Archive settings offer restore and permanent delete per conversation; the row shows its conversation identifier.",
+    authority:
+      "[Lists and preferences](design.md#lists-and-preferences). Show two same-named rows in either order. Only the chosen ID can be restored or deleted.",
     limits: "Two rows with identical names, timestamps and ID prefixes. No required abbreviation, date format or sort order.",
   },
   histories: (["restore", "delete"] as const).flatMap((action) => [false, true].map((reverse) => ({ action, reverse }))),

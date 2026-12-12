@@ -16,7 +16,8 @@ export const definition = {
   law: {
     statement:
       "Only an available conversation without a confirmed name may start automatic naming. Restoring availability does not discard its confirmed name.",
-    authority: "docs/design.md — Which state wins; README — rename, archive and restore conversations.",
+    authority:
+      "[Which state wins](design.md#which-state-wins). Restoring a named conversation preserves its name. Clearing the name makes it eligible for a suggestion again.",
     limits:
       "One thread across rename, archive, restore and upsert facts. Each request observes generation and the resulting thread/name/set call; ownership of outstanding work is checked separately.",
   },

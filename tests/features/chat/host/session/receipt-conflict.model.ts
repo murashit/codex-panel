@@ -8,7 +8,8 @@ export const definition = {
   law: {
     statement:
       "A rejected read acknowledgement refreshes the unread revision without marking it read. A fresh activation may acknowledge that revision, whether it changed or not.",
-    authority: "Codex thread/readState/update expectedRevision contract: conflicts require a fresh user action",
+    authority:
+      "[Lists and preferences](design.md#lists-and-preferences). After a thread/readState/update expectedRevision conflict, refreshing supplies the next revision. A new visit authorizes the next acknowledgement.",
     limits: "One open thread, one conflict and a refresh returning the same or a newer unread revision.",
   },
   histories: (["seen", "updated"] as const).flatMap((refreshed) => [false, true].map((reactivate) => ({ refreshed, reactivate }))),

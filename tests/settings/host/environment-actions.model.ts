@@ -12,7 +12,7 @@ export const definition = {
     statement:
       "Deleting an archived conversation requires confirmation for that conversation in its current Codex environment. Changing an unrelated preference preserves the pending confirmation. Retired archive and hook controls cannot perform actions in the replacement environment.",
     authority:
-      "Archive settings permanently delete the selected conversation after confirmation; execution context lifetime in docs/design.md.",
+      "[Which state wins](design.md#which-state-wins). An archived thread with the same ID in another environment needs its own deletion confirmation.",
     limits:
       "Two environments expose different archived conversations with the same ID. The settings view stays open across a preference reload.",
   },

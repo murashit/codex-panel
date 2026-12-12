@@ -4,7 +4,8 @@ import type { OracleDefinition } from "../support/oracle-definition";
 const law = {
   statement:
     "Leaving a preference untouched preserves an external update. A focused preference field preserves its edited draft across external changes. Committing saves the chosen field, and reopening shows the saved value. A closed field ignores later edits.",
-  authority: "Settings editing contract",
+  authority:
+    "[Lists and preferences](design.md#lists-and-preferences). An external reload can update an untouched field. Editing before the reload preserves the draft until commit.",
   limits: "Both blur and Enter commit; IME composition and stale events after unmount.",
 };
 

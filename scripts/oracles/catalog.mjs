@@ -26,9 +26,9 @@ function reviewCases({ id, histories, label, calibrations }) {
     }
   }
   if (!indices.size && (enumerated ?? fixed).length) indices.add(0);
-  return [...indices].map((index) =>
-    enumerated ? { name: label?.(enumerated[index]) ?? `Case ${index + 1}`, history: enumerated[index] } : fixed[index],
-  );
+  return [...indices]
+    .sort((a, b) => a - b)
+    .map((index) => (enumerated ? { name: label?.(enumerated[index]) ?? `Case ${index + 1}`, history: enumerated[index] } : fixed[index]));
 }
 
 const unavailable = new Error("The example depends on the observed trace.");
@@ -99,16 +99,20 @@ try {
     for (const options of definitions) {
       const { id, law, calibrations = [] } = options;
       const examples = reviewCases(options).map((item) => predictExample(item, options));
-      laws.push({ id, file, law, examples, calibrations: calibrations.map((c) => c.name) });
+      const scope =
+        Array.isArray(options.histories) || options.histories.enumerated
+          ? `${(options.histories.enumerated ?? options.histories).length} enumerated histories`
+          : `Generated histories, ${options.histories.runs} draws per campaign plus fixed and constructed cases`;
+      laws.push({ id, file, law, scope, examples, calibrations: calibrations.map((c) => c.name) });
     }
   }
   laws.sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
   const lines = [
     "# Oracle laws",
     "",
-    "For each law, compare the guarantee and its stated limits with the model’s prediction. The diagram shows the order of predicted checkpoints. The calibration list names faults the checker should catch.",
+    "These are behavioral tests. Each decision links to a product principle or workflow and illustrates how Panel applies it. Compare that example with the guarantee, then inspect the model and the observations made by its driver.",
     "",
-    "Examples come from the histories named or indexed by calibrations. When none can be resolved, the catalog shows the first available history.",
+    "The expandable predictions are computed from calibration inputs, falling back to the first available history. They show expected observations only. Calibration checks a deliberately wrong answer. Neither establishes what a live Obsidian or Codex instance will do. See [validation](development.md#validate-a-change) for host checks.",
     "",
     "## Guarantees at a glance",
     "",
@@ -116,9 +120,12 @@ try {
     "",
     ...laws.map(({ id, law }) => `- [${id}](#${id.replaceAll(".", "")}) — ${law.statement}`),
   ];
-  for (const [i, { id, file, law, examples, calibrations }] of laws.entries()) {
+  for (const [i, { id, file, law, scope, examples, calibrations }] of laws.entries()) {
     if (laws[i - 1]?.id === id) throw new Error(`Duplicate law: ${id}`);
-    lines.push("", `## ${id}`, "", law.statement, "", `**Authority:** ${law.authority}`, "", `**Limits:** ${law.limits}`);
+    lines.push("", `## ${id}`, "", law.statement, "", `**Decision** — ${law.authority}`, "", `**Scope** — ${scope}. ${law.limits}`);
+    if (calibrations.length) lines.push("", "**Faults used for calibration**", "", ...calibrations.map((name) => `- ${name}`));
+    lines.push("", `[Law and model](../${modelPath(file)}.ts) · [Oracle test](../${file})`);
+    if (examples.length) lines.push("", "<details>", "<summary>Inspect inputs and model predictions</summary>");
     for (const example of examples) {
       lines.push(
         "",
@@ -143,8 +150,7 @@ try {
         lines.push("", "```mermaid", "flowchart TD", `    ${nodes.join(" --> ")}`, "```");
       }
     }
-    if (calibrations.length) lines.push("", "**Faults used for calibration**", "", ...calibrations.map((name) => `- ${name}`));
-    lines.push("", `[Law and model](../${modelPath(file)}.ts) · [Oracle test](../${file})`);
+    if (examples.length) lines.push("", "</details>");
   }
   const document = `${lines.join("\n")}\n`;
   const saved = existsSync(output) ? readFileSync(output, "utf8").replaceAll("\r\n", "\n") : undefined;
