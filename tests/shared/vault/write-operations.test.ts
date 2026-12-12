@@ -6,9 +6,8 @@ import { uniqueVaultPath, type VaultPathDestination, withVaultWriteLock } from "
 
 describe("vault write locks", () => {
   it("does not keep accumulating retired vaults across equal batches of successful and refused writes", async () => {
-    // Count only this run’s vaults.
     class RetiredVault {}
-    async function finishWrites() {
+    async function finishBatch() {
       for (let i = 0; i < 8; i++) {
         await withVaultWriteLock(
           {
@@ -24,17 +23,14 @@ describe("vault write locks", () => {
           if (!(error instanceof Error) || error.message !== "write refused") throw error;
         });
       }
-    }
-    let previousCount = 0;
-    let count = 0;
-    for (let batch = 0; batch < 6; batch++) {
-      await finishWrites();
       await new Promise<void>((resolve) => setImmediate(resolve));
-      previousCount = count;
-      count = queryObjects(RetiredVault, { format: "count" });
     }
-    // These snapshots are a finite heap regression, not an exact GC or memory bound.
-    expect(count).toBeLessThanOrEqual(previousCount);
+
+    for (let batch = 0; batch < 5; batch++) await finishBatch();
+    const afterFiveBatches = queryObjects(RetiredVault, { format: "count" });
+    await finishBatch();
+    const afterSixBatches = queryObjects(RetiredVault, { format: "count" });
+    expect(afterSixBatches).toBeLessThanOrEqual(afterFiveBatches);
   });
 });
 
