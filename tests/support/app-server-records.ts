@@ -6,6 +6,7 @@ type TurnScenarioFields = "id" | "status" | "itemsView" | "items";
 
 export function appServerTurnFixture(input: Pick<Turn, TurnScenarioFields> & Partial<Omit<Turn, TurnScenarioFields>>): Turn {
   return {
+    clientTurnId: null,
     rootTurnId: null,
     error: null,
     startedAt: null,
