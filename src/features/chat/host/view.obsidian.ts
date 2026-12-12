@@ -65,14 +65,16 @@ export class CodexChatView extends RuntimeItemView<ChatPanelSession> {
   }
 
   override detachRuntime() {
-    if (this.session) {
-      try {
-        this.detachedState = this.session.persistedState();
-      } catch {
-        // The base view owns both the session and its Obsidian component; it releases them together.
-      }
-    }
+    this.detachedState = this.snapshotBeforeDetach();
     return super.detachRuntime();
+  }
+
+  private snapshotBeforeDetach() {
+    try {
+      return this.session?.persistedState() ?? this.detachedState;
+    } catch {
+      return this.detachedState;
+    }
   }
 
   override getViewType(): string {

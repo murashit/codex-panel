@@ -230,6 +230,26 @@ describe("CodexChatView workspace restoration", () => {
     expect(view.getState()).toMatchObject({ threadId: "reopened", threadTitle: "Working again" });
   });
 
+  it("lets a panel reattach when the runtime and Obsidian have both started teardown", async () => {
+    const host = chatHost();
+    const view = await chatView({ host });
+    const notify = vi.spyOn(host.workspace, "notifyPanelActivityChanged").mockImplementationOnce(() => {
+      throw new Error("Runtime already disposed");
+    });
+    const remove = view.removeChild.bind(view);
+    const release = vi.spyOn(view, "removeChild").mockImplementationOnce((owner) => {
+      remove(owner);
+      throw new Error("Child already removed");
+    });
+
+    await view.detachRuntime();
+    expect(notify).toHaveBeenCalledWith("ownership");
+    expect(release).toHaveBeenCalledOnce();
+    expect(view.isRuntimeAttached()).toBe(false);
+    view.attachRuntime(host);
+    expect(view.isRuntimeAttached()).toBe(true);
+  });
+
   it("removes the open panel's pointer listener when its runtime detaches", async () => {
     const view = await chatView();
     view.load();
