@@ -1,0 +1,9 @@
+{
+  "id": "resume-after-confirmation",
+  "source": "src/app-server/connection/thread-subscriptions.ts",
+  "find": "if (success) this.reconcile();",
+  "replace": "if (success && this.generation > 0 && actor.getSnapshot().matches({ interest: 'acknowledged' }) && !this.activations.has(threadId) && this.requiredThreads().some(t => t.threadId === threadId && t.canResume)) void client.request('thread/resume', { threadId, excludeTurns: true }); if (success) this.reconcile();",
+  "intent": "On a replacement connection, repeat a successful resume while the panel still wants the thread.",
+  "author": "Panel oracle review",
+  "oracle": "subscriptions.convergence"
+}

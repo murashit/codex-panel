@@ -1,0 +1,9 @@
+{
+  "id": "archive-items-descending",
+  "source": "src/app-server/services/threads.ts",
+  "find": "sortDirection: \"asc\",\n      }),\n    \"archive item\"",
+  "replace": "sortDirection: \"desc\",\n      }),\n    \"archive item\"",
+  "intent": "Read each turn's items in reverse order so the saved answer precedes its question.",
+  "author": "Panel oracle review",
+  "oracle": "archive.export-retry"
+}
