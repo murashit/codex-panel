@@ -94,7 +94,6 @@ export function isStreamOrTurnLifecycleNotification(
 
 export function routeServerNotification(notification: ServerNotification, scope: ActiveRouteScope): ServerNotificationRoute {
   if (!isRegisteredNotificationMethod(notification.method)) return { kind: "ignored" };
-  // eslint-disable-next-line @typescript-eslint/no-unsafe-type-assertion -- The method used for lookup selects exactly the scope function that accepts this notification.
   const descriptor = SERVER_NOTIFICATION_REGISTRY[notification.method] as NotificationDescriptor<ServerNotificationMethod>;
   if (descriptor.scope !== "threadCatalog") {
     const routeScope = descriptor.scope(notification);
@@ -105,7 +104,6 @@ export function routeServerNotification(notification: ServerNotification, scope:
       return { kind: "inactive", notification, scope: routeScope };
   }
 
-  // eslint-disable-next-line @typescript-eslint/no-unsafe-type-assertion -- The registry pairs each method with its route kind; indexed lookup does not preserve that relationship.
   return { kind: descriptor.kind, notification } as ServerNotificationRoute;
 }
 

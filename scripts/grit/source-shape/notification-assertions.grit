@@ -1,0 +1,14 @@
+language js
+
+or {
+  TsTypeAssertionExpression() as $cast,
+  TsAsExpression() as $cast where {
+    not $cast <: `$value as unknown`,
+    not $cast <: or {
+      `SERVER_NOTIFICATION_REGISTRY[notification.method] as NotificationDescriptor<ServerNotificationMethod>`,
+      `{ kind: descriptor.kind, notification } as ServerNotificationRoute`
+    } where { $cast <: within JsFunctionDeclaration(id="routeServerNotification") }
+  }
+} where {
+  register_diagnostic(span=$cast, message="A notification can reach the wrong handler if its kind comes from another method. Use the descriptor for notification.method or narrow the value first.", severity="error")
+}
