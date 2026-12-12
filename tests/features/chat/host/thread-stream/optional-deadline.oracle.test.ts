@@ -10,6 +10,7 @@ oracleProperty({
   ...definition,
   check: definition.check,
   owns: [
+    "src/features/chat/ui/thread-stream/status.tsx#createStatusStreamItemClassName",
     "src/features/chat/application/pending-requests/controller.ts#PendingRequests.queueUserInput",
     "src/features/chat/application/pending-requests/controller.ts#PendingRequests.setUserInputDraft",
     "src/features/chat/application/state/session-machine.ts",

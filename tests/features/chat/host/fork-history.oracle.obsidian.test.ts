@@ -20,6 +20,7 @@ oracleProperty({
   ...definition,
   check: definition.check,
   owns: [
+    "src/features/chat/host/thread-stream/context.obsidian.ts#createChatThreadStreamDependencies",
     "src/features/chat/host/thread-stream/view-projection.ts#selectChatPanelThreadStream",
     "src/features/chat/host/thread-stream/view-projection.ts#projectThreadStreamBlocks",
     "src/features/chat/ui/thread-stream/blocks.ts#historyViewBlocks",
