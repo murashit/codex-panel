@@ -3,7 +3,7 @@ import { oracleProperty } from "@tanstack/oracles";
 import { CodexPanelSettingTab } from "../../src/settings/host/tab.obsidian";
 import { installObsidianDomShims } from "../support/dom";
 import { definition } from "./archived-thread-identity.model";
-import { appServerThread, flushPromises, settingsClient, settingsTabHost } from "./test-support";
+import { appServerThread, archivedActions, flushPromises, settingsClient, settingsTabHost } from "./test-support";
 
 installObsidianDomShims();
 
@@ -18,11 +18,11 @@ oracleProperty({
     const client = settingsClient({ threads: reverse ? records.reverse() : records });
     const tab = new CodexPanelSettingTab({} as never, {} as never, settingsTabHost({ client }));
     const requests = () =>
-      client.request.mock.calls.flatMap(([method, params]) => {
-        if (method !== "thread/unarchive" && method !== "thread/delete") return [];
-        const id = (params as { threadId: string }).threadId;
-        return [[method === "thread/unarchive" ? "restore" : "delete", id === chosen ? "chosen" : id]];
-      });
+      archivedActions(client).map(([method, id, ...extra]) => [
+        method === "thread/unarchive" ? "restore" : "delete",
+        id === chosen ? "chosen" : id,
+        ...extra,
+      ]);
     const target = () => {
       const rows = Array.from(tab.containerEl.querySelectorAll(".setting-item")).filter((row) => !row.querySelector(".setting-item"));
       const matches = rows.filter((row) => {
@@ -48,13 +48,11 @@ oracleProperty({
         controls(target())
           .find((control) => (action === "restore" ? /restore/i : /delet|confirm/i).test(name(control)))
           ?.click();
-      const presentation = (row?: Element) => row && [row.textContent, ...controls(row).map(name)].join("\n");
-      const before = presentation(target());
       click();
       await flushPromises();
       if (action === "delete") {
         observe("confirmation", {
-          identifiable: !!target() && presentation(target()) !== before,
+          identifiable: /\b(?:permanent\w*|cannot be undone)\b/iu.test(target()?.textContent ?? ""),
           requests: requests(),
         });
         click();

@@ -56,32 +56,41 @@ oracleProperty({
           rows.flatMap((row) => (row.kind === "tool" ? [[row.id, row.output]] : [])),
         ]);
       }
+      const command = {
+        type: "commandExecution" as const,
+        id: "command",
+        command: "pwd",
+        cwd: "/vault",
+        pluginId: null,
+        scriptPath: null,
+        processId: null,
+        source: "agent" as const,
+        commandActions: [],
+        aggregatedOutput: null,
+      };
+      handler.handleNotification({
+        method: "item/started",
+        params: {
+          ...scope,
+          startedAtMs: 2,
+          item: { ...command, status: "inProgress", exitCode: null, durationMs: null },
+        },
+      });
       const workStates = () =>
         sessionStreamItems(handler.currentState())
           .filter((row) => row.kind === "command")
           .sort((a, b) => a.id.localeCompare(b.id))
-          .map((row) => [row.id, detailView(row, "/vault").state]);
+          .map((row) => {
+            const view = detailView(row, "/vault");
+            return [row.id, view.state, view.sections.flatMap((section) => (section.kind === "output" ? [section.body] : [])).join("")];
+          });
       observe("work before completion", workStates());
       handler.handleNotification({
         method: "item/completed",
         params: {
           ...scope,
           completedAtMs: 10,
-          item: {
-            type: "commandExecution",
-            id: "command",
-            command: "pwd",
-            cwd: "/vault",
-            pluginId: null,
-            scriptPath: null,
-            processId: null,
-            source: "agent",
-            status: "completed",
-            commandActions: [],
-            aggregatedOutput: null,
-            exitCode: 0,
-            durationMs: 10,
-          },
+          item: { ...command, status: "completed", exitCode: 0, durationMs: 10 },
         },
       });
       observe("work after completion", workStates());

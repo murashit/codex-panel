@@ -1749,7 +1749,7 @@ flowchart TD
 
 Each thread receives its own MCP registrations, including when another panel's overlapping read completes first. Opening the inventory again after login shows the newly authorized list, even if the server goes offline immediately after its reply. Opening the status view shows the selected thread’s providers and installed plugins, including when returning to a previously viewed thread. Thread-scoped startup failures distinguish same-named registrations in different environments, belong to the affected conversation and remain visible when an older inventory read finishes.
 
-**Authority:** Thread-scoped MCP status and independent panel diagnostics
+**Authority:** The [MCP status request](../src/generated/app-server/v2/ListMcpServerStatusParams.ts) can select a thread and environment. When two threads have identically named servers, a startup failure belongs only to the registration that failed.
 
 **Limits:** Two threads with different servers, both completion orders, switching and reopening the status view, and an OAuth login or startup failures before or during a refresh for two environments in one thread.
 
@@ -1947,7 +1947,7 @@ flowchart TD
 
 Background activity stays unread on the server until the panel is foregrounded. Only acknowledgement of the newest revision marks it read.
 
-**Authority:** Read receipt state contract
+**Authority:** The [read revision](../src/generated/app-server/v2/ThreadReadState.ts) protects unseen activity. If a message arrives before the previous acknowledgement, the newer revision stays unread.
 
 **Limits:** A background notification, panel activation and two stale completions, including an unread later notification.
 
@@ -1966,7 +1966,7 @@ Model prediction
   { checkpoint: 'background acknowledgements', value: [] },
   { checkpoint: 'foreground acknowledgements', value: [ 'newer' ] },
   { checkpoint: 'ack', value: { revision: 'newest', unread: false } },
-  { checkpoint: 'latest receipt', value: { revision: 'newest', unread: false } } ]
+  { checkpoint: 'latest receipt', value: [ { revision: 'newest', unread: false }, [ 'newer' ] ] } ]
 ````
 
 ```mermaid
@@ -1989,7 +1989,8 @@ Model prediction
   { checkpoint: 'background acknowledgements', value: [] },
   { checkpoint: 'foreground acknowledgements', value: [ 'newer' ] },
   { checkpoint: 'ack', value: { revision: 'newest', unread: true } },
-  { checkpoint: 'latest receipt', value: { revision: 'newest', unread: false } } ]
+  { checkpoint: 'latest receipt',
+    value: [ { revision: 'newest', unread: false }, [ 'newer', 'newest' ] ] } ]
 ````
 
 ```mermaid
@@ -2783,7 +2784,7 @@ flowchart TD
 
 Deleting an archived conversation requires confirmation for that conversation in its current Codex environment. Changing an unrelated preference preserves the pending confirmation. Retired archive and hook controls cannot perform actions in the replacement environment.
 
-**Authority:** Archive settings permanently delete the selected conversation after confirmation; execution context lifetime in docs/design.md.
+**Authority:** [Which state wins](design.md#which-state-wins). An archived thread with the same ID in another environment needs its own deletion confirmation.
 
 **Limits:** Two environments expose different archived conversations with the same ID. The settings view stays open across a preference reload.
 
@@ -2798,11 +2799,11 @@ History
 Model prediction
 
 ````text
-[ { checkpoint: 'first click', value: [ true, true, true, 0, 0 ] },
+[ { checkpoint: 'first click', value: [ true, true, true, [], [] ] },
   { checkpoint: 'after reload', value: [ true, false ] },
-  { checkpoint: 'retired row actions', value: [ 0, 0 ] },
-  { checkpoint: 'next click', value: [ 0, 0 ] },
-  { checkpoint: 'confirm new conversation', value: [ 0, 1 ] } ]
+  { checkpoint: 'retired row actions', value: [ [], [] ] },
+  { checkpoint: 'next click', value: [ [], [] ] },
+  { checkpoint: 'confirm new conversation', value: [ [], [ [ 'thread/delete', 'shared-id' ] ] ] } ]
 ````
 
 ```mermaid
@@ -2929,9 +2930,9 @@ flowchart TD
 
 Assistant, plan and tool text preserve every chunk in arrival order, without changing their established identities. Concurrent commands show only their own output in work details, even when a first chunk arrives before its start notification. Finishing one command does not mark its still-running neighbor complete.
 
-**Authority:** Conversation stream delivery contract
+**Authority:** Each [command output delta](../src/generated/app-server/v2/CommandExecutionOutputDeltaNotification.ts) identifies an item. Interleave two outputs and finish one command. The other must still show its own output and remain running.
 
-**Limits:** Up to ten Unicode chunks per source through app-server notifications, including interleaved output for two commands before their full command records.
+**Limits:** One to ten chunks from a limited alphabet including Japanese text, emoji and plan markup through app-server notifications, including interleaved output for two commands before their full command records.
 
 **split plan tag**
 
@@ -2962,9 +2963,13 @@ Model prediction
          [ 'plan', 'proposedPlan', '<proposed_plan>\nWork\n</proposed_plan>' ] ],
        [ [ 'tool', '<proposed_plan>\nWork\n</proposed_plan>' ] ] ] },
   { checkpoint: 'work before completion',
-    value: [ [ 'command', 'running' ], [ 'other-command', 'running' ] ] },
+    value:
+     [ [ 'command', 'running', '<proposed_plan>\nWork\n</proposed_plan>' ],
+       [ 'other-command', 'running', '...' ] ] },
   { checkpoint: 'work after completion',
-    value: [ [ 'command', 'completed' ], [ 'other-command', 'running' ] ] } ]
+    value:
+     [ [ 'command', 'completed', '<proposed_plan>\nWork\n</proposed_plan>' ],
+       [ 'other-command', 'running', '...' ] ] } ]
 ````
 
 ```mermaid
@@ -3053,7 +3058,7 @@ flowchart TD
 
 Completing a command updates its work details in place or appends a newly reported command. Neighboring commands keep their details and position. Missing final output does not erase streamed output.
 
-**Authority:** Conversation item update contract
+**Authority:** A [command record](../src/generated/app-server/v2/ThreadItem.ts) can lack final output. The test preserves streamed text for that ID even when the final output is empty. A different ID starts a separate item.
 
 **Limits:** Up to twelve commands with distinct IDs and one completion; no output may be represented as absent or empty.
 
@@ -3062,18 +3067,18 @@ Completing a command updates its work details in place or appends a newly report
 History
 
 ````text
-{ ids: [ 1 ], nextOutput: '', previousOutput: 'partial', targetId: 1 }
+{ ids: [ 1 ], previousOutput: 'partial', targetId: 1 }
 ````
 
 Model prediction
 
 ````text
-[ [ 'command 1', '/work/1', 'Completed', 'completed', 'partial' ] ]
+[ [ '1', 'command 1', '/work/1', 'Completed', 'completed', 'partial' ] ]
 ````
 
 **Faults used for calibration**
 
-- empty completion erases partial text
+- missing output erases partial text
 
 [Law and model](../tests/features/chat/domain/thread-stream/updates.model.ts) · [Oracle test](../tests/features/chat/domain/thread-stream/updates.oracle.test.ts)
 
@@ -3334,7 +3339,7 @@ flowchart TD
 
 The catalog visits each cursor once, preserves the server order of visible interactive threads and reports cycles. A pinned scan stays in the selected vault and pinned section on every page.
 
-**Authority:** Thread listing contract
+**Authority:** The [list cursor](../src/generated/app-server/v2/ThreadListResponse.ts) can lead to another match even if the current page has no visible rows. The test expects a repeated cursor to stop the scan to avoid looping.
 
 **Limits:** Two to eight sparse pages in active and archived inventories, plus a pinned scan with another page.
 
@@ -3349,13 +3354,19 @@ History
 Model prediction
 
 ````text
-[ { checkpoint: 'request', value: [ 'thread/list', true, '/vault', 'recency_at', 'desc', null ] },
-  { checkpoint: 'request', value: [ 'thread/list', true, '/vault', 'recency_at', 'desc', 'cursor-1' ] },
-  { checkpoint: 'request', value: [ 'thread/list', true, '/vault', 'recency_at', 'desc', 'cursor-2' ] },
+[ { checkpoint: 'request',
+    value: [ 'thread/list', true, '/vault', 'recency_at', 'desc', null, 'all sections', 'all projects' ] },
+  { checkpoint: 'request',
+    value: [ 'thread/list', true, '/vault', 'recency_at', 'desc', 'cursor-1', 'all sections', 'all projects' ] },
+  { checkpoint: 'request',
+    value: [ 'thread/list', true, '/vault', 'recency_at', 'desc', 'cursor-2', 'all sections', 'all projects' ] },
   { checkpoint: 'result', value: [ [ 'thread-0-0', 'thread-2-1' ], 0 ] },
-  { checkpoint: 'request', value: [ 'thread/list', true, '/vault', 'recency_at', 'desc', null ] },
-  { checkpoint: 'request', value: [ 'thread/list', true, '/vault', 'recency_at', 'desc', 'cursor-1' ] },
-  { checkpoint: 'request', value: [ 'thread/list', true, '/vault', 'recency_at', 'desc', 'cursor-2' ] },
+  { checkpoint: 'request',
+    value: [ 'thread/list', true, '/vault', 'recency_at', 'desc', null, 'all sections', 'all projects' ] },
+  { checkpoint: 'request',
+    value: [ 'thread/list', true, '/vault', 'recency_at', 'desc', 'cursor-1', 'all sections', 'all projects' ] },
+  { checkpoint: 'request',
+    value: [ 'thread/list', true, '/vault', 'recency_at', 'desc', 'cursor-2', 'all sections', 'all projects' ] },
   { checkpoint: 'result', value: [ 'cycle', 0 ] } ]
 ````
 

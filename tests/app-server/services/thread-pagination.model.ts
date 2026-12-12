@@ -5,7 +5,8 @@ import type { OracleDefinition } from "../../support/oracle-definition";
 const law = {
   statement:
     "The catalog visits each cursor once, preserves the server order of visible interactive threads and reports cycles. A pinned scan stays in the selected vault and pinned section on every page.",
-  authority: "Thread listing contract",
+  authority:
+    "The [list cursor](../src/generated/app-server/v2/ThreadListResponse.ts) can lead to another match even if the current page has no visible rows. The test expects a repeated cursor to stop the scan to avoid looping.",
   limits: "Two to eight sparse pages in active and archived inventories, plus a pinned scan with another page.",
 };
 
@@ -22,7 +23,16 @@ export function expectedPages({
   return [false, true].flatMap((cycle) => [
     ...pages.map((_, i) => ({
       checkpoint: "request",
-      value: ["thread/list", archived, "/vault", "recency_at", "desc", i ? `cursor-${i}` : null],
+      value: [
+        "thread/list",
+        archived,
+        "/vault",
+        "recency_at",
+        "desc",
+        i ? `cursor-${i}` : null,
+        inventory === "pinned" ? "01984de2-8f74-7c91-a3b2-5c5e937cf318" : "all sections",
+        "all projects",
+      ],
     })),
     { checkpoint: "result", value: [cycle ? "cycle" : visible, 0] },
   ]);
