@@ -78,16 +78,16 @@ Each statement links to the histories, predictions and limits of its model.
 
 After export succeeds and archive fails, the caller can report the cause and the saved note containing the conversation. Retrying preserves the user's edits. Saving again exports another copy; archive alone creates no note.
 
-**Authority:** Threads view save-and-archive and archive-without-saving actions
+**Authority:** After a user [saves a conversation](../README.md#manage-conversations) and archiving fails, they may edit the note. To preserve those edits, the test expects another save to create a second note and archive alone to leave just the first.
 
-**Limits:** Legacy and paginated histories, a page failure, a turn starting before or during export, and both retry actions after a user edit.
+**Limits:** Two turns with a repeated question and one plain paragraph per message. Legacy and paginated histories, a page failure, a turn starting before or during export, and both retry actions after a user edit.
 
-**Case 1**
+**Case 2**
 
 History
 
 ````text
-true
+{ mode: 'paginated', retry: 'archive only' }
 ````
 
 Model prediction
@@ -96,7 +96,11 @@ Model prediction
 [ { checkpoint: 'archive failed after export',
     value:
      { archiveConfirmed: false,
-       containsConversation: true,
+       messages:
+        [ 'Which note needs revision?',
+          'Revise the meeting minutes.',
+          'Which note needs revision?',
+          'Now revise the agenda.' ],
        reportsCause: true,
        result: 'failed',
        savedInChosenFolder: true } },
@@ -104,6 +108,48 @@ Model prediction
     value:
      { archiveConfirmed: true,
        editPreserved: true,
+       messages: [],
+       noteCount: 1,
+       reportedExportMatchesChoice: true,
+       result: 'archived' } } ]
+````
+
+```mermaid
+flowchart TD
+    s0["archive failed after export"] --> s1["retry"]
+```
+
+**Case 1**
+
+History
+
+````text
+{ mode: 'paginated', retry: 'save again' }
+````
+
+Model prediction
+
+````text
+[ { checkpoint: 'archive failed after export',
+    value:
+     { archiveConfirmed: false,
+       messages:
+        [ 'Which note needs revision?',
+          'Revise the meeting minutes.',
+          'Which note needs revision?',
+          'Now revise the agenda.' ],
+       reportsCause: true,
+       result: 'failed',
+       savedInChosenFolder: true } },
+  { checkpoint: 'retry',
+    value:
+     { archiveConfirmed: true,
+       editPreserved: true,
+       messages:
+        [ 'Which note needs revision?',
+          'Revise the meeting minutes.',
+          'Which note needs revision?',
+          'Now revise the agenda.' ],
        noteCount: 2,
        reportedExportMatchesChoice: true,
        result: 'archived' } } ]
@@ -116,6 +162,7 @@ flowchart TD
 
 **Faults used for calibration**
 
+- archive alone writes a second transcript
 - reported export lacks the conversation
 - retry overwrites the user's note
 
@@ -690,9 +737,42 @@ flowchart TD
 
 Saving and archiving a conversation keeps its transcript in the vault and moves it to the archived list. A failed restore can be retried there. After restoration the same conversation opens with its history and accepts the next message without altering the saved note.
 
-**Authority:** README — archived conversations and Save and archive thread.
+**Authority:** [Restore an archived thread](../README.md#manage-conversations) and continue it. The next send goes to the restored ID and leaves the saved note unchanged.
 
-**Limits:** One named conversation, one unrelated conversation, and either an immediate successful restore or one failed restore followed by a retry.
+**Limits:** One question and answer, each a plain paragraph. One named conversation, one unrelated conversation, and either an immediate successful restore or one failed restore followed by a retry.
+
+**Case 2**
+
+History
+
+````text
+'retry restore'
+````
+
+Model prediction
+
+````text
+[ { checkpoint: 'saved and archived',
+    value:
+     { active: [ 'Unrelated' ],
+       archived: [ 'Research' ],
+       messages: [ 'Which notebook?', 'The blue notebook.' ],
+       noteCount: 1 } },
+  { checkpoint: 'restore refused',
+    value: { active: [ 'Unrelated' ], archived: [ 'Research' ], retryAvailable: true } },
+  { checkpoint: 'restored', value: { active: [ 'Research', 'Unrelated' ], archived: [] } },
+  { checkpoint: 'continue research',
+    value:
+     { nextSend: [ [ 'research', 'Continue research' ] ],
+       previousAnswer: true,
+       savedNotePreserved: true,
+       thread: 'research' } } ]
+````
+
+```mermaid
+flowchart TD
+    s0["saved and archived"] --> s1["restore refused"] --> s2["restored"] --> s3["continue research"]
+```
 
 **Case 1**
 
@@ -706,7 +786,11 @@ Model prediction
 
 ````text
 [ { checkpoint: 'saved and archived',
-    value: { active: [ 'Unrelated' ], archived: [ 'Research' ], savedTranscript: true } },
+    value:
+     { active: [ 'Unrelated' ],
+       archived: [ 'Research' ],
+       messages: [ 'Which notebook?', 'The blue notebook.' ],
+       noteCount: 1 } },
   { checkpoint: 'restored', value: { active: [ 'Research', 'Unrelated' ], archived: [] } },
   { checkpoint: 'continue research',
     value:
@@ -723,6 +807,7 @@ flowchart TD
 
 **Faults used for calibration**
 
+- the note repeats the exchange
 - restoring opens a different conversation
 
 [Law and model](../tests/archive-conversation.model.ts) · [Oracle test](../tests/archive-conversation.oracle.obsidian.test.ts)
