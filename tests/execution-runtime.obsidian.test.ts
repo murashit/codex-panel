@@ -113,33 +113,41 @@ describe("CodexExecutionRuntime", () => {
     runtime.dispose();
   });
 
-  it("blocks archive for matching pending or running panels while allowing unrelated activity", async () => {
+  it("scans panels on demand and blocks archive only for threads with pending or running work", async () => {
     rpcRequest.mockResolvedValue({});
-    const activities: PanelThreadActivity[] = [];
-    const runtime = executionRuntime(vi.fn(), () => activities);
+    let activities: PanelThreadActivity[] = [];
+    const scan = vi.fn(() => activities);
+    const runtime = executionRuntime(vi.fn(), scan);
     const chat = attachChatHost(runtime);
+    runtime.notifyPanelActivityChanged();
+    const pending = { threadId: "thread", lastFocused: false, pending: true, turnBusy: false, unread: false };
+    activities = [pending];
+    runtime.notifyPanelActivityChanged();
+    expect(scan).not.toHaveBeenCalled();
+
     const changed = vi.fn();
     const unsubscribe = chat.threadActivity.subscribe(changed);
-    for (const [pending, running] of [
-      [true, false],
-      [false, true],
-    ] as const) {
-      activities.splice(0, activities.length, { threadId: "thread", lastFocused: false, pending, turnBusy: running, unread: false });
-      runtime.notifyPanelActivityChanged();
-      expect(changed).toHaveBeenLastCalledWith(expect.objectContaining({ archiveBlockedThreadIds: new Set(["thread"]) }));
+    expect(scan).toHaveBeenCalledOnce();
+    const expectBlocked = async () => {
+      expect(changed).toHaveBeenLastCalledWith({ panels: activities, archiveBlockedThreadIds: new Set(["thread"]) });
       await expect(chat.threadMutations.archiveThread("thread", { saveMarkdown: false })).resolves.toEqual({
         kind: "blocked",
         reason: "thread-busy",
         exportedPath: null,
       });
       expect(rpcRequest).not.toHaveBeenCalled();
-    }
+    };
+    await expectBlocked();
+    activities = [{ ...pending, pending: false, turnBusy: true }];
+    runtime.notifyPanelActivityChanged();
+    await expectBlocked();
+
     const fork = panelThreadFixture({ id: "fork" });
     const replacement = chat.threadCatalog.beginReplacement("thread", "create");
     replacement.attach(fork);
-    activities.splice(0, activities.length, { threadId: fork.id, lastFocused: true, pending: true, turnBusy: true, unread: false });
+    activities = [{ ...pending, threadId: fork.id, lastFocused: true, turnBusy: true }];
     runtime.notifyPanelActivityChanged();
-    expect(changed).toHaveBeenLastCalledWith(expect.objectContaining({ archiveBlockedThreadIds: new Set([fork.id]) }));
+    expect(changed).toHaveBeenLastCalledWith({ panels: activities, archiveBlockedThreadIds: new Set([fork.id]) });
     await expect(chat.threadMutations.archiveThread("thread", { saveMarkdown: false })).resolves.toEqual({
       kind: "archived",
       exportedPath: null,
