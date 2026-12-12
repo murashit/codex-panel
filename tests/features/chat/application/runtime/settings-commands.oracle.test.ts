@@ -17,7 +17,7 @@ import { definition } from "./settings-commands.model";
 oracleProperty({
   ...definition,
   check: definition.check,
-  owns: ["src/features/chat/application/runtime/settings-commands.ts"],
+  owns: ["src/features/chat/application/runtime/settings-commands.ts#requestModel"],
   async driver(outcome, observe) {
     const store = createChatSessionActor(sessionFixture({ activeThread: { id: "thread" } }));
     const first = deferred<RuntimeSettingsUpdateResult>(),

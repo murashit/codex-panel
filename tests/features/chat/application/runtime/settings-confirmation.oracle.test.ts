@@ -17,7 +17,8 @@ oracleProperty({
   check: definition.check,
   owns: [
     "src/features/chat/domain/runtime/state.ts#confirmRuntimeIntentState",
-    "src/features/chat/application/runtime/settings-commands.ts",
+    "src/features/chat/application/runtime/settings-commands.ts#requestModel",
+    "src/features/chat/application/runtime/settings-commands.ts#applyPendingThreadSettings",
     "src/features/chat/application/state/transitions.ts#applyThreadSettings",
   ],
   async driver(history, observe) {

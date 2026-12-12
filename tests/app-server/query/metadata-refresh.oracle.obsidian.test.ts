@@ -17,8 +17,6 @@ oracleProperty({
   ...definition,
   check: definition.check,
   owns: [
-    "src/app-server/query/query-scope.ts#AppServerQueryScope.runWithClient",
-
     "src/app-server/protocol/runtime-metrics.ts#rateLimitSnapshotFromAccountRateLimitsResponse",
     "src/app-server/query/metadata-queries.ts",
     "src/app-server/services/runtime-metadata.ts#readAccountRateLimits",

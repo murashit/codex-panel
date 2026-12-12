@@ -10,7 +10,12 @@ import { definition } from "./goal-commands.model";
 oracleProperty({
   ...definition,
   check: definition.check,
-  owns: ["src/features/chat/application/threads/goal-commands.ts"],
+  owns: [
+    "src/features/chat/application/threads/goal-commands.ts#startEditing",
+    "src/features/chat/application/threads/goal-commands.ts#updateObjectiveDraft",
+    "src/features/chat/application/threads/goal-commands.ts#closeEditor",
+    "src/features/chat/application/threads/goal-commands.ts#saveObjective",
+  ],
   async driver(scenario, observe) {
     const sessionActor = createChatSessionActor(sessionFixture({ activeThread: { id: "thread" } }));
     const saving = deferred<EffectOutcome<void>>();

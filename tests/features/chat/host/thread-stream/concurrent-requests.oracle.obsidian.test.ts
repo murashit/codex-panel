@@ -11,12 +11,11 @@ oracleProperty({
   ...definition,
   check: definition.check,
   owns: [
-    "src/features/chat/application/state/ui.ts#initialUiState",
     "src/features/chat/domain/pending-requests/aggregate.ts#hasPendingRequests",
-    "src/features/chat/domain/pending-requests/model.ts",
+    "src/features/chat/domain/pending-requests/model.ts#approvalActionKind",
+    "src/features/chat/domain/pending-requests/model.ts#answersForPendingUserInput",
     "src/features/chat/domain/pending-requests/signatures.ts#pendingRequestFocusSignature",
     "src/features/chat/ui/thread-stream/pending-requests.ts#projectPendingRequestBlock",
-
     "src/features/chat/host/thread-stream/pending-request-actions.ts",
     "src/features/chat/application/pending-requests/controller.ts",
     "src/features/chat/app-server/inbound/server-requests.ts",

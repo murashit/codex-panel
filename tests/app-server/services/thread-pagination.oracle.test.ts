@@ -7,7 +7,7 @@ import { definition } from "./thread-pagination.model";
 oracleProperty({
   ...definition,
   check: definition.check,
-  owns: ["src/app-server/services/threads.ts"],
+  owns: ["src/app-server/services/threads.ts#listThreads", "src/app-server/services/threads.ts#listPinnedThreads"],
   async driver({ pages, inventory, cycleIndex }, observe) {
     const archived = inventory === "archived";
     const pinned = inventory === "pinned";

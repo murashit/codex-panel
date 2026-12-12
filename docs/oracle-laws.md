@@ -55,7 +55,6 @@ Each statement links to the histories, predictions and limits of its model.
 - [settings.details-refresh](#settingsdetails-refresh) — After a settings refresh, each section shows its last successful result and identifies its own failure, if any. Retrying updates failed sections and clears their errors.
 - [settings.environment-actions](#settingsenvironment-actions) — Deleting an archived conversation requires confirmation for that conversation in its current Codex environment. Changing an unrelated preference preserves the pending confirmation. Retired archive and hook controls cannot perform actions in the replacement environment.
 - [settings.focused-input](#settingsfocused-input) — Leaving a preference untouched preserves an external update. A focused preference field preserves its edited draft across external changes. Committing saves the chosen field, and reopening shows the saved value. A closed field ignores later edits.
-- [settings.helper-preferences](#settingshelper-preferences) — Refreshing the model catalog keeps a helper’s saved model and effort selected and keyboard focus in place. Models no longer offered disappear as alternatives. Choosing Codex default for effort clears only that preference, including after reopening.
 - [settings.hook-view](#settingshook-view) — A pending hook write remains busy across reopening. A failed write reports to an open view of its own environment, never a hidden view or a replacement; it cannot settle a different environment’s pending write.
 - [settings.secret-edit](#settingssecret-edit) — A corrupt mapping is recoverable. Renaming preserves the selected secret. Linking validates the selection at commit time and saves only its ID. The order of stored mappings is immaterial.
 - [stream.chunk-boundaries](#streamchunk-boundaries) — Assistant, plan and tool text preserve every chunk in arrival order, without changing their established identities. Concurrent commands show only their own output in work details, even when a first chunk arrives before its start notification. Finishing one command does not mark its still-running neighbor complete.
@@ -2767,41 +2766,6 @@ flowchart TD
 - external update replaces focused draft
 
 [Law and model](../tests/settings/controls.model.ts) · [Oracle test](../tests/settings/controls.oracle.obsidian.test.tsx)
-
-## settings.helper-preferences
-
-Refreshing the model catalog keeps a helper’s saved model and effort selected and keyboard focus in place. Models no longer offered disappear as alternatives. Choosing Codex default for effort clears only that preference, including after reopening.
-
-**Authority:** Helper model selection and catalog refresh, f3207fc8b; the saved model and effort are independent vault preferences.
-
-**Limits:** The catalog becomes empty while one helper model has keyboard focus. The saved model is not required to remain available from the provider.
-
-**Case 1**
-
-History
-
-````text
-'Automatic thread naming'
-````
-
-Model prediction
-
-````text
-[ { checkpoint: 'catalog available', value: [ true, true, true ] },
-  { checkpoint: 'catalog replaced', value: [ true, true, true, true ] },
-  { checkpoint: 'reopened defaults', value: [ true, true, true ] } ]
-````
-
-```mermaid
-flowchart TD
-    s0["catalog available"] --> s1["catalog replaced"] --> s2["reopened defaults"]
-```
-
-**Faults used for calibration**
-
-- a fresh catalog silently replaces the saved model with its default
-
-[Law and model](../tests/settings/helper-preferences.model.ts) · [Oracle test](../tests/settings/helper-preferences.oracle.obsidian.test.ts)
 
 ## settings.hook-view
 
