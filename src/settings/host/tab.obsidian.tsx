@@ -254,7 +254,6 @@ export class CodexPanelSettingTab extends PluginSettingTab {
     this.disposeDisplayListeners = disposeDomListeners(
       listenDomEvent(this.containerEl, "pointerdown", this.cancelArchivedDeleteConfirmOnOutsidePointer),
       listenDomEvent(this.containerEl, "focusout", () => {
-        // Let the input's blur commit and the browser's next focus settle first.
         void this.settingsMutationQueue.then(() => {
           this.refreshDisplayedControls();
         });
@@ -409,7 +408,6 @@ export class CodexPanelSettingTab extends PluginSettingTab {
 
   private refreshDisplayedControls(): void {
     if (!this.disposeDisplayListeners || !this.settingsRefreshNeeded) return;
-    // Obsidian rebuilds the complete tab on update, which would discard the active text edit.
     const active = this.containerEl.ownerDocument.activeElement;
     if (active?.matches("input:not([type]), input[type=text], textarea") && this.containerEl.contains(active)) return;
     this.settingsRefreshNeeded = false;
