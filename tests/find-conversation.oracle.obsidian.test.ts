@@ -20,6 +20,9 @@ oracleProperty({
   ...definition,
   check: definition.check,
   owns: [
+    "src/features/threads/view/shell.dom.tsx#ThreadRow",
+    "src/shared/ui/nav-row.dom.tsx#NavRow",
+    "src/shared/ui/roving-actions.dom.tsx#RovingActions.render",
     "src/features/chat/application/state/patch.ts#patchObject",
     "src/features/chat/host/toolbar/view-projection.ts#selectChatPanelToolbar",
     "src/features/chat/host/toolbar/view-projection.ts#projectChatPanelToolbar",

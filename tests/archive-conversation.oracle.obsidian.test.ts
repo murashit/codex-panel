@@ -19,6 +19,8 @@ oracleProperty({
   ...definition,
   check: definition.check,
   owns: [
+    "src/features/threads/ui/thread-controls.dom.tsx#ThreadActionControls",
+    "src/features/chat/ui/header/header.tsx#ConversationHeader",
     "src/shared/ui/icon.dom.tsx#IconButton",
     "src/features/chat/host/thread-stream/markdown-renderer.obsidian.ts#ThreadStreamMarkdownRenderer.renderObsidianMarkdown",
     "src/features/threads/workflows/thread-mutation-commands.ts",
