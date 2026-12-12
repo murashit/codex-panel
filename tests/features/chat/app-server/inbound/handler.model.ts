@@ -1,5 +1,3 @@
-// The child request retains its original reply channel and parent turn. Starting more work must not
-// redirect either the answer or the displayed result.
 import { differs, pass } from "@tanstack/oracles";
 import type { OracleDefinition } from "../../../../support/oracle-definition";
 

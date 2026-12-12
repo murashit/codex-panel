@@ -1,5 +1,3 @@
-// Replacing two threads opens two publication windows. Compare each thread when its own window closes,
-// allowing the other window to finish first.
 import { differs, pass } from "@tanstack/oracles";
 import { eventOrders } from "../../../support/event-orders";
 import type { OracleDefinition } from "../../../support/oracle-definition";

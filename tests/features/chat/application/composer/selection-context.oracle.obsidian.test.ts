@@ -9,13 +9,14 @@ import type {
 import { prepareComposerInput } from "../../../../../src/features/chat/application/composer/prepared-input";
 import { captureSelectionContext, selectionContextMatches } from "../../../../../src/features/chat/application/composer/selection-context";
 import { registerReadingSourceSections } from "../../../../../src/features/chat/host/obsidian/reading-source-section.obsidian";
+import { configuredDailyNoteReferences } from "../../../../../src/features/chat/host/obsidian/vault-daily-note-references.obsidian";
 import { installObsidianDomShims } from "../../../../support/dom";
 import {
   readingFixture,
   selectNodeText,
   setupVaultComposerContextReferenceProvider,
 } from "../../host/obsidian/vault-composer-context-reference-provider.fixture";
-import { contextProvider, createInput, editorReference, readingReference } from "../../support/composer-input-fixture";
+import { contextProvider, createInput, editorReference, noteProvider, readingReference } from "../../support/composer-input-fixture";
 import { reading } from "./selection-context.fixture";
 import { definition } from "./selection-context.model";
 
@@ -26,14 +27,17 @@ oracleProperty({
   ...definition,
   check: definition.check,
   owns: [
+    "src/features/chat/host/obsidian/vault-daily-note-references.obsidian.ts#configuredDailyNoteReferences",
     "src/features/chat/application/composer/selection-context.ts",
     "src/features/chat/host/obsidian/reading-source-section.obsidian.ts",
   ],
   driver(history: Parameters<typeof definition.model>[0], observe) {
     if (history === "paragraph provenance") {
+      const { app, provider, root } = readingFixture();
       const prefix = "same text";
       let selection: SelectionContextReference = editorReference(prefix, 1);
       const { input, edit, insertFirstSuggestion, prepareInput, dispose } = createInput({
+        noteCandidateProvider: noteProvider({ dailyNoteReferences: () => configuredDailyNoteReferences(app) }),
         contextReferenceProvider: contextProvider(() => ({ activeNote: null, selection })),
       });
       function capture(before: string[], next: SelectionContextReference) {
@@ -43,7 +47,6 @@ oracleProperty({
           insertFirstSuggestion();
           return input.draft.split("\n").at(-1) ?? "";
         } catch {
-          // There is no usable citation if the picker cannot insert the selected text.
           return "";
         }
       }
@@ -76,7 +79,6 @@ oracleProperty({
         observe("after selecting in the editor again", delivered([readingMarker, editorMarker]));
 
         const otherExcerpt = "section excerpt";
-        const { app, provider, root } = readingFixture();
         const plugin = new (class extends Plugin {})(app, {} as never);
         const register = vi.spyOn(plugin, "registerMarkdownPostProcessor");
         registerReadingSourceSections(plugin);
@@ -119,7 +121,6 @@ oracleProperty({
     const reversed = [...snapshots].reverse();
     const draft = reversed.map(({ marker }) => `${marker}\n${marker.slice(0, -1)}`).join("\n");
 
-    // Leave only the damaged label for the second note. It must contribute neither a file nor an excerpt.
     const message = reversed.map(({ marker }, index) => (index === 0 ? marker.slice(0, -1) : marker)).join("\n");
     const prepare = (text: string) =>
       prepareComposerInput(
@@ -138,7 +139,6 @@ oracleProperty({
     observe(
       "matches",
       selectionContextMatches(draft, snapshots).map(({ start, end }) => {
-        // Use the citation as it now appears in the draft. Read the file and excerpt actually delivered for it.
         const marker = draft.slice(start, end);
         const input = prepare(marker);
         const file = input.find((item) => item.type === "fileReference");

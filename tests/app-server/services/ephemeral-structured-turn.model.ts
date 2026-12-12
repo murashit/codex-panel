@@ -1,5 +1,3 @@
-// Start acceptance and completion can arrive separately. A result becomes available only after both have
-// occurred while the operation remains live.
 import { differs, pass } from "@tanstack/oracles";
 import { eventOrders } from "../../support/event-orders";
 import type { OracleDefinition } from "../../support/oracle-definition";

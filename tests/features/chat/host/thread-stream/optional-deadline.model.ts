@@ -1,5 +1,3 @@
-// Edits extend the deadline from the editing time. Replaying a request can replace its reply channel while
-// preserving the deadline already shown.
 import { differs, pass } from "@tanstack/oracles";
 import * as fc from "fast-check";
 import type { OracleDefinition } from "../../../../support/oracle-definition";

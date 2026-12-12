@@ -56,13 +56,10 @@ oracleProperty({
             observe("reply in the replacement process", "approval request was not delivered");
             return;
           }
-          // The old caller may reject the action or ignore it. Neither reply can reach the new process.
           for (const settle of [() => old.respond({ decision: "decline" }), () => old.reject(-32000, "old")]) {
             try {
               settle();
-            } catch {
-              /* The old connection is closed. */
-            }
+            } catch {}
           }
           current.respond({ decision: "accept" });
           observe(
@@ -122,7 +119,6 @@ oracleProperty({
       const leases = [];
       for (const name of names) {
         const lease = server.connection.createLease();
-        // Reconnecting the same panel replaces its old request and notification handlers.
         await lease.connect(
           leaseHandlers({
             onServerRequest: answerRequest("retired"),

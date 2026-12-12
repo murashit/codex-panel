@@ -1,5 +1,3 @@
-// Panel demand can change while a resume or unsubscribe awaits its reply. Once outstanding calls settle,
-// compare attachment with the owners still interested.
 import { differs, pass } from "@tanstack/oracles";
 import * as fc from "fast-check";
 import { eventOrders } from "../../support/event-orders";
@@ -67,8 +65,6 @@ export function owedSubscriptions(events: History) {
   return { required, methods: expectedMethods(events) };
 }
 
-// A completed slot addresses the shared pending queue. Only prescribe an exact
-// per-thread trace when that choice is independent of cross-thread scheduling.
 function expectedMethods(events: Event[]) {
   const threads = new Set(events.flatMap((event) => (event.kind === "interest" ? [event.thread] : [])));
   if (

@@ -1,5 +1,3 @@
-// After appending content, the bottom moves by its height. A reader who scrolled away should keep the
-// previous offset regardless of the scrolling API.
 import { differs, pass } from "@tanstack/oracles";
 import type { OracleDefinition } from "../../../../support/oracle-definition";
 

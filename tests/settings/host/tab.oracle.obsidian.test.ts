@@ -38,7 +38,6 @@ oracleProperty({
     if (empty) stored.set("codex-panel:secret-environment", []);
     const secrets = new Set(empty ? [] : ["first", "second", "stable"]);
     if (history === "replace a missing saved secret") secrets.delete("first");
-    // Rows are rendered by name and the child receives a name→secret mapping; storage order has no consumer.
     const mappings = () => {
       const value = stored.get("codex-panel:secret-environment");
       return Array.isArray(value) ? [...value].sort((a, b) => String(a.name).localeCompare(String(b.name))) : value;
@@ -77,7 +76,6 @@ oracleProperty({
         if (!field || !selector) throw new Error("Missing mapping editor");
         field.value = "RENAMED";
         field.dispatchEvent(new Event("change"));
-        // Changing the name alone must not substitute a different keychain entry.
         save();
         observe("rename without reselecting a secret", mappings());
         if (history === "replace a missing saved secret") {

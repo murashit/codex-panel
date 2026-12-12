@@ -1,5 +1,3 @@
-// A manual rename or archive retires generated work for that particular thread. Other threads remain
-// eligible for their own pending titles.
 import { differs, pass } from "@tanstack/oracles";
 import type { OracleDefinition } from "../../../support/oracle-definition";
 

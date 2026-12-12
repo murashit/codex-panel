@@ -1,5 +1,3 @@
-// The fork already exists when its first turn fails. Retry in that fork and inspect the source before and
-// after the successful acknowledgement.
 import { differs, pass } from "@tanstack/oracles";
 import * as fc from "fast-check";
 import type { OracleDefinition } from "../../../../support/oracle-definition";

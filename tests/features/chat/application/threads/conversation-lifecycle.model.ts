@@ -1,5 +1,3 @@
-// Send distinct prompts, then reconcile live items with late snapshots. Compare each displayed prompt with
-// its own captured references after reconnection.
 import type { Observation } from "@tanstack/oracles";
 import { differs, pass } from "@tanstack/oracles";
 import type { OracleDefinition } from "../../../../support/oracle-definition";
@@ -52,8 +50,6 @@ export function expectedTrace(history: History): Observation[] {
         : []),
     ];
   const { firstReceipt, firstSettlement } = history;
-  // Readers see speakers, text and attached notes. Receipt and provisional-row IDs are
-  // evidence used by reconciliation, not additional things the transcript must display.
   const question = (files: string[]) => ({ speaker: "user", text: "Repeat", files });
   const answer = (text: string) => ({ speaker: "assistant", text, files: [] });
   const submitted = question(["Projects/Design.md"]);

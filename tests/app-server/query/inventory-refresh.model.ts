@@ -1,4 +1,3 @@
-// Independent tool sources can refresh at different times while the diagnostics view stays open.
 import { differs, pass } from "@tanstack/oracles";
 import type { OracleDefinition } from "../../support/oracle-definition";
 

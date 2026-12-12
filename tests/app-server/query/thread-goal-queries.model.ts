@@ -1,4 +1,3 @@
-// A read failure is visible until a goal notification supersedes it; a read that settles after the notification never replaces it.
 import { differs, pass } from "@tanstack/oracles";
 import type { OracleDefinition } from "../../support/oracle-definition";
 

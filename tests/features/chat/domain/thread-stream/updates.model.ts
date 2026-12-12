@@ -1,5 +1,3 @@
-// Only the completed item may change. Its prior output supplies the displayed text when the completion
-// omits output.
 import { differs, pass } from "@tanstack/oracles";
 import * as fc from "fast-check";
 import type { OracleDefinition } from "../../../../support/oracle-definition";

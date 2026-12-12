@@ -52,8 +52,6 @@ oracleProperty({
         ),
       );
     }
-    // Advance the real RPC deadline on a virtual clock after the last transport
-    // event. A missing reply is then a caller outcome instead of a minute of idle time.
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
     vi.stubGlobal("window", globalThis);
     try {
@@ -173,8 +171,6 @@ oracleProperty({
         transport?.running,
         handlers.onExit.mock.calls.length - exits,
       ]);
-      // A panel can close while handling the final event from its process. A diagnostic
-      // produced by that handler still belongs to the closed generation.
       handlers.onNotification.mockImplementationOnce(() => {
         manager.disconnect();
         throw new Error("panel closed while handling a notification");

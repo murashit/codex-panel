@@ -36,7 +36,6 @@ oracleProperty({
           method: "item/commandExecution/outputDelta",
           params: { ...scope, itemId: "other-command", delta: "." },
         });
-        // Starting the reply can settle reasoning, but must not erase the adjacent command's output.
         handler.handleNotification({
           method: "item/agentMessage/delta",
           params: { ...scope, itemId: "reply", delta },

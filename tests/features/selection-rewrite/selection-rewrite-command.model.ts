@@ -1,5 +1,3 @@
-// A proposal belongs to the selection it was prepared for. Restore or reselect text after invalidation to
-// distinguish a fresh target from the retired one.
 import { differs, pass } from "@tanstack/oracles";
 import type { OracleDefinition } from "../../support/oracle-definition";
 

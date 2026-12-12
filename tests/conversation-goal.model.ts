@@ -1,4 +1,3 @@
-// A /goal set command entered in an empty panel can outlive the connection attempt that it starts.
 import { differs, pass } from "@tanstack/oracles";
 import type { OracleDefinition } from "./support/oracle-definition";
 

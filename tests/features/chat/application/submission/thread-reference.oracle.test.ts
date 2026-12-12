@@ -34,7 +34,6 @@ oracleProperty({
       if (history === "unavailable") throw new Error("Conversation unavailable");
       if (history === "no saved turns") return { data: [], nextCursor: null };
       if (history === "two complete turns fit" || history === "two complete turns exceed the budget by one byte") {
-        // Count the separator against the 18 kB dialogue budget.
         const turns = ["First decision", "Final decision"].map((label, index) => {
           const renderedBytes = index === 0 && history === "two complete turns fit" ? 8999 : 9000;
           const overhead = Buffer.byteLength(`Included turn ${index + 1}:\nUser:\n\n\n`);

@@ -1,5 +1,3 @@
-// A page can return after the live thread advanced. Inspect both the pagination cursor and the visible
-// answer when the older result arrives.
 import { differs, pass } from "@tanstack/oracles";
 import { eventOrders } from "../../../../support/event-orders";
 import type { OracleDefinition } from "../../../../support/oracle-definition";

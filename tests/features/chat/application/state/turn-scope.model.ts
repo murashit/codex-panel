@@ -1,5 +1,3 @@
-// After each resume the new turn owns its output. Deliver deltas and completions for earlier turns while
-// the current one is still visible.
 import { differs, pass } from "@tanstack/oracles";
 import * as fc from "fast-check";
 import type { OracleDefinition } from "../../../../support/oracle-definition";

@@ -1,5 +1,3 @@
-// Reading view supplies the visible quote, not the note's underlying editor selection.
-// A preview redraw may replace the DOM while leaving that quote valid; changing the note itself may not.
 import { differs, pass } from "@tanstack/oracles";
 import type { OracleDefinition } from "../../../../support/oracle-definition";
 

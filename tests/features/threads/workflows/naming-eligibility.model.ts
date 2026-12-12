@@ -1,5 +1,3 @@
-// A confirmed name and availability are independent: restoring a named conversation does not clear its
-// name, but an upsert of an unnamed conversation confirms both availability and absence of a name.
 import { differs, pass } from "@tanstack/oracles";
 import type { OracleDefinition } from "../../../support/oracle-definition";
 

@@ -1,5 +1,3 @@
-// Request a title for one row and change the editor before the reply. The surviving editor determines
-// whether a returned title can still be displayed.
 import { differs, pass } from "@tanstack/oracles";
 import type { OracleDefinition } from "../../../support/oracle-definition";
 

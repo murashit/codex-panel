@@ -20,6 +20,7 @@ oracleProperty({
   ...definition,
   check: definition.check,
   owns: [
+    "src/features/chat/application/state/patch.ts#patchObject",
     "src/features/chat/host/toolbar/view-projection.ts#selectChatPanelToolbar",
     "src/features/chat/host/toolbar/view-projection.ts#projectChatPanelToolbar",
     "src/features/chat/host/session/session.ts#ChatPanelSession.openPanelSnapshot",
@@ -136,7 +137,6 @@ oracleProperty({
           return;
         }
         picker.inputEl.value = "older research";
-        // DOM listener exceptions are reported on the window, outside dispatchEvent's call stack.
         const errors: string[] = [];
         const report = (error: ErrorEvent) => {
           errors.push(error.message);

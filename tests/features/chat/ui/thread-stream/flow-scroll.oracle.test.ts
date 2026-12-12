@@ -24,8 +24,6 @@ oracleProperty({
       scrollViewport.scrollTop = 68;
       scrollViewport.dispatchEvent(new Event("scroll"));
       observe("reading the current response", readingPosition());
-      // The last page has no next cursor. One older entry replaces the control, so the block count is unchanged.
-      // The old DOM still has its height during the pre-render snapshot.
       render(["older", "current", "last"], { "history-bar": 40, older: history.height, current: 180, last: 200 });
       observe("after the final page of older history", readingPosition());
       return;

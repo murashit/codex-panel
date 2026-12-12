@@ -105,7 +105,6 @@ oracleProperty({
       }
       return;
     }
-    // An upstream-only presentation can already be receiving updates from Codex.
     const first = history[0];
     const initialAttachments = first?.kind === "interest" && first.mode === "upstream" ? [first.thread] : [];
     const fixture = subscriptionInterleavings(initialAttachments);
@@ -134,8 +133,6 @@ function subscriptionInterleavings(initialAttachments: string[]) {
   function createClient(): AppServerClient {
     const clientEpoch = epoch;
     const clientAttached = attached;
-    // Only the transport boundary is doubled. Replies stay pending until a generated
-    // event selects one, including replies from clients retired by a reset.
     const client = {
       request: (method: string, { threadId }: { threadId: string }) => {
         if (clientEpoch !== epoch) violations.push("retired client issued an update");
@@ -256,8 +253,6 @@ function subscriptionInterleavings(initialAttachments: string[]) {
         case "record": {
           const source = event.retired ? clients.at(-2) : client;
           if (source) {
-            // Reconcile first so a legitimate retry cannot be mistaken for work
-            // introduced by an attachment from a retired client.
             subscriptions.reconcile();
             const count = updates.length;
             if (source === client) attached.add(event.thread);
@@ -283,7 +278,6 @@ function subscriptionInterleavings(initialAttachments: string[]) {
     async converge(): Promise<void> {
       for (const activation of activations) finish(activation);
       await waitForNextEventLoopTurn();
-      // Retry earlier failures once. After that, successful replies alone must converge to the final demand.
       if (failures.length > 0) subscriptions.reconcile();
       const budget = updates.length + activations.length + 10;
       for (let attempt = 0; attempt < budget; attempt += 1) {

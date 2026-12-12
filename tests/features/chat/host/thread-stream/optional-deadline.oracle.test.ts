@@ -35,8 +35,6 @@ oracleProperty({
           idleSince = Date.now();
         }
       }
-      // Probe the reader's warning and the server response at times chosen from the actions,
-      // never from the deadline computed by the code under test.
       vi.advanceTimersByTime(idleSince + 120_000 - Date.now() - 5_000);
       renderPendingRequestNode(card, [], pending(), new Set(), pendingRequests.actions);
       const warning = card.querySelector(".codex-panel__pending-request-body")?.textContent ?? "";

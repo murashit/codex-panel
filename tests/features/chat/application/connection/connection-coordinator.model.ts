@@ -1,5 +1,3 @@
-// Begin a second initialization after invalidation. Delivering the first result last must leave the
-// metadata of the live context visible.
 import { differs, pass } from "@tanstack/oracles";
 import type { OracleDefinition } from "../../../../support/oracle-definition";
 

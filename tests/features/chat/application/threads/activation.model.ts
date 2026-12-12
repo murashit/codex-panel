@@ -1,5 +1,3 @@
-// Selection order determines who may adopt history. Reply order independently determines when a successful
-// resume becomes a shared fact.
 import { differs, pass } from "@tanstack/oracles";
 import * as fc from "fast-check";
 import type { OracleDefinition } from "../../../../support/oracle-definition";
@@ -36,7 +34,6 @@ export function expectedActivation({ choices, order }: Selections) {
   return trace;
 }
 
-// Alternating ID suffixes start a new activation on every selection.
 const selections = fc.oneof(
   ...Array.from({ length: 7 }, (_, i) => {
     const indices = Array.from({ length: i + 2 }, (_, index) => index);

@@ -1,5 +1,3 @@
-// Navigation ends the old transfer’s claim on the composer. Complete it while the current save is pending
-// to expose a stale notification or cleared pending flag.
 import { differs, pass } from "@tanstack/oracles";
 import type { OracleDefinition } from "../../../../support/oracle-definition";
 
