@@ -1,4 +1,4 @@
-import type { App, Component } from "obsidian";
+import { type App, type Component, displayTooltip } from "obsidian";
 import { copyTextWithNotice } from "../../../../shared/obsidian/clipboard.obsidian";
 import type { ChatSessionActor } from "../../application/state/actor";
 import { renderStreamMarkdown, ThreadStreamMarkdownRenderer } from "./markdown-renderer.obsidian";
@@ -34,6 +34,9 @@ export function createChatThreadStreamDependencies(options: ChatThreadStreamDepe
       options.sessionActor.send({ type: "ui.thread-stream-fork-menu-set", itemId });
     },
     loadOlderTurns: options.loadOlderTurns,
+    showTooltip: (target, text) => {
+      displayTooltip(target, text, { placement: "right" });
+    },
     renderObsidianMarkdown: (element, text) => obsidianMarkdownRenderer.renderObsidianMarkdown(element, text),
     renderStreamMarkdown,
     copyDialogueText: (text) => {

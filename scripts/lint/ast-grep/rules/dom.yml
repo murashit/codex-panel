@@ -57,3 +57,37 @@ rule:
 constraints:
   CLASS: {regex: '^((HTML|SVG).*Element|Node|Element|Document|Window|Event)$'}
 message: Pop-out windows have separate DOM constructors. Use Obsidian's instanceOf helper across windows.
+---
+id: dom-title
+language: tsx
+severity: error
+files: ['**/src/**']
+utils:
+  title: {regex: '^["''`]?(?i:title)["''`]?$'}
+rule:
+  any:
+    - pattern: $SET($KEY, $VALUE)
+      not:
+        pattern: $SET($KEY, null)
+        has: {field: function, regex: '\.setAttr$'}
+    - any:
+        - kind: pair
+          has: {field: key, matches: title}
+          not: {has: {field: value, kind: "null"}}
+        - kind: shorthand_property_identifier
+          matches: title
+      inside:
+        kind: object
+        inside:
+          any:
+            - kind: pair
+              has: {field: key, regex: '^["'']?attr["'']?$'}
+            - kind: arguments
+              inside: {pattern: "$SETS($$$)"}
+constraints:
+  SET: {regex: '\.setAttr(ibute)?$'}
+  SETS: {regex: '\.setAttrs$'}
+  KEY:
+    any: [{kind: string}, {kind: template_string}]
+    matches: title
+message: A browser tooltip hides information from keyboard users. Show the text inline or use Obsidian's tooltip on an icon.

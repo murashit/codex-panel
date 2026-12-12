@@ -4,8 +4,47 @@ import type { ExecutionState } from "../../domain/thread-stream/items";
 import type { ThreadStreamContext } from "./context";
 import { type AgentRunSummaryView, type ThreadStreamStatusView, threadStreamExecutionClassName } from "./model";
 
-export function agentRunSummaryNode(view: AgentRunSummaryView, context: Pick<ThreadStreamContext, "openThreadInNewView">): UiNode {
-  return <AgentRunSummary view={view} openThreadInNewView={context.openThreadInNewView} />;
+export function agentRunSummaryNode(
+  view: AgentRunSummaryView,
+  { openThreadInNewView, showTooltip }: Pick<ThreadStreamContext, "openThreadInNewView" | "showTooltip">,
+): UiNode {
+  return (
+    <StatusStreamItem label={view.label} className={view.className} state={view.state}>
+      <div className="codex-panel__stream-summary">{view.summary}</div>
+      {view.rows.length || view.additionalAgents ? (
+        <ul className="codex-panel__agent-list codex-panel__agent-list--summary">
+          {view.rows.map((agent) => (
+            <li key={agent.threadId} className="codex-panel__agent-row-shell">
+              <div
+                className="codex-panel-ui__nav-item codex-panel__agent-row codex-panel__agent-row--interactive"
+                onClick={(event) => {
+                  event.preventDefault();
+                  event.stopPropagation();
+                  openThreadInNewView(agent.threadId);
+                }}
+              >
+                <span className="codex-panel__agent-thread">{agent.threadLabel}</span>
+                <span
+                  className="codex-panel__agent-status"
+                  onMouseEnter={({ currentTarget }) => {
+                    if (currentTarget.scrollWidth > currentTarget.clientWidth) showTooltip(currentTarget, agent.status);
+                  }}
+                >
+                  {agent.status}
+                </span>
+              </div>
+            </li>
+          ))}
+          {view.additionalAgents > 0 ? (
+            <li className="codex-panel__agent-row codex-panel__agent-row--more">
+              <span className="codex-panel__agent-thread" />
+              <span className="codex-panel__agent-status">+{String(view.additionalAgents)} more</span>
+            </li>
+          ) : null}
+        </ul>
+      ) : null}
+    </StatusStreamItem>
+  );
 }
 
 export function statusNode(view: ThreadStreamStatusView): UiNode {
@@ -24,21 +63,6 @@ export function createStatusStreamItemClassName(className: string, tone?: "warni
   ]
     .filter(Boolean)
     .join(" ");
-}
-
-function AgentRunSummary({
-  view,
-  openThreadInNewView,
-}: {
-  view: AgentRunSummaryView;
-  openThreadInNewView: (threadId: string) => void;
-}): UiNode {
-  return (
-    <StatusStreamItem label={view.label} className={view.className} state={view.state}>
-      <div className="codex-panel__stream-summary">{view.summary}</div>
-      <AgentSummaryRows view={view} openThreadInNewView={openThreadInNewView} />
-    </StatusStreamItem>
-  );
 }
 
 function TaskProgress({ view }: { view: Extract<ThreadStreamStatusView, { kind: "taskProgress" }> }): UiNode {
@@ -115,42 +139,5 @@ function StatusStreamItem({
       <div className="codex-panel__stream-item-role">{label}</div>
       {children}
     </div>
-  );
-}
-
-function AgentSummaryRows({
-  view,
-  openThreadInNewView,
-}: {
-  view: AgentRunSummaryView;
-  openThreadInNewView: (threadId: string) => void;
-}): UiNode {
-  if (view.rows.length === 0 && view.additionalAgents === 0) return null;
-  return (
-    <ul className="codex-panel__agent-list codex-panel__agent-list--summary">
-      {view.rows.map((agent) => (
-        <li key={agent.threadId} className="codex-panel__agent-row-shell">
-          <div
-            className="codex-panel-ui__nav-item codex-panel__agent-row codex-panel__agent-row--interactive"
-            onClick={(event) => {
-              event.preventDefault();
-              event.stopPropagation();
-              openThreadInNewView(agent.threadId);
-            }}
-          >
-            <span className="codex-panel__agent-thread">{agent.threadLabel}</span>
-            <span className="codex-panel__agent-status" title={agent.status}>
-              {agent.status}
-            </span>
-          </div>
-        </li>
-      ))}
-      {view.additionalAgents > 0 ? (
-        <li className="codex-panel__agent-row codex-panel__agent-row--more">
-          <span className="codex-panel__agent-thread" />
-          <span className="codex-panel__agent-status">+{String(view.additionalAgents)} more</span>
-        </li>
-      ) : null}
-    </ul>
   );
 }
