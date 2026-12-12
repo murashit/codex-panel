@@ -21,6 +21,9 @@
     "build": "node esbuild.config.mjs",
     "commitlint": "commitlint",
     "check": "concurrently --group --pad-prefix 'node:check:*' 'node:typecheck' 'node:test' && node --run build",
+    "check:ast": "node --run lint:ast-directives && node --run lint:ast",
+    "lint:ast-directives": "node --run lint:ast -- --off --error=unused-suppression || (echo Inline suppression hides violations. Remove ast-grep-ignore and fix the reported code. && exit 1)",
+    "lint:ast": "ast-grep scan --config scripts/lint/sgconfig.yml --globs \"!src/generated/**\" --globs \"!scripts/**/*.config.*\" src tests scripts",
     "check:biome": "biome check --diagnostic-level=info --error-on-warnings",
     "check:css-usage": "node scripts/styles/check-usage.mjs",
     "check:docs": "remark --no-stdout --frail --rc-path scripts/remark.config.mjs README.md AGENTS.md \"docs/**/*.md\" \".agents/skills/**/*.md\"",
@@ -44,12 +47,12 @@
     "docs:laws": "node scripts/oracles/catalog.mjs"
   },
   "devDependencies": {
+    "@ast-grep/cli": "^0.51.3",
     "@biomejs/biome": "^2.6.10",
     "@codemirror/state": "6.7.6",
     "@codemirror/view": "6.43.13",
     "@commitlint/cli": "^21.3.0",
     "@commitlint/config-conventional": "^21.2.0",
-    "@eslint-community/eslint-plugin-eslint-comments": "^4.8.1",
     "@mizchi/mutator": "0.5.7",
     "@preact/eslint-plugin-signals": "^0.3.0",
     "@tanstack/eslint-plugin-oracles": "0.0.1",

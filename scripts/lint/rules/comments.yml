@@ -1,0 +1,32 @@
+id: no-explanatory-comments
+language: tsx
+severity: error
+ignores: ['**/tests/**/*.test.{ts,tsx}', '**/src/**/*.tsx']
+rule:
+  kind: comment
+message: Comments can drift or hide regressions. Express intent in code or tests and fix diagnostics at their source.
+---
+id: test-comments
+language: tsx
+severity: error
+files: ['**/tests/**/*.test.{ts,tsx}']
+rule:
+  kind: comment
+  not:
+    regex: '^// @vitest-environment jsdom$'
+    range: {start: {line: 0, column: 0}, end: {line: 0, column: 28}}
+message: Comments can drift or hide regressions. Express intent in the test and fix diagnostics at their source.
+---
+id: style-comments
+language: css
+severity: error
+rule: {kind: comment}
+message: Comments can drift or hide regressions. Express intent in selectors or tests and fix diagnostics at their source.
+---
+id: shell-comments
+language: bash
+severity: error
+rule:
+  kind: comment
+  not: {regex: '^#!(/bin/sh|/usr/bin/env bash)$'}
+message: Comments can drift or hide regressions. Express intent in commands or tests and fix diagnostics at their source.
