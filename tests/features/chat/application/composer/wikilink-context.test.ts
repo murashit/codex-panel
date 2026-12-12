@@ -164,16 +164,14 @@ describe("wikilink context", () => {
       "",
       "    [[Indented]] $Indented",
     ].join("\n");
-    const skills = ["visible-skill", "Inline", "Fenced", "Indented"].map(
-      (name): SkillMetadata => ({
-        name,
-        description: name,
-        path: `/skills/${name.toLowerCase()}/SKILL.md`,
-        scope: "repo",
-        pluginId: null,
-        enabled: true,
-      }),
-    );
+    const skills = ["visible-skill", "Inline", "Fenced", "Indented"].map((name): SkillMetadata => ({
+      name,
+      description: name,
+      path: `/skills/${name.toLowerCase()}/SKILL.md`,
+      scope: "repo",
+      pluginId: null,
+      enabled: true,
+    }));
 
     const input = userInputWithWikiLinkReferencesAndSkills(text, (target) => ({ name: target, path: `${target}.md` }), skills);
 

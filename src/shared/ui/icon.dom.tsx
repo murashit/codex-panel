@@ -63,7 +63,6 @@ export function ToolbarIconAction({ icon, label, actionRef, className, disabled,
   const ref = useRef<HTMLDivElement | null>(null);
   useRenderedIcon(ref, icon);
   return (
-    // biome-ignore lint/a11y/noStaticElementInteractions lint/a11y/useAriaPropsSupportedByRole lint/a11y/useKeyWithClickEvents: Obsidian-style toolbar actions are pointer-first div elements with aria-label tooltips.
     <div
       {...props}
       ref={(element) => {
@@ -79,14 +78,13 @@ export function ToolbarIconAction({ icon, label, actionRef, className, disabled,
 
 function useRenderedIcon(ref: { readonly current: HTMLElement | null }, icon: string): void {
   const renderer = useContext(IconRendererContext);
-  // biome-ignore lint/correctness/useExhaustiveDependencies(ref.current): the ref object is stable; icon and renderer changes drive repainting its current element.
   useLayoutEffect(() => {
     const element = ref.current;
     if (!element) return;
     element.replaceChildren();
     element.dataset["icon"] = icon;
     renderer?.(element, icon);
-  }, [icon, renderer]);
+  }, [icon, ref, renderer]);
 }
 
 function assignRef<T>(ref: Ref<T> | undefined, value: T | null): void {

@@ -42,14 +42,13 @@ export function ObsidianDropdown({
       container.empty();
     };
   }, [onChangeRef]);
-  // biome-ignore lint/correctness/useExhaustiveDependencies(optionsRef.current): use the semantic option key rather than array identity to synchronize the native control.
   useLayoutEffect(() => {
     const dropdown = dropdownRef.current;
     if (!dropdown) return;
     dropdown.selectEl.replaceChildren();
     for (const option of optionsRef.current) dropdown.addOption(option.value, option.label);
     dropdown.setValue(value);
-  }, [optionsKey, value]);
+  }, [optionsKey, optionsRef, value]);
 
   return <span ref={ref} />;
 }

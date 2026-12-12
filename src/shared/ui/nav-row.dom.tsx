@@ -16,7 +16,6 @@ export function NavRow({
   onKeyDown?: KeyboardEventHandler<HTMLDivElement> | undefined;
 }): UiNode {
   return (
-    // biome-ignore lint/a11y/noStaticElementInteractions: The row delegates bubbled keyboard events from its native controls without becoming a separate keyboard target.
     <div
       onFocusOut={onFocusOut}
       onKeyDown={onKeyDown}
