@@ -44,10 +44,8 @@ oracleProperty({
       const second = server.connection.createLease();
       const wireMethods = () =>
         server.transport.sent.flatMap((message) =>
-          "method" in message &&
-          (message.method === "thread/resume" || message.method === "thread/unsubscribe") &&
-          message.params.threadId === "a"
-            ? [message.method]
+          "method" in message && (message.method === "thread/resume" || message.method === "thread/unsubscribe")
+            ? [message.params.threadId === "a" ? message.method : `${message.method} for ${message.params.threadId}`]
             : [],
         );
       const violations: string[] = [];
@@ -96,7 +94,7 @@ oracleProperty({
         second.disconnect();
         await nextTask();
         const methods = wireMethods();
-        observe("transport", { attached: [methods.at(-1) !== "thread/unsubscribe", false], methods: [methods, []], violations });
+        observe("transport", { attached: [methods.at(-1) !== "thread/unsubscribe", false], timelines: [methods, []], violations });
       } finally {
         server.connection.dispose();
         vi.unstubAllGlobals();
@@ -120,6 +118,8 @@ oracleProperty({
 
 function subscriptionInterleavings(initialAttachments: string[]) {
   let epoch = 0;
+  const threads = ["a", "b"];
+  const timelines = new Map(threads.map((id) => [id, new Array<string>()]));
   const panels = [new Map<string, boolean>(), new Map<string, boolean>()];
   const updates: PendingUpdate[] = [];
   const activations: Activation[] = [];
@@ -147,6 +147,8 @@ function subscriptionInterleavings(initialAttachments: string[]) {
         } else if (!required().some((interest) => interest.threadId === threadId && interest.canResume)) {
           violations.push("resume without resumable demand");
         }
+        if (!timelines.has(threadId)) violations.push(`${method} for unknown thread ${threadId}`);
+        timelines.get(threadId)?.push(method);
         const reply = deferred<unknown>();
         updates.push({ epoch: clientEpoch, threadId, method, reply, attached: clientAttached, settled: false });
         return reply.promise;
@@ -171,6 +173,11 @@ function subscriptionInterleavings(initialAttachments: string[]) {
     if (success) {
       if (update.method === "thread/resume") update.attached.add(update.threadId);
       else update.attached.delete(update.threadId);
+      if (update.epoch === epoch) {
+        const events = timelines.get(update.threadId);
+        events?.push(update.method === "thread/resume" ? "confirmed" : "released");
+        if (required().some((interest) => interest.threadId === update.threadId && !interest.canResume)) events?.push("upstream");
+      }
       update.reply.resolve({});
     } else update.reply.reject(new Error("generated transport failure"));
     await waitForNextEventLoopTurn();
@@ -221,8 +228,8 @@ function subscriptionInterleavings(initialAttachments: string[]) {
 
   return {
     observation: (): SubscriptionObservation => ({
-      methods: ["a", "b"].map((id) => updates.filter((update) => update.threadId === id).map((update) => update.method)),
-      attached: ["a", "b"].map((thread) => attached.has(thread)),
+      timelines: [...timelines.values()],
+      attached: threads.map((thread) => attached.has(thread)),
       violations,
     }),
     async apply(event: Event): Promise<void> {
@@ -230,8 +237,18 @@ function subscriptionInterleavings(initialAttachments: string[]) {
         case "interest": {
           const panel = panels[event.panel];
           if (!panel) throw new Error("Unknown panel");
-          if (event.mode === "none") panel.delete(event.thread);
-          else panel.set(event.thread, event.mode === "resume");
+          if (event.mode === "upstream") timelines.get(event.thread)?.push("upstream");
+          if (event.mode === "none") {
+            if (
+              panel.delete(event.thread) &&
+              !panels.some((owner) => owner.has(event.thread)) &&
+              updates.some(
+                (update) =>
+                  update.epoch === epoch && update.threadId === event.thread && update.method === "thread/resume" && !update.settled,
+              )
+            )
+              timelines.get(event.thread)?.push("last owner left during resume");
+          } else panel.set(event.thread, event.mode === "resume");
           subscriptions.reconcile();
           break;
         }
@@ -255,7 +272,10 @@ function subscriptionInterleavings(initialAttachments: string[]) {
           if (source) {
             subscriptions.reconcile();
             const count = updates.length;
-            if (source === client) attached.add(event.thread);
+            if (source === client) {
+              attached.add(event.thread);
+              timelines.get(event.thread)?.push("recorded");
+            }
             subscriptions.record(event.thread, source);
             subscriptions.reconcile();
             if (source !== client && updates.length !== count) violations.push("retired attachment issued an update");
@@ -265,6 +285,7 @@ function subscriptionInterleavings(initialAttachments: string[]) {
         case "reset":
           subscriptions.reset();
           epoch += 1;
+          for (const events of timelines.values()) events.push("reset");
           attached = new Set();
           for (const panel of panels) panel.clear();
           client = createClient();

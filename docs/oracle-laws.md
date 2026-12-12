@@ -3209,9 +3209,26 @@ flowchart TD
 
 Serialize subscription updates across activation and reset. Successful replies converge to current panel demand without extra RPCs.
 
-**Authority:** Thread subscription interleavings and six two-panel handoffs in the merged subscription contract.
+**Authority:** A [subscription without a consumer](https://github.com/murashit/codex-panel/commit/64575a387580bad9ea56c29e09bf543789e251a5) is released. A reply between owners requires a new resume. A reply after the handoff serves the new owner. Resetting the connection requires fresh confirmation.
 
-**Limits:** Two panels, two thread IDs, at most 60 generated events, upstream-only interest permits either attachment state.
+**Limits:** Two panels and two threads, up to 60 events. Upstream-only interest permits either attachment state. The driver finishes activations, reconciles after failures and delivers successful replies before checking convergence. Exact RPC sequences cover simple handoffs and the four wire scenarios. For all generated interleavings, each request must still have a reason when issued.
+
+**a new connection needs its own resume**
+
+History
+
+````text
+[ { kind: 'interest', mode: 'resume', panel: 0, thread: 'b' },
+  { kind: 'complete', slot: 0, success: true },
+  { kind: 'reset' },
+  { kind: 'interest', mode: 'resume', panel: 0, thread: 'b' } ]
+````
+
+Model prediction
+
+````text
+{ methods: null, required: [ false, true ] }
+````
 
 **single resumable owner**
 
@@ -3268,6 +3285,7 @@ Model prediction
 
 **Faults used for calibration**
 
+- a successful resume is repeated in the replacement connection
 - one owner causes two sequential resume requests
 - resumable owner lost its subscription
 - handoff lost the release between panel owners
