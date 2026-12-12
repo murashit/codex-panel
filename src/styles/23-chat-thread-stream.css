@@ -85,6 +85,7 @@
   user-select: text;
 }
 
+.codex-panel__stream-item-role:focus-within .codex-panel__hover-action,
 .codex-panel__stream-item-role--fork-open .codex-panel__hover-action,
 .codex-panel__stream-item:hover .codex-panel__hover-action {
   opacity: 1;

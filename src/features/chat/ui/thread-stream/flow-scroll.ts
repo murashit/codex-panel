@@ -1,6 +1,7 @@
 import { Component, h, type ComponentChild as UiNode } from "preact";
 
 import { disposeDomListeners, listenDomEvent } from "../../../../shared/ui/events.dom";
+import { RovingActions } from "../../../../shared/ui/roving-actions.dom";
 import { THREAD_STREAM_CONTENT_RENDERED_EVENT } from "./content-rendered-event.dom";
 
 type ThreadStreamScrollDirection = -1 | 1;
@@ -88,8 +89,12 @@ export class ThreadStreamFlowFrame<Block extends ThreadStreamFlowBlockIdentity> 
         className: "codex-panel__region codex-panel__region--thread-stream codex-panel__thread-stream",
       },
       h(
-        "div",
-        { className: "codex-panel__thread-stream-flow" },
+        RovingActions,
+        {
+          className: "codex-panel__thread-stream-flow",
+          rowSelector: "[data-message-actions]:not(details:not([open]) *)",
+          startAtEnd: true,
+        },
         blocks.map((block) =>
           h(
             "div",

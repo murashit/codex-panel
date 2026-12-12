@@ -7,7 +7,8 @@ interface FocusSnapshot {
 
 interface Props {
   className: string;
-  children: ComponentChildren;
+  children?: ComponentChildren;
+  startAtEnd?: boolean;
   rowSelector?: string;
 }
 
@@ -74,7 +75,8 @@ export class RovingActions extends Component<Props> {
     const controls = rows.flat();
     const active = this.root.current?.ownerDocument.activeElement;
     this.lastFocused = controls.find((button) => button === active) ?? controls.find((button) => button === this.lastFocused);
-    const entry = this.lastFocused ?? controls.find((button) => button.getAttribute("aria-current") === "true") ?? controls[0];
+    const initial = this.props.startAtEnd ? rows.at(-1)?.[0] : controls.find((button) => button.getAttribute("aria-current") === "true");
+    const entry = this.lastFocused ?? initial ?? controls[0];
     for (const button of controls) {
       const index = button === entry ? 0 : -1;
       if (button.tabIndex !== index) button.tabIndex = index;

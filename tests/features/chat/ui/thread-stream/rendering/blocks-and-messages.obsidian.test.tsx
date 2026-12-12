@@ -32,12 +32,27 @@ describe("panel thread stream rendering and action menu", () => {
       assistantDialogueFixture("a2", "Second answer", { turnId: "turn-2" }),
     ]);
     const answer = (id: string) => expectPresent(parent.querySelector(`[data-codex-panel-block-key="item:${id}"]`));
+    const button = (id: string, label: string) => expectPresent(answer(id).querySelector<HTMLButtonElement>(`[aria-label="${label}"]`));
     const click = (id: string, label: string) => {
-      expectPresent(answer(id).querySelector<HTMLButtonElement>(`[aria-label="${label}"]`)).click();
+      button(id, label).click();
       render();
     };
-    click("a1", "Fork from here");
-    expect(answer("a1").querySelector('[aria-label="Fork and archive"]')).not.toBeNull();
+    const latest = button("a2", "Copy message");
+    const stops = () => [...parent.querySelectorAll("button")].filter((button) => button.tabIndex === 0);
+    expect(stops()).toEqual([latest]);
+    latest.focus();
+    const press = (key: string) =>
+      document.activeElement?.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true }));
+    press("ArrowUp");
+    press("ArrowRight");
+    const fork = button("a1", "Fork from here");
+    expect(document.activeElement).toBe(fork);
+    fork.click();
+    render();
+    press("ArrowLeft");
+    const archive = button("a1", "Fork and archive");
+    expect(document.activeElement).toBe(archive);
+    expect(stops()).toEqual([archive]);
     document.body.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true }));
     render();
     expect(answer("a1").querySelector('[aria-label="Fork and archive"]')).toBeNull();
@@ -51,6 +66,26 @@ describe("panel thread stream rendering and action menu", () => {
       ["thread", "turn-2", true],
     ]);
     expect(answer("a2").querySelector('[aria-label="Fork and archive"]')).toBeNull();
+  });
+
+  it("keeps the reader's action until its message disappears", () => {
+    const parent = document.createElement("div");
+    const first = assistantDialogueFixture("a1", "First", { turnId: "turn-1" });
+    const second = assistantDialogueFixture("a2", "Second", { turnId: "turn-2" });
+    const render = (...items: ThreadStreamItem[]) => renderThreadStreamBlocksInAct(parent, projectedThreadStream({ items }));
+    const stops = () =>
+      [...parent.querySelectorAll<HTMLButtonElement>('[aria-label="Copy message"]')].filter((button) => button.tabIndex === 0);
+    render(first);
+    const copy = expectPresent(stops()[0]);
+    copy.focus();
+    render(first, second);
+    expect(document.activeElement).toBe(copy);
+    copy.blur();
+    render(first, second);
+    expect(stops()).toEqual([copy]);
+    render(second);
+    expect(stops()).toHaveLength(1);
+    unmountUiRootInAct(parent);
   });
 
   it("retains the user message across acknowledgement while inserting completed work between messages", () => {
@@ -265,7 +300,16 @@ describe("panel thread stream rendering and action menu", () => {
     await vi.waitFor(() => expect(content().querySelector("a")?.getAttribute("href")).toBe("Note.md"));
     expect(parent.querySelector('[aria-label="Copy message"]')).toBeNull();
     render(item, null);
-    expect(parent.querySelector('[aria-label="Copy message"]')).not.toBeNull();
+    const copy = expectPresent(parent.querySelector<HTMLButtonElement>('[aria-label="Copy message"]'));
+    copy.focus();
+    const link = expectPresent(content().querySelector("a"));
+    expect(link.tabIndex).toBe(0);
+    link.focus();
+    const down = new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true, cancelable: true });
+    link.dispatchEvent(down);
+    expect(down.defaultPrevented).toBe(false);
+    expect(document.activeElement).toBe(link);
+    expect(copy.tabIndex).toBe(0);
   });
 
   it("keeps the last rendered message while edits render and ignores a late result for an older edit", async () => {
