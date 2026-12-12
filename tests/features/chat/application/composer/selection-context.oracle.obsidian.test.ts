@@ -9,14 +9,13 @@ import type {
 import { prepareComposerInput } from "../../../../../src/features/chat/application/composer/prepared-input";
 import { captureSelectionContext, selectionContextMatches } from "../../../../../src/features/chat/application/composer/selection-context";
 import { registerReadingSourceSections } from "../../../../../src/features/chat/host/obsidian/reading-source-section.obsidian";
-import { configuredDailyNoteReferences } from "../../../../../src/features/chat/host/obsidian/vault-daily-note-references.obsidian";
 import { installObsidianDomShims } from "../../../../support/dom";
 import {
   readingFixture,
   selectNodeText,
   setupVaultComposerContextReferenceProvider,
 } from "../../host/obsidian/vault-composer-context-reference-provider.fixture";
-import { contextProvider, createInput, editorReference, noteProvider, readingReference } from "../../support/composer-input-fixture";
+import { contextProvider, createInput, editorReference, readingReference } from "../../support/composer-input-fixture";
 import { reading } from "./selection-context.fixture";
 import { definition } from "./selection-context.model";
 
@@ -27,7 +26,6 @@ oracleProperty({
   ...definition,
   check: definition.check,
   owns: [
-    "src/features/chat/host/obsidian/vault-daily-note-references.obsidian.ts#configuredDailyNoteReferences",
     "src/features/chat/application/composer/selection-context.ts",
     "src/features/chat/host/obsidian/reading-source-section.obsidian.ts",
   ],
@@ -37,7 +35,6 @@ oracleProperty({
       const prefix = "same text";
       let selection: SelectionContextReference = editorReference(prefix, 1);
       const { input, edit, insertFirstSuggestion, prepareInput, dispose } = createInput({
-        noteCandidateProvider: noteProvider({ dailyNoteReferences: () => configuredDailyNoteReferences(app) }),
         contextReferenceProvider: contextProvider(() => ({ activeNote: null, selection })),
       });
       function capture(before: string[], next: SelectionContextReference) {
