@@ -65,6 +65,7 @@ oracleProperty({
   check: restore.check,
   owns: [
     "src/workspace/panel-coordinator.ts",
+    "src/features/chat/host/header/view-projection.ts#panelThreadTitle",
     "src/features/chat/host/session/session.ts#ChatPanelSession.persistedState",
     "src/features/chat/host/session/session.ts#ChatPanelSession.applyViewState",
     "src/features/chat/host/session/session.ts#ChatPanelSession.openPanelSnapshot",

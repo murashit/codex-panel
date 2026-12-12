@@ -80,16 +80,17 @@ describe("CodexExecutionRuntime", () => {
     runtime.dispose();
   });
 
-  it("stops publishing thread facts after disposal", () => {
+  it("publishes started threads only while the execution runtime is active", () => {
     const onThreadFacts = vi.fn();
     const runtime = executionRuntime(onThreadFacts);
-    const facts = attachChatHost(runtime).threadFacts;
+    const { recordStartedThread } = attachChatHost(runtime).threadCatalog;
+    const thread = panelThreadFixture({ id: "before-dispose" });
 
-    facts.apply({ type: "thread-archived", threadId: "before-dispose" });
+    recordStartedThread(thread);
     runtime.dispose();
-    facts.apply({ type: "thread-archived", threadId: "after-dispose" });
+    recordStartedThread(panelThreadFixture({ id: "after-dispose" }));
 
-    expect(onThreadFacts).toHaveBeenCalledExactlyOnceWith([{ type: "thread-archived", threadId: "before-dispose" }]);
+    expect(onThreadFacts).toHaveBeenCalledExactlyOnceWith([{ type: "thread-upserted", thread }]);
   });
 
   it("shares one initialized connection for settings reads and chat mutations", async () => {

@@ -4,19 +4,18 @@ import type { ComposerInputSnapshot } from "../composer/input-snapshot";
 import type { PreparedInput } from "../composer/prepared-input";
 import type { ReconnectPanelOptions } from "../connection/reconnect-command";
 import type { ChatRuntimeSettingsCommands } from "../runtime/settings-commands";
-import type { ComposerSubmissionAdoption } from "../submission/input-claim";
+import type { ComposerSubmissionClaim } from "../submission/input-claim";
 import type { GoalCommands } from "../threads/goal-commands";
 import type { ThreadCommands } from "../threads/thread-commands";
-import type { ThreadCommandTarget } from "./arguments";
 
 export interface SlashCommandExecutionPorts {
   referThread: (thread: Thread, message: string, inputSnapshot: ComposerInputSnapshot) => Promise<PreparedInput>;
-  readWebUrl: (url: string, message: string, inputSnapshot: ComposerInputSnapshot, isCurrent?: () => boolean) => Promise<PreparedInput>;
+  readWebUrl: (url: string, message: string, inputSnapshot: ComposerInputSnapshot, isCurrent: () => boolean) => Promise<PreparedInput>;
   startNewThread: () => Promise<void>;
   resumeThread: (threadId: string) => Promise<void>;
   threadCommands: Pick<ThreadCommands, "forkThread" | "rollbackThread" | "compactThread" | "archiveThread" | "renameThread">;
   reconnect: (options?: ReconnectPanelOptions) => Promise<void>;
-  openSideChat?: (threadId: string, message?: string) => Promise<void>;
+  openSideChat: (threadId: string, message?: string) => Promise<void>;
   addSystemMessage: (text: string) => void;
   addStructuredSystemMessage: (text: string, details: ThreadStreamNoticeSection[]) => void;
   runtimeSettings: Pick<
@@ -44,14 +43,19 @@ export interface SlashCommandExecutionContext extends SlashCommandExecutionPorts
   activeThreadId: string | null;
   forkSourceThreadId?: string;
   listedThreads: readonly Thread[];
-  threadCommandTarget?: ThreadCommandTarget;
-  inputSnapshot?: ComposerInputSnapshot;
-  submission: ComposerSubmissionAdoption;
+  submission: Pick<ComposerSubmissionClaim, "inputSnapshot" | "isCurrent" | "adoptPanelTarget">;
 }
 
-export type SlashCommandExecutionResult = { sendText: string } | { sendInput: PreparedInput } | { composerDraft: string };
+// The outcome describes what happens to the submitted draft. A command can
+// consume it even when the command reports an error to the user.
+export type SlashCommandExecutionResult =
+  | { kind: "consumed" }
+  | { kind: "keep-draft" }
+  | { kind: "replace-draft"; text: string }
+  | { kind: "send-text"; text: string }
+  | { kind: "send-input"; input: PreparedInput };
 
 export type SlashCommandHandler<Context = SlashCommandExecutionContext> = (
   context: Context,
   args: string,
-) => undefined | Promise<void> | Promise<undefined | SlashCommandExecutionResult>;
+) => SlashCommandExecutionResult | Promise<SlashCommandExecutionResult>;

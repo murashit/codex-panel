@@ -2,8 +2,8 @@ import { describe, expect, it, vi } from "vitest";
 import type { ThreadActivationSnapshot } from "../../../../../src/domain/threads/model";
 import type { EffectOutcome } from "../../../../../src/features/chat/application/effect-outcome";
 import { runtimeSettingsForSession } from "../../../../../src/features/chat/application/runtime/snapshot";
-import { executePanelSlashCommand } from "../../../../../src/features/chat/application/slash-commands/execute";
 import { activeThreadId } from "../../../../../src/features/chat/application/state/model";
+import { submitComposer } from "../../../../../src/features/chat/application/submission/composer-submit-command";
 import { createThreadCommands } from "../../../../../src/features/chat/application/threads/thread-commands";
 import { createThreadStartCommand } from "../../../../../src/features/chat/application/threads/thread-start-command";
 import { resolveRuntimeControls } from "../../../../../src/features/chat/domain/runtime/resolution";
@@ -13,11 +13,10 @@ import { deferred, waitForAsyncWork } from "../../../../support/async";
 import { panelThreadFixture } from "../../../../support/panel-thread";
 import { runtimeConfigFromAppServerFixture } from "../../../../support/runtime-config";
 import { resumedThreadFixture } from "../../support/activation-event";
-import { createInput } from "../../support/composer-input-fixture";
 import { threadActivationFixture } from "../../support/thread-activation";
 import { taskProgressFixture as taskProgress } from "../../support/thread-stream";
 import { transcriptFromItems } from "../../support/transcript";
-import { panelSlashHost } from "../slash-commands/panel-host.test-support";
+import { createHost } from "../submission/submission-workflow.fixture";
 import { completed, hostMock, turnItems } from "./thread-commands.fixture";
 
 describe("thread management commands", () => {
@@ -403,22 +402,22 @@ describe("thread management commands", () => {
     });
   });
 
-  it.each(["applied", "failed"] as const)("preserves the next composer draft when /rollback is %s", async (outcome) => {
-    const host = hostMock({ items: turnItems(), activeThread: { id: "source" } });
-    const { input } = createInput({ sessionActor: host.sessionActor });
-    input.setDraft("/rollback");
-    const claim = await input.claimSubmission();
-    if (!claim) throw new Error("Expected rollback to claim its input");
-    input.setDraft("Next message");
-    if (outcome === "failed") host.openForkDraft.mockRejectedValue(new Error("Panel unavailable"));
-    const slash = panelSlashHost(host.sessionActor, { threadCommands: createThreadCommands(host) });
+  it("keeps the next draft in the original thread when /rollback cannot open a fork draft", async () => {
+    const thread = hostMock({ items: turnItems(), activeThread: { id: "source" } });
+    const { host } = createHost({ sessionActor: thread.sessionActor });
+    const opening = deferred<void>();
+    thread.openForkDraft.mockReturnValue(opening.promise);
+    host.composer.setDraft("/rollback");
 
-    await executePanelSlashCommand(slash, "rollback", "", claim.inputSnapshot, claim);
-    claim.settle("accepted");
+    const submitting = submitComposer({ ...host, threadCommands: createThreadCommands(thread) });
+    await waitForAsyncWork(() => expect(thread.openForkDraft).toHaveBeenCalled());
+    host.composer.setDraft("Next message");
+    opening.reject(new Error("Panel unavailable"));
+    await submitting;
 
-    expect(input.draft).toBe(outcome === "applied" ? "three\n\nNext message" : "Next message");
-    expect(host.sessionActor.getSnapshot().matches({ display: outcome === "failed" ? "active" : "fork-draft" })).toBe(true);
-    expect(vi.mocked(slash.addSystemMessage).mock.calls).toEqual(outcome === "failed" ? [["Panel unavailable"]] : []);
-    expect(host.mutations.archiveThread).not.toHaveBeenCalled();
+    expect(host.composer.draft).toBe("Next message");
+    expect(activeThreadId(host.sessionActor.getSnapshot())).toBe("source");
+    expect(host.addSystemMessage).toHaveBeenCalledExactlyOnceWith("Panel unavailable");
+    expect(thread.mutations.archiveThread).not.toHaveBeenCalled();
   });
 });

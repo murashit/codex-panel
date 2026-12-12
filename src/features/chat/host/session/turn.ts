@@ -111,7 +111,7 @@ export function createSessionTurn(host: SessionTurnHost, input: SessionTurnInput
         {
           resolveFileReference,
           viewWindow: host.environment.view.viewWindow,
-          ...(isCurrent ? { isCurrent } : {}),
+          isCurrent,
         },
         url,
         message,

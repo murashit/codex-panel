@@ -27,10 +27,8 @@ export interface ThreadCatalogArchivedReader {
 }
 
 export interface ThreadCatalogPublication {
+  readonly recordStartedThread: (thread: Thread) => void;
   beginReplacement: BeginThreadReplacement;
   visibleThreadId(visibleThreads: readonly Thread[], threadId: string | null): string | null;
-}
-
-export interface ThreadResumePublication {
   withResumePublication<T>(threadId: string, operation: (publish: (thread: Thread) => Thread | null) => Promise<T>): Promise<T>;
 }

@@ -22,79 +22,76 @@ type RuntimeSlashCommandContext = Pick<
 export const runtimeSlashCommands = {
   async fast(context) {
     await context.runtimeSettings.toggleFastMode();
+    return { kind: "consumed" };
   },
   async "auto-review"(context) {
     await context.runtimeSettings.toggleAutoReview();
+    return { kind: "consumed" };
   },
   async plan(context, args) {
     await context.runtimeSettings.toggleCollaborationMode();
-    return args ? { sendText: args } : undefined;
+    return args ? { kind: "send-text", text: args } : { kind: "consumed" };
   },
-  status(context): undefined {
+  status(context) {
     context.addStructuredSystemMessage("Thread status", context.statusDetails());
+    return { kind: "consumed" };
   },
   async permissions(context, args) {
     const requested = parsePermissionProfileOverride(args);
     if (requested === undefined) {
       context.addStructuredSystemMessage("Permissions & Approvals", context.permissionDetails());
-      return;
+      return { kind: "consumed" };
     }
-    if ((await applyPermissionProfileOverride(context, requested)) === false) return;
-    context.addSystemMessage(permissionProfileOverrideMessage(requested));
+    if (await applyPermissionProfileOverride(context, requested)) context.addSystemMessage(permissionProfileOverrideMessage(requested));
+    return { kind: "consumed" };
   },
-  doctor(context): undefined {
+  doctor(context) {
     context.addStructuredSystemMessage("Connection diagnostics", context.connectionDiagnosticDetails());
+    return { kind: "consumed" };
   },
   async tools(context) {
     context.addStructuredSystemMessage("Codex capabilities", await context.toolInventoryDetails());
+    return { kind: "consumed" };
   },
   async model(context, args) {
     const requested = parseModelOverride(args);
     if (requested === undefined) {
       context.addStructuredSystemMessage("Model settings", context.modelStatusDetails());
-      return;
+      return { kind: "consumed" };
     }
-    if ((await applyModelOverride(context, requested)) === false) return;
-    context.addSystemMessage(modelOverrideMessage(requested));
+    if (await applyModelOverride(context, requested)) context.addSystemMessage(modelOverrideMessage(requested));
+    return { kind: "consumed" };
   },
   async reasoning(context, args) {
     const requested = parseReasoningEffortOverride(args);
     if (requested === undefined) {
       if (args) {
         context.addSystemMessage(`Unsupported reasoning level: ${args}. Usage: ${slashCommandUsage(slashCommandDefinition("reasoning"))}`);
-        return;
+        return { kind: "consumed" };
       }
       context.addStructuredSystemMessage("Reasoning effort", context.effortStatusDetails());
-      return;
+      return { kind: "consumed" };
     }
-    if ((await applyReasoningEffortOverride(context, requested)) === false) return;
-    context.addSystemMessage(reasoningEffortOverrideMessage(requested));
+    if (await applyReasoningEffortOverride(context, requested)) context.addSystemMessage(reasoningEffortOverrideMessage(requested));
+    return { kind: "consumed" };
   },
-  help(context): undefined {
+  help(context) {
     context.addStructuredSystemMessage("Available slash commands", slashCommandHelpSections());
+    return { kind: "consumed" };
   },
 } satisfies Record<string, SlashCommandHandler<RuntimeSlashCommandContext>>;
 
-function applyModelOverride(
-  context: RuntimeSlashCommandContext,
-  requested: string | null,
-): boolean | undefined | Promise<boolean | undefined> {
+function applyModelOverride(context: RuntimeSlashCommandContext, requested: string | null) {
   return requested === null ? context.runtimeSettings.resetModelToConfig() : context.runtimeSettings.requestModel(requested);
 }
 
-function applyPermissionProfileOverride(
-  context: RuntimeSlashCommandContext,
-  requested: string | null,
-): boolean | undefined | Promise<boolean | undefined> {
+function applyPermissionProfileOverride(context: RuntimeSlashCommandContext, requested: string | null) {
   return requested === null
     ? context.runtimeSettings.resetPermissionProfileToConfig()
     : context.runtimeSettings.requestPermissionProfile(requested);
 }
 
-function applyReasoningEffortOverride(
-  context: RuntimeSlashCommandContext,
-  requested: ReasoningEffort | null,
-): boolean | undefined | Promise<boolean | undefined> {
+function applyReasoningEffortOverride(context: RuntimeSlashCommandContext, requested: ReasoningEffort | null) {
   return requested === null
     ? context.runtimeSettings.resetReasoningEffortToConfig()
     : context.runtimeSettings.requestReasoningEffort(requested);

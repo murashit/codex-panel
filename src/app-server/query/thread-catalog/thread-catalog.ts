@@ -5,7 +5,7 @@ import {
   type InfiniteQueryObserverResult,
 } from "@tanstack/query-core";
 import { applyThreadCatalogChange, type ThreadCatalogChange, threadCatalogChangeList } from "../../../domain/threads/catalog";
-import type { ThreadFact, ThreadFactSink } from "../../../domain/threads/facts";
+import type { ThreadFact } from "../../../domain/threads/facts";
 import type { Thread } from "../../../domain/threads/model";
 import type { ObservedPaginatedResult, ObservedPaginatedResultListener, ResultListener } from "../../../shared/async/observed-result";
 import { listPinnedThreads, listThreads, readThreadPage, type ThreadPage } from "../../services/threads";
@@ -30,6 +30,9 @@ interface PendingResume {
   confirmed?: Partial<Pick<Thread, "name" | "isPinned">>;
 }
 
+type FullThreadList = "search" | "archived";
+type CatalogRead = { kind: "first-page"; previousRows: readonly Thread[] } | { kind: "next-page" | FullThreadList };
+
 type ActiveThreadsQueryKey = typeof ACTIVE_THREADS_QUERY_KEY;
 
 export class ThreadCatalog {
@@ -38,19 +41,14 @@ export class ThreadCatalog {
   private readonly pendingResumes = new Set<PendingResume>();
   private replacements: PendingReplacement[] = [];
 
-  readonly facts: ThreadFactSink = {
-    apply: (fact) => {
-      this.acceptFacts([fact]);
-    },
-    applyBatch: (facts) => {
-      this.acceptFacts(facts);
-    },
-  };
-
   constructor(
     private readonly scope: AppServerQueryScope,
     private readonly onPublishedFacts: (facts: readonly ThreadFact[]) => void = () => undefined,
   ) {}
+
+  readonly recordStartedThread = (thread: Thread): void => {
+    this.acceptFacts({ type: "thread-upserted", thread });
+  };
 
   async withResumePublication<T>(threadId: string, operation: (publish: (thread: Thread) => Thread | null) => Promise<T>): Promise<T> {
     const read: PendingResume = { threadId };
@@ -61,7 +59,7 @@ export class ThreadCatalog {
       return await operation((thread) => {
         const publishable = current(thread);
         if (!publishable) return null;
-        this.facts.apply({ type: "thread-upserted", thread: publishable });
+        this.acceptFacts({ type: "thread-upserted", thread: publishable });
         // Publishing notifies listeners synchronously. They may retire or update this read.
         return current(thread);
       });
@@ -78,7 +76,7 @@ export class ThreadCatalog {
     return this.replacements.find((pending) => pending.sourceThreadId === id || pending.childId === id);
   }
 
-  private acceptFacts(facts: readonly ThreadFact[]): void {
+  acceptFacts(...facts: readonly ThreadFact[]): void {
     const immediate: ThreadFact[] = [];
     for (const fact of facts) {
       if (fact.type === "thread-archived" || fact.type === "thread-deleted") this.retireResumes(fact.threadId);
@@ -130,7 +128,7 @@ export class ThreadCatalog {
       },
       finish: (sourceArchived: boolean) => {
         if (pending.finished) return;
-        if (sourceArchived && !pending.sourceRemovalRecorded) this.facts.apply({ type: "thread-archived", threadId: sourceThreadId });
+        if (sourceArchived && !pending.sourceRemovalRecorded) this.acceptFacts({ type: "thread-archived", threadId: sourceThreadId });
         const facts = pending.finish();
         try {
           this.publishFacts(facts);
@@ -210,7 +208,7 @@ export class ThreadCatalog {
   }
 
   watchActiveThreadSearch(changed: ResultListener<readonly Thread[]>): () => void {
-    const stop = this.scope.watchResult(this.listQueryOptions("active"), (rows) => rows, changed);
+    const stop = this.scope.watchResult(this.listQueryOptions("search"), (rows) => rows, changed);
     return () => {
       stop();
       const filters = { queryKey: SEARCH_QUERY_KEY, exact: true };
@@ -220,7 +218,7 @@ export class ThreadCatalog {
 
   fetchActiveThreadSearch(): Promise<readonly Thread[]> {
     this.scope.assertUsable();
-    return this.scope.client.query(this.listQueryOptions("active"));
+    return this.scope.client.query(this.listQueryOptions("search"));
   }
 
   hasMoreActiveThreads(): boolean {
@@ -286,11 +284,11 @@ export class ThreadCatalog {
       this.publishListChanges("archived", archivedChanges);
     }
     if (activeChanges.length && this.scope.client.getQueryState(SEARCH_QUERY_KEY)) {
-      this.publishListChanges("active", activeChanges);
+      this.publishListChanges("search", activeChanges);
     }
   }
 
-  private publishListChanges(list: "active" | "archived", changes: readonly ThreadCatalogChange[]): void {
+  private publishListChanges(list: FullThreadList, changes: readonly ThreadCatalogChange[]): void {
     const options = this.listQueryOptions(list);
     const before = this.scope.client.getQueryData<readonly Thread[]>(options.queryKey);
     const after = changes.reduce<readonly Thread[] | null>(applyThreadCatalogChange, before ?? null) ?? undefined;
@@ -323,16 +321,11 @@ export class ThreadCatalog {
     }
   }
 
-  private async publishedRows(
-    rows: readonly Thread[],
-    list: "active" | "archived",
-    signal: AbortSignal,
-    previousRows?: readonly Thread[],
-  ): Promise<readonly Thread[]> {
+  private async publishedRows(rows: readonly Thread[], read: CatalogRead, signal: AbortSignal): Promise<readonly Thread[]> {
     signal.throwIfAborted();
     if (this.replacements.length === 0) return rows;
     const waiting = this.replacements.flatMap((pending) => pending.identifying ?? []);
-    if (list === "active" && waiting.length) {
+    if (read.kind !== "archived" && waiting.length) {
       // thread/list omits fork lineage. An unfamiliar active row may be the child until thread/fork replies.
       const knownIds = new Set([...this.knownActiveThreads(), ...(this.archivedThreadsSnapshot() ?? [])].map((thread) => thread.id));
       if (rows.some((row) => !knownIds.has(row.id) && !this.replacementFor(row.id))) await Promise.all(waiting);
@@ -343,17 +336,17 @@ export class ThreadCatalog {
     for (const row of rows) {
       const pending = this.replacementFor(row.id);
       if (!pending || pending.finished) visible.push(row);
-      else if (list === "active") {
+      else if (read.kind !== "archived") {
         if (row.id === pending.sourceThreadId) pending.source ??= row;
         if (pending.source && missing.delete(pending)) visible.push(pending.source);
       }
     }
-    // A refresh can lose both rows when the server moves them across a page boundary.
-    if (list === "active") {
+    // Search spans the full inventory. A first-page refresh can replace the entire cursor chain.
+    if (read.kind === "search" || read.kind === "first-page") {
       for (const pending of missing) {
-        if (!pending.finished && pending.source && (!previousRows || previousRows.some((row) => row.id === pending.sourceThreadId))) {
-          visible.push(pending.source);
-        }
+        if (pending.finished || !pending.source) continue;
+        if (read.kind === "first-page" && !read.previousRows.some((row) => row.id === pending.sourceThreadId)) continue;
+        visible.push(pending.source);
       }
     }
     return visible;
@@ -387,9 +380,9 @@ export class ThreadCatalog {
         });
         signal.throwIfAborted();
         if (!this.replacements.length) return page;
-        // Refetching may replace the cursor chain that originally contained the source.
-        const previous = pageParam === null ? (this.activeThreadsSnapshot() ?? []) : [];
-        const threads = await this.publishedRows(page.threads, "active", signal, previous);
+        const read: CatalogRead =
+          pageParam === null ? { kind: "first-page", previousRows: this.activeThreadsSnapshot() ?? [] } : { kind: "next-page" };
+        const threads = await this.publishedRows(page.threads, read, signal);
         return { ...page, threads };
       },
       initialPageParam: null,
@@ -397,14 +390,14 @@ export class ThreadCatalog {
     };
   }
 
-  private listQueryOptions(list: "active" | "archived"): AppServerQueryOptions<readonly Thread[]> {
+  private listQueryOptions(list: FullThreadList): AppServerQueryOptions<readonly Thread[]> {
     return {
       queryKey: list === "archived" ? ARCHIVED_THREADS_QUERY_KEY : SEARCH_QUERY_KEY,
       queryFn: async ({ signal }) => {
         const rows = await this.scope.runWithClient((client) =>
           listThreads(client, this.scope.context.vaultPath, { archived: list === "archived", signal }),
         );
-        return this.publishedRows(rows, list, signal);
+        return this.publishedRows(rows, { kind: list }, signal);
       },
     };
   }

@@ -13,7 +13,7 @@ describe("thread replacement publication", () => {
     await Promise.all([catalog.fetchActiveThreads(), catalog.refreshArchivedThreads()]);
     const publication = catalog.beginReplacement(source.id);
     publication.attach({ ...replacement, preview: "" });
-    catalog.facts.apply({ type: "thread-upserted", thread: replacement });
+    catalog.acceptFacts({ type: "thread-upserted", thread: replacement });
     const frames: { visible: readonly string[]; selected: string | null }[] = [];
     const stop = catalog.observeActiveThreadsResult(({ value }) => {
       const rows = value ?? [];
@@ -34,7 +34,7 @@ describe("thread replacement publication", () => {
     expect(frames.at(-1)?.selected).toBe(source.id);
 
     publication.finish(true);
-    catalog.facts.apply({ type: "thread-archived", threadId: source.id });
+    catalog.acceptFacts({ type: "thread-archived", threadId: source.id });
     expect(catalog.activeThreadsSnapshot()).toEqual([replacement, other]);
     expect(catalog.archivedThreadsSnapshot()).toEqual([{ ...source, archived: true }]);
     expect(new Set(await catalog.fetchActiveThreadSearch())).toEqual(new Set([replacement, other]));
@@ -42,6 +42,37 @@ describe("thread replacement publication", () => {
     for (const { visible, selected } of frames) expect(visible).toEqual([selected]);
     search();
     stop();
+  });
+
+  it("retains missing sources from loaded pages on refresh and from the full inventory only in search", async () => {
+    let moved = false;
+    const { catalog } = threadCatalogFixture(async (_, cursor) => {
+      if (!cursor) return { data: [threadListRecord({ id: "recent" })], nextCursor: "older" };
+      if (moved) return [threadListRecord({ id: "other" })];
+      if (cursor === "older") return { data: [threadListRecord({ id: "loaded" })], nextCursor: "last" };
+      return [threadListRecord({ id: "search-only" })];
+    });
+    await catalog.fetchActiveThreads();
+    await catalog.loadMoreActiveThreads();
+    const closeSearch = catalog.watchActiveThreadSearch(vi.fn());
+    await catalog.fetchActiveThreadSearch();
+    const loaded = catalog.beginReplacement("loaded");
+    const searched = catalog.beginReplacement("search-only");
+    loaded.attach(thread({ id: "loaded-child" }));
+    searched.attach(thread({ id: "searched-child" }));
+    closeSearch();
+
+    moved = true;
+    await catalog.refreshActiveThreads();
+    expect(
+      catalog
+        .activeThreadsSnapshot()
+        ?.map(({ id }) => id)
+        .sort(),
+    ).toEqual(["loaded", "other", "recent"]);
+    expect((await catalog.fetchActiveThreadSearch()).map(({ id }) => id).sort()).toEqual(["loaded", "other", "recent", "search-only"]);
+    loaded.finish(false);
+    searched.finish(false);
   });
 
   it("publishes an archive accepted on retry before its notification arrives", async () => {
@@ -66,8 +97,8 @@ describe("thread replacement publication", () => {
     await catalog.fetchActiveThreads();
     const replacement = catalog.beginReplacement("source");
     expect(() => catalog.beginReplacement("source")).toThrow("already in progress");
-    catalog.facts.apply({ type: "thread-renamed", threadId: "other", name: "Other renamed" });
-    catalog.facts.apply({ type: "thread-renamed", threadId: "source", name: "Source renamed" });
+    catalog.acceptFacts({ type: "thread-renamed", threadId: "other", name: "Other renamed" });
+    catalog.acceptFacts({ type: "thread-renamed", threadId: "source", name: "Source renamed" });
     expect(catalog.activeThreadsSnapshot()?.map((item) => item.name)).toEqual([null, "Other renamed"]);
     replacement.finish(false);
     expect(catalog.activeThreadsSnapshot()?.map((item) => item.name)).toEqual(["Source renamed", "Other renamed"]);
@@ -92,8 +123,8 @@ describe("thread replacement publication", () => {
     const { catalog } = threadCatalogFixture(async () => [], { onPublishedFacts: published });
     const replacement = catalog.beginReplacement("source");
     replacement.attach(thread({ id: "replacement" }));
-    catalog.facts.apply({ type: "thread-archived", threadId: "source" });
-    catalog.facts.apply({ type: "thread-unarchived", threadId: "source" });
+    catalog.acceptFacts({ type: "thread-archived", threadId: "source" });
+    catalog.acceptFacts({ type: "thread-unarchived", threadId: "source" });
     replacement.finish(true);
     expect(published).toHaveBeenCalledExactlyOnceWith([
       { type: "thread-upserted", thread: thread({ id: "replacement" }) },
@@ -116,8 +147,8 @@ describe("thread replacement publication", () => {
     second.attach(otherChild);
     published.mockImplementationOnce(() => {
       first.finish(true);
-      catalog.facts.apply({ type: "thread-renamed", threadId: "replacement", name: "Renamed" });
-      catalog.facts.apply({ type: "thread-renamed", threadId: "other", name: "Other renamed" });
+      catalog.acceptFacts({ type: "thread-renamed", threadId: "replacement", name: "Renamed" });
+      catalog.acceptFacts({ type: "thread-renamed", threadId: "other", name: "Other renamed" });
       expect(() => catalog.beginReplacement("source")).toThrow("already in progress");
     });
 
@@ -139,7 +170,7 @@ describe("thread replacement publication", () => {
     replacement.attach(thread({ id: "replacement" }));
     scope.dispose();
     expect(() => replacement.finish(true)).not.toThrow();
-    catalog.facts.apply({ type: "thread-renamed", threadId: "replacement", name: "Late" });
+    catalog.acceptFacts({ type: "thread-renamed", threadId: "replacement", name: "Late" });
     expect(published).not.toHaveBeenCalled();
     expect(catalog.activeThreadsSnapshot()).toBeNull();
   });

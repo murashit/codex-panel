@@ -31,9 +31,11 @@ import {
   startThread,
 } from "../../src/app-server/services/threads";
 import { interruptTurn, startTurn, steerTurn } from "../../src/app-server/services/turns";
+import type { ThreadFact } from "../../src/domain/threads/facts";
 import { createChatAppServerGateway } from "../../src/features/chat/app-server/session-gateway";
 import { executePanelDynamicTool } from "../../src/features/chat/application/dynamic-tools";
 import { observeToolInventoryResource, resourceFor } from "../../src/features/chat/host/shell/display-resources";
+import { threadFactFromLifecycleNotification } from "../../src/features/threads/app-server/thread-lifecycle-notifications";
 import { generateThreadTitleWithCodex } from "../../src/features/threads/app-server/thread-title-generation";
 
 interface ModelRequest {
@@ -54,6 +56,7 @@ const test = it.extend<{
     waitForTurn: (id: string, status?: "completed" | "interrupted") => Promise<void>;
     sendText: (threadId: string, text: string) => Promise<string>;
     client: AppServerClient;
+    waitForLifecycleFacts: (...facts: ThreadFact[]) => Promise<void>;
   };
 }>({
   profile: async ({ task }, use) => {
@@ -66,6 +69,7 @@ const test = it.extend<{
     let responseCount = 0;
     let hold: ((finish: () => void) => void) | undefined;
     let lastModelRequest: ModelRequest = {};
+    const lifecycleFacts: ThreadFact[] = [];
     const completedTurns = new Map<string, string>();
     const model = createServer(async (req, res) => {
       if (req.method !== "POST" || req.url !== "/v1/responses") {
@@ -115,9 +119,11 @@ const test = it.extend<{
       codexPath: binary,
       readLaunchVariables,
       cwd,
-      initializeParams: codexPanelAppServerInitializeParams(),
+      initializeParams: codexPanelAppServerInitializeParams(true),
       handlers: {
         onNotification(event) {
+          const fact = threadFactFromLifecycleNotification(event);
+          if (fact) lifecycleFacts.push(fact);
           if (event.method === "turn/completed") completedTurns.set(event.params.turn.id, event.params.turn.status);
         },
         onExit() {},
@@ -168,6 +174,7 @@ command = "echo panel-smoke"
         binary,
         readLaunchVariables,
         client,
+        waitForLifecycleFacts: (...facts) => expect.poll(() => lifecycleFacts, { timeout: 10000 }).toEqual(expect.arrayContaining(facts)),
         waitForTurn: (id, status = "completed") => expect.poll(() => completedTurns.get(id), { timeout: 10000 }).toBe(status),
         sendText: async (threadId, text) => {
           const { turn } = await startTurn(client, { threadId, clientUserMessageId: randomUUID(), input: [{ type: "text", text }] });
@@ -222,7 +229,7 @@ test("discovers profile skills and persists trust independently of hook enableme
 });
 
 test("pages chat history and forks the selected conversation prefix before archiving", async ({
-  profile: { client, cwd, modelRequest, sendText, waitForTurn },
+  profile: { client, cwd, modelRequest, sendText, waitForLifecycleFacts, waitForTurn },
 }) => {
   const recordThreadSubscription = vi.fn();
   const gateway = createChatAppServerGateway({ vaultPath: cwd, currentClient: () => client, recordThreadSubscription });
@@ -305,6 +312,13 @@ test("pages chat history and forks the selected conversation prefix before archi
   await renameThread(client, id, "Panel smoke");
   await setThreadPinned(client, id, true);
   expect(await listPinnedThreads(client, cwd)).toContainEqual(expect.objectContaining({ id, name: "Panel smoke", isPinned: true }));
+  await setThreadPinned(client, id, false);
+  expect((await listPinnedThreads(client, cwd)).map((t) => t.id)).not.toContain(id);
+  await waitForLifecycleFacts(
+    { type: "thread-renamed", threadId: id, name: "Panel smoke" },
+    { type: "thread-pinned", threadId: id, isPinned: true },
+    { type: "thread-pinned", threadId: id, isPinned: false },
+  );
   await archiveThread(client, id);
   expect(await listThreads(client, cwd, { archived: true })).toContainEqual(expect.objectContaining({ id, archived: true }));
   expect((await restoreArchivedThread(client, id)).id).toBe(id);
@@ -313,6 +327,13 @@ test("pages chat history and forks the selected conversation prefix before archi
   await archiveThread(client, fork.id);
   await deleteThread(client, fork.id);
   expect((await listThreads(client, cwd, { archived: true })).map((t) => t.id)).not.toContain(fork.id);
+
+  await waitForLifecycleFacts(
+    { type: "thread-archived", threadId: id },
+    { type: "thread-unarchived", threadId: id },
+    { type: "thread-archived", threadId: fork.id },
+    { type: "thread-deleted", threadId: fork.id },
+  );
 });
 
 test.for(["new turn", "steer"] as const)(

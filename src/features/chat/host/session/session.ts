@@ -1,7 +1,7 @@
 import { computed } from "@preact/signals";
 import { Notice } from "obsidian";
 import { errorMessage } from "../../../../domain/text/error-message";
-import { threadMeaningfulTitle, threadWindowTitle } from "../../../../domain/threads/title";
+import { threadWindowTitle } from "../../../../domain/threads/title";
 import { DeferredTask } from "../../../../shared/async/deferred-task";
 import { disposeDomListeners, listenDomEvent } from "../../../../shared/ui/events.dom";
 import { type ChatSessionActor, createChatSessionActor, sessionReply } from "../../application/state/actor";
@@ -22,6 +22,7 @@ import { canSwitchToThread } from "../../application/threads/thread-switching";
 import { hasPendingRequests } from "../../domain/pending-requests/aggregate";
 import { confirmForkDiscard } from "../composer/confirm-fork-discard.obsidian";
 import type { ChatPanelEnvironment, ChatPanelHandle, ChatWorkspacePanelSnapshot } from "../contracts";
+import { panelThreadTitle } from "../header/view-projection";
 import { renderChatPanelShell, unmountChatPanelShell } from "../shell/render.dom";
 import { type ChatThreadStreamScrollBinding, createChatThreadStreamScrollBinding } from "../thread-stream/scroll-binding";
 import { chatPanelViewState, parseChatPanelViewState } from "../view-state";
@@ -63,7 +64,7 @@ export class ChatPanelSession implements ChatPanelHandle {
     if (draft) return draft.kind === "side-chat" ? "Side chat" : "Fork draft";
     if (isSideChatLifetime(activeThreadState(this.state)?.lifetime)) return "Side chat";
     const threadId = panelThreadId(this.state);
-    return threadId ? threadWindowTitle(threadId, this.threadTitle(threadId)) : "Codex";
+    return threadId ? threadWindowTitle(threadId, this.threadTitle()) : "Codex";
   }
 
   persistedState(): Record<string, unknown> {
@@ -72,7 +73,7 @@ export class ChatPanelSession implements ChatPanelHandle {
     const threadId = panelThreadId(this.state);
     if (!threadId) return chatPanelViewState();
 
-    return chatPanelViewState(threadId, this.threadTitle(threadId));
+    return chatPanelViewState(threadId, this.threadTitle());
   }
 
   applyViewState(state: unknown): void {
@@ -315,10 +316,8 @@ export class ChatPanelSession implements ChatPanelHandle {
     return this.environment.view.viewWindow() ?? window;
   }
 
-  private threadTitle(threadId: string): string | null {
-    const catalogThread = this.environment.plugin.threadCatalog.activeThreadsSnapshot()?.find((thread) => thread.id === threadId);
-    const thread = catalogThread ?? activeThreadState(this.state);
-    return thread ? threadMeaningfulTitle(thread) : (awaitingResumeThreadState(this.state)?.fallbackTitle ?? null);
+  private threadTitle(): string | null {
+    return panelThreadTitle(this.state, this.environment.plugin.threadCatalog.activeThreadsSnapshot() ?? []);
   }
 
   private createSessionRuntime(): ReturnType<typeof createChatPanelSessionRuntime> {

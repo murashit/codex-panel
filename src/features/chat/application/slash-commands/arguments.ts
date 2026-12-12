@@ -9,8 +9,14 @@ import {
   slashCommandUsage,
   subcommandUsage,
 } from "./catalog";
+import type { SlashCommandExecutionContext } from "./execution-contracts";
 
-export function parseSlashCommand(text: string): { command: SlashCommandName; args: string } | null {
+export interface ParsedSlashCommand {
+  command: SlashCommandName;
+  args: string;
+}
+
+export function parseSlashCommand(text: string): ParsedSlashCommand | null {
   const match = /^\/([A-Za-z-]+)(?:\s+([\s\S]*))?$/.exec(text);
   if (!match) return null;
   const command = match[1];
@@ -111,12 +117,7 @@ export function usageError(command: SlashCommandName, message: string): string {
   return `${definition.command} ${message}. Usage: ${slashCommandUsage(definition)}`;
 }
 
-interface ThreadCommandContext {
-  listedThreads: readonly Thread[];
-  threadCommandTarget?: ThreadCommandTarget;
-  activeThreadId: string | null;
-  addSystemMessage: (message: string) => void;
-}
+type ThreadCommandContext = Pick<SlashCommandExecutionContext, "listedThreads" | "submission" | "activeThreadId" | "addSystemMessage">;
 
 export function resolveThreadCommand(
   command: ThreadTitleCommand,
@@ -132,7 +133,7 @@ export function resolveThreadCommand(
     return null;
   }
   const threads = context.listedThreads;
-  const completedTarget = context.threadCommandTarget;
+  const completedTarget = context.submission.inputSnapshot.threadCommandTarget;
   if (completedTarget?.command === command && completedTarget.title === query) {
     const completedThread = threads.find((thread) => thread.id === completedTarget.threadId);
     if (completedThread) return { thread: completedThread, text };

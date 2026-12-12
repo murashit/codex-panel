@@ -8,6 +8,8 @@ import { htmlToMarkdown, requestUrl, setupWebContextMocks } from "./web-context.
 
 setupWebContextMocks();
 
+const reader = { resolveFileReference: () => null, viewWindow: () => window, isCurrent: () => true };
+
 describe("web context reader", () => {
   it("cancels before converting a response for a closed view", async () => {
     const response = deferred<obsidian.RequestUrlResponse>();
@@ -19,16 +21,7 @@ describe("web context reader", () => {
       }),
     );
     let current = true;
-    const reading = readWebUrl(
-      {
-        resolveFileReference: () => null,
-        viewWindow: () => window,
-        isCurrent: () => current,
-      },
-      "https://example.com/article",
-      "",
-      emptyComposerInputSnapshot(),
-    );
+    const reading = readArticle({ isCurrent: () => current });
 
     await vi.waitFor(() => expect(requestUrl).toHaveBeenCalled());
     current = false;
@@ -51,10 +44,7 @@ describe("web context reader", () => {
     const resolveFileReference = (target: string) => (target === "Alpha" ? { name: "Alpha", path: "Notes/Alpha.md" } : null);
 
     const result = await readWebUrl(
-      {
-        resolveFileReference,
-        viewWindow: () => window,
-      },
+      { ...reader, resolveFileReference },
       "https://example.com/article",
       "  Summarize [[Alpha]] [[Files/Sketch.png]]  ",
       inputSnapshot,
@@ -105,9 +95,7 @@ describe("web context reader", () => {
   it.each(["file:///tmp/article.html", "https://user:secret@example.com/article"])(
     "rejects unsupported URL %s before fetching",
     async (url) => {
-      await expect(
-        readWebUrl({ resolveFileReference: () => null, viewWindow: () => window }, url, "", emptyComposerInputSnapshot()),
-      ).rejects.toThrow(`Unsupported web URL: ${url}`);
+      await expect(readWebUrl(reader, url, "", emptyComposerInputSnapshot())).rejects.toThrow(`Unsupported web URL: ${url}`);
       expect(requestUrl).not.toHaveBeenCalled();
     },
   );
@@ -118,16 +106,7 @@ describe("web context reader", () => {
     requestUrl.mockReturnValue(
       Object.assign(response.promise, { arrayBuffer: response.promise, json: response.promise, text: response.promise }),
     );
-    const reading = readWebUrl(
-      {
-        resolveFileReference: () => null,
-        viewWindow: () => window,
-        requestTimeoutMs: 10,
-      },
-      "https://example.com/article",
-      "",
-      emptyComposerInputSnapshot(),
-    );
+    const reading = readArticle({ requestTimeoutMs: 10 });
     await Promise.all([
       expect(reading).rejects.toThrow("Web request timed out for https://example.com/article."),
       vi.advanceTimersByTimeAsync(10),
@@ -135,11 +114,6 @@ describe("web context reader", () => {
   });
 });
 
-function readArticle() {
-  return readWebUrl(
-    { resolveFileReference: () => null, viewWindow: () => window },
-    "https://example.com/article",
-    "",
-    emptyComposerInputSnapshot(),
-  );
+function readArticle(options: Partial<Parameters<typeof readWebUrl>[0]> = {}) {
+  return readWebUrl({ ...reader, ...options }, "https://example.com/article", "", emptyComposerInputSnapshot());
 }

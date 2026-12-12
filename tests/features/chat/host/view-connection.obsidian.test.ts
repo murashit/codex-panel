@@ -788,6 +788,8 @@ describe("CodexChatView connection lifecycle", () => {
     const source = await chatView({ host });
     await source.onOpen();
     await source.surface.activateThread("source");
+    // The parent may be outside the loaded pages when a side chat is opened.
+    host.receiveActiveThreads([]);
     connectionMockState().onNotification?.({
       method: "turn/started",
       params: {
@@ -815,7 +817,9 @@ describe("CodexChatView connection lifecycle", () => {
     );
     expect(start?.classList.contains("is-disabled")).toBe(false);
     start?.click();
-    await waitForAsyncWork(() => expect(view.getDisplayText()).toBe("Side chat"));
+    const heading = (panel: typeof source) => panel.containerEl.querySelector(".codex-panel__conversation-title")?.textContent;
+    await waitForAsyncWork(() => expect(heading(view)).toBe("Side chat — Restored thread"));
+    expect(heading(source)).toBe("Restored thread");
     expectRequestTimes(client, "thread/fork", 0);
     expect(view.getDisplayText()).toBe("Side chat");
     expect(view.getState()).toEqual({ version: 1 });

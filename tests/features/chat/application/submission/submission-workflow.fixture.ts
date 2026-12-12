@@ -25,6 +25,7 @@ export function createHost(overrides: Partial<SubmissionHost> = {}) {
     dispose,
     host: {
       ...panelSlashHost(fixture.sessionActor),
+      connectionAvailable: () => true,
       ...fixture.host,
       composer: input,
       resolveFileReference: () => null,

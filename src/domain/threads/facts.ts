@@ -7,8 +7,3 @@ export type ThreadFact =
   | { type: "thread-archived"; threadId: string }
   | { type: "thread-deleted"; threadId: string }
   | { type: "thread-unarchived"; threadId: string };
-
-export interface ThreadFactSink {
-  apply(fact: ThreadFact): void;
-  applyBatch(facts: readonly ThreadFact[]): void;
-}

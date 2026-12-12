@@ -7,7 +7,6 @@ type ThreadSlashCommandContext = Pick<
   | "activeThreadId"
   | "forkSourceThreadId"
   | "listedThreads"
-  | "threadCommandTarget"
   | "submission"
   | "startNewThread"
   | "resumeThread"
@@ -21,12 +20,14 @@ export const threadSlashCommands = {
   async clear(context) {
     context.submission.adoptPanelTarget(null);
     await context.startNewThread();
+    return { kind: "consumed" };
   },
   async resume(context, args) {
     const target = resolveThreadCommand("resume", args, context);
-    if (!target) return;
+    if (!target) return { kind: "consumed" };
     context.submission.adoptPanelTarget(target.thread.id);
     await context.resumeThread(target.thread.id);
+    return { kind: "consumed" };
   },
   async reconnect(context) {
     await context.reconnect({
@@ -34,47 +35,35 @@ export const threadSlashCommands = {
         context.submission.adoptPanelTarget(null);
       },
     });
+    return { kind: "consumed" };
   },
   async fork(context) {
     const forkSourceThreadId = context.forkSourceThreadId ?? context.activeThreadId;
-    if (!forkSourceThreadId) {
-      noActiveThread(context, "to fork");
-      return;
-    }
+    if (!forkSourceThreadId) return noActiveThread(context, "to fork");
     await context.threadCommands.forkThread(forkSourceThreadId).catch(reportFailure(context));
+    return { kind: "consumed" };
   },
   async btw(context, args) {
-    if (!context.activeThreadId) {
-      noActiveThread(context, "for a side chat");
-      return;
-    }
-    if (!context.openSideChat) {
-      context.addSystemMessage("Side chat is not available.");
-      return;
-    }
-    if (args) await context.openSideChat(context.activeThreadId, args);
-    else await context.openSideChat(context.activeThreadId);
+    if (!context.activeThreadId) return noActiveThread(context, "for a side chat");
+    await context.openSideChat(context.activeThreadId, args || undefined);
+    return { kind: "consumed" };
   },
   async rollback(context) {
     const forkSourceThreadId = context.forkSourceThreadId ?? context.activeThreadId;
-    if (!forkSourceThreadId) {
-      noActiveThread(context, "to roll back");
-      return;
-    }
+    if (!forkSourceThreadId) return noActiveThread(context, "to roll back");
     await context.threadCommands
       .rollbackThread(forkSourceThreadId, { adoptPanelTarget: context.submission.adoptPanelTarget })
       .catch(reportFailure(context));
+    return { kind: "consumed" };
   },
   async compact(context) {
-    if (!context.activeThreadId) {
-      noActiveThread(context, "to compact");
-      return;
-    }
+    if (!context.activeThreadId) return noActiveThread(context, "to compact");
     await context.threadCommands.compactThread(context.activeThreadId);
+    return { kind: "consumed" };
   },
   async archive(context, args) {
     const target = resolveThreadCommand("archive", args, context);
-    if (!target) return;
+    if (!target) return { kind: "consumed" };
     await context.threadCommands
       .archiveThread(
         target.thread.id,
@@ -86,16 +75,19 @@ export const threadSlashCommands = {
           : undefined,
       )
       .catch(reportFailure(context));
+    return { kind: "consumed" };
   },
   async rename(context, args) {
     const target = resolveThreadCommand("rename", args, context);
-    if (!target) return;
+    if (!target) return { kind: "consumed" };
     await context.threadCommands.renameThread(target.thread.id, target.text).catch(reportFailure(context));
+    return { kind: "consumed" };
   },
 } satisfies Record<string, SlashCommandHandler<ThreadSlashCommandContext>>;
 
-function noActiveThread(context: Pick<ThreadSlashCommandContext, "addSystemMessage">, suffix: string): undefined {
+function noActiveThread(context: Pick<ThreadSlashCommandContext, "addSystemMessage">, suffix: string) {
   context.addSystemMessage(`No active thread ${suffix}.`);
+  return { kind: "consumed" } as const;
 }
 
 function reportFailure(context: ThreadSlashCommandContext) {

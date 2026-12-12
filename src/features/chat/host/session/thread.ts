@@ -14,6 +14,7 @@ import { createThreadNavigationCommands, type ThreadNavigationCommands } from ".
 import type { StartThread } from "../../application/threads/thread-start-command";
 import type { ChatComposerController } from "../composer/controller";
 import type { ChatPanelEnvironment } from "../contracts";
+import { panelThreadTitle } from "../header/view-projection";
 import { createToolbarPanelActions, type ToolbarPanelActions } from "../toolbar/actions";
 import { createThreadRenameEditorActions, type ThreadRenameEditorActions } from "./rename-editor";
 
@@ -165,11 +166,9 @@ export function createSessionThreadCommands(host: SessionThreadHost, input: Sess
     toolbarPanelActions,
     navigation,
     openSideChat(threadId, message) {
-      const source = environment.plugin.threadCatalog.activeThreadsSnapshot()?.find((thread) => thread.id === threadId);
-      return environment.plugin.workspace.openForkDraft(
-        sideChatDraft(threadId, source?.name ?? source?.preview ?? null, sessionActor.getSnapshot().context.runtime),
-        message,
-      );
+      const state = sessionActor.getSnapshot();
+      const title = panelThreadTitle(state, environment.plugin.threadCatalog.activeThreadsSnapshot() ?? []);
+      return environment.plugin.workspace.openForkDraft(sideChatDraft(threadId, title, state.context.runtime), message);
     },
   };
 }

@@ -8,7 +8,8 @@ import type { Thread } from "../../../../domain/threads/model";
 import { threadRowCoreProjection } from "../../../threads/ui/row-projection";
 import type { ThreadRenameActiveState } from "../../../threads/ui/thread-rename-editor";
 import { activePanelOperationDecision } from "../../application/panel-operation-policy";
-import { activeThreadState, type ChatSessionSnapshot, panelThreadProvenance } from "../../application/state/model";
+import { activeThreadState, type ChatSessionSnapshot } from "../../application/state/model";
+import { canSwitchToThread } from "../../application/threads/thread-switching";
 import type { RuntimeSettingsSnapshot } from "../../domain/runtime/state";
 import { appServerDiagnosticSections } from "../../ui/runtime/diagnostics";
 import { runtimePermissionSections } from "../../ui/runtime/permissions";
@@ -45,7 +46,7 @@ export function projectChatPanelToolbar(
   const toolbarPanel = model.toolbarPanel;
   const openPanel = toolbarPanel === "status-panel" ? "status" : toolbarPanel;
   return {
-    newChatDisabled: model.turnBusy && !model.activeThreadSubagent,
+    newChatDisabled: model.newChatDisabled,
     sideChatStartDisabled: model.sideChatStartDisabled,
     compactDisabled: model.compactDisabled,
     goalMutationDisabled: model.goalMutationDisabled,
@@ -117,11 +118,10 @@ export interface ChatPanelToolbarModel extends RuntimeSettingsSnapshot {
   readonly threadListFetching: boolean;
   readonly isFetchingNextPage: boolean;
   readonly threadListError: string | null;
-  readonly activeThreadSubagent: boolean;
+  readonly newChatDisabled: boolean;
   readonly sideChatStartDisabled: boolean;
   readonly compactDisabled: boolean;
   readonly goalMutationDisabled: boolean;
-  readonly turnBusy: boolean;
   readonly availableSkills: readonly SkillMetadata[];
   readonly initializeResponse: ChatSessionSnapshot["context"]["connection"]["initializeResponse"];
   readonly metadataDiagnostics: MetadataResourceDiagnostics;
@@ -150,11 +150,10 @@ export function selectChatPanelToolbar(
     threadListFetching: threads.isFetching,
     isFetchingNextPage: threads.isFetchingNextPage,
     threadListError: threads.error,
-    activeThreadSubagent: panelThreadProvenance(state)?.kind === "subagent",
+    newChatDisabled: !canSwitchToThread(state, null),
     sideChatStartDisabled: !activeThread || activePanelOperationDecision(state, "start-side-chat").kind !== "allowed",
     compactDisabled: !activeThread || activePanelOperationDecision(state, "compact").kind !== "allowed",
     goalMutationDisabled: activePanelOperationDecision(state, "goal-mutation").kind === "blocked",
-    turnBusy: state.hasTag("turn-busy"),
     availableSkills: shared.skills,
     initializeResponse: state.context.connection.initializeResponse,
     metadataDiagnostics: shared.metadataDiagnostics,
