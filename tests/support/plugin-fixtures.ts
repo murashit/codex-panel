@@ -1,5 +1,3 @@
-// @vitest-environment jsdom
-
 import { FileSystemAdapter } from "obsidian";
 import { vi } from "vitest";
 import { VIEW_TYPE_CODEX_PANEL, VIEW_TYPE_CODEX_THREADS } from "../../src/constants";

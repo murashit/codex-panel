@@ -44,7 +44,6 @@ export async function replayReferencedSubmissions(visible: ReferenceReplay) {
   await view.surface.activateThread("research");
   resolve.mockReturnValue(first);
   await send(prompt);
-  // The same wiki link now resolves to a different note in the vault.
   resolve.mockReturnValue(second);
   await send(prompt);
   const echo = (id: string, raw: unknown) =>
@@ -97,8 +96,6 @@ export async function replayReferencedSubmissions(visible: ReferenceReplay) {
     visible === "only the follow-up is confirmed before disconnect"
   ) {
     await view.onClose();
-    // A newly opened panel has no memory of which request was sent while the turn was already running.
-    // Only the server's receipt for one of the two equal-text submissions survives in this history.
     list.mockResolvedValue({
       data: [{ ...partial, items: [...partial.items, appServerAgentMessageFixture("answer", "Reviewed")] }],
       nextCursor: null,

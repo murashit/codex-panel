@@ -60,7 +60,7 @@ async function runDesktop(args, restart = false) {
       if (restart) {
         const browser = await connect(await (await fetch(`${process.env.PANEL_CDP}/json/version`)).json());
         try {
-          browser.quitBrowser();
+          browser.requestQuitWithoutWaitingForReply();
           await until(() => app.exitCode !== null || app.signalCode !== null);
           if (app.exitCode !== 0) throw Error(`Obsidian did not exit cleanly: ${app.exitCode ?? app.signalCode}`);
         } finally {

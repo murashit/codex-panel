@@ -133,13 +133,9 @@ export class Modal {
     this.onClose();
   }
 
-  onOpen(): Promise<void> | void {
-    // Test mock placeholder.
-  }
+  onOpen(): Promise<void> | void {}
 
-  onClose(): void {
-    // Test mock placeholder.
-  }
+  onClose(): void {}
 }
 
 export abstract class SuggestModal<T> extends Modal {
@@ -158,9 +154,7 @@ export abstract class SuggestModal<T> extends Modal {
     this.inputEl.placeholder = placeholder;
   }
 
-  setInstructions(_instructions: { command: string; purpose: string }[]): void {
-    // Test mock placeholder.
-  }
+  setInstructions(_instructions: { command: string; purpose: string }[]): void {}
 
   onNoSuggestion(): void {
     this.resultContainerEl.textContent = this.emptyStateText;
@@ -258,9 +252,7 @@ export class ItemView extends View {
     return Promise.resolve();
   }
 
-  onClose(): Promise<void> | void {
-    // Test mock placeholder.
-  }
+  onClose(): Promise<void> | void {}
 }
 
 export class FileView {
@@ -276,25 +268,15 @@ export class Plugin extends Component {
 
   registerMarkdownPostProcessor(): void {}
 
-  registerEditorExtension(_extension: unknown): void {
-    // Test mock placeholder.
-  }
+  registerEditorExtension(_extension: unknown): void {}
 
-  addCommand(_command: unknown): void {
-    // Test mock placeholder.
-  }
+  addCommand(_command: unknown): void {}
 
-  addRibbonIcon(_icon: string, _title: string, _callback: () => void): void {
-    // Test mock placeholder.
-  }
+  addRibbonIcon(_icon: string, _title: string, _callback: () => void): void {}
 
-  addSettingTab(_tab: unknown): void {
-    // Test mock placeholder.
-  }
+  addSettingTab(_tab: unknown): void {}
 
-  registerView(_type: string, _factory: unknown): void {
-    // Test mock placeholder.
-  }
+  registerView(_type: string, _factory: unknown): void {}
 
   loadData(): Promise<unknown> {
     return Promise.resolve(null);

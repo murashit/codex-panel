@@ -79,8 +79,6 @@ export function verifyModel(file, project) {
       const id = ref && ts.isIdentifier(ref) && definitions.get(symbolOf(ref));
       if (!id || declarations.has(id)) throw new Error(`Register an independent definition from ${model} exactly once in ${file}`);
       const fields = fieldsOf(rest, file);
-      // The official lint requires the registration to name its checker. Accept
-      // only the checker from the same independent definition as the spread.
       const check = fields.get("check")?.initializer;
       if (check) {
         if (!ts.isPropertyAccessExpression(check) || check.name.text !== "check" || symbolOf(check.expression) !== symbolOf(ref))
@@ -121,7 +119,6 @@ export function verifyModel(file, project) {
     visited.add(path);
     const module = source(path);
     function walk(node) {
-      // A mutant driver runs only during calibration and may load its production fixture.
       if (calibrationDrivers.has(node)) return;
       if (ts.isImportDeclaration(node) || ts.isExportDeclaration(node)) {
         const spec = node.moduleSpecifier?.text;

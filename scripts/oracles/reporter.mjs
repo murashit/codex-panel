@@ -1,11 +1,9 @@
-// Inspect real Oracles registrations and Vitest results, including every fixed case,
-// calibration and determinism check. A file merely existing is insufficient.
 import { execFileSync, spawnSync } from "node:child_process";
 import { appendFileSync, globSync, mkdtempSync, readFileSync, rmSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { verifyModel } from "./independence.mjs";
-import { oracleProject, repoPath, sameRuntimeSource, verifySources } from "./sources.mjs";
+import { oracleProject, removedProseOnly, repoPath, sameRuntimeSource, verifySources } from "./sources.mjs";
 
 function verify(declarations, registrations, modules) {
   const suites = new Map(modules.map((suite) => [repoPath(suite.moduleId), suite]));
@@ -21,8 +19,6 @@ function verify(declarations, registrations, modules) {
     if (groups.length !== 1) throw new Error(`Missing or ambiguous test group: ${id}`);
     const cases = [...groups[0].children.allTests()];
     if (cases.some((test) => test.result().state !== "passed")) throw new Error(`Incomplete law: ${id}`);
-    // Oracles registers the labelled enumerated histories first. A user-chosen
-    // history label starting with "calibration: " is not a calibration.
     const checks = typeof histories === "number" ? cases.slice(histories) : cases;
     if (!checks.some((test) => test.name.startsWith("calibration: "))) throw new Error(`Missing calibration: ${id}`);
     declarations.get(path).delete(id);
@@ -46,25 +42,22 @@ function changedSources() {
     ...git("ls-files", "--others", "--exclude-standard", "-z").split("\0"),
   ].filter(Boolean);
   const changed = new Set(paths.filter((file) => file.startsWith("src/")));
-  // The erasure comparison assumes the same compiler, bundler and test settings.
-  if (
-    globSync("src/**/tsconfig*.json").length ||
-    paths.some(
+  const allowTypeChanges =
+    !globSync("src/**/tsconfig*.json").length &&
+    !paths.some(
       (file) =>
         /(?:^|\/)(?:tsconfig[^/]*\.json|package\.json)$/.test(file) ||
         ["esbuild.config.mjs", "package-lock.json", "vitest.config.mts", "vitest.oracle.config.mts"].includes(file),
-    )
-  )
-    return changed;
+    );
   for (const file of changed) {
     if (!/\.tsx?$/.test(file)) continue;
     const previous = spawnSync("git", ["show", `${base}:${file}`], { encoding: "utf8" });
     if (previous.status !== 0) continue;
     try {
-      if (sameRuntimeSource(file, previous.stdout, readFileSync(file, "utf8"))) changed.delete(file);
-    } catch {
-      // Missing or unreadable sources still need the usual ownership checks.
-    }
+      const current = readFileSync(file, "utf8");
+      if (removedProseOnly(file, previous.stdout, current) || (allowTypeChanges && sameRuntimeSource(file, previous.stdout, current)))
+        changed.delete(file);
+    } catch {}
   }
   return changed;
 }

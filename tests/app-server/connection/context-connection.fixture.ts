@@ -66,7 +66,6 @@ export function leaseHandlers(overrides: Partial<AppServerContextConnectionLease
   };
 }
 
-/** Request parameters at the Panel/Codex protocol boundary, before generated types apply. */
 export function wireRequestExamples() {
   const form = {
     threadId: "thread",
@@ -154,7 +153,6 @@ export async function routeDynamicTool(history: "success" | "resolver fails" | "
         },
       });
     } catch {
-      // No exception should escape the incoming transport event; the panel owns delivery feedback.
       handled = false;
     }
     return {

@@ -82,7 +82,6 @@ export async function replayPendingWebSource() {
   const { loader, sessionActor } = historyFixture(read);
   try {
     sessionActor.send({ type: "turn.started", threadId: "thread", turnId: "first" });
-    // Web import has its own local row identity. Codex echoes the steer request's client ID, never the import ID.
     sessionActor.send({
       type: "thread-stream.pending-steer-added",
       item: localUserDialogueItemFromInput({

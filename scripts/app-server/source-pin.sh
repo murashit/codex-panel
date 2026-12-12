@@ -1,5 +1,4 @@
 #!/usr/bin/env bash
-# Resolve the official release once. CI can stage its gitlink without cloning the source.
 set -euo pipefail
 case "${1-}" in
   check|stage) ;;
