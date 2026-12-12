@@ -12,15 +12,26 @@ interface ThreadReadStateHost {
 }
 
 type Receipt = Awaited<ReturnType<typeof readThreadReceipt>>;
-function receiptMachine(host: ThreadReadStateHost, client: AppServerClient, threadId: string, targetRevision: number) {
+interface Visit {
+  threadId: string;
+  targetRevision: number;
+  needsActivation: boolean;
+}
+
+function receiptMachine(host: ThreadReadStateHost, client: AppServerClient, visit: Visit) {
+  const { threadId } = visit;
   const receipt = () => host.sessionActor.getSnapshot().context.threadReadReceipt;
+  const repeatedUnread = ({ event }: { event: { receipt: Receipt } }) =>
+    event.receipt?.unread === true && event.receipt.revision === receipt()?.revision;
   const publish = (value: Receipt) => {
-    if (host.currentClient() === client) host.sessionActor.send({ type: "active-thread.read-receipt-set", receipt: value });
+    if (host.currentClient() !== client) return;
+    if (value?.unread === false) visit.needsActivation = false;
+    host.sessionActor.send({ type: "active-thread.read-receipt-set", receipt: value });
   };
   const publishResult = ({ event }: { event: { output: Receipt } }) => {
     publish(event.output);
   };
-  const scope = { client, threadId, targetRevision };
+  const scope = { client, threadId };
   const types: { context?: typeof scope; events?: { type: "activate" } | { type: "observed"; receipt: Receipt } } = {};
   return setup({
     types,
@@ -32,7 +43,9 @@ function receiptMachine(host: ThreadReadStateHost, client: AppServerClient, thre
         return acknowledgeThreadReceipt(client, threadId, current.revision);
       }),
     },
-    guards: { canAcknowledge: () => host.currentClient() === client && host.isForeground() && receipt()?.unread === true },
+    guards: {
+      canAcknowledge: () => !visit.needsActivation && host.currentClient() === client && host.isForeground() && receipt()?.unread === true,
+    },
   }).createMachine({
     context: scope,
     initial: "loading",
@@ -47,6 +60,7 @@ function receiptMachine(host: ThreadReadStateHost, client: AppServerClient, thre
     },
     states: {
       loading: {
+        on: { observed: { guard: repeatedUnread } },
         initial: "waiting",
         states: { waiting: { on: { activate: "activated" } }, activated: { on: { activate: {} } } },
         invoke: {
@@ -59,11 +73,19 @@ function receiptMachine(host: ThreadReadStateHost, client: AppServerClient, thre
       acknowledging: {
         on: {
           activate: {},
-          observed: { guard: ({ event }) => event.receipt?.unread === true && event.receipt.revision === receipt()?.revision },
+          observed: { guard: repeatedUnread },
         },
-        invoke: { src: "acknowledge", onDone: { target: "idle", actions: publishResult }, onError: "refreshing" },
+        invoke: {
+          src: "acknowledge",
+          onDone: { target: "idle", actions: publishResult },
+          onError: {
+            target: "loading",
+            actions: () => {
+              visit.needsActivation = true;
+            },
+          },
+        },
       },
-      refreshing: { invoke: { src: "read", onDone: { target: "idle", actions: publishResult }, onError: "idle" } },
       idle: {},
     },
   });
@@ -71,6 +93,7 @@ function receiptMachine(host: ThreadReadStateHost, client: AppServerClient, thre
 export function createSessionThreadReadState(host: ThreadReadStateHost) {
   const { sessionActor } = host;
   let subscriptionActive = true;
+  let visit: Visit | undefined;
   let actor: ActorRefFrom<ReturnType<typeof receiptMachine>> | undefined;
 
   function sync() {
@@ -79,12 +102,15 @@ export function createSessionThreadReadState(host: ThreadReadStateHost) {
     const client = host.currentClient();
     const threadId = activeThreadId(state);
     const targetRevision = state.context.panelTargetRevision;
-    const scope = actor?.getSnapshot().context;
-    if (scope && scope.client === client && scope.threadId === threadId && scope.targetRevision === targetRevision) return;
+    if (visit && visit.threadId === threadId && visit.targetRevision === targetRevision) {
+      if (actor?.getSnapshot().context.client === client) return;
+    } else {
+      visit = threadId ? { threadId, targetRevision, needsActivation: false } : undefined;
+    }
     actor?.stop();
     actor = undefined;
-    if (!client || !threadId) return;
-    actor = createActor(receiptMachine(host, client, threadId, targetRevision));
+    if (!client || !visit) return;
+    actor = createActor(receiptMachine(host, client, visit));
     actor.start();
   }
   const subscription = sessionActor.subscribe(sync);
@@ -92,6 +118,7 @@ export function createSessionThreadReadState(host: ThreadReadStateHost) {
   return {
     activate: () => {
       sync();
+      if (visit && host.isForeground()) visit.needsActivation = false;
       actor?.send({ type: "activate" });
     },
     receive: (notification: Extract<ServerNotification, { method: "thread/readState/changed" }>["params"]) => {

@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import type { ThreadReadStateUpdateParams } from "../../../../../src/generated/app-server/v2/ThreadReadStateUpdateParams";
 import { deferred } from "../../../../support/async";
 import { fixture, flush, receipt } from "./thread-read-state.fixture";
 
@@ -41,6 +42,60 @@ describe("session thread read state", () => {
     f.owner.activate();
     await flush();
     expect(f.request).toHaveBeenNthCalledWith(4, "thread/readState/update", expect.objectContaining({ expectedRevision: revision }));
+  });
+
+  async function conflict() {
+    const f = await fixture();
+    const refresh = deferred<unknown>();
+    f.notify("seen");
+    f.request
+      .mockRejectedValueOnce(new Error("Revision conflict"))
+      .mockReturnValueOnce(refresh.promise)
+      .mockResolvedValue({ readState: receipt("done", false) });
+    f.setForeground();
+    await flush();
+    const revisions = () =>
+      f.request.mock.calls.flatMap(([method, params]) =>
+        method === "thread/readState/update" ? [(params as ThreadReadStateUpdateParams).expectedRevision] : [],
+      );
+    return { ...f, refresh, revisions };
+  }
+
+  it.each([
+    ["new receipt during refresh", "latest"],
+    ["new receipt after refresh", "latest"],
+    ["new receipt after failed refresh", "latest"],
+    ["replayed receipt", "refreshed"],
+    ["reconnect", "replacement"],
+  ])("requires a fresh visit after a conflict with %s", async (event, expected) => {
+    const f = await conflict();
+    if (event === "new receipt during refresh") f.notify("latest");
+    if (event === "replayed receipt") f.notify("seen");
+    if (event === "reconnect") {
+      f.setClient(null);
+      f.request.mockResolvedValueOnce({ readState: receipt("replacement") });
+      f.setClient(f.client);
+    }
+    if (event === "new receipt after failed refresh") f.refresh.reject(new Error("Failed to refresh"));
+    else f.refresh.resolve({ readState: receipt("refreshed") });
+    await flush();
+    if (event === "new receipt after refresh" || event === "new receipt after failed refresh") f.notify("latest");
+    await flush();
+    expect(f.revisions()).toEqual(["seen"]);
+    expect(f.sessionActor.getSnapshot().context.threadReadReceipt).toEqual({ revision: expected, unread: true });
+    f.owner.activate();
+    await flush();
+    expect(f.revisions()).toEqual(["seen", expected]);
+  });
+
+  it("waits for the refreshed revision when a visit precedes a replay", async () => {
+    const f = await conflict();
+    f.owner.activate();
+    f.notify("seen");
+    expect(f.revisions()).toEqual(["seen"]);
+    f.refresh.resolve({ readState: receipt("refreshed") });
+    await flush();
+    expect(f.revisions()).toEqual(["seen", "refreshed"]);
   });
 
   it.each(["loaded", "failed"])("waits for reconnect metadata before acknowledging on activation (read %s)", async (result) => {
