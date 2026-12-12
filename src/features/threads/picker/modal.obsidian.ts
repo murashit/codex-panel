@@ -111,12 +111,9 @@ class ThreadPickerModal extends SuggestModal<Thread> {
     if (event instanceof CatalogUpdateEvent || !this.inputEl.value.trim()) return;
     this.stopSearch ??= this.host.threadCatalog.watchActiveThreadSearch((result) => {
       this.search = result;
-      // The input event that opens the subscription already renders its initial result.
       if (this.stopSearch && this.inputEl.value.trim()) this.inputEl.dispatchEvent(new CatalogUpdateEvent("input"));
     });
-    void this.host.threadCatalog.fetchActiveThreadSearch().catch(() => {
-      // The observed search result supplies the error to the modal.
-    });
+    void this.host.threadCatalog.fetchActiveThreadSearch().catch(() => {});
   };
 
   override renderSuggestion(thread: Thread, el: HTMLElement): void {

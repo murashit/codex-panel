@@ -53,7 +53,6 @@ export class PendingReplacement {
   }
 
   finish() {
-    // Observers can reenter while the catalog publishes this batch.
     const facts = this.facts ?? [];
     this.facts = undefined;
     this.identified?.();

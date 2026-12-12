@@ -37,7 +37,6 @@ type ActiveThreadsQueryKey = typeof ACTIVE_THREADS_QUERY_KEY;
 
 export class ThreadCatalog {
   private requestedPageCount: number | undefined;
-  // Only outstanding RPCs need a fence. Navigation and panel closure do not retire shared facts.
   private readonly pendingResumes = new Set<PendingResume>();
   private replacements: PendingReplacement[] = [];
 
@@ -60,7 +59,6 @@ export class ThreadCatalog {
         const publishable = current(thread);
         if (!publishable) return null;
         this.acceptFacts({ type: "thread-upserted", thread: publishable });
-        // Publishing notifies listeners synchronously. They may retire or update this read.
         return current(thread);
       });
     } finally {
@@ -112,7 +110,6 @@ export class ThreadCatalog {
     const pending = this.replacementFor(threadId);
     if (pending?.childId !== threadId) return threadId;
     const replacementVisible = visibleThreads.some((thread) => thread.id === threadId);
-    // Both views match the selected ID against their own rendered rows.
     return replacementVisible ? threadId : pending.sourceThreadId;
   }
 
@@ -251,7 +248,6 @@ export class ThreadCatalog {
   }
 
   private async settleRead(key: readonly unknown[], read: Promise<unknown>): Promise<void> {
-    // Exact facts can supersede a read more than once. Follow whichever fetch now owns the result.
     let pending: Promise<unknown> | undefined = read;
     while (pending) {
       try {
@@ -315,9 +311,7 @@ export class ThreadCatalog {
     if (after !== before) query?.setState({ data: after });
     if (options.invalidate) query?.invalidate();
     if (refreshRequired) {
-      void options.refresh().catch(() => {
-        // Query observers retain refresh failures while exact facts remain last-known-good state.
-      });
+      void options.refresh().catch(() => {});
     }
   }
 
@@ -326,7 +320,6 @@ export class ThreadCatalog {
     if (this.replacements.length === 0) return rows;
     const waiting = this.replacements.flatMap((pending) => pending.identifying ?? []);
     if (read.kind !== "archived" && waiting.length) {
-      // thread/list omits fork lineage. An unfamiliar active row may be the child until thread/fork replies.
       const knownIds = new Set([...this.knownActiveThreads(), ...(this.archivedThreadsSnapshot() ?? [])].map((thread) => thread.id));
       if (rows.some((row) => !knownIds.has(row.id) && !this.replacementFor(row.id))) await Promise.all(waiting);
       signal.throwIfAborted();
@@ -341,7 +334,6 @@ export class ThreadCatalog {
         if (pending.source && missing.delete(pending)) visible.push(pending.source);
       }
     }
-    // Search spans the full inventory. A first-page refresh can replace the entire cursor chain.
     if (read.kind === "search" || read.kind === "first-page") {
       for (const pending of missing) {
         if (pending.finished || !pending.source) continue;
