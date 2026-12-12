@@ -10,11 +10,10 @@ oracleProperty({
   ...definition,
   check: definition.check,
   owns: [
-    "src/features/chat/ui/thread-stream/status.tsx#createStatusStreamItemClassName",
     "src/features/chat/application/pending-requests/controller.ts#PendingRequests.queueUserInput",
     "src/features/chat/application/pending-requests/controller.ts#PendingRequests.setUserInputDraft",
+    "src/features/chat/host/thread-stream/pending-request-actions.ts#setUserInputDraft",
     "src/features/chat/application/state/session-machine.ts",
-    "src/features/chat/host/thread-stream/pending-request-actions.ts",
     "src/features/chat/ui/thread-stream/pending-request-block.dom.tsx#useUserInputBody",
   ],
   driver(steps, observe) {

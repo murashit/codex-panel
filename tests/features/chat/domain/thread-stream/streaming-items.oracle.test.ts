@@ -12,7 +12,6 @@ oracleProperty({
     "src/features/chat/app-server/inbound/runtime-fact-adapter.ts#turnRuntimeFactFromNotification",
     "src/features/chat/domain/thread-stream/items.ts#RUNNING_EXECUTION_STATE",
     "src/features/chat/domain/thread-stream/streaming-items.ts",
-    "src/features/chat/domain/thread-stream/updates.ts#completeReasoningItems",
     "src/features/chat/application/state/thread-stream.ts#reduceThreadStreamSlice",
   ],
   driver(chunks, observe) {

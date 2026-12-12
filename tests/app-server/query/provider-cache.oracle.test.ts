@@ -9,7 +9,11 @@ import { queryScopeWithHandlers } from "./query-scope-fixture";
 oracleProperty({
   ...definition,
   check: definition.check,
-  owns: ["src/app-server/query/metadata-queries.ts"],
+  owns: [
+    "src/app-server/query/metadata-queries.ts#AppServerMetadataQueries.observeModelsResource",
+    "src/app-server/query/metadata-queries.ts#AppServerMetadataQueries.fetchModels",
+    "src/app-server/query/metadata-queries.ts#AppServerMetadataQueries.modelsResourceSnapshot",
+  ],
   async driver(first, observe) {
     vi.useFakeTimers();
     onTestFinished(() => {

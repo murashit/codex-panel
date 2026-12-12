@@ -14,7 +14,7 @@ oracleProperty({
   ...definition,
   check: definition.check,
   owns: [
-    "src/features/threads/workflows/thread-mutation-commands.ts",
+    "src/features/threads/workflows/thread-mutation-commands.ts#archiveThread",
     "src/features/threads/workflows/archive-export.ts#exportArchivedThreadMarkdown",
     "src/app-server/services/threads.ts#readThreadForArchiveExport",
     "src/app-server/services/threads.ts#readLegacyThreadForArchiveExport",

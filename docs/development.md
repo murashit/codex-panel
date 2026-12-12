@@ -32,7 +32,9 @@ Start with a short history and its expected result. Use an ordinary test for a f
 
 Review the [law catalog](oracle-laws.md) against the intended guarantee after `npm run fix`. Link the decision to a specific workflow or protocol rule. Give a nearby history that changes the verdict and explain the environmental assumptions. Review the expectation independently of the implementation, regardless of commit order.
 
-CI checks the merged tree. Every state machine needs an oracle owner. Other modules can be exercised by ordinary tests. Import reachability catches disconnected modules but cannot establish behavior. Only claim ownership of paths the oracle exercises and observes.
+CI checks the merged tree. Every state machine needs an oracle owner. Other modules can be exercised by ordinary tests. Import reachability catches disconnected modules but cannot establish behavior.
+
+Use `owns` to route mutations to oracle test files. For each entry, identify a change that would alter an observed result. A file entry selects the whole file. A `#function` entry follows static references and can pull in other modules. Neither establishes coverage.
 
 Run the focused test while implementing. Use the seed and path printed on failure to replay a history. Run `npm run review:oracle-gaps -- --controls` to reproduce the PR regression checks.
 
