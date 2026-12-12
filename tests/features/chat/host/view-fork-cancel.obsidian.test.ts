@@ -66,7 +66,6 @@ describe("fork cancellation", () => {
     try {
       button.click();
       const { contentEl } = await vi.waitFor(dialog);
-      // Check the warning the user reads, not the title or the button labels.
       const explanation = [...contentEl.querySelectorAll("p")].map((p) => p.textContent).join(" ");
       expect(explanation).toMatch(/unsent|unsaved|draft/i);
       expect(explanation).toMatch(/edits|changes|text/i);
@@ -157,7 +156,6 @@ describe("fork cancellation", () => {
   });
 });
 
-// Obsidian mounts Modal.contentEl before onOpen focuses its first button.
 function mountedDiscardDialog(): () => Modal {
   const open = Modal.prototype.open;
   let modal: Modal | undefined;

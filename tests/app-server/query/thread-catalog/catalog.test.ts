@@ -421,6 +421,36 @@ describe("thread catalog", () => {
     expect(listThreads).toHaveBeenCalledTimes(2);
   });
 
+  it("reports a failed replacement read to observers without losing a confirmed rename", async () => {
+    const stale = deferred<readonly AppServerThread[]>();
+    const offline = new Error("offline");
+    const read = vi
+      .fn<ThreadListReader>()
+      .mockResolvedValueOnce([threadListRecord({ id: "target", name: "original" })])
+      .mockReturnValueOnce(stale.promise)
+      .mockRejectedValueOnce(offline);
+    const { catalog } = threadCatalogFixture(read);
+    await catalog.fetchActiveThreads();
+    const listener = vi.fn();
+    const stop = catalog.observeActiveThreadsResult(listener);
+    try {
+      const refresh = catalog.refreshActiveThreads();
+      await nextEventLoopTurn();
+      catalog.acceptFacts({ type: "thread-renamed", threadId: "target", name: "confirmed" });
+      stale.resolve([threadListRecord({ id: "target", name: "stale" })]);
+      await expect(refresh).rejects.toThrow("offline");
+      expect(listener).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          error: offline,
+          isFetching: false,
+          value: [expect.objectContaining({ id: "target", name: "confirmed" })],
+        }),
+      );
+    } finally {
+      stop();
+    }
+  });
+
   it("preserves an in-flight refresh after applying an exact event", async () => {
     const staleRead = deferred<{ data: ReturnType<typeof thread>[]; nextCursor: null }>();
     const listThreads = vi

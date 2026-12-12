@@ -39,17 +39,16 @@ describe("app-server runtime metrics", () => {
     ).toMatchObject({ limitId: "single-bucket", primary: { usedPercent: 12 } });
   });
 
-  it("projects the individual spend-control limit", () => {
-    const rateLimit = appServerRateLimitFixture("codex", 25);
-    rateLimit.individualLimit = { unit: "credit", limit: "100", used: "25", remainingPercent: 75, resetsAt: 123 };
-
-    expect(rateLimitSnapshotFromAccountRateLimitsResponse({ rateLimits: rateLimit, rateLimitsByLimitId: null }).individualLimit).toEqual({
-      unit: "credit",
-      limit: "100",
-      used: "25",
-      remainingPercent: 75,
-      resetsAt: 123,
-    });
+  it.each([
+    [{}, "credit"],
+    [{ unit: "credit" }, "credit"],
+    [{ unit: "usd" }, "usd"],
+  ] as const)("projects the individual spend limit from %j as %s", (wireUnit, expectedUnit) => {
+    const rateLimits = appServerRateLimitFixture("codex", 25);
+    const amounts = { limit: "100", used: "25", remainingPercent: 75, resetsAt: 123 };
+    rateLimits.individualLimit = { ...wireUnit, ...amounts };
+    const snapshot = rateLimitSnapshotFromAccountRateLimitsResponse({ rateLimits, rateLimitsByLimitId: null });
+    expect(snapshot.individualLimit).toEqual({ ...amounts, unit: expectedUnit });
   });
 
   it("summarizes account rate limit response availability", () => {

@@ -54,7 +54,6 @@ function createHost(draft: string, options: { subagent?: boolean; input?: Partia
     );
   const fixture = createInput({ ...options.input, sessionActor });
   fixture.input.setDraft(draft);
-  // Double the external effects, keeping input consumption and turn settlement real.
   const { host: turn, startTurn, interruptTurn } = submissionFixture({ sessionActor });
   const showLatest = vi.fn();
   const ensureConnected = vi.fn().mockResolvedValue(true);

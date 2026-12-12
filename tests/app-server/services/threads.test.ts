@@ -4,6 +4,7 @@ import type { TurnItem, TurnRecord } from "../../../src/app-server/protocol/turn
 import type { AppServerRequestClient } from "../../../src/app-server/services/request-client";
 import {
   clearThreadGoal,
+  deleteThread,
   listThreads,
   readThreadForArchiveExport,
   setThreadGoal,
@@ -18,6 +19,16 @@ import { deferred } from "../../support/async";
 import { threadListRecord } from "../../support/thread-catalog";
 
 describe("app-server thread response adapters", () => {
+  it.each([
+    "cannot delete thread other: forked history still references it",
+    "cannot delete thread target: forked history still references it (unknown reason)",
+    "cannot delete thread target: permission denied",
+  ])("preserves an unrelated delete error verbatim: %s", async (message) => {
+    const failure = new Error(message);
+    const client = { request: vi.fn().mockRejectedValue(failure) };
+    await expect(deleteThread(client, "target")).rejects.toBe(failure);
+  });
+
   it("marks explicit goal edits, status changes, and clearing as user instructions", async () => {
     const request = vi.fn().mockResolvedValue({});
     const client = { request };

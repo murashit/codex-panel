@@ -102,7 +102,6 @@ describe("AppServerContextConnection", () => {
     const panel = server.connection.createLease();
     await panel.connect(leaseHandlers({ onNotification: () => panel.updateThreadSubscriptions([{ threadId: "child", canResume: true }]) }));
     server.transport.emitLine({ method, params });
-    // Releasing the last presentation waits for any pending resume.
     panel.disconnect();
     await waitForAsyncWork(() => expect(server.transport.lastRequest("thread/unsubscribe").params).toEqual({ threadId: "child" }));
     const paramsSent = server.transport.sent.flatMap((message) =>

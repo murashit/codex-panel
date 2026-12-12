@@ -19,7 +19,6 @@ describe("MCP elicitation content", () => {
   it.each(["number", "integer"] as const)("honors inclusive %s bounds without changing the value", (type) => {
     fc.assert(
       fc.property(fc.integer(), fc.integer({ min: 2 }), fc.boolean(), (start, span, withOppositeBound) => {
-        // Quarter units stay exact and exercise fractional bounds; integer controls use whole units.
         const step = type === "number" ? 0.25 : 1;
         const minimum = start * step;
         const maximum = (start + span) * step;
@@ -45,7 +44,6 @@ describe("MCP elicitation content", () => {
     const codePoints = fc.array(fc.constantFrom("a", " ", "あ", "e", "\u0301", "💡"), { maxLength: 20 });
     fc.assert(
       fc.property(codePoints, (suffix) => {
-        // Each token is one code point; the prefix distinguishes UTF-16 units and grapheme clusters.
         const value = ["💡", "e", "\u0301", ...suffix].join("");
         const length = 3 + suffix.length;
         const field: FieldInput = type === "string" ? { type, value } : { type, value, options: [{ value, label: "Choice" }] };

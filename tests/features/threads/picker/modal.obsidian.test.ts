@@ -24,7 +24,6 @@ function picker(read: ThreadListReader = async () => [recent]) {
   );
   onTestFinished(() => modal.close());
   const display = vi.fn<(ids: string[]) => void>();
-  // The native SuggestModal renders getSuggestions(current input) on each input event.
   modal.inputEl.addEventListener("input", () => {
     display(modal.getSuggestions(modal.inputEl.value).map(({ id }) => id));
   });
@@ -53,6 +52,15 @@ describe("Open thread picker", () => {
     type("another");
     await shows(["oldest"]);
     expect(read).toHaveBeenCalledTimes(2);
+  });
+
+  it("renders a cached search once on the input that starts observing it", async () => {
+    const { catalog, display, type, shows } = picker();
+    await shows(["recent"]);
+    await catalog.fetchActiveThreadSearch();
+    display.mockClear();
+    type("target");
+    expect(display).toHaveBeenCalledExactlyOnceWith(["recent"]);
   });
 
   it("shows a failed search in the picker and retries on the next input", async () => {

@@ -112,7 +112,6 @@ describe("runEphemeralStructuredTurn", () => {
     });
 
     await fake.structuredTurnStarted;
-    // Deliver notifications in the next event-loop turn, after the start response's promise chain settles.
     await new Promise<void>((resolve) => setTimeout(resolve, 0));
     fake.emit(agentDeltaNotification("other-thread", "turn", "ignored"));
     fake.emit(agentDeltaNotification("thread", "other-turn", "ignored"));

@@ -245,7 +245,6 @@ describe("ThreadMutationCommands", () => {
   });
 
   it("keeps the archive reservation and success callback independent of a failing activity observer", async () => {
-    // Capture notification delivery so the observer error stays inside this test.
     const notifications: VoidFunction[] = [];
     const scheduler = vi.spyOn(globalThis, "queueMicrotask").mockImplementation((notify) => {
       notifications.push(notify);

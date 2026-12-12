@@ -238,10 +238,10 @@ describe("ComposerShell decisions", () => {
 
     let availableWidth = 160;
     Object.defineProperty(status, "clientWidth", { get: () => availableWidth });
-    // jsdom has no layout. Give the always-present controls 80px and count only fields that occupy space.
+    const fixedControlsWidth = 80;
     const fieldWidth = (element: HTMLElement, width: number) => (getComputedStyle(element).display === "none" ? 0 : width);
     Object.defineProperty(status, "scrollWidth", {
-      get: () => 80 + fieldWidth(model, 40) + fieldWidth(effort, 20),
+      get: () => fixedControlsWidth + fieldWidth(model, 40) + fieldWidth(effort, 20),
     });
 
     for (const [width, effortHidden, modelHidden, statusHidden] of [
