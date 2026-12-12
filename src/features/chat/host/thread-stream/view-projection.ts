@@ -31,7 +31,10 @@ export interface ChatThreadStreamActions {
   openThreadInNewView: (threadId: string) => void;
 }
 
-export interface ChatThreadStreamDependencies extends Pick<ThreadStreamContext, "renderObsidianMarkdown" | "renderStreamMarkdown"> {
+export interface ChatThreadStreamDependencies extends Pick<
+  ThreadStreamContext,
+  "renderObsidianMarkdown" | "renderStreamMarkdown" | "showTooltip"
+> {
   panelId: string;
   vaultPath: string;
   setDisclosureOpen: (bucket: ThreadStreamDisclosureBucket, id: string, open: boolean) => void;
@@ -68,6 +71,7 @@ export function threadStreamContext(
     forkMenuItemId: model.forkMenuItemId,
     onForkMenuToggle: dependencies.setForkMenuItem,
     loadOlderTurns: dependencies.loadOlderTurns,
+    showTooltip: dependencies.showTooltip,
     renderObsidianMarkdown: dependencies.renderObsidianMarkdown,
     renderStreamMarkdown: dependencies.renderStreamMarkdown,
     copyText: dependencies.copyDialogueText,

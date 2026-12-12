@@ -27,11 +27,17 @@ export default defineConfig({
         "react/forbid-dom-props": [
           "error",
           {
-            forbid: ["defaultValue", "defaultChecked"].map((propName) => ({
-              propName,
-              disallowedFor: ["input", "select", "textarea"],
-              message: "Initial values drift from Preact state. Bind value or checked to the current state.",
-            })),
+            forbid: [
+              {
+                propName: "title",
+                message: "Keyboard users can miss browser tooltips. Use IconButton for icons and show other text inline.",
+              },
+              ...["defaultValue", "defaultChecked"].map((propName) => ({
+                propName,
+                disallowedFor: ["input", "select", "textarea"],
+                message: "Initial values drift from Preact state. Bind value or checked to the current state.",
+              })),
+            ],
           },
         ],
 

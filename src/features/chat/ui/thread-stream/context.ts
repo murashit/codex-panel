@@ -42,6 +42,7 @@ export interface TextItemActionContext extends TextItemDetailStateContext {
 }
 
 interface ThreadStreamRenderContext {
+  showTooltip: (target: HTMLElement, text: string) => void;
   loadOlderTurns: () => void;
   openThreadInNewView: (threadId: string) => void;
   pendingRequests: PendingRequestBlockContext;
