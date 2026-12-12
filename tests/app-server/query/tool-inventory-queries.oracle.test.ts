@@ -13,7 +13,7 @@ oracleProperty({
   async driver(first, observe) {
     const page = (name: string) => ({ data: [{ name, tools: {}, resources: [], resourceTemplates: [] }], nextCursor: null });
     const replies = { writing: deferred<ReturnType<typeof page>>(), research: deferred<ReturnType<typeof page>>() };
-    const beganWriting = deferred<void>();
+    const beganWriting = deferred();
     let deferStartupRefresh = false;
     let writingReads = 0;
     let availablePage: string | null = "expired";

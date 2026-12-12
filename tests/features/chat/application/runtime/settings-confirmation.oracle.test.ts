@@ -25,7 +25,7 @@ oracleProperty({
       const actor = createChatSessionActor(
         sessionFixture({ activeThread: { id: "thread" }, runtime: { active: { model: "wide", reasoningEffort: "high" } } }),
       );
-      const sent = deferred<void>();
+      const sent = deferred();
       const update = vi.fn<RuntimeSettingsPort["updateThreadSettings"]>(async () => {
         sent.resolve();
         return { kind: "accepted" } as const;
@@ -83,7 +83,7 @@ oracleProperty({
       return;
     }
     const { ackFirst, afterMatch } = history;
-    const sent = deferred<void>();
+    const sent = deferred();
     const ack = deferred<RuntimeSettingsUpdateResult>();
     const port = settingsPortFixture({
       updateThreadSettings: vi.fn(() => {

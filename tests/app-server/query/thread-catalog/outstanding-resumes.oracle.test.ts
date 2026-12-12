@@ -23,7 +23,7 @@ oracleProperty({
     await catalog.fetchActiveThreads();
     if (fact === "unpin") catalog.acceptFacts({ type: "thread-pinned", threadId: target, isPinned: true });
     function start(id: string) {
-      const gate = deferred<void>();
+      const gate = deferred();
       const done = catalog.withResumePublication(id, async (publish) => {
         await gate.promise;
         return publish(panelThreadFixture({ id, name: "resumed", isPinned: id === target && fact === "unpin" }));

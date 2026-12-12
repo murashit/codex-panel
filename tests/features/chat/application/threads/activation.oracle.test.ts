@@ -2,7 +2,7 @@ import { oracleProperty } from "@tanstack/oracles";
 import { expect, vi } from "vitest";
 import { activeThreadId } from "../../../../../src/features/chat/application/state/model";
 import type { ThreadResumeEffects } from "../../../../../src/features/chat/application/threads/activation";
-import { deferred, waitForAsyncWork } from "../../../../support/async";
+import { type Deferred, deferred, waitForAsyncWork } from "../../../../support/async";
 import { threadCatalogFixture } from "../../../../support/thread-catalog";
 import { resumeSnapshot as activation, createThreadActivationFixture } from "../../support/activation";
 import { historyPage } from "../../support/thread-stream";
@@ -13,10 +13,10 @@ oracleProperty({
   check: definition.check,
   owns: ["src/features/chat/application/state/session-machine.ts", "src/features/chat/application/threads/activation.ts"],
   async driver({ choices, order }, observe) {
-    const replies: ReturnType<typeof deferred<void>>[] = [];
+    const replies: Deferred<void>[] = [];
     const resumeThread = vi.fn<ThreadResumeEffects["resumeThread"]>(async (threadId, adopt) => {
       const index = replies.length;
-      const reply = deferred<void>();
+      const reply = deferred();
       replies.push(reply);
       await reply.promise;
       adopt(

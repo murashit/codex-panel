@@ -17,7 +17,7 @@ oracleProperty({
     });
     const vault = destination();
     const sameVault = keyKind === "explicit" ? { ...vault } : vault;
-    const release = deferred<void>();
+    const release = deferred();
 
     const calls: string[] = [];
     async function write(target: VaultPathDestination, operation: () => Promise<string>) {
@@ -32,7 +32,7 @@ oracleProperty({
       if (fails) throw new Error("failed");
       return "first";
     });
-    const releaseNext = deferred<void>();
+    const releaseNext = deferred();
     const next = write(sameVault, async () => {
       calls.push("next");
       await releaseNext.promise;

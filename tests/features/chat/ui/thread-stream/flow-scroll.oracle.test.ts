@@ -31,7 +31,7 @@ oracleProperty({
     const { height, pinned } = history;
     const { controller, scrollViewport, render } = renderFlowThreadStream(["first"], { first: 300 });
     installScrollToCapture(scrollViewport);
-    act(() => controller.showLatest());
+    void act(() => controller.showLatest());
     observe("pinned", scrollViewport.scrollTop);
     if (!pinned) {
       scrollViewport.scrollTop = 80;

@@ -22,8 +22,8 @@ oracleProperty({
     const store = createChatSessionActor(sessionFixture({ activeThread: { id: "thread" } }));
     const first = deferred<RuntimeSettingsUpdateResult>(),
       next = deferred<RuntimeSettingsUpdateResult>();
-    const firstSent = deferred<void>(),
-      nextSent = deferred<void>();
+    const firstSent = deferred(),
+      nextSent = deferred();
     const updateThreadSettings = vi
       .fn<RuntimeSettingsPort["updateThreadSettings"]>()
       .mockImplementationOnce(() => {

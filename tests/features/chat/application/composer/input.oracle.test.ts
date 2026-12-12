@@ -145,7 +145,7 @@ oracleProperty({
       const { host, sessionActor, startTurn, archiveSource, forkThread } = setup();
       const stayed = history === "fork send refused";
       const rejection = deferred<never>();
-      const began = deferred<void>();
+      const began = deferred();
       startTurn.mockImplementationOnce(() => {
         began.resolve();
         return rejection.promise;
@@ -175,7 +175,7 @@ oracleProperty({
           archived: archiveSource.mock.calls.length,
         });
         const accepted = deferred<{ turnId: string }>();
-        const resent = deferred<void>();
+        const resent = deferred();
         startTurn.mockImplementationOnce(() => {
           resent.resolve();
           return accepted.promise.then(completed);
@@ -223,7 +223,7 @@ oracleProperty({
       const { host, dispose } = createHost({ sessionActor: thread.sessionActor });
       try {
         host.composer.setDraft("/rollback");
-        const gate = deferred<void>();
+        const gate = deferred();
         const sending = submitComposer({
           ...host,
           threadCommands: createThreadCommands({
@@ -248,7 +248,7 @@ oracleProperty({
       const { host, sessionActor, startTurn, dispose } = createHost();
       try {
         resumeComposerThread(sessionActor, "A");
-        const gate = deferred<void>();
+        const gate = deferred();
         let requested = "";
         host.composer.setDraft("/resume Research");
         const sending = submitComposer({

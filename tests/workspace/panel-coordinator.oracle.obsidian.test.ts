@@ -162,7 +162,7 @@ oracleProperty({
       const leaves = history.anotherPanel ? [selected, other] : [selected];
       const plugin = await pluginWithLeaves(leaves);
       vi.mocked(plugin.app.workspace.getActiveViewOfType).mockReturnValue(oldView);
-      const reveal = deferred<void>();
+      const reveal = deferred();
       vi.mocked(plugin.app.workspace.revealLeaf).mockReturnValueOnce(reveal.promise);
       const fresh = leaf();
       const freshView = chatView(CodexChatView, fresh);
@@ -228,7 +228,7 @@ oracleProperty({
     const view = panelLeaf.view as CodexChatView;
     const replacementView = chatView(CodexChatView, panelLeaf);
     const operation = deferred<boolean>();
-    const reveal = deferred<void>();
+    const reveal = deferred();
     const open = vi.spyOn(view.surface, "activateThread").mockReturnValue(operation.promise);
     document.body.append(view.containerEl, replacementView.containerEl);
     try {
