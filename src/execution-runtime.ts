@@ -53,7 +53,6 @@ export class CodexExecutionRuntime {
   private readonly threadMutations: ReturnType<typeof createThreadMutationCommands>;
   private readonly activityRevision = signal(0);
   private readonly threadActivity = computed(() => {
-    // Scan workspace leaves only when a view reads the invalidated activity.
     this.activityRevision.valueOf();
     return threadListActivity(this.options.workspace.openPanelActivities(), this.threadMutations.archivingThreadIds);
   });

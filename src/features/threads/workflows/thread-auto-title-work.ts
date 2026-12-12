@@ -29,7 +29,7 @@ export function createThreadAutoTitleWork(host: ThreadAutoTitleWorkHost): Thread
       const title = await host.titlePort.generateTitle(context, job.signal);
       if (title && !job.signal.aborted) await host.mutations.renameThread(id, title, job.signal);
     } catch {
-      // Automatic naming is best-effort. A later completion may retry.
+      return;
     } finally {
       if (work.get(id) === job) work.delete(id);
     }

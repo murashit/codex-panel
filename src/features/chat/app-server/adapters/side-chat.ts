@@ -3,7 +3,6 @@ import { appServerForkRuntimeSettings, threadActivationSnapshotFromAppServerResp
 import type { ThreadForkRuntimeOverrides } from "../../../../domain/threads/fork";
 import type { ThreadActivationSnapshot } from "../../../../domain/threads/model";
 
-/** Creates the side-chat boundary; subscription lifetime belongs to the shared connection. */
 export async function forkSideChat(
   client: AppServerRequestClient,
   vaultPath: string,

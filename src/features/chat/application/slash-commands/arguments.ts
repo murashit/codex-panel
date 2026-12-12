@@ -93,7 +93,6 @@ export function partialThreadTitleQuery(input: string): string | null {
   return rest === null ? title : null;
 }
 
-// A null remainder means the closing quote has not been typed yet.
 function readQuotedTitle(source: string): { title: string; rest: string | null } {
   let title = "";
   for (let index = 1; index < source.length; index += 1) {

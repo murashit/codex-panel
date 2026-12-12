@@ -18,7 +18,6 @@ export function parseServiceTier(value: unknown): ServiceTier | null {
 }
 
 export function sameServiceTier(left: ServiceTier | null | undefined, right: ServiceTier | null | undefined): boolean {
-  // App-server reports the canonical value, while requests also accept these aliases.
   const canonical = (tier: ServiceTier | null | undefined) => (tier === "fast" ? "priority" : (tier ?? "default"));
   return canonical(left) === canonical(right);
 }

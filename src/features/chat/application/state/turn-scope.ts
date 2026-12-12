@@ -39,7 +39,6 @@ export function initialChatActiveTurnState(turnId: string | null = null): ChatAc
 }
 
 export function activeTurnStarted(state: ChatActiveTurnState, threadStream: ChatThreadStreamState, turnId: string): TurnScopeResult {
-  // Rows for the newly identified turn may already exist in loaded history or in the provisional segment.
   let history = new ThreadTranscript(threadStream.history.entries.filter((entry) => entry.id !== turnId));
   const observed = threadStream.history.entries.find((entry) => entry.id === turnId)?.items ?? [];
   const provisional = threadStream.activeSegment;
@@ -48,7 +47,6 @@ export function activeTurnStarted(state: ChatActiveTurnState, threadStream: Chat
     if (item.turnId === turnId || (!item.turnId && state.anchorItemId !== null)) activeItems.push(item);
     else history = history.append(item);
   }
-  // The submitted prompt precedes server output that arrived before its ack.
   const items = state.anchorItemId === null ? [...observed, ...activeItems] : [...activeItems, ...observed];
   return {
     threadStream: { ...threadStream, history, ...threadStreamActiveState(turnId, items, threadStream.pendingSteers) },

@@ -10,7 +10,6 @@ export function reconcileTurnSnapshot(
 ): readonly ThreadStreamItem[] {
   if (!turnItems.length && !liveItems.length) return displayItems;
   const terminal = turnItems.find(isTerminalTurnErrorItem);
-  // Both lists select from the current transcript. A shared ID denotes the same current row.
   const known = new Map([...displayItems, ...liveItems].map((item) => [item.id, item]));
   const localSends = [...known.values()].filter(isOptimisticUserDialogue);
   const savedClientId = (id: string) => {
@@ -47,7 +46,6 @@ export function reconcileTurnSnapshot(
 
   if (!liveItems.length) return [...merged.values()];
 
-  // The recorded prompt leads its turn even when delivered after its first output. Other shared rows anchor intervening live activity.
   const promptId = turnItems.find((item) => item.kind === "dialogue" && item.role === "user")?.id;
   const before = new Map<string, ThreadStreamItem[]>();
   let newRows: ThreadStreamItem[] = [];

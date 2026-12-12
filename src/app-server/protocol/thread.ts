@@ -3,7 +3,6 @@ import { isThreadVisibleInCatalog, type Thread, type ThreadProvenance } from "..
 import type { Thread as GeneratedThread } from "../../generated/app-server/v2/Thread";
 
 type RequiredThreadRecordFields = "id" | "preview" | "name" | "createdAt" | "updatedAt";
-// Codex 0.157: codex_state::PINNED_THREAD_SECTION_ID. The section name is presentation data.
 export const BUILT_IN_PINNED_THREAD_SECTION_ID = "01984de2-8f74-7c91-a3b2-5c5e937cf318";
 
 export type ThreadRecord = Pick<GeneratedThread, RequiredThreadRecordFields> &

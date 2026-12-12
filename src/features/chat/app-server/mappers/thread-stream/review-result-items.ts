@@ -103,7 +103,6 @@ function autoReviewAssessmentMessage(review: AutoReviewNotification["review"]): 
     review.rationale === null
   )
     return null;
-  // The completed assessment and warning share this exact upstream template, not an event identity.
   return `Automatic approval review ${review.status} (risk: ${review.riskLevel}, authorization: ${review.userAuthorization}): ${review.rationale}`;
 }
 
@@ -152,7 +151,6 @@ function presentReviewAction(action: AutoReviewNotification["action"]) {
         permissionRows(action.permissions),
       );
   }
-  // A newer server can send an action outside the generated protocol union.
   const raw = asRecordOrNull(action satisfies never);
   const kind = nonEmptyString(raw?.["type"]) ?? "unknown action";
   const reason = nullableString(raw?.["reason"]);

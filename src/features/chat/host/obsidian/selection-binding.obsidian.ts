@@ -7,6 +7,10 @@ import type { LocalIdSource } from "../../application/local-id-source";
 import { readingSelectionEmphases } from "./reading-selection-emphasis.dom";
 import { readingSourceSection } from "./reading-source-section.obsidian";
 
+function isNode(target: EventTarget | null): target is Node {
+  return target !== null && "nodeType" in target && typeof target.nodeType === "number";
+}
+
 export interface SelectionTarget {
   view: MarkdownView;
   file: TFile;
@@ -104,9 +108,8 @@ export class SelectionBinding extends Component {
       "pointerdown",
       (event) => {
         const node = event.target;
-        if (!node || !("nodeType" in node)) return;
-        // eslint-disable-next-line @typescript-eslint/no-unsafe-type-assertion -- Browser pointer targets exposing nodeType are Nodes; the structural probe also accepts nodes adopted across view windows.
-        if (view.containerEl.contains(node as Node)) this.clearSelectionCandidate();
+        if (!isNode(node)) return;
+        if (view.containerEl.contains(node)) this.clearSelectionCandidate();
         else if (this.readingSelection) this.captureReadingSelection(false);
       },
       true,
@@ -138,8 +141,7 @@ export class SelectionBinding extends Component {
       view.containerEl,
       "focusout",
       (event) => {
-        // eslint-disable-next-line @typescript-eslint/no-unsafe-type-assertion -- A browser focus target exposing nodeType is a Node, including targets adopted across view windows.
-        if (event.relatedTarget && "nodeType" in event.relatedTarget && view.containerEl.contains(event.relatedTarget as Node)) return;
+        if (isNode(event.relatedTarget) && view.containerEl.contains(event.relatedTarget)) return;
         if (this.readingSelection) this.captureReadingSelection(false);
         const range = this.readingSelection?.range;
         if (range && !this.candidateEmphasis) this.candidateEmphasis = this.emphases.retain(range) ?? null;
@@ -151,8 +153,6 @@ export class SelectionBinding extends Component {
   }
 
   private observeSelectionTarget(target: SelectionTarget): MutationObserver | null {
-    // Public workspace events do not specify a mode-change notification. Revalidate
-    // this view on DOM changes without treating ordinary preview rendering as expiry.
     const viewWindow = target.document.defaultView;
     if (!viewWindow) return null;
     const observer = new viewWindow.MutationObserver((mutations) => {

@@ -11,7 +11,6 @@ const sideChatGoals = "Goals are unavailable in side chats.";
 
 interface OperationRule {
   agent: string | null;
-  /** Requires a saved conversation. Side chats have their own explanation. */
   requiresSavedConversation?: string;
   needsCreatedFork?: boolean;
   restored?: ActivePanelOperationDecision;

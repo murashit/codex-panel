@@ -405,7 +405,6 @@ export const sessionMachine = setup({
           initial: "idle",
           states: {
             idle: {
-              // Activation can restore an already running server turn.
               always: { target: "running", guard: ({ context }) => context.activeTurn.turnId !== null },
               on: {
                 "turn.optimistic-started": {

@@ -4,7 +4,6 @@ import type { RateLimitWindow as AppServerRateLimitWindow } from "../../generate
 import type { SpendControlLimitSnapshot as AppServerSpendControlLimitSnapshot } from "../../generated/app-server/v2/SpendControlLimitSnapshot";
 
 type AppServerSpendControlLimit = Omit<AppServerSpendControlLimitSnapshot, "unit"> & {
-  // Older app-servers omit the unit for credit limits.
   unit?: AppServerSpendControlLimitSnapshot["unit"];
 };
 

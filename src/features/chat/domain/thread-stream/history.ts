@@ -53,7 +53,6 @@ export function reconcileHistory(
     else if (changed.length || (entry.id !== null && !knownTurn)) appended.push({ id: entry.id, items: changed });
   }
 
-  // Shared turns anchor the server's chronology among retained local entries.
   const ordered = page.map(({ turn, display, live }) => ({ id: turn.id, items: reconcileTurnSnapshot(turn.items, display, live) }));
   const entries: TranscriptEntry[] = [];
   let cursor = 0;
@@ -70,8 +69,6 @@ export function reconcileHistory(
   return new ThreadTranscript([...entries, ...appended]);
 }
 
-// Keep identities and note references in this panel while the same conversation is open.
-// A partial response can omit a confirmed row even on its last page. Context never adds a visible row.
 export interface PromptContext
   extends Pick<UserThreadStreamDialogueItem, "id" | "turnId" | "clientId" | "referencedFiles" | "contextAttachments"> {
   readonly source: "canonical" | "optimistic" | "unconfirmed steer";
@@ -110,8 +107,6 @@ export function readHistoryWithContext(
   };
 }
 
-// A history page or a live user item can supply the first canonical echo.
-// A completion summary contains no user items.
 export function pendingPromptReferences(candidates: readonly PromptContext[]) {
   const contexts = new Map(candidates.map((item) => [item.id, item]));
   const byClientId = new Map(

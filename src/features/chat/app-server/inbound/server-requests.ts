@@ -30,7 +30,6 @@ interface ServerRequestEntry {
 
 export class ChatServerRequests {
   readonly pending: PendingRequests;
-  // Retain the originating responder and opaque payload together, including replayed approvals.
   private readonly entries = new Map<RequestId, ServerRequestEntry>();
 
   constructor(private readonly host: ServerRequestsHost) {
@@ -118,7 +117,6 @@ export class ChatServerRequests {
   clear(reason: "disconnect" | "close" = "disconnect"): void {
     this.pending.clear();
     for (const [requestId, entry] of this.entries) {
-      // Closing presentation is not an approval decision; Codex owns retention and resume replay.
       if ((reason === "close" && isApprovalServerRequest(entry.request)) || isHumanCommandApproval(entry.request)) continue;
       this.reject(requestId, -32000, "Codex Panel disconnected before the request was answered.");
     }

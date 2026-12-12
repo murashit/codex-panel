@@ -20,7 +20,12 @@ import {
 } from "../../domain/runtime/intent";
 import { modelOverrideMessage, reasoningEffortOverrideMessage } from "../../domain/runtime/labels";
 import { resolveRuntimeControls } from "../../domain/runtime/resolution";
-import type { ActiveThreadRuntimeState, PendingRuntimeIntentState, RuntimeSettingsSnapshot } from "../../domain/runtime/state";
+import {
+  type ActiveThreadRuntimeState,
+  matchingIntentKeys,
+  type PendingRuntimeIntentState,
+  type RuntimeSettingsSnapshot,
+} from "../../domain/runtime/state";
 import {
   pendingRuntimeSettingsPatch as buildPendingRuntimeSettingsPatch,
   type PendingRuntimeSettingsPatch,
@@ -120,8 +125,6 @@ async function commitPendingThreadSettings(
   return host.threadCommits.run(threadId, async () => {
     let collaborationModeApplied = false;
     while (panelTargetLeaseIsCurrent(state(host), target)) {
-      // UI commands report only their own intent. Turn submission reconciles all
-      // outstanding intent through this same path, including changes during a send.
       const pending = state(host).context.runtime.pending;
       if (fields?.some((key) => pending[key] !== requested[key] && pending[key].kind !== "unchanged"))
         return { ok: false, collaborationModeApplied: false };
@@ -152,7 +155,6 @@ async function commitPendingThreadSettings(
           acknowledge({ kind: "unknown" });
         });
         await waitFor(attempt, ({ context }) => typeof context !== "string", { timeout: 10000 });
-        // Retirement can supersede the result before the command resumes.
         const latest = attempt.getSnapshot().context;
         response = typeof latest === "string" ? { kind: "unknown" } : latest;
       } catch {
@@ -163,18 +165,11 @@ async function commitPendingThreadSettings(
         attempt.stop();
       }
       if (!panelTargetLeaseIsCurrent(state(host), target)) break;
-      // Notifications can supersede a match before the awaiting command resumes.
       const outcome =
         response.kind === "accepted" && !runtimeSettingsMatch(state(host).context.runtime.active, update)
           ? { kind: "unknown" as const }
           : response;
-      if (
-        outcome.kind === "unknown" &&
-        // eslint-disable-next-line @typescript-eslint/no-unsafe-type-assertion -- intents is an owned patch constructed from PendingRuntimeIntentState fields, without arbitrary external keys.
-        (Object.keys(intents) as (keyof PendingRuntimeIntentState)[]).some(
-          (key) => state(host).context.runtime.pending[key] === intents[key],
-        )
-      )
+      if (outcome.kind === "unknown" && matchingIntentKeys(state(host).context.runtime.pending, intents).length > 0)
         reportUnconfirmedSettings(host);
       if (outcome.kind === "rejected") {
         host.addSystemMessage(`Codex did not accept the settings change: ${outcome.message}`);

@@ -5,7 +5,6 @@ interface ViewSession {
   close(): void | Promise<void>;
 }
 
-/** A workspace leaf can stay open across execution-runtime replacement. */
 export abstract class RuntimeItemView<S extends ViewSession> extends ItemView {
   private opened = false;
   private attachment: { owner: Component; session: S } | null = null;
@@ -37,19 +36,25 @@ export abstract class RuntimeItemView<S extends ViewSession> extends ItemView {
   }
 
   private release(owner: Component, session?: S) {
-    const done = (async () => {
-      try {
-        await session?.close();
-      } catch {
-        // A closing session may already have lost its runtime.
-      }
-    })();
+    const done = this.closeSession(session);
+    this.removeOwner(owner);
+    return done;
+  }
+
+  private async closeSession(session?: S) {
+    try {
+      await session?.close();
+    } catch {
+      return;
+    }
+  }
+
+  private removeOwner(owner: Component) {
     try {
       this.removeChild(owner);
     } catch {
-      // Obsidian can already have removed this child.
+      return;
     }
-    return done;
   }
 
   override async onOpen() {

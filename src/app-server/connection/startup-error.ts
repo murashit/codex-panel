@@ -16,7 +16,6 @@ export function startupExitError(diagnostic: string | null): Error {
   );
 }
 
-// Match complete fatal diagnostics from the supported CLI, never keywords or raw logs.
 export function startupDiagnostic(message: string): string | null {
   switch (message.trim()) {
     case "Error: authentication requirements do not permit any usable login method":
@@ -35,8 +34,6 @@ export function startupError(error: unknown): AppServerStartupError {
   let message: string;
   const code = error instanceof Error && "code" in error ? error.code : undefined;
   if (code === "ENOENT" || code === "ENOTDIR") {
-    // Spawn errors do not identify the missing component. The vault is already open in Obsidian;
-    // guide the user to the configurable launch command without probing paths after the failure.
     message =
       "Obsidian could not start Codex. Check that the Codex CLI is installed, then set ‘Codex executable’ in Settings → Codex Panel to its absolute path.";
   } else if (code === "EACCES" || code === "EPERM") {

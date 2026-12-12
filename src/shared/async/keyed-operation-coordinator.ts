@@ -7,7 +7,6 @@ export function createKeyedOperationCoordinator<K>(): KeyedOperationCoordinator<
   return {
     async run(key, operation) {
       const previous = pendingByKey.get(key) ?? Promise.resolve();
-      // A failed predecessor releases the key just like a successful one.
       const start = () => operation();
       const result = previous.then(start, start);
       pendingByKey.set(key, result);
