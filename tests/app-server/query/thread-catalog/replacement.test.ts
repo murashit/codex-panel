@@ -44,6 +44,37 @@ describe("thread replacement publication", () => {
     stop();
   });
 
+  it("retains missing sources from loaded pages on refresh and from the full inventory only in search", async () => {
+    let moved = false;
+    const { catalog } = threadCatalogFixture(async (_, cursor) => {
+      if (!cursor) return { data: [threadListRecord({ id: "recent" })], nextCursor: "older" };
+      if (moved) return [threadListRecord({ id: "other" })];
+      if (cursor === "older") return { data: [threadListRecord({ id: "loaded" })], nextCursor: "last" };
+      return [threadListRecord({ id: "search-only" })];
+    });
+    await catalog.fetchActiveThreads();
+    await catalog.loadMoreActiveThreads();
+    const closeSearch = catalog.watchActiveThreadSearch(vi.fn());
+    await catalog.fetchActiveThreadSearch();
+    const loaded = catalog.beginReplacement("loaded");
+    const searched = catalog.beginReplacement("search-only");
+    loaded.attach(thread({ id: "loaded-child" }));
+    searched.attach(thread({ id: "searched-child" }));
+    closeSearch();
+
+    moved = true;
+    await catalog.refreshActiveThreads();
+    expect(
+      catalog
+        .activeThreadsSnapshot()
+        ?.map(({ id }) => id)
+        .sort(),
+    ).toEqual(["loaded", "other", "recent"]);
+    expect((await catalog.fetchActiveThreadSearch()).map(({ id }) => id).sort()).toEqual(["loaded", "other", "recent", "search-only"]);
+    loaded.finish(false);
+    searched.finish(false);
+  });
+
   it("publishes an archive accepted on retry before its notification arrives", async () => {
     const source = thread({ recencyAt: null, id: "source" });
     const child = thread({ recencyAt: null, id: "replacement" });
