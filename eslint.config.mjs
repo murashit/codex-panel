@@ -7,7 +7,8 @@ import obsidianmd from "eslint-plugin-obsidianmd";
 import tseslint from "typescript-eslint";
 
 const sourceFiles = ["src/**/*.{ts,tsx}"];
-const testFiles = ["tests/**/*.{ts,tsx}", "scripts/smoke/**/*.{ts,mts}"];
+const testFiles = ["tests/**/*.{ts,tsx,mjs}", "scripts/smoke/**/*.{ts,mts}"];
+const moduleMock = "Module mocks can leak between tests in a shared worker. Pass a fake dependency to the code under test.";
 const modelFiles = "tests/**/*.model.ts";
 
 // Signals exports rules individually. Include new checks automatically when the plugin is updated.
@@ -82,8 +83,7 @@ export default defineConfig([
       // Vitest supports a second argument for assertion failure context.
       "vitest/valid-expect": ["error", { maxArgs: 2 }],
       "vitest/prefer-hooks-in-order": "error",
-      // Vitest reuses workers across suites. Module mocks can affect later tests.
-      "vitest/no-restricted-vi-methods": ["error", { mock: null, doMock: null }],
+      "vitest/no-restricted-vi-methods": ["error", { mock: moduleMock, doMock: moduleMock }],
     },
   },
 
