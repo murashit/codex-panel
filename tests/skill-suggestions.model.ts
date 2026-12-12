@@ -8,7 +8,8 @@ export const definition = {
   law: {
     statement:
       "Without retyping or reconnecting, an open skill picker offers the matching skills in the refreshed Codex catalog. A removed or disabled skill is no longer offered; a remaining or newly available match can be inserted.",
-    authority: "README — use existing Codex skills; skills/changed and the enabled flag in skills/list.",
+    authority:
+      "[Connect your notes and Codex](../README.md#connect-your-notes-and-codex). An open picker should honor the enabled flag from skills/list after skills/changed, even without another keystroke.",
     limits: "One catalog change while a matching prefix is typed. Choice order and rendering are not prescribed.",
   },
   histories: ["already matching", "first match", "disable a match", "remove last match", "replace a match"] as const,

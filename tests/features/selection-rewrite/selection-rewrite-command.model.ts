@@ -4,7 +4,8 @@ import type { OracleDefinition } from "../../support/oracle-definition";
 const law = {
   statement:
     "Rewrite is available for a nonblank selection in an open Markdown note. Changing or replacing the selected file or editing the target retires the proposal permanently. Surrounding edits preserve the chosen occurrence. Reopening Rewrite targets the new selection even if the previous request finishes later.",
-  authority: "README selection rewrite and editor invalidation contract",
+  authority:
+    "[Drafts and selections](design.md#drafts-and-selections). Move a selection by editing the preceding paragraph and it remains applicable. Change the selected words and undo the change and it stays retired.",
   limits:
     "Changes inside or at either edge of the selection, restored text, replaced or renamed files, and closing a proposal on environment replacement or plugin unload.",
 };

@@ -22,7 +22,8 @@ export const definition = {
   law: {
     statement:
       "Referencing another conversation attaches that conversation's recent exchange to the question sent in the current one. A failed lookup sends no question. The current conversation cannot reference itself. A different conversation with the same title can be referenced. If the target is invalid or ambiguous, Panel explains why without adding an unrelated error. The question stays editable and correcting it sends it once in the original conversation.",
-    authority: "README /refer workflow and maintainer decision",
+    authority:
+      "[Work with Codex in Obsidian](../README.md#work-with-codex-in-obsidian). An ambiguous /refer target needs a correction before sending. A unique different thread with the same title as the current one is valid.",
     limits:
       "The current conversation and up to two reference candidates. Reads the recent page, including a partial page. A failed read, an empty conversation, or a lost connection leaves the current question unsent.",
   },

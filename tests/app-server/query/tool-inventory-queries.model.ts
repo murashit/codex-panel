@@ -4,7 +4,8 @@ import type { OracleDefinition } from "../../support/oracle-definition";
 const law = {
   statement:
     "Each thread receives its own MCP registrations, including when another panel's overlapping read completes first. Opening the inventory again after login shows the newly authorized list, even if the server goes offline immediately after its reply. Opening the status view shows the selected thread’s providers and installed plugins, including when returning to a previously viewed thread. Thread-scoped startup failures distinguish same-named registrations in different environments, belong to the affected conversation and remain visible when an older inventory read finishes.",
-  authority: "Thread-scoped MCP status and independent panel diagnostics",
+  authority:
+    "[Lists and preferences](design.md#lists-and-preferences). When two threads have identically named servers, a startup failure belongs only to the registration that failed.",
   limits:
     "Two threads with different servers, both completion orders, switching and reopening the status view, and an OAuth login or startup failures before or during a refresh for two environments in one thread.",
 };

@@ -7,7 +7,11 @@ import { definition, type History, ids } from "./outstanding-resumes.model";
 oracleProperty({
   ...definition,
   check: definition.check,
-  owns: ["src/app-server/query/thread-catalog/thread-catalog.ts"],
+  owns: [
+    "src/app-server/query/thread-catalog/thread-catalog.ts#ThreadCatalog.withResumePublication",
+    "src/app-server/query/thread-catalog/thread-catalog.ts#ThreadCatalog.acceptFacts",
+    "src/app-server/query/thread-catalog/thread-catalog.ts#ThreadCatalog.activeThreadsSnapshot",
+  ],
   async driver({ second, target, fact, order, duringFirstReply }, observe) {
     function apply(change: History["fact"]) {
       if (change === "archive") catalog.acceptFacts({ type: "thread-archived", threadId: target });

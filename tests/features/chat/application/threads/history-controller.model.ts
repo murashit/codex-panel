@@ -5,7 +5,8 @@ import type { OracleDefinition } from "../../../../support/oracle-definition";
 const law = {
   statement:
     "A stale history page cannot publish its cursor, report an obsolete failure, or displace a live completion. Restoring overlapping history keeps a session notice in its original place between or after the surrounding answers. Answers recorded before an in-flight live completion precede it, and a subsequent successful refresh removes text no longer recorded in a retained turn. After a refresh fails, the reader can retry the older page without losing their place.",
-  authority: "Conversation history and refresh contract",
+  authority:
+    "[Which state wins](design.md#which-state-wins). A late page cannot erase a live completion. A later authoritative refresh may remove text absent from the recorded turn.",
   limits:
     "All orders of two successful replies and a live completion, plus both orders of an older page failure and a refresh failure before retry; an overlapping restore with a notice before or after the latest live answer; one partial restore followed by an authoritative refresh.",
 };

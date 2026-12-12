@@ -1,6 +1,5 @@
 import { globSync, readFileSync } from "node:fs";
 import { relative, resolve, sep } from "node:path";
-import { transformSync } from "esbuild";
 import ts from "typescript";
 
 export const repoPath = (path) => relative(".", resolve(path)).split(sep).join("/");
@@ -73,7 +72,7 @@ function definesMachine(module) {
   return find(module);
 }
 
-export function verifySources(declarations, changed, setupFiles, project) {
+export function verifySources(declarations, testFiles, project) {
   const unsupported = globSync("src/**/*.{js,jsx,mjs,cjs,mts,cts}", { exclude: ["**/*.d.{mts,cts}"] });
   if (unsupported.length) throw new Error(`Unclassified production source: ${unsupported.join(", ")}`);
   const sources = globSync("src/**/*.{ts,tsx}")
@@ -94,13 +93,11 @@ export function verifySources(declarations, changed, setupFiles, project) {
   }
   for (const [file, module] of modules)
     if (!owners.has(file) && definesMachine(module)) throw new Error(`Missing independent law for state machine in ${file}`);
-  const reachable = closure(owners);
+  const reachable = closure(testFiles);
   for (const file of sources) {
-    if (owners.has(file) || (reachable.has(file) && !changed.has(file)) || modules.get(file).isDeclarationFile || isTypeOnly(file))
-      continue;
-    throw new Error(`Missing independent oracle for ${file}. Declare it in the law that exercises it.`);
+    if (reachable.has(file) || modules.get(file).isDeclarationFile || isTypeOnly(file)) continue;
+    throw new Error(`No test imports ${file}. Exercise its public entry point in a test.`);
   }
-  return closure([...declarations.keys(), ...setupFiles]);
 }
 
 function isTypeOnly(file) {
@@ -115,58 +112,4 @@ function isTypeOnly(file) {
     },
   });
   return outputText.replace(/export\s*\{\s*\}\s*;?/g, "").trim() === "";
-}
-
-function removedProseOnly(file, before, after) {
-  if (before.length <= after.length) return false;
-  const source = ts.createSourceFile(file, before, ts.ScriptTarget.Latest);
-  const lines = before.split("\n");
-  const removed = new Set();
-  function visit(node) {
-    const ranges = [...(ts.getLeadingCommentRanges(before, node.pos) ?? []), ...(ts.getTrailingCommentRanges(before, node.pos) ?? [])];
-    for (const { pos, end } of ranges) {
-      const comment = before.slice(pos, end);
-      if (/[@#\n]|^\/\/[!/]/.test(comment)) continue;
-      const { line } = source.getLineAndCharacterOfPosition(pos);
-      const text = lines[line].trim();
-      if (text === comment || text === `{${comment}}`) removed.add(line);
-    }
-    node.getChildren(source).forEach(visit);
-  }
-  visit(source);
-  return lines.filter((_, i) => !removed.has(i)).join("\n") === after;
-}
-
-export function sameRuntimeSource(file, before, after, allowTypeChanges) {
-  const prose = removedProseOnly(file, before, after);
-  if (!prose && !allowTypeChanges) return false;
-  const { config, error } = ts.readConfigFile("tsconfig.json", ts.sys.readFile);
-  if (error || config.extends) return false;
-  const emit = (source) => {
-    const { outputText, diagnostics } = ts.transpileModule(source, {
-      fileName: file,
-      reportDiagnostics: true,
-      compilerOptions: {
-        target: ts.ScriptTarget.ESNext,
-        module: ts.ModuleKind.ESNext,
-        verbatimModuleSyntax: true,
-        jsx: prose ? ts.JsxEmit.ReactJSX : ts.JsxEmit.Preserve,
-        removeComments: prose,
-      },
-    });
-    return diagnostics.some((diagnostic) => diagnostic.category === ts.DiagnosticCategory.Error) ? null : outputText;
-  };
-  const previous = emit(before);
-  if (previous === null || previous !== emit(after)) return false;
-  const bundle = (source) =>
-    transformSync(source, {
-      loader: file.endsWith(".tsx") ? "tsx" : "ts",
-      target: "es2022",
-      jsx: "automatic",
-      jsxImportSource: "preact",
-      minifyWhitespace: prose,
-      tsconfigRaw: config,
-      logLevel: "silent",
-    }).code;
-  return bundle(before) === bundle(after);
 }

@@ -6,7 +6,7 @@ const law = {
   statement:
     "A private title or rewrite receives the last nonblank final answer, including an unclassified legacy answer. Commentary and partial answers never become the result, whether streamed or supplied in a completion snapshot.",
   authority:
-    "Private title and rewrite results; Codex 0.174 app-server turn completion summary (thread_state.rs, track_current_turn_event).",
+    "[Conversation events](design.md#conversation-events). A partial answer following a final one cannot replace it. See Codex 0.174 thread_state.rs, track_current_turn_event.",
   limits: "Up to twelve agent and plan items, with unrelated thread output and either acknowledgement order.",
 };
 

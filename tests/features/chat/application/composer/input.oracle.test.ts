@@ -32,6 +32,7 @@ oracleProperty({
     "src/features/chat/application/submission/submission-workflow.ts#runSubmission",
     "src/features/chat/application/submission/submission-workflow.ts#startTurn",
     "src/features/chat/application/submission/submission-workflow.ts#steerTurn",
+    "src/features/chat/application/state/thread-stream.ts#removePendingSteer",
   ],
   async driver(history, observe) {
     if (history === "follow-up could not be sent") {

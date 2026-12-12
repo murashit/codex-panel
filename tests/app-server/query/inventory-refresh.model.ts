@@ -7,7 +7,8 @@ export const definition = {
   law: {
     statement:
       "A partial refresh shows the new inventory from the successful source and the previous inventory and error from the failed source. A successful retry updates both lists and clears the error.",
-    authority: "Maintainer-approved tool inventory refresh and recovery in the panel diagnostics.",
+    authority:
+      "[Lists and preferences](design.md#lists-and-preferences). If the last MCP page fails while plugins refresh, keep the previous complete MCP inventory alongside the new plugins.",
     limits:
       "One open conversation, installed plugins and two pages of MCP registrations. On refresh the plugins or the final MCP page can fail.",
   },

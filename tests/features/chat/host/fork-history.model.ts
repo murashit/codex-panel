@@ -25,7 +25,8 @@ export const definition = {
   law: {
     statement:
       "Before sending anything in a fork, the reader can page back through the source conversation from the chosen turn. Later source turns stay out, and reading does not create the fork.",
-    authority: "README: Fork from a completed turn; the source-history pagination and first-send creation contracts.",
+    authority:
+      "[Work with Codex in Obsidian](../README.md#work-with-codex-in-obsidian). Scroll back before sending in a fork. The selected turn bounds the readable history and reading alone cannot commit the fork.",
     limits: "A connected panel forks from a completed turn before the newest source turn; zero, one, or two earlier pages.",
   },
   histories: [0, 1, 2] as History[],

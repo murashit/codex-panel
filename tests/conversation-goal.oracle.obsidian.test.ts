@@ -23,7 +23,6 @@ oracleProperty({
   ...definition,
   check: definition.check,
   owns: [
-    "src/features/chat/host/session/runtime.ts#createChatPanelSessionRuntime",
     "src/features/chat/application/threads/goal-commands.ts#startThreadAndSaveObjective",
     "src/features/chat/application/threads/goal-commands.ts#saveObjective",
     "src/app-server/services/threads.ts#setThreadGoal",

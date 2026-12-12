@@ -4,7 +4,8 @@ import type { OracleDefinition } from "../../support/oracle-definition";
 const law = {
   statement:
     "Live panels receive logs and notifications left unhandled by the context. Exactly one willing live panel answers an inbound request, without priority among equally eligible handlers. A reply from a closed connection cannot settle a request in the replacement process, even when its ID is reused. With no claimant, command, file-change and permission approvals stay pending for Codex to replay. Other valid unclaimed requests receive a method-not-found error.",
-  authority: "App-server connection lease contract",
+  authority:
+    "[Conversation events](design.md#conversation-events). Close the only claimant. An approval can await replay, while an unsupported request needs an error so its caller can finish.",
   limits:
     "Two claimants in both connection and disconnect orders, followed by replay to a new claimant. One reconnect reuses a request ID. The outcome is fixed when zero or one handler can claim the request.",
 };

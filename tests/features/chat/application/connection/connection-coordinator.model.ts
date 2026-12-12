@@ -4,7 +4,8 @@ import type { OracleDefinition } from "../../../../support/oracle-definition";
 const law = {
   statement:
     "An initialization retired by invalidation cannot publish status or metadata over its successor. The panel reports whether the current connection is starting, connected or failed.",
-  authority: "Runtime context ownership in docs/design.md",
+  authority:
+    "[Which state wins](design.md#which-state-wins). If the old connection finishes initializing after replacement, the status still describes the new connection.",
   limits: "Both settlement orders and success or failure for each context.",
 };
 

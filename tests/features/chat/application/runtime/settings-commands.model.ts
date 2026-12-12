@@ -6,7 +6,8 @@ export const definition = {
   law: {
     statement:
       "After leaving and revisiting the same thread, a late response cannot settle or report an error on the new selection. Selecting even the same model again can complete with the new response.",
-    authority: "docs/design.md: a retired result cannot update its replacement, even when the thread ID matches.",
+    authority:
+      "[Which state wins](design.md#which-state-wins). Choose the same model again after reopening a conversation. The first visit’s reply cannot confirm the second choice.",
     limits: "Two visits with outstanding requests for the same model. The old request may succeed, be rejected, or lose its reply.",
   },
   histories: ["accepted", "rejected", "failed"] as const,

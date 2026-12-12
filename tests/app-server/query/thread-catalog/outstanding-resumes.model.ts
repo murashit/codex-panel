@@ -5,7 +5,8 @@ import type { OracleDefinition } from "../../../support/oracle-definition";
 const law = {
   statement:
     "For each field, an outstanding resume must reflect its latest confirmed name or pin change, including clearing the name or removing the pin. Archived threads stay removed and other threads still publish.",
-  authority: "docs/design.md — Which state wins; cbcd8366.",
+  authority:
+    "[Which state wins](design.md#which-state-wins). Rename a thread while a resume is pending. Even a later reply carrying the old title must respect the rename (cbcd8366).",
   limits: "Two outstanding reads and up to two later facts, including a fact delivered during publication, two thread IDs.",
 };
 

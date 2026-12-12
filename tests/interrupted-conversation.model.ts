@@ -6,7 +6,8 @@ export const definition = {
   law: {
     statement:
       "A follow-up during a response steers the active turn. Interrupting it lets the same conversation accept a new message after its completion. A late completion for the old turn cannot interrupt or replace the new answer. A refused interrupt is reported without releasing the active turn.",
-    authority: "Maintainer-approved conversation workflow and README chat controls.",
+    authority:
+      "[Work with Codex in Obsidian](../README.md#work-with-codex-in-obsidian). Once a new answer starts, a second completion of the interrupted turn cannot stop it.",
     limits:
       "One open conversation, two turns and one additional completion for the interrupted turn delivered before or after the new answer; optionally an interrupt refusal before a successful retry.",
   },

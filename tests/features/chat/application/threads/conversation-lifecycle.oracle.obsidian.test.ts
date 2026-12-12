@@ -31,7 +31,6 @@ oracleProperty({
     "src/features/chat/domain/thread-stream/history.ts",
     "src/features/chat/application/state/transitions.ts#activateThread",
     "src/features/chat/application/state/transitions.ts#reduceTurnCompletedTransition",
-    "src/features/chat/application/state/thread-stream.ts#removePendingSteer",
     "src/features/chat/application/state/thread-stream.ts#observeUserMessage",
     "src/features/chat/domain/thread-stream/updates.ts#userDialogueWithLocalContext",
     "src/features/chat/application/state/transitions.ts#reduceTurnStartedTransition",

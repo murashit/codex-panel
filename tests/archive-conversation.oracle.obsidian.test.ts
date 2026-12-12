@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import { oracleProperty } from "@tanstack/oracles";
+import { savedMessages } from "./support/archive-note";
 import { vi } from "vitest";
 import type { ClientRequestParams } from "../src/app-server/connection/rpc-messages";
 import { CodexThreadsView } from "../src/features/threads/view/view.obsidian";
@@ -20,10 +21,10 @@ oracleProperty({
   check: definition.check,
   owns: [
     "src/features/threads/ui/thread-controls.dom.tsx#ThreadActionControls",
-    "src/features/chat/ui/header/header.tsx#ConversationHeader",
     "src/shared/ui/icon.dom.tsx#IconButton",
     "src/features/chat/host/thread-stream/markdown-renderer.obsidian.ts#ThreadStreamMarkdownRenderer.renderObsidianMarkdown",
-    "src/features/threads/workflows/thread-mutation-commands.ts",
+    "src/features/threads/workflows/thread-mutation-commands.ts#archiveThread",
+    "src/features/threads/workflows/thread-mutation-commands.ts#restoreThread",
     "src/features/threads/app-server/workflow-adapters.ts#createThreadMutationAdapter",
     "src/app-server/query/thread-catalog/thread-catalog.ts#ThreadCatalog.watchArchivedThreads",
     "src/app-server/query/thread-catalog/thread-catalog.ts#ThreadCatalog.applyThreadCatalogChanges",
@@ -140,8 +141,8 @@ oracleProperty({
       observe("saved and archived", {
         active: titles(),
         archived: archivedTitles(),
-        savedTranscript:
-          saved.length === 1 && text.includes("Which notebook?") && text.indexOf("The blue notebook.") > text.indexOf("Which notebook?"),
+        noteCount: saved.length,
+        messages: savedMessages(text),
       });
       restore()?.click();
       await flushPromises();

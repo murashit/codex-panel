@@ -5,7 +5,8 @@ import type { OracleDefinition } from "../../../support/oracle-definition";
 const law = {
   statement:
     "Each replacement releases its own queued facts; independent publications may finish in either order. A refresh shows the source until its child is published, then selects the child. Previously identified conversations remain available during a fork, and an archive refresh must not announce the source as archived before its replacement is published. A list containing neither must not highlight another row.",
-  authority: "docs/design.md — Which state wins",
+  authority:
+    "[Which state wins](design.md#which-state-wins). During replacement the source is still a valid choice until the child is published. An empty page cannot justify selecting an unrelated row.",
   limits: "Two concurrent replacements, or one replacement while its source is refreshed, renamed or restored.",
 };
 

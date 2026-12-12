@@ -5,7 +5,8 @@ import type { OracleDefinition } from "../../../../support/oracle-definition";
 const law = {
   statement:
     "Only the most recently requested open may adopt a conversation and its history. If it fails, earlier replies still cannot take its place. Successfully resumed threads remain visible in the shared list even when they are not selected.",
-  authority: "docs/design.md — Which state wins",
+  authority:
+    "[Which state wins](design.md#which-state-wins). Open A then B. If B fails and A succeeds late, A can appear in the list without taking over the panel.",
   limits: "Two to eight overlapping selections with reordered successes and failures.",
 };
 

@@ -4,7 +4,8 @@ import type { OracleDefinition } from "../../../../support/oracle-definition";
 const law = {
   statement:
     "Only the foreground panel paints its retained editor selection. Hiding, releasing, or closing one panel’s selection never clears the foreground selection of another.",
-  authority: "Panel ownership and Obsidian editor selection contract",
+  authority:
+    "[Drafts and selections](design.md#drafts-and-selections). Close a background panel. Its retained highlight must not clear the foreground panel’s selection.",
   limits: "Two retained selections in one editor, foreground switches, enabling and releasing a retention, and closing either panel first.",
 };
 

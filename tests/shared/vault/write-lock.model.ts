@@ -3,7 +3,8 @@ import type { OracleDefinition } from "../../support/oracle-definition";
 
 const law = {
   statement: "A pending write excludes its vault only. Queued writers get a turn in order after either success or failure.",
-  authority: "Vault write lock public contract",
+  authority:
+    "[Saving conversations](design.md#saving-conversations). Queue two writes to A and one to B. B can finish while A waits. Rejecting the first write to A frees the next one.",
   limits:
     "Two vaults and three writes to the first; implicit and shared explicit keys. This observes concurrent access and handoff, not memory collection.",
 };

@@ -16,7 +16,8 @@ export const repair = {
   law: {
     statement:
       "Repairing duplicate persistent panels leaves one owner and keeps it on the next repair. A materialized panel takes precedence over a deferred one; between attached panels the active one remains.",
-    authority: "docs/design.md — independent working surfaces and the existing workspace repair contract.",
+    authority:
+      "[Which state wins](design.md#which-state-wins). Once duplicate panels have been repaired, repeating repair must keep the surviving owner.",
     limits:
       "Two leaves for one thread; all six materialization/repair orders and an explicit active selection. Broader rankings and ties belong to workspace.persistent-owner.",
   },
@@ -50,7 +51,8 @@ export const restore = {
   law: {
     statement:
       "Restoring a saved layout displays the saved conversation or empty slot. In a live workspace one unavailable panel remains retryable without preventing use of an available panel; a closed workspace does not reopen it.",
-    authority: "docs/design.md — independent working surfaces and retirement of a workspace.",
+    authority:
+      "[Which state wins](design.md#which-state-wins). One unavailable thread leaves the other saved panel usable. Retrying after the workspace closes cannot reopen it.",
     limits:
       "Two independent saved conversations, one refused load followed by a retry, or replacement by an empty saved slot. Host timing is controlled.",
   },
@@ -88,7 +90,7 @@ export const open = {
   law: {
     statement:
       "Opening a thread gives focus to the originally requested panel after activation and reveal. An obsolete open must not focus a replacement, steal focus from the panel where the user started typing, or create a panel after dismissal.",
-    authority: "docs/design.md — each panel is an independent working surface.",
+    authority: "[Which state wins](design.md#which-state-wins). Typing in another panel during a slow open must leave focus with the user.",
     limits:
       "All six orders of activation, reveal and replacement, typing in a second panel during a resume, and dismissing the only or one of two panels.",
   },

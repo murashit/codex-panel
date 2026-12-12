@@ -5,7 +5,8 @@ import type { OracleDefinition } from "../../../../support/oracle-definition";
 const law = {
   statement:
     "Completing a command updates its work details in place or appends a newly reported command. Neighboring commands keep their details and position. Missing final output does not erase streamed output.",
-  authority: "Conversation item update contract",
+  authority:
+    "[Conversation events](design.md#conversation-events). A completion with no final output leaves streamed output intact. A new command ID adds a separate item.",
   limits: "Up to twelve commands with distinct IDs and one completion; no output may be represented as absent or empty.",
 };
 

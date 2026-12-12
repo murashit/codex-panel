@@ -8,7 +8,8 @@ oracleProperty({
   ...definition,
   check: definition.check,
   owns: [
-    "src/features/chat/domain/thread-stream/transcript.ts",
+    "src/features/chat/domain/thread-stream/transcript.ts#ThreadTranscript.upsert",
+    "src/features/chat/domain/thread-stream/transcript.ts#ThreadTranscript.items",
     "src/features/chat/domain/thread-stream/updates.ts#mergeThreadStreamItem",
     "src/features/chat/domain/thread-stream/updates.ts#mergeOutput",
   ],

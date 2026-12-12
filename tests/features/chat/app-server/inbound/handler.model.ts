@@ -4,7 +4,8 @@ import type { OracleDefinition } from "../../../../support/oracle-definition";
 const law = {
   statement:
     "Respond once to the original child request and attach the visible result to its original parent turn, including when newer work starts. A request resolved by the server disappears without a local answer; a different request pending in the same panel remains answerable on its original channel. A failed delivery is reported rather than shown as answered; a retry, or a replay after closure, can still settle the child request once.",
-  authority: "Conversation turn and subagent request ownership",
+  authority:
+    "[Conversation events](design.md#conversation-events). If the server resolves the child's request, its answer control disappears and a different pending request stays actionable.",
   limits:
     "An old answer during the next running turn or a subsequent optimistic start, and concurrent parent and child approvals that resolve in either order, fail delivery, or replay after closure.",
 };

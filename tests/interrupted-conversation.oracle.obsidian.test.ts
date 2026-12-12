@@ -18,7 +18,6 @@ oracleProperty({
   ...definition,
   check: definition.check,
   owns: [
-    "src/domain/objects/optional-properties.ts#definedPatch",
     "src/app-server/services/turns.ts#startTurn",
     "src/app-server/services/turns.ts#steerTurn",
     "src/app-server/services/turns.ts#interruptTurn",
