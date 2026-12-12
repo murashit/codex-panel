@@ -4,7 +4,7 @@ severity: error
 files: ['**/tests/**']
 rule:
   kind: string_fragment
-  regex: '^(\.\.?/)*(scripts/|eslint\.config\.mjs$)|^(eslint|typescript-eslint|@biomejs|@ast-grep)(/|$)'
+  regex: '^(\.\.?/)*(scripts/|(oxlint\.config\.mts|\.oxfmtrc\.json)$)|^(oxlint|oxlint-config-presets|oxlint-tsgolint|oxfmt|@ast-grep)(/|$)'
   inside:
     any: [{kind: string}, {kind: template_string}]
     inside:
@@ -29,7 +29,7 @@ rule:
   kind: string_fragment
   any:
     - regex: '^((node|bash|sh)\s+)?(\.\.?/)*scripts/'
-    - regex: '^(npx\s+)?(ast-grep|eslint|biome)(\s|$)'
+    - regex: '^(npx\s+)?(ast-grep|oxlint|oxfmt|tsgolint)(\s|$)'
     - regex: '^((npm run|node --run) check(\s|:|$)|check:[\w-]+$)'
   inside:
     any: [{kind: string}, {kind: template_string}]

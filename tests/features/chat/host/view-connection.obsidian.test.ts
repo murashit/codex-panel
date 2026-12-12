@@ -329,7 +329,7 @@ describe("CodexChatView connection lifecycle", () => {
       expect(view.containerEl.textContent).not.toContain("Snapshot plus live");
     });
     view.surface.setComposerText("Continue in Plan");
-    submitComposerByEnter(view);
+    await submitComposerByEnter(view);
     await waitForAsyncWork(() => expectRequestTimes(client, "turn/start", 1));
     expect(requestMethods(client)).not.toContain("thread/settings/update");
 
@@ -495,7 +495,7 @@ describe("CodexChatView connection lifecycle", () => {
     await view.surface.activateThread("thread-a", { focus: false });
 
     await view.surface.activateThread("thread-b", { focus: false });
-    await newerActivation;
+    await expect(newerActivation).resolves.toBe(true);
 
     expect(view.surface.openPanelSnapshot().threadId).toBe("thread-c");
     expect(client.request).not.toHaveBeenCalledWith("thread/unsubscribe", { threadId: "thread-c" }, expect.anything());

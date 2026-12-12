@@ -24,7 +24,7 @@ describe("vault write paths", () => {
         expect(result.length).toBeLessThanOrEqual(maxSegmentLength);
         expect(Buffer.byteLength(result)).toBeLessThanOrEqual(maxSegmentBytes);
         expect(result).toBe(result.trim());
-        expect([...result].every((char) => char.charCodeAt(0) >= 32 && !reservedChars.has(char))).toBe(true);
+        expect(Array.from(result).every((char) => char.charCodeAt(0) >= 32 && !reservedChars.has(char))).toBe(true);
         expect(result).not.toMatch(/^\.+$/u);
         expect(result).not.toMatch(/\s{2,}/u);
         expect(Buffer.from(result).toString()).toBe(result);

@@ -1,0 +1,42 @@
+id: theme-colors
+language: css
+severity: error
+rule:
+  any:
+    - kind: color_value
+    - kind: plain_value
+      regex: '^(?i:black|white)$'
+    - kind: function_name
+      regex: '^(?i:rgba?|hsla?|hwb|lab|lch|oklab|oklch)$'
+message: Literal colors cannot follow the active theme. Use an Obsidian or Panel color token.
+---
+id: theme-weights
+language: css
+severity: error
+rule:
+  kind: declaration
+  all:
+    - has: {kind: property_name, regex: '^font-weight$'}
+    - has: {regex: '^([1-9]00|bold|bolder|lighter|normal)$'}
+message: Fixed font weights override the active theme. Use a typography token.
+---
+id: broad-selectors
+language: css
+severity: error
+rule:
+  any:
+    - kind: universal_selector
+    - kind: id_selector
+    - kind: pseudo_class_selector
+      has: {kind: class_name, regex: '^(?i:has)$'}
+    - kind: selectors
+      regex: '(\.[a-zA-Z_-][\w-]*[^.,]*){5}'
+message: Broad or highly specific selectors make vault-wide restyling costly. Target a Panel class with at most four classes per selector.
+---
+id: keyframe-name
+language: css
+severity: error
+rule:
+  kind: keyframes_name
+  not: {regex: '^codex-panel-[a-z0-9-]+$'}
+message: Keyframe names share Obsidian's global namespace. Prefix the name with codex-panel-.

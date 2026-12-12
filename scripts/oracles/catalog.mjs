@@ -31,7 +31,7 @@ function reviewCases({ id, histories, label, calibrations }) {
   );
 }
 
-const unavailable = Symbol("observation-dependent");
+const unavailable = new Error("The example depends on the observed trace.");
 function unavailableObservation() {
   throw unavailable;
 }

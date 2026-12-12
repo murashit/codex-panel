@@ -145,7 +145,7 @@ describe("CodexThreadsView", () => {
     expect(document.activeElement).not.toBe(view.containerEl.querySelector(".codex-panel-threads__archive-default"));
     const primary = () => view.containerEl.querySelector(".codex-panel-threads__archive-default")?.getAttribute("aria-label");
     expect(primary()).toBe("Archive thread without saving");
-    act(() => {
+    void act(() => {
       archiveExportEnabled.value = true;
     });
     expect(primary()).toBe("Save and archive thread");
@@ -183,7 +183,7 @@ describe("CodexThreadsView", () => {
       expect(view.containerEl.querySelector(".codex-panel-threads__archive-confirm")).toBeNull();
 
       openArchiveConfirmation(view);
-      act(() => {
+      void act(() => {
         document.body.dispatchEvent(new MouseEvent("pointerdown", { bubbles: true }));
       });
       expect(view.containerEl.querySelector(".codex-panel-threads__archive-confirm")).toBeNull();
@@ -320,7 +320,7 @@ describe("CodexThreadsView", () => {
     expect(view.containerEl.querySelector(".is-selected") !== null).toBe(panel.lastFocused === true);
     const archive = view.containerEl.querySelector<HTMLButtonElement>('[aria-label="Archive thread"]');
     expect(archive?.disabled).toBe(blocked);
-    act(() => {
+    void act(() => {
       archive?.click();
     });
     expect(view.containerEl.querySelector('[aria-label="Archive thread without saving"]') !== null).toBe(!blocked);
@@ -379,7 +379,7 @@ describe("CodexThreadsView", () => {
     held = null;
     expectActiveRow("Replacement");
 
-    act(() => {
+    void act(() => {
       catalog.acceptFacts({ type: "thread-renamed", threadId: replacement.id, name: "Renamed" });
     });
     await waitForAsyncWork(() => expectActiveRow("Renamed"));
@@ -412,7 +412,7 @@ describe("CodexThreadsView", () => {
     openArchiveConfirmation(view);
     view.applyThreadUnavailable("other");
     expect(view.containerEl.querySelector(".codex-panel-threads__archive-confirm")).not.toBeNull();
-    act(() => view.applyThreadUnavailable(thread.id));
+    void act(() => view.applyThreadUnavailable(thread.id));
     expect(view.containerEl.querySelector(".codex-panel-threads__archive-confirm")).toBeNull();
   });
 
@@ -432,7 +432,7 @@ describe("CodexThreadsView", () => {
     button.focus();
     const removeSpy = simulateChromiumFocusOutOnRemoval(button);
     try {
-      act(() => {
+      void act(() => {
         button.click();
       });
       expect(removeSpy).toHaveBeenCalledOnce();
@@ -626,7 +626,7 @@ describe("CodexThreadsView", () => {
     expect(host.threadMutations.renameThread).not.toHaveBeenCalled();
     const generationSignal = titlePort.generateTitle.mock.calls[0]?.[1];
     expect(generationSignal?.aborted).toBe(false);
-    act(() => {
+    void act(() => {
       cancel?.click();
     });
     const editableInput = view.containerEl.querySelector<HTMLInputElement>(".codex-panel-threads__rename-input");
@@ -644,7 +644,7 @@ describe("CodexThreadsView", () => {
     const autoName = view.containerEl.querySelector<HTMLButtonElement>('[aria-label="Auto-name thread"]');
     if (!autoName) throw new Error("Missing auto-name button");
     autoName.focus();
-    act(() => {
+    void act(() => {
       autoName.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
     });
     expect(view.containerEl.querySelector(".codex-panel-threads__rename-input")).toBeNull();
@@ -686,12 +686,12 @@ describe("CodexThreadsView", () => {
     const view = await threadsView(threadsHost({ threadCatalog: original.catalog }));
     const refreshing = view.refresh();
     await waitForAsyncWork(() => expect(view.containerEl.textContent).toContain("Loading threads..."));
-    view.detachRuntime();
+    const detaching = view.detachRuntime();
     const { catalog } = threadCatalogFixture(async () => [threadListRecord({ id: "new", name: "New runtime" })]);
     view.attachRuntime(threadsHost({ threadCatalog: catalog }));
     await waitForAsyncWork(() => expect(view.containerEl.textContent).toContain("New runtime"));
     oldRows.resolve([threadListRecord({ id: "old", name: "Old runtime" })]);
-    await refreshing;
+    await Promise.all([detaching, refreshing]);
     expect(Array.from(view.containerEl.querySelectorAll(".codex-panel-threads__row-title"), (row) => row.textContent)).toEqual([
       "New runtime",
     ]);
@@ -703,7 +703,7 @@ function threadFixture(overrides: Partial<Thread> = {}): Thread {
 }
 
 function openArchiveConfirmation(view: CodexThreadsView): void {
-  act(() => {
+  void act(() => {
     view.containerEl.querySelector<HTMLButtonElement>('[aria-label="Archive thread"]')?.click();
   });
 }
@@ -746,7 +746,7 @@ async function openRenameEditor(view: CodexThreadsView): Promise<void> {
   await view.refresh();
   const button = view.containerEl.querySelector<HTMLButtonElement>('[aria-label="Rename thread"]');
   if (!button) throw new Error("Missing rename thread button");
-  act(() => {
+  void act(() => {
     button.click();
   });
 }
@@ -758,7 +758,7 @@ async function startAutoName(view: CodexThreadsView): Promise<void> {
   });
   const button = view.containerEl.querySelector<HTMLButtonElement>('[aria-label="Auto-name thread"]');
   if (!button) throw new Error("Missing auto-name thread button");
-  act(() => {
+  void act(() => {
     button.click();
   });
 }

@@ -2,7 +2,6 @@ import { globSync, readFileSync } from "node:fs";
 import { relative, resolve, sep } from "node:path";
 import { transformSync } from "esbuild";
 import ts from "typescript";
-import tseslint from "typescript-eslint";
 
 export const repoPath = (path) => relative(".", resolve(path)).split(sep).join("/");
 export const parseSource = (file) => ts.createSourceFile(file, readFileSync(file, "utf8"), ts.ScriptTarget.Latest, true);
@@ -118,18 +117,29 @@ function isTypeOnly(file) {
   return outputText.replace(/export\s*\{\s*\}\s*;?/g, "").trim() === "";
 }
 
-export function removedProseOnly(filePath, before, after) {
-  if (after.length >= before.length) return false;
-  const parse = (source) => tseslint.parser.parseForESLint(source, { filePath, comment: true, tokens: true }).ast;
-  const { comments, ...original } = parse(before);
-  if (!comments.length || comments.some(({ value }) => /[@#]|^[/!]/.test(value))) return false;
-  const { comments: remaining, ...current } = parse(after);
-  const syntax = (tree) =>
-    JSON.stringify(tree, (key, value) => (key === "loc" || key === "range" || typeof value === "bigint" ? undefined : value));
-  return !remaining.length && syntax(original) === syntax(current);
+function removedProseOnly(file, before, after) {
+  if (before.length <= after.length) return false;
+  const source = ts.createSourceFile(file, before, ts.ScriptTarget.Latest);
+  const lines = before.split("\n");
+  const removed = new Set();
+  function visit(node) {
+    const ranges = [...(ts.getLeadingCommentRanges(before, node.pos) ?? []), ...(ts.getTrailingCommentRanges(before, node.pos) ?? [])];
+    for (const { pos, end } of ranges) {
+      const comment = before.slice(pos, end);
+      if (/[@#\n]|^\/\/[!/]/.test(comment)) continue;
+      const { line } = source.getLineAndCharacterOfPosition(pos);
+      const text = lines[line].trim();
+      if (text === comment || text === `{${comment}}`) removed.add(line);
+    }
+    node.getChildren(source).forEach(visit);
+  }
+  visit(source);
+  return lines.filter((_, i) => !removed.has(i)).join("\n") === after;
 }
 
-export function sameRuntimeSource(file, before, after) {
+export function sameRuntimeSource(file, before, after, allowTypeChanges) {
+  const prose = removedProseOnly(file, before, after);
+  if (!prose && !allowTypeChanges) return false;
   const { config, error } = ts.readConfigFile("tsconfig.json", ts.sys.readFile);
   if (error || config.extends) return false;
   const emit = (source) => {
@@ -140,8 +150,8 @@ export function sameRuntimeSource(file, before, after) {
         target: ts.ScriptTarget.ESNext,
         module: ts.ModuleKind.ESNext,
         verbatimModuleSyntax: true,
-        jsx: ts.JsxEmit.Preserve,
-        removeComments: false,
+        jsx: prose ? ts.JsxEmit.ReactJSX : ts.JsxEmit.Preserve,
+        removeComments: prose,
       },
     });
     return diagnostics.some((diagnostic) => diagnostic.category === ts.DiagnosticCategory.Error) ? null : outputText;
@@ -154,6 +164,7 @@ export function sameRuntimeSource(file, before, after) {
       target: "es2022",
       jsx: "automatic",
       jsxImportSource: "preact",
+      minifyWhitespace: prose,
       tsconfigRaw: config,
       logLevel: "silent",
     }).code;

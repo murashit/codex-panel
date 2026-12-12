@@ -89,7 +89,7 @@ describe("StdioAppServerTransport", () => {
   });
 
   it.each([
-    ["before start", (child: FakeChildProcess) => void child],
+    ["before start", null],
     ["after kill", (child: FakeChildProcess) => Object.assign(child, { killed: true })],
     ["with destroyed stdin", (child: FakeChildProcess) => Object.assign(child.stdin, { destroyed: true })],
     ["with non-writable stdin", (child: FakeChildProcess) => Object.assign(child.stdin, { writable: false })],
@@ -97,7 +97,7 @@ describe("StdioAppServerTransport", () => {
     const child = fakeChildProcess();
     spawnMock.mockReturnValue(child);
     const { instance } = transportInstance();
-    if (_label !== "before start") {
+    if (arrange) {
       instance.start();
       arrange(child);
     }

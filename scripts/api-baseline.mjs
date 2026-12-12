@@ -3,7 +3,7 @@ import path from "node:path";
 import { isAppServerGenerationCommand } from "./app-server/compatibility.mjs";
 import { readmeVersions } from "./app-server/readme-versions.mjs";
 import { writeReport } from "./report.mjs";
-import { parseVersion } from "./version.mjs";
+import { compareVersions, parseVersion } from "./version.mjs";
 
 const obsidianCodeMirrorPeers = ["@codemirror/state", "@codemirror/view"];
 
@@ -36,6 +36,8 @@ async function createApiBaselineReport() {
 
   const obsidianMinVersion = inputs.manifestJson.minAppVersion;
   const obsidianReadmeMinVersion = readmeBaselines.get("manifest.json")?.value ?? null;
+  const minimumTypes = inputs.packageLockJson.packages?.["node_modules/obsidian-min"];
+  const minimumTypesSemver = parseVersion(minimumTypes?.version);
   const obsidianSpec = inputs.packageJson.devDependencies?.obsidian ?? null;
   const obsidianLockPackage = inputs.packageLockJson.packages?.["node_modules/obsidian"];
   const obsidianLockVersion = obsidianLockPackage?.version ?? null;
@@ -73,6 +75,13 @@ async function createApiBaselineReport() {
   } else if (obsidianReadmeMinVersion !== obsidianMinVersion) {
     fail(`README Obsidian baseline ${displayValue(obsidianReadmeMinVersion)} does not match manifest ${obsidianMinVersion}.`);
   }
+  if (minimumTypes?.name !== "obsidian" || !minimumTypesSemver) {
+    fail("The minimum API check needs Obsidian types. Lock obsidian-min to an obsidian release at or below manifest.minAppVersion.");
+  } else if (obsidianMinSemver && compareVersions(minimumTypesSemver, obsidianMinSemver) > 0) {
+    fail(
+      `obsidian-min ${minimumTypes.version} can expose APIs missing in Obsidian ${obsidianMinVersion}. Lock obsidian-min to a release at or below ${obsidianMinVersion}.`,
+    );
+  }
   if (!obsidianSpecSemver) fail("package.json devDependency obsidian must include an X.Y.Z version.");
   if (!obsidianLockSemver) fail("package-lock.json must lock node_modules/obsidian to X.Y.Z.");
   if (packageRangeKind(obsidianSpec) !== "compatible") {
@@ -103,6 +112,7 @@ async function createApiBaselineReport() {
     obsidian: {
       policy: "manifest declares the runtime floor; obsidian npm tracks the latest compile-time API types independently",
       minAppVersion: obsidianMinVersion,
+      minimumTypesVersion: minimumTypes?.version ?? null,
       minAppVersionMinor: minorKey(obsidianMinSemver),
       readmeMinAppVersion: obsidianReadmeMinVersion,
       packageDependency: obsidianSpec,

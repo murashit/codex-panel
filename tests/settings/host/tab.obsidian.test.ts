@@ -605,7 +605,7 @@ describe("settings tab", () => {
     await flushPromises();
 
     clickButtonByLabel(tab, "Delete thread");
-    act(() => {
+    void act(() => {
       tab.containerEl.dispatchEvent(new MouseEvent("pointerdown", { bubbles: true }));
     });
     clickButtonByLabel(tab, "Delete thread");
@@ -643,7 +643,7 @@ function newSettingsTab(options: SettingsTabHostOptions = {}): CodexPanelSetting
 }
 
 function clickButtonByLabel(tab: CodexPanelSettingTab, label: string): void {
-  act(() => buttonByLabel(tab, label).click());
+  void act(() => buttonByLabel(tab, label).click());
 }
 
 function pointerDownButtonByLabel(tab: CodexPanelSettingTab, label: string): void {
