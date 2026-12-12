@@ -273,7 +273,7 @@ export class AppServerMetadataQueries {
       await mutation(client, hook);
       await this.scope.client.invalidateQueries({ queryKey: HOOKS_QUERY_KEY, exact: true, refetchType: "none" });
       await this.scope.client
-        .query({
+        .query<HookCatalog>({
           ...this.hooksQueryOptions,
           queryFn: () => listHookCatalog(client, this.scope.context.vaultPath),
         })

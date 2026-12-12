@@ -22,7 +22,7 @@ export class AppServerThreadGoalQueries {
 
   observe(threadId: string, listener: (goal: ThreadGoal | null, error: string | null) => void): () => void {
     this.scope.assertUsable();
-    const observer = new QueryObserver(this.scope.client, {
+    const observer = new QueryObserver<ThreadGoal | null>(this.scope.client, {
       queryKey: threadGoalQueryKey(threadId),
       queryFn: () => this.scope.runWithClient((client) => readThreadGoal(client, threadId)),
     });
