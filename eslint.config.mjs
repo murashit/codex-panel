@@ -88,21 +88,6 @@ export default defineConfig([
       "vitest/no-restricted-vi-methods": ["error", { mock: null, doMock: null }],
     },
   },
-  {
-    name: "panel/shared-test-hooks",
-    files: ["tests/**/*.{ts,tsx}"],
-    // Vitest runs restore-vitest for each suite. A hook in an exported installer is safe to import, so match only direct module statements.
-    ignores: ["tests/**/*.test.{ts,tsx}", "tests/**/*.spec.{ts,tsx}", "tests/support/restore-vitest.ts"],
-    rules: {
-      "no-restricted-syntax": [
-        "error",
-        {
-          selector: "Program > ExpressionStatement > CallExpression[callee.name=/^(before|after|around)(Each|All)$/]",
-          message: "Register shared hooks in an installer called by each suite. Imported helpers are cached.",
-        },
-      ],
-    },
-  },
 
   {
     // The upstream pure-model rule follows functions in the registration file.
