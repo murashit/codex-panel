@@ -28,9 +28,11 @@ Exercise development scripts with representative inputs. For each new or changed
 
 ### Stateful behavior and oracles
 
-Explain the expected verdict for a representative history and how it changes for an existing law. Drive the public API and calibrate the checker against a plausible wrong trace. See the archive [model](../tests/archive-conversation.model.ts) and [driver](../tests/archive-conversation.oracle.obsidian.test.ts) for a working example.
+Start with a short history and its expected result. Use an ordinary test for a fixed outcome, including the same interaction on several controls. Use a model when it can predict how changing the history changes the outcome, or which outcomes are equally valid. Drive the public API and calibrate the checker against a plausible wrong trace. See the archive [model](../tests/archive-conversation.model.ts) and [driver](../tests/archive-conversation.oracle.obsidian.test.ts) for a working example.
 
-Review the [law catalog](oracle-laws.md) against the intended guarantee after `npm run fix`. Keep changes to one guarantee together so a reviewer can judge it independently of the implementation. Consult the [commit checks](../scripts/oracles/changes.mjs) when splitting the work.
+Review the [law catalog](oracle-laws.md) against the intended guarantee after `npm run fix`. Link the decision to a specific workflow or protocol rule. Give a nearby history that changes the verdict and explain the environmental assumptions. Review the expectation independently of the implementation, regardless of commit order.
+
+CI checks the merged tree. Every state machine needs an oracle owner. Other modules can be exercised by ordinary tests. Import reachability catches disconnected modules but cannot establish behavior. Only claim ownership of paths the oracle exercises and observes.
 
 Run the focused test while implementing. Use the seed and path printed on failure to replay a history. Run `npm run review:oracle-gaps -- --controls` to reproduce the PR regression checks.
 
@@ -68,7 +70,7 @@ For Linux coverage, set `PANEL_CODEX_BINARY` to the supported native executable 
 | Prose | `npm run check:docs`, verify instructions against implementation, applicable review |
 | Compatibility declarations, dependency pins or baseline logic | Also run `npm run api:baseline` and read `reports/api-baseline.json` |
 | Versions, runtime floor, compatibility history or release checks | Also `npm run release:check` with release tags available |
-| Rewritten history | Compare the final tree with the validated tree. Reuse passing tree-only checks for identical content. Rerun checks affected by content differences or changed history inputs, including the [final commit range](#prepare-the-pull-request) and applicable [oracle commit boundaries and ordering](#stateful-behavior-and-oracles). |
+| Rewritten history | Compare the final tree with the validated tree. Reuse passing tree-only checks for identical content. Rerun checks affected by content differences or changed history inputs, including the [final commit range](#prepare-the-pull-request). |
 | Release | All code and metadata checks above, then [Release](release.md) |
 
 See [Check](../.github/workflows/check.yml) for binding verification triggers. Replay an order-dependent failure with `npm run test:order -- --sequence.seed <reported-seed>`. On POSIX use `CI=1 npm run check` to reproduce the full CI check mode.

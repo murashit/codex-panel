@@ -1,9 +1,8 @@
-import { execFileSync, spawnSync } from "node:child_process";
 import { appendFileSync, globSync, mkdtempSync, readFileSync, rmSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { verifyModel } from "./independence.mjs";
-import { oracleProject, repoPath, sameRuntimeSource, verifySources } from "./sources.mjs";
+import { oracleProject, repoPath, verifySources } from "./sources.mjs";
 
 function verify(declarations, registrations, modules) {
   const suites = new Map(modules.map((suite) => [repoPath(suite.moduleId), suite]));
@@ -32,40 +31,6 @@ function verify(declarations, registrations, modules) {
   }
 }
 
-function changedSources() {
-  const git = (...args) => execFileSync("git", args, { encoding: "utf8" }).trimEnd();
-  let base = process.env.PANEL_ORACLE_BASE;
-  if (base) {
-    if (!/^[a-f0-9]{40}$/.test(base)) throw new Error("Expected a full base commit SHA");
-  } else {
-    const main = spawnSync("git", ["rev-parse", "--verify", "--quiet", "refs/remotes/origin/main"], { encoding: "utf8" });
-    if (main.status !== 0) return new Set();
-    base = git("merge-base", "HEAD", main.stdout.trim());
-  }
-  const paths = [
-    ...git("diff", "--no-renames", "--name-only", "-z", base).split("\0"),
-    ...git("ls-files", "--others", "--exclude-standard", "-z").split("\0"),
-  ].filter(Boolean);
-  const changed = new Set(paths.filter((file) => file.startsWith("src/")));
-  const allowTypeChanges =
-    !globSync("src/**/tsconfig*.json").length &&
-    !paths.some(
-      (file) =>
-        /(?:^|\/)(?:tsconfig[^/]*\.json|package\.json)$/.test(file) ||
-        ["esbuild.config.mjs", "package-lock.json", "vitest.config.mts", "scripts/oracles/vitest.config.mts"].includes(file),
-    );
-  for (const file of changed) {
-    if (!/\.tsx?$/.test(file)) continue;
-    const previous = spawnSync("git", ["show", `${base}:${file}`], { encoding: "utf8" });
-    if (previous.status !== 0) continue;
-    try {
-      const current = readFileSync(file, "utf8");
-      if (sameRuntimeSource(file, previous.stdout, current, allowTypeChanges)) changed.delete(file);
-    } catch {}
-  }
-  return changed;
-}
-
 export default class OracleReporter {
   onInit(context) {
     this.context = context;
@@ -73,19 +38,19 @@ export default class OracleReporter {
 
   async onTestRunStart(specs) {
     const { config } = this.context;
-    const strict = Boolean(process.env.PANEL_ORACLE_BASE);
+    const strict = process.env.PANEL_REQUIRE_FULL_SUITE === "1";
     const filtered =
       this.context.getGlobalTestNamePattern() ||
       config.tagsFilter?.length ||
       specs.some((spec) => spec.testLines?.length || spec.testNames?.length || spec.testIds?.length);
     if (filtered && !strict) return;
-    this.wholeSuite =
+    const full =
       !filtered &&
       !config.project?.length &&
       !config.shard &&
       !config.cliOptions.exclude?.length &&
       specs.length === (await this.context.globTestSpecifications()).length;
-    const full = strict || this.wholeSuite;
+    if (strict && !full) throw new Error("CI requires the complete Vitest suite");
     const files = full
       ? globSync("tests/**/*.oracle{,.obsidian}.test.{ts,tsx}").map(repoPath)
       : specs.map((spec) => repoPath(spec.moduleId)).filter((file) => /\.oracle(?:\.obsidian)?\.test\.tsx?$/.test(file));
@@ -95,19 +60,12 @@ export default class OracleReporter {
     }
     const project = oracleProject(files);
     this.declarations = new Map(files.map((file) => [file, verifyModel(file, project)]));
-    if (full) {
-      const inputs = verifySources(
+    if (full)
+      verifySources(
         this.declarations,
-        changedSources(),
-        this.context.projects.flatMap((project) => project.config.setupFiles.map(repoPath)),
+        specs.map((spec) => repoPath(spec.moduleId)),
         project,
       );
-      if (strict) {
-        const changed = execFileSync("git", ["diff", "--name-only", "--no-renames", "-z", "HEAD", "--", "tests"], { encoding: "utf8" });
-        const late = changed.split("\0").filter((file) => inputs.has(file));
-        if (late.length) throw new Error(`Commit oracle helpers before implementation: ${late.join(", ")}`);
-      }
-    }
     this.manifest = process.env.ORACLE_MANIFEST;
     if (!this.manifest) {
       this.directory = mkdtempSync(join(tmpdir(), "panel-laws-"));
@@ -128,8 +86,8 @@ export default class OracleReporter {
         .split("\n")
         .map((line) => JSON.parse(line));
       verify(this.declarations, registrations, modules);
-      if (process.env.PANEL_ORACLE_BASE && process.env.GITHUB_OUTPUT)
-        appendFileSync(process.env.GITHUB_OUTPUT, `verified_suite=${this.wholeSuite ? "full" : "oracles"}\n`);
+      if (process.env.PANEL_REQUIRE_FULL_SUITE === "1" && process.env.GITHUB_OUTPUT)
+        appendFileSync(process.env.GITHUB_OUTPUT, "verified_suite=full\n");
     } finally {
       if (this.directory) {
         delete process.env.ORACLE_MANIFEST;
