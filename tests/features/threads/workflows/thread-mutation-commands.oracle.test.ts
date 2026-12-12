@@ -1,4 +1,5 @@
 import { oracleProperty } from "@tanstack/oracles";
+import { savedMessages } from "../../../support/archive-note";
 import { vi } from "vitest";
 import type { AppServerClient } from "../../../../src/app-server/connection/client";
 import {
@@ -22,30 +23,38 @@ oracleProperty({
     "src/shared/vault/write-operations.ts#uniqueVaultPath",
     "src/shared/vault/write-operations.ts#ensureVaultFolder",
   ],
-  async driver(saveAgain, observe) {
+  async driver(history, observe) {
     const client = clientMock();
     const question = "Which note needs revision?";
     const answer = "Revise the meeting minutes.";
-    const turn = appServerCompletedTurnFixture([appServerUserMessageFixture("q", question), appServerAgentMessageFixture("a", answer)]);
+    const turns = [
+      appServerCompletedTurnFixture([appServerUserMessageFixture("q", question), appServerAgentMessageFixture("a", answer)], {
+        id: "first",
+      }),
+      appServerCompletedTurnFixture(
+        [appServerUserMessageFixture("q2", question), appServerAgentMessageFixture("a2", "Now revise the agenda.")],
+        { id: "next" },
+      ),
+    ] as const;
     const refusal = "Storage is read-only";
     let archiveFails = true;
-    let busy = saveAgain === "busy before export";
-    const paginated = saveAgain === true || saveAgain === "incomplete pages";
+    let busy = history === "busy before export";
+    const paginated = typeof history === "string" ? history === "incomplete pages" : history.mode === "paginated";
     client.request.mockImplementation(async (method, params) => {
       if (params.threadId !== threadId) throw new Error("Unknown conversation");
       if (method === "thread/read")
         return {
-          thread: { ...archivedThread(), historyMode: paginated ? "paginated" : "legacy", turns: params.includeTurns ? [turn] : [] },
+          thread: { ...archivedThread(), historyMode: paginated ? "paginated" : "legacy", turns: params.includeTurns ? turns : [] },
         };
       if (method === "thread/turns/list") {
         const ids = params.sortDirection === "asc" ? ["first", "next"] : ["next", "first"];
         const index = params.cursor == null ? 0 : 1;
-        return { data: [{ ...turn, id: ids[index], items: [] }], nextCursor: index === 0 ? "second" : null };
+        return { data: [{ ...turns[index], id: ids[index], items: [] }], nextCursor: index === 0 ? "second" : null };
       }
       if (method === "thread/items/list") {
-        if (params.cursor == null) return { data: [{ turnId: "first", item: turn.items[0] }], nextCursor: "more" };
-        if (saveAgain === "incomplete pages") throw new Error("Archive history unavailable");
-        return { data: [{ turnId: "next", item: turn.items[1] }], nextCursor: null };
+        if (params.cursor == null) return { data: turns[0].items.map((item) => ({ turnId: "first", item })), nextCursor: "more" };
+        if (history === "incomplete pages") throw new Error("Archive history unavailable");
+        return { data: turns[1].items.map((item) => ({ turnId: "next", item })), nextCursor: null };
       }
       if (method !== "thread/archive") throw new Error(`Unexpected request: ${method}`);
       if (archiveFails) throw new Error(refusal);
@@ -59,7 +68,7 @@ oracleProperty({
       clientAccess: {
         withClient: async (operation) => {
           connected = true;
-          if (saveAgain === "busy during connection") busy = true;
+          if (history === "busy during connection") busy = true;
           return operation(client as unknown as AppServerClient);
         },
       },
@@ -75,21 +84,18 @@ oracleProperty({
     archiveDestination.createMarkdownFile.mockImplementation(async (path, markdown) => {
       if (!folders.has(parent(path))) throw new Error(`Missing parent for ${path}`);
       files.set(path, markdown);
-      if (saveAgain === "busy after export") busy = true;
+      if (history === "busy after export") busy = true;
     });
-    const containsConversation = (path: string | null) => {
-      const text = files.get(path ?? "") ?? "";
-      return text.includes(question) && text.indexOf(answer) > text.indexOf(question);
-    };
+    const messages = (path: string | null) => savedMessages(files.get(path ?? "") ?? "");
     const afterArchive = vi.fn();
     const archive = (saveMarkdown: boolean) =>
       mutations.archiveThread(threadId, { saveMarkdown, afterArchive }).catch(() => ({ kind: "rejected" as const, exportedPath: null }));
     const first = await archive(true);
-    if (typeof saveAgain === "string") {
+    if (typeof history === "string") {
       observe("incomplete archive", {
         connected,
         result: first.kind,
-        savedConversation: containsConversation(first.exportedPath),
+        messages: messages(first.exportedPath),
         noteCount: files.size,
         archived: client.request.mock.calls.some(([method]) => method === "thread/archive"),
       });
@@ -98,7 +104,7 @@ oracleProperty({
     observe("archive failed after export", {
       result: first.kind,
       reportsCause: first.kind === "failed" && (first.message?.includes(refusal) ?? false),
-      containsConversation: containsConversation(first.exportedPath),
+      messages: messages(first.exportedPath),
       savedInChosenFolder: first.exportedPath != null && parent(first.exportedPath) === "Notes/Archive/Chats",
       archiveConfirmed: afterArchive.mock.calls.length > 0,
     });
@@ -106,15 +112,16 @@ oracleProperty({
     const edited = `${files.get(first.exportedPath)}\nMy follow-up note.`;
     files.set(first.exportedPath, edited);
     archiveFails = false;
-    const retry = await archive(saveAgain);
+    const retry = await archive(history.retry === "save again");
     observe("retry", {
       result: retry.kind,
-      reportedExportMatchesChoice: saveAgain
-        ? retry.exportedPath !== null &&
-          retry.exportedPath !== first.exportedPath &&
-          parent(retry.exportedPath) === parent(first.exportedPath) &&
-          containsConversation(retry.exportedPath)
-        : retry.exportedPath === null,
+      reportedExportMatchesChoice:
+        history.retry === "save again"
+          ? retry.exportedPath !== null &&
+            retry.exportedPath !== first.exportedPath &&
+            parent(retry.exportedPath) === parent(first.exportedPath)
+          : retry.exportedPath === null,
+      messages: messages(retry.exportedPath),
       editPreserved: files.get(first.exportedPath) === edited,
       noteCount: files.size,
       archiveConfirmed: afterArchive.mock.calls.length === 1,

@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import { oracleProperty } from "@tanstack/oracles";
+import { savedMessages } from "./support/archive-note";
 import { vi } from "vitest";
 import type { ClientRequestParams } from "../src/app-server/connection/rpc-messages";
 import { CodexThreadsView } from "../src/features/threads/view/view.obsidian";
@@ -140,8 +141,8 @@ oracleProperty({
       observe("saved and archived", {
         active: titles(),
         archived: archivedTitles(),
-        savedTranscript:
-          saved.length === 1 && text.includes("Which notebook?") && text.indexOf("The blue notebook.") > text.indexOf("Which notebook?"),
+        noteCount: saved.length,
+        messages: savedMessages(text),
       });
       restore()?.click();
       await flushPromises();

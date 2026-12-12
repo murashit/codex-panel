@@ -4,22 +4,29 @@ import type { OracleDefinition } from "../../../support/oracle-definition";
 const law = {
   statement:
     "After export succeeds and archive fails, the caller can report the cause and the saved note containing the conversation. Retrying preserves the user's edits. Saving again exports another copy; archive alone creates no note.",
-  authority: "Threads view save-and-archive and archive-without-saving actions",
+  authority:
+    "[Saving conversations](design.md#saving-conversations). Save, fail to archive, edit the note, then retry. Saving again leaves two notes. Archive alone leaves just the edited one.",
   limits:
-    "Legacy and paginated histories, a page failure, a turn starting before or during export, and both retry actions after a user edit.",
+    "Two turns with a repeated question and one plain paragraph per message. Legacy and paginated histories, a page failure, a turn starting before or during export, and both retry actions after a user edit.",
 };
 
-type History = boolean | "busy before export" | "busy after export" | "busy during connection" | "incomplete pages";
-export function expectedHistory(saveAgain: History) {
-  if (typeof saveAgain === "string")
+type History =
+  | { mode: "legacy" | "paginated"; retry: "save again" | "archive only" }
+  | "busy before export"
+  | "busy after export"
+  | "busy during connection"
+  | "incomplete pages";
+const messages = ["Which note needs revision?", "Revise the meeting minutes.", "Which note needs revision?", "Now revise the agenda."];
+export function expectedHistory(history: History) {
+  if (typeof history === "string")
     return [
       {
         checkpoint: "incomplete archive",
         value: {
-          connected: saveAgain !== "busy before export",
-          result: saveAgain === "incomplete pages" ? "rejected" : "blocked",
-          savedConversation: saveAgain === "busy after export",
-          noteCount: saveAgain === "busy after export" ? 1 : 0,
+          connected: history !== "busy before export",
+          result: history === "incomplete pages" ? "rejected" : "blocked",
+          messages: history === "busy after export" ? messages : [],
+          noteCount: history === "busy after export" ? 1 : 0,
           archived: false,
         },
       },
@@ -27,15 +34,16 @@ export function expectedHistory(saveAgain: History) {
   return [
     {
       checkpoint: "archive failed after export",
-      value: { result: "failed", reportsCause: true, containsConversation: true, savedInChosenFolder: true, archiveConfirmed: false },
+      value: { result: "failed", reportsCause: true, messages, savedInChosenFolder: true, archiveConfirmed: false },
     },
     {
       checkpoint: "retry",
       value: {
         result: "archived",
         reportedExportMatchesChoice: true,
+        messages: history.retry === "save again" ? messages : [],
         editPreserved: true,
-        noteCount: saveAgain ? 2 : 1,
+        noteCount: history.retry === "save again" ? 2 : 1,
         archiveConfirmed: true,
       },
     },
@@ -45,10 +53,26 @@ export function expectedHistory(saveAgain: History) {
 export const definition = {
   id: "archive.export-retry",
   law,
-  histories: [true, false, "busy before export", "busy after export", "busy during connection", "incomplete pages"] as History[],
+  histories: [
+    { mode: "paginated", retry: "save again" },
+    { mode: "paginated", retry: "archive only" },
+    { mode: "legacy", retry: "save again" },
+    { mode: "legacy", retry: "archive only" },
+    "busy before export",
+    "busy after export",
+    "busy during connection",
+    "incomplete pages",
+  ] satisfies History[],
   model: expectedHistory,
   check: (_, trace, expected) => differs("attempt", "export", trace, expected) ?? pass,
   calibrations: [
+    {
+      name: "archive alone writes a second transcript",
+      law: "export",
+      history: { enumerated: 1 },
+      corrupt: (trace) =>
+        trace.map((entry) => (entry.checkpoint === "retry" ? { ...entry, value: { ...(entry.value as object), noteCount: 2 } } : entry)),
+    },
     {
       name: "reported export lacks the conversation",
       law: "export",
@@ -56,7 +80,7 @@ export const definition = {
       corrupt: (trace) => [
         {
           checkpoint: "archive failed after export",
-          value: { result: "failed", reportsCause: true, containsConversation: false, savedInChosenFolder: true, archiveConfirmed: false },
+          value: { result: "failed", reportsCause: true, messages: [], savedInChosenFolder: true, archiveConfirmed: false },
         },
         ...trace.slice(1),
       ],
@@ -69,7 +93,14 @@ export const definition = {
         ...trace.slice(0, 1),
         {
           checkpoint: "retry",
-          value: { result: "archived", reportedExportMatchesChoice: true, editPreserved: false, noteCount: 2, archiveConfirmed: true },
+          value: {
+            result: "archived",
+            reportedExportMatchesChoice: true,
+            messages,
+            editPreserved: false,
+            noteCount: 2,
+            archiveConfirmed: true,
+          },
         },
       ],
     },
