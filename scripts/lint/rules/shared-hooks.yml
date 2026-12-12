@@ -1,0 +1,13 @@
+id: no-shared-hooks
+language: tsx
+severity: error
+files: ['**/tests/**/*.{ts,tsx,mjs}']
+ignores: ['**/tests/**/*.{test,spec}.{ts,tsx,mjs}', '**/tests/support/restore-vitest.ts']
+rule:
+  pattern: $HOOK($$$)
+  inside:
+    kind: expression_statement
+    inside: {kind: program}
+constraints:
+  HOOK: {regex: '^(before|after|around)(Each|All)$'}
+message: Imported helpers are cached. Register hooks in an installer called by each suite.

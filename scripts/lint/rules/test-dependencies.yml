@@ -1,0 +1,42 @@
+id: test-tool-imports
+language: tsx
+severity: error
+files: ['**/tests/**']
+rule:
+  kind: string_fragment
+  regex: '^(\.\.?/)*(scripts/|eslint\.config\.mjs$)|^(eslint|typescript-eslint|@biomejs|@ast-grep)(/|$)'
+  inside:
+    any: [{kind: string}, {kind: template_string}]
+    inside:
+      any:
+        - kind: import_statement
+        - kind: export_statement
+        - kind: import_require_clause
+        - kind: arguments
+          inside:
+            any:
+              - kind: call_expression
+                has: {field: function, regex: '^(import|require|require\.resolve|import\.meta\.resolve|vi\.importActual|(fs\.)?readFile(Sync)?)$'}
+              - kind: new_expression
+                has: {field: constructor, regex: '^URL$'}
+message: Loading development tools couples Panel tests to project checks. Exercise scripts and lint rules directly with representative inputs.
+---
+id: test-tool-commands
+language: tsx
+severity: error
+files: ['**/tests/**']
+rule:
+  kind: string_fragment
+  any:
+    - regex: '^((node|bash|sh)\s+)?(\.\.?/)*scripts/'
+    - regex: '^(npx\s+)?(ast-grep|eslint|biome)(\s|$)'
+    - regex: '^((npm run|node --run) check(\s|:|$)|check:[\w-]+$)'
+  inside:
+    any: [{kind: string}, {kind: template_string}]
+    inside:
+      kind: arguments
+      stopBy: {not: {kind: array}}
+      inside:
+        kind: call_expression
+        has: {field: function, regex: '^(promisify\()?(childProcess\.)?(exec(File)?|spawn|fork)(Sync)?\)?$'}
+message: Spawning development tools in Vitest reruns project checks in the product suite. Run the tool directly with representative inputs instead.
