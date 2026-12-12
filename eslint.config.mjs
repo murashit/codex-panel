@@ -1,4 +1,3 @@
-import comments from "@eslint-community/eslint-plugin-eslint-comments/configs";
 import signals from "@preact/eslint-plugin-signals";
 import oracles from "@tanstack/eslint-plugin-oracles";
 import query from "@tanstack/eslint-plugin-query";
@@ -45,13 +44,7 @@ export default defineConfig([
     name: "panel/generated-and-dependencies",
     ignores: ["main.js", "node_modules/**", "src/generated/**"],
   },
-  {
-    name: "panel/lint-directives",
-    files: [...sourceFiles, ...testFiles],
-    extends: [comments.recommended],
-    // Explain each local suppression where a reviewer can check its scope and rationale.
-    rules: { "@eslint-community/eslint-comments/require-description": "error" },
-  },
+  { linterOptions: { noInlineConfig: true } },
   {
     name: "panel/obsidian-plugin",
     files: [...sourceFiles, "manifest.json", "LICENSE"],
