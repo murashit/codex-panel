@@ -31,8 +31,8 @@ describe("ThreadMutationCommands", () => {
   });
 
   it("does not overwrite a manual title when the generated rename is waiting for a connection", async () => {
-    const connected = deferred<void>();
-    const acquiring = deferred<void>();
+    const connected = deferred();
+    const acquiring = deferred();
     const client = clientMock();
     const { mutations } = operationsFixture({
       clientAccess: {
@@ -95,7 +95,7 @@ describe("ThreadMutationCommands", () => {
   });
 
   it.each([false, true])("rechecks busy state after connection acquisition before archiving with saveMarkdown=%s", async (saveMarkdown) => {
-    const connected = deferred<void>();
+    const connected = deferred();
     const client = clientMock();
     let busy = false;
     const clientAccess: AppServerClientAccess = {
@@ -156,7 +156,7 @@ describe("ThreadMutationCommands", () => {
       withClient: async (operation) => operation(currentClient as unknown as AppServerClient),
     };
     const { mutations, archiveDestination } = operationsFixture({ client: firstClient, clientAccess });
-    const exported = deferred<void>();
+    const exported = deferred();
     archiveDestination.createMarkdownFile.mockReturnValue(exported.promise);
     const afterArchive = vi.fn();
     const operation = mutations.archiveThread(threadId, { saveMarkdown: true, afterArchive });
@@ -177,7 +177,7 @@ describe("ThreadMutationCommands", () => {
 
   it("blocks archive when the thread becomes busy during markdown export", async () => {
     let busy = false;
-    const write = deferred<void>();
+    const write = deferred();
     const { mutations, client, archiveDestination } = operationsFixture({ threadIsBusy: () => busy });
     archiveDestination.createMarkdownFile.mockReturnValue(write.promise);
     const afterArchive = vi.fn();

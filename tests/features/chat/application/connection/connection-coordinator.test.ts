@@ -30,7 +30,7 @@ describe("ChatConnectionCoordinator", () => {
 
   it.each(["metadata", "threads"] as const)("starts independent hydration without waiting for %s", async (resource) => {
     const { connect, coordinator, ensureAppServerMetadata, host, sessionActor } = createCoordinatorHarness();
-    const pending = deferred<void>();
+    const pending = deferred();
     vi.mocked(resource === "metadata" ? ensureAppServerMetadata : host.ensureSharedThreads).mockReturnValueOnce(pending.promise);
 
     await coordinator.ensureConnected();
@@ -57,8 +57,8 @@ describe("ChatConnectionCoordinator", () => {
 
   it("refreshes shared resources concurrently for the status panel", async () => {
     const { coordinator, host, refreshToolInventory } = createCoordinatorHarness({ connected: true });
-    const diagnostics = deferred<void>();
-    const threads = deferred<void>();
+    const diagnostics = deferred();
+    const threads = deferred();
     refreshToolInventory.mockReturnValueOnce(diagnostics.promise);
     vi.mocked(host.refreshSharedThreads).mockReturnValueOnce(threads.promise);
 
@@ -76,7 +76,7 @@ describe("ChatConnectionCoordinator", () => {
 
   it("does not skip active thread refresh while connection hydration is pending", async () => {
     const { coordinator, ensureAppServerMetadata, host } = createCoordinatorHarness();
-    const metadata = deferred<void>();
+    const metadata = deferred();
     ensureAppServerMetadata.mockReturnValueOnce(metadata.promise);
     const hydration = coordinator.ensureHydrated();
 
@@ -105,7 +105,7 @@ describe("ChatConnectionCoordinator", () => {
     { resource: "ensureSharedThreads", owner: "retired", notificationCalls: [] },
   ] as const)("keeps the connection usable after $resource fails ($owner owner)", async ({ resource, owner, notificationCalls }) => {
     const { coordinator, host, sessionActor } = createCoordinatorHarness();
-    const pending = deferred<void>();
+    const pending = deferred();
     vi.mocked(host[resource]).mockReturnValueOnce(pending.promise);
     const hydration = coordinator.ensureHydrated();
     await coordinator.ensureConnected();

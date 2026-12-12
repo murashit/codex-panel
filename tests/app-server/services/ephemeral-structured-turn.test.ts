@@ -52,7 +52,7 @@ describe("runEphemeralStructuredTurn", () => {
   );
 
   it("does not create a thread when a config read returns after cancellation", async () => {
-    const entered = deferred<void>();
+    const entered = deferred();
     const config = deferred<{ config: Record<string, unknown> }>();
     const abort = new AbortController();
     const fake = structuredTurnServer();
@@ -298,7 +298,7 @@ describe("runEphemeralStructuredTurn", () => {
     "times out during %s and disconnects the client",
     async (stage) => {
       vi.useFakeTimers();
-      const reached = deferred<void>();
+      const reached = deferred();
       const fake = structuredTurnServer();
       if (stage === "completion") {
         fake.rpc["turn/start"].mockImplementation(async () => {

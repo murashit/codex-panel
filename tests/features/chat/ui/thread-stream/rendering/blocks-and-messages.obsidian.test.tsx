@@ -270,7 +270,7 @@ describe("panel thread stream rendering and action menu", () => {
 
   it("keeps the last rendered message while edits render and ignores a late result for an older edit", async () => {
     const parent = document.createElement("div");
-    const slow = deferred<void>();
+    const slow = deferred();
     const liveChildren = new Set<string>();
     vi.spyOn(MarkdownRenderer, "render").mockImplementation(async (_app, text, element, _source, owner) => {
       const child = owner.addChild(new Component());

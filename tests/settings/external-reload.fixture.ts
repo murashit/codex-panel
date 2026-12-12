@@ -5,8 +5,8 @@ import { expectPresent } from "../support/expect-present";
 import { flushPromises, settingsTabHost } from "./test-support";
 
 export async function retryFailedEdit(observe: (checkpoint: string, value: unknown) => void) {
-  const entered = deferred<void>();
-  const fail = deferred<void>();
+  const entered = deferred();
+  const fail = deferred();
   let rejectNext = true;
   const reason = "settings disk full";
   const storage = settingsTabHost({

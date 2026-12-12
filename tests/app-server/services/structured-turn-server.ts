@@ -22,7 +22,7 @@ function runOptions(): Parameters<typeof runEphemeralStructuredTurn>[1] {
 }
 
 export function structuredTurnServer(onCreate?: () => void) {
-  const started = deferred<void>();
+  const started = deferred();
   const connect = vi.fn(async () => {});
   const disconnect = vi.fn();
   const rpc = {

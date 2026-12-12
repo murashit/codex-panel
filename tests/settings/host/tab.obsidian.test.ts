@@ -163,7 +163,7 @@ describe("settings tab", () => {
   });
 
   it("finishes a pending settings save without remounting a hidden tab", async () => {
-    const save = deferred<void>();
+    const save = deferred();
     const saveSettings = vi.fn(() => save.promise);
     const tab = newSettingsTab({ saveSettings });
 
@@ -183,7 +183,7 @@ describe("settings tab", () => {
   });
 
   it("binds the replacement executable data source when a hidden tab is shown again", async () => {
-    const save = deferred<void>();
+    const save = deferred();
     const client = settingsClient({ models: [model("replacement")] });
     const host = settingsTabHost({
       saveSettings: vi.fn(() => save.promise),
@@ -211,7 +211,7 @@ describe("settings tab", () => {
   });
 
   it("keeps the latest native control value while an earlier save is pending", async () => {
-    const firstSave = deferred<void>();
+    const firstSave = deferred();
     const saveSettings = vi.fn().mockReturnValueOnce(firstSave.promise).mockResolvedValueOnce(undefined);
     const tab = newSettingsTab({ saveSettings });
 
@@ -306,7 +306,7 @@ describe("settings tab", () => {
 
   it("keeps a pending preference edit while model metadata finishes loading", async () => {
     const models = deferred<{ data: ReturnType<typeof model>[] }>();
-    const save = deferred<void>();
+    const save = deferred();
     const client = settingsClient();
     client.requestHandlers["model/list"].mockReturnValueOnce(models.promise);
     const saveSettings = vi.fn(() => save.promise);
@@ -416,7 +416,7 @@ describe("settings tab", () => {
   });
 
   it("validates a queued helper save with the last visible model efforts, then reads the updated catalog on reopen", async () => {
-    const save = deferred<void>();
+    const save = deferred();
     const models = [model("custom")];
     const client = settingsClient({ models });
     const host = settingsTabHost({ client, saveSettings: () => save.promise, settings: { threadNamingEffort: "extreme" } });

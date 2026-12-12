@@ -172,7 +172,7 @@ describe("thread slash commands", () => {
   });
 
   it("adopts the panel target only when archiving the active thread is published", async () => {
-    const archived = deferred<void>();
+    const archived = deferred();
     const archiveThread = vi.fn<SlashCommandExecutionContext["threadCommands"]["archiveThread"]>(() => archived.promise);
     const ctx = slashCommandFixture();
     ctx.threadCommands.archiveThread = archiveThread;

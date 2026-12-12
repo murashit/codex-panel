@@ -64,7 +64,7 @@ describe("ThreadActivation", () => {
   });
 
   it.each(["connection", "resume"] as const)("retires the old %s when a panel restores the same thread again", async (stage) => {
-    const gate = deferred<void>();
+    const gate = deferred();
     const ensureConnected = vi.fn(async () => true);
     const { commands, sessionActor, resumeThread, recordResumedThread, host } = createThreadActivationFixture({ ensureConnected });
     if (stage === "connection")
@@ -105,7 +105,7 @@ describe("ThreadActivation", () => {
     const { commands, resumeThread, sessionActor, recordResumedThread } = createThreadActivationFixture();
     if (action === "focus") sessionActor.send({ type: "panel.restored-thread-applied", threadId: "first", fallbackTitle: null });
     else await commands.activate("first");
-    const delayed = deferred<void>();
+    const delayed = deferred();
     resumeThread.mockImplementationOnce(async (threadId, adopt) => {
       await delayed.promise;
       adopt(activation(threadId));
@@ -303,7 +303,7 @@ describe("ThreadActivation", () => {
   it.each(["page", "error"])("ignores an old history %s while the next resume is pending", async (outcome) => {
     const { commands, sessionActor, host, readHistoryPage, resumeThread } = createThreadActivationFixture();
     const pending = deferred<ThreadHistoryPage>();
-    const resume = deferred<void>();
+    const resume = deferred();
     sessionActor.send(resumedThreadFixture("old"));
     readHistoryPage.mockReturnValueOnce(pending.promise);
     resumeThread.mockImplementationOnce(async (id, adopt) => {
@@ -387,7 +387,7 @@ describe("ThreadActivation", () => {
   });
 
   it("records the late resume while a persistent fork is being created", async () => {
-    const ready = deferred<void>();
+    const ready = deferred();
     const { commands, sessionActor, resumeThread, recordResumedThread } = createThreadActivationFixture();
     applyPersistentForkFixture(sessionActor);
     resumeThread.mockImplementationOnce(async (threadId, adopt) => {

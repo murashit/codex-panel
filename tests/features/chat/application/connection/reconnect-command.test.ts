@@ -138,7 +138,7 @@ describe("createReconnectPanelCommand", () => {
   });
 
   it("coalesces overlapping manual reconnect requests", async () => {
-    const connecting = deferred<void>();
+    const connecting = deferred();
     const { host, resumeThread, reconnect } = createHost();
     vi.mocked(host.ensureConnected).mockImplementation(() => connecting.promise);
 
@@ -159,7 +159,7 @@ describe("createReconnectPanelCommand", () => {
   });
 
   it("does not resume the old target after navigation while reconnecting", async () => {
-    const connecting = deferred<void>();
+    const connecting = deferred();
     const { host, sessionActor, resumeThread, reconnect } = createHost();
     vi.mocked(host.ensureConnected).mockImplementation(() => connecting.promise);
 

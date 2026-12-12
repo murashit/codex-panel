@@ -10,7 +10,7 @@ describe("thread rename editor", () => {
     const context = { userRequest: "Request", assistantResponse: "Answer" };
     const preparing = deferred<typeof context>();
     const generated = deferred<string>();
-    const saved = deferred<void>();
+    const saved = deferred();
     const generateTitle = vi
       .fn<ThreadRenameEditorHost["generateTitle"]>()
       .mockReturnValueOnce(generated.promise)
@@ -185,8 +185,8 @@ describe("thread rename editor", () => {
   });
 
   it.each(["success", "failure"])("preserves a newer save when an invalidated save settles with %s", async (outcome) => {
-    const old = deferred<void>();
-    const current = deferred<void>();
+    const old = deferred();
+    const current = deferred();
     const renameThread = vi
       .fn<ThreadRenameEditorHost["renameThread"]>()
       .mockReturnValueOnce(old.promise)

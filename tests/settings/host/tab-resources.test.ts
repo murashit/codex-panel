@@ -28,7 +28,7 @@ describe("SettingsTabResources", () => {
   it("keeps a reopened hook control locked until the write and its catalog refresh settle", async () => {
     const { controller, client } = controllerFixture({ hooks: [hook({ enabled: false })] });
     await controller.refresh();
-    const write = deferred<void>();
+    const write = deferred();
     client.requestHandlers["config/batchWrite"].mockReturnValueOnce(write.promise);
     const mutation = controller.setHookEnabled(hook({ enabled: false }), true);
     controller.dispose();
@@ -40,7 +40,7 @@ describe("SettingsTabResources", () => {
     expect(client.requestHandlers["config/batchWrite"]).toHaveBeenCalledTimes(1);
     expect(client.requestHandlers["hooks/list"]).toHaveBeenCalledTimes(1);
 
-    const refresh = deferred<void>();
+    const refresh = deferred();
     client.requestHandlers["hooks/list"].mockImplementationOnce(async () => {
       await refresh.promise;
       return { data: [{ cwd: "/vault", hooks: [hook({ enabled: true })], warnings: [], errors: [] }] };
@@ -78,7 +78,7 @@ describe("SettingsTabResources", () => {
       const method = kind === "hooks" ? "config/batchWrite" : "thread/unarchive";
       const mutate = (key: string) =>
         kind === "hooks" ? controller.trustHook(hook({ key, trustStatus: "untrusted" })) : controller.restoreArchivedThread(key);
-      const oldWrite = deferred<void>();
+      const oldWrite = deferred();
       client.requestHandlers[method].mockReturnValueOnce(oldWrite.promise);
       const old = mutate("old");
       controller = controller.replaceResources(replacement.resources);

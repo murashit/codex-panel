@@ -6,8 +6,8 @@ import { deferred, waitForAsyncWork } from "../../support/async";
 describe("KeyedOperationCoordinator", () => {
   it("keeps queued operations in FIFO order when another arrives during the second operation", async () => {
     const coordinator = createKeyedOperationCoordinator<string>();
-    const firstRelease = deferred<void>();
-    const secondRelease = deferred<void>();
+    const firstRelease = deferred();
+    const secondRelease = deferred();
     const events: string[] = [];
 
     const first = coordinator.run("key", async () => {

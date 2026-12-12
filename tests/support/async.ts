@@ -12,7 +12,7 @@ export interface Deferred<T> {
   reject: (error: unknown) => void;
 }
 
-export function deferred<T>(): Deferred<T> {
+export function deferred<T = void>(): Deferred<T> {
   let resolve!: (value: T) => void;
   let reject!: (error: unknown) => void;
   const promise = new Promise<T>((promiseResolve, promiseReject) => {

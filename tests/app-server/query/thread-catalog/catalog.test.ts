@@ -90,7 +90,7 @@ describe("thread catalog", () => {
   it.each(["thread-archived", "thread-deleted"] as const)("keeps %s authoritative over an earlier resume read", async (type) => {
     const { catalog } = threadCatalogFixture(async () => [threadListRecord({ id: "target" })]);
     await catalog.fetchActiveThreads();
-    const finish = deferred<void>();
+    const finish = deferred();
     const read = catalog.withResumePublication("target", async (publish) => {
       await finish.promise;
       return publish(thread("target"));
@@ -106,7 +106,7 @@ describe("thread catalog", () => {
     const { catalog } = threadCatalogFixture(async () => [threadListRecord({ id: "source" })]);
     await catalog.fetchActiveThreads();
     const replacement = catalog.beginReplacement("source", "retry");
-    const release = deferred<void>();
+    const release = deferred();
     const resume = () =>
       catalog.withResumePublication("source", async (publish) => {
         await release.promise;

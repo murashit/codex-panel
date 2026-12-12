@@ -236,7 +236,7 @@ describe("turn submission", () => {
   });
 
   it("commits a pending web import before thread creation and ignores cancellation during the RPC", async () => {
-    const threadStarting = deferred<void>();
+    const threadStarting = deferred();
     const { host, startTurn, sessionActor } = createHost();
     host.startThread = vi.fn().mockImplementation(async () => {
       await threadStarting.promise;
@@ -700,7 +700,7 @@ describe("deferred fork submission", () => {
 
   it("does not send into a panel selected while the created fork history loads", async () => {
     const test = setup();
-    const history = deferred<void>();
+    const history = deferred();
     test.hydrateCreatedFork.mockReturnValue(history.promise);
     const sending = submitText(test.host, "edited prompt");
     await vi.waitFor(() => expect(test.hydrateCreatedFork).toHaveBeenCalledOnce());

@@ -60,8 +60,8 @@ describe("thread start commands", () => {
 
   it("suppresses activation if the view changes before the activation lock releases", async () => {
     const sessionActor = createChatSessionActor();
-    const adopted = deferred<void>();
-    const release = deferred<void>();
+    const adopted = deferred();
+    const release = deferred();
     const onThreadActivated = vi.fn();
     const start = threadStartCommands({
       sessionActor,

@@ -22,7 +22,7 @@ describe("AppServerContextConnection", () => {
   });
 
   it("delivers inbound messages during initialization", async () => {
-    const initialize = deferred<void>();
+    const initialize = deferred();
     const server = contextFixture({}, { initialize: initialize.promise });
     const onNotification = vi.fn();
     const connecting = server.connection.createLease().connect(leaseHandlers({ onNotification, onServerRequest: answerRequest("ready") }));

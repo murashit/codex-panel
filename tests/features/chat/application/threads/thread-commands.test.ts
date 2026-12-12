@@ -405,7 +405,7 @@ describe("thread management commands", () => {
   it("keeps the next draft in the original thread when /rollback cannot open a fork draft", async () => {
     const thread = hostMock({ items: turnItems(), activeThread: { id: "source" } });
     const { host } = createHost({ sessionActor: thread.sessionActor });
-    const opening = deferred<void>();
+    const opening = deferred();
     thread.openForkDraft.mockReturnValue(opening.promise);
     host.composer.setDraft("/rollback");
 

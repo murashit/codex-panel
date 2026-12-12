@@ -8,7 +8,7 @@ import { panelThreadFixture } from "../../../../support/panel-thread";
 import { resumedThreadFixture } from "../../support/activation-event";
 
 it("begins a fresh edit on the same thread immediately after its UI resets during a save", async () => {
-  const pending = deferred<void>();
+  const pending = deferred();
   const renameThread = vi.fn<ThreadMutationCommands["renameThread"]>(() => pending.promise);
   const reportError = vi.fn();
   const session = createChatSessionActor();
