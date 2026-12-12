@@ -12,7 +12,7 @@ export const definition = {
     statement:
       "Deleting an archived conversation requires confirmation for that conversation in its current Codex environment. Changing an unrelated preference preserves the pending confirmation. Retired archive and hook controls cannot perform actions in the replacement environment.",
     authority:
-      "Archive settings permanently delete the selected conversation after confirmation; execution context lifetime in docs/design.md.",
+      "[Which state wins](design.md#which-state-wins). An archived thread with the same ID in another environment needs its own deletion confirmation.",
     limits:
       "Two environments expose different archived conversations with the same ID. The settings view stays open across a preference reload.",
   },
@@ -30,11 +30,13 @@ export const definition = {
           },
         ]
       : [
-          { checkpoint: "first click", value: [true, true, true, 0, 0] },
+          { checkpoint: "first click", value: [true, true, true, [], []] },
           { checkpoint: "after reload", value: [true, history === "same environment"] },
-          ...(history === "replace environment" ? [{ checkpoint: "retired row actions", value: [0, 0] }] : []),
-          { checkpoint: "next click", value: history === "same environment" ? [1, 0] : [0, 0] },
-          ...(history === "replace environment" ? [{ checkpoint: "confirm new conversation", value: [0, 1] }] : []),
+          ...(history === "replace environment" ? [{ checkpoint: "retired row actions", value: [[], []] }] : []),
+          { checkpoint: "next click", value: history === "same environment" ? [[["thread/delete", "shared-id"]], []] : [[], []] },
+          ...(history === "replace environment"
+            ? [{ checkpoint: "confirm new conversation", value: [[], [["thread/delete", "shared-id"]]] }]
+            : []),
         ],
   check: (_, trace, expected) => differs("confirmation", "environment", trace, expected) ?? pass,
   calibrations: [
@@ -42,7 +44,8 @@ export const definition = {
       name: "confirmation transfers to another conversation with the same ID",
       law: "environment",
       history: { enumerated: 0 },
-      corrupt: (trace) => trace.map((entry) => (entry.checkpoint === "next click" ? { ...entry, value: [0, 1] } : entry)),
+      corrupt: (trace) =>
+        trace.map((entry) => (entry.checkpoint === "next click" ? { ...entry, value: [[], [["thread/delete", "shared-id"]]] } : entry)),
     },
   ],
 } satisfies OracleDefinition<History>;

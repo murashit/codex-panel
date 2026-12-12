@@ -5,9 +5,10 @@ import type { OracleDefinition } from "../../../../support/oracle-definition";
 const law = {
   statement:
     "Assistant, plan and tool text preserve every chunk in arrival order, without changing their established identities. Concurrent commands show only their own output in work details, even when a first chunk arrives before its start notification. Finishing one command does not mark its still-running neighbor complete.",
-  authority: "Conversation stream delivery contract",
+  authority:
+    "Each [command output delta](../src/generated/app-server/v2/CommandExecutionOutputDeltaNotification.ts) identifies an item. Interleave two outputs and finish one command. The other must still show its own output and remain running.",
   limits:
-    "Up to ten Unicode chunks per source through app-server notifications, including interleaved output for two commands before their full command records.",
+    "One to ten chunks from a limited alphabet including Japanese text, emoji and plan markup through app-server notifications, including interleaved output for two commands before their full command records.",
 };
 
 export function expectedHistory(chunks: string[]) {
@@ -34,15 +35,15 @@ export function expectedHistory(chunks: string[]) {
     {
       checkpoint: "work before completion",
       value: [
-        ["command", "running"],
-        ["other-command", "running"],
+        ["command", "running", text],
+        ["other-command", "running", ".".repeat(chunks.length)],
       ],
     },
     {
       checkpoint: "work after completion",
       value: [
-        ["command", "completed"],
-        ["other-command", "running"],
+        ["command", "completed", text],
+        ["other-command", "running", ".".repeat(chunks.length)],
       ],
     },
   ];
@@ -90,10 +91,7 @@ export const definition = {
           row.checkpoint === "work after completion"
             ? {
                 ...row,
-                value: [
-                  ["command", "completed"],
-                  ["other-command", "completed"],
-                ],
+                value: (row.value as string[][]).map(([id, , output]) => [id, "completed", output]),
               }
             : row,
         ),

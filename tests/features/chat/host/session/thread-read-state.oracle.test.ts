@@ -47,6 +47,6 @@ oracleProperty({
     observe("ack", f.sessionActor.getSnapshot().context.threadReadReceipt);
     latestAck.resolve({ readState: receipt("newest", false) });
     await flush();
-    observe("latest receipt", f.sessionActor.getSnapshot().context.threadReadReceipt);
+    observe("latest receipt", [f.sessionActor.getSnapshot().context.threadReadReceipt, acknowledged]);
   },
 });

@@ -2,7 +2,7 @@
 import { oracleProperty } from "@tanstack/oracles";
 import { CodexPanelSettingTab } from "../../../src/settings/host/tab.obsidian";
 import { changeInputValue, installObsidianDomShims } from "../../support/dom";
-import { appServerThread, flushPromises, hook, settingsClient, settingsResources, settingsTabHost } from "../test-support";
+import { appServerThread, archivedActions, flushPromises, hook, settingsClient, settingsResources, settingsTabHost } from "../test-support";
 import { definition } from "./environment-actions.model";
 
 installObsidianDomShims();
@@ -39,13 +39,7 @@ oracleProperty({
         return replace ? nextResources : null;
       },
     });
-    const clicks = () =>
-      [oldClient, nextClient].map(
-        ({ request }) =>
-          request.mock.calls.filter(
-            ([method, params]) => method === "thread/delete" && (params as { threadId?: string })?.threadId === "shared-id",
-          ).length,
-      );
+    const clicks = () => [oldClient, nextClient].map(archivedActions);
     const confirming = () => !!tab.containerEl.querySelector(".codex-panel-settings__archived-delete-confirm");
     const click = () => tab.containerEl.querySelector<HTMLElement>('[aria-label="Delete thread"]')?.click();
     document.body.append(tab.containerEl);
@@ -105,12 +99,7 @@ oracleProperty({
         retiredRestore?.click();
         retiredConfirmation?.click();
         await flushPromises();
-        observe(
-          "retired row actions",
-          [oldClient, nextClient].map(
-            ({ request }) => request.mock.calls.filter(([method]) => method === "thread/delete" || method === "thread/unarchive").length,
-          ),
-        );
+        observe("retired row actions", clicks());
       }
       click();
       await flushPromises();

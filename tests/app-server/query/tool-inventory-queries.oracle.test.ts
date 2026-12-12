@@ -94,16 +94,16 @@ oracleProperty({
               }))
               .sort((a, b) => String(a.environmentId).localeCompare(String(b.environmentId))),
           );
-        const reportFailures = () => {
-          queries.handleMcpStartupStatusUpdated({ ...failure, environmentId: "desktop", error: "Desktop login expired" });
-          queries.handleMcpStartupStatusUpdated({ ...failure, environmentId: "remote", error: "Remote login expired" });
+        const reportFailures = (reason: string) => {
+          queries.handleMcpStartupStatusUpdated({ ...failure, environmentId: "desktop", error: `Desktop ${reason}` });
+          queries.handleMcpStartupStatusUpdated({ ...failure, environmentId: "remote", error: `Remote ${reason}` });
         };
-        reportFailures();
+        reportFailures("login expired");
         observe("failure reported", diagnostics());
         deferStartupRefresh = true;
         const refreshing = queries.refresh("writing");
         await beganWriting.promise;
-        if (first.endsWith("during refresh")) reportFailures();
+        if (first.endsWith("during refresh")) reportFailures("login revoked");
         replies.writing.resolve(page("notes"));
         await refreshing;
         observe("inventory refreshed", diagnostics());

@@ -38,14 +38,14 @@ oracleProperty({
       await releaseNext.promise;
       return "next";
     });
-    const other = await write(destination(), async () => "independent");
-    observe("independent", [other, [...calls]]);
-    release.resolve();
-    const firstResult = await first;
     const third = write(sameVault, async () => {
       calls.push("third");
       return "third";
     });
+    const other = await write(destination(), async () => "independent");
+    observe("independent", [other, [...calls]]);
+    release.resolve();
+    const firstResult = await first;
     await new Promise<void>((resolve) => setImmediate(resolve));
     observe("second writing", [...calls]);
     releaseNext.resolve();

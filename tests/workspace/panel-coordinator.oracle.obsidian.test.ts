@@ -10,7 +10,7 @@ import {
   setupPluginRuntimeIntegration,
 } from "../plugin-runtime.integration.fixture";
 import { deferred } from "../support/async";
-import { installObsidianDomShims } from "../support/dom";
+import { changeInputValue, installObsidianDomShims } from "../support/dom";
 import { chatView, leaf, pluginWithLeaves } from "../support/plugin-fixtures";
 import { panels } from "./panel-coordinator.fixture";
 import { open, repair, restore } from "./panel-coordinator.model";
@@ -207,11 +207,12 @@ oracleProperty({
         coordinator.activeLeafChanged(b as never);
         const input = second.containerEl.querySelector("textarea");
         input?.focus();
+        if (input) changeInputValue(input, "My draft");
         gate.resolve(resumedThread("first"));
         await request;
         observe("after loading", {
           opened: first.surface.openPanelSnapshot().threadId,
-          typingInSecond: input !== null && input.ownerDocument.activeElement === input,
+          typingInSecond: input?.value === "My draft" && input.ownerDocument.activeElement === input,
         });
       } finally {
         await first.onClose();

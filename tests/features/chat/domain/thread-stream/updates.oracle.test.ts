@@ -24,7 +24,11 @@ oracleProperty({
       output: id === targetId ? previousOutput : `running ${id}`,
       executionState: "running" as const,
     }));
-    const next = { ...work(targetId, "Completed"), output: nextOutput, executionState: "completed" as const };
+    const next = {
+      ...work(targetId, "Completed"),
+      ...(nextOutput === undefined ? {} : { output: nextOutput }),
+      executionState: "completed" as const,
+    };
     const result = transcriptFromItems(items).upsert(next).items;
     observe(
       "work details",
@@ -34,7 +38,7 @@ oracleProperty({
         const fields = view.sections.flatMap((section) => (section.kind === "kv" ? section.rows : []));
         const field = (key: string) => fields.find((entry) => entry.key === key)?.value;
         const output = view.sections.flatMap((section) => (section.kind === "output" ? [section.body] : [])).join("");
-        return [field("command"), field("cwd"), field("status"), view.state, output];
+        return [row.id, field("command"), field("cwd"), field("status"), view.state, output];
       }),
     );
   },

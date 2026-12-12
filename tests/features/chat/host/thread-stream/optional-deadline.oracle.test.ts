@@ -38,7 +38,7 @@ oracleProperty({
       vi.advanceTimersByTime(idleSince + 120_000 - Date.now() - 5_000);
       renderPendingRequestNode(card, [], pending(), new Set(), pendingRequests.actions);
       const warning = card.querySelector(".codex-panel__pending-request-body")?.textContent ?? "";
-      observe("expiry warning", /(?:^|\D)0?5(?:\D|$)/u.test(warning));
+      observe("expiry warning", /\b0?5 seconds\b/iu.test(warning));
       vi.advanceTimersByTime(4_999);
       observe("before timeout", replies());
       vi.advanceTimersByTime(1);
