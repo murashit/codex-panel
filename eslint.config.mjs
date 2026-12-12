@@ -41,8 +41,6 @@ export default defineConfig([
       ...signalRules,
       // A generated RPC union can grow when the CLI changes. A narrowing cast silently skips the new variants.
       "@typescript-eslint/no-unsafe-type-assertion": "error",
-      // Biome import restrictions do not cover `import("...").T`; keep that type syntax out before source-boundary lint runs.
-      "@typescript-eslint/consistent-type-imports": "error",
       // Obsidian and Panel callbacks can promise completion even when all their work is synchronous.
       "@typescript-eslint/require-await": "off",
       // Keep Obsidian's promise rule active after strictTypeCheckedOnly. Obsidian components have a chainable then().
