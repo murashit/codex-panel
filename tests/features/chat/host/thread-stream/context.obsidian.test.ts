@@ -199,6 +199,7 @@ describe("thread stream surface", () => {
       for (const src of ["/vault/Docs/Note.md#Heading", "/outside/New.md", "Docs/Relative.md"]) {
         staging.createSpan({ cls: "internal-embed", attr: { src } });
       }
+      staging.createSpan({ cls: "internal-embed", attr: { src: "/outside/Diagram.png", alt: "Design" } });
       const externalLink = staging.createEl("a", { cls: "external-link", attr: { href: "file:///outside/Target.md" } });
       const image = staging.createEl("img", { attr: { src: "file:///outside/image.png" } });
       const prepared = postprocess(staging, {} as never);
@@ -207,6 +208,7 @@ describe("thread stream surface", () => {
         "Docs/Relative.md",
       ]);
       expect(staging.textContent).toContain("Cannot embed this file: /outside/New.md");
+      expect(staging.textContent).toContain("Cannot embed this file: Design (/outside/Diagram.png)");
       expect(image.getAttribute("src")).toBe("file:///outside/image.png");
       externalLink.click();
       expect(open).toHaveBeenCalledWith("file:///outside/Target.md", "");

@@ -41,6 +41,7 @@ export function threadStreamDependenciesFixture(overrides: Partial<ChatThreadStr
     renderObsidianMarkdown: () => () => {},
     renderStreamMarkdown: vi.fn(),
     copyDialogueText: vi.fn(),
+    showTooltip: vi.fn(),
     actions: threadStreamActionsFixture(),
     requests: { actions: serverRequestActionsFixture(), consumeAutoFocus: () => false },
     ...overrides,

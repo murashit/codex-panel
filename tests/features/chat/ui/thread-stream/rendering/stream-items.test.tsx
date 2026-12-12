@@ -392,7 +392,9 @@ describe("panel thread stream item rendering", () => {
 
   it("renders a compact live agent summary while subagents are running", () => {
     const openThreadInNewView = vi.fn();
+    const showTooltip = vi.fn();
     const { blocks, context } = projectedThreadStream({
+      showTooltip,
       activeTurnId: "turn",
       openThreadInNewView,
       items: [
@@ -418,6 +420,13 @@ describe("panel thread stream item rendering", () => {
     expect(summary.querySelector<HTMLButtonElement>('[aria-label="Open agent thread"]')).toBeNull();
     const open = expectPresent(summary.querySelector<HTMLElement>(".codex-panel__agent-row--interactive"));
     expect(open.textContent).toBe(`running${"x".repeat(95)}...`);
+    const status = expectPresent(open.querySelector<HTMLElement>(".codex-panel__agent-status"));
+    Object.defineProperties(status, { clientWidth: { value: 120 }, scrollWidth: { value: 120, configurable: true } });
+    status.dispatchEvent(new MouseEvent("mouseenter"));
+    expect(showTooltip).not.toHaveBeenCalled();
+    Object.defineProperty(status, "scrollWidth", { value: 300 });
+    status.dispatchEvent(new MouseEvent("mouseenter"));
+    expect(showTooltip).toHaveBeenCalledWith(status, status.textContent);
     open.click();
     expect(openThreadInNewView).toHaveBeenCalledWith("running");
   });
