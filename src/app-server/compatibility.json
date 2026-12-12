@@ -1,6 +1,6 @@
 {
   "codexAppServer": {
-    "testedCliVersion": "0.175.0",
+    "testedCliVersion": "0.177.3",
     "typeGeneration": {
       "arguments": ["app-server", "generate-ts", "--experimental"]
     },

@@ -28,6 +28,10 @@ export type ConfigRequirements = {
  */
 modelProvider: string | null,
 /**
+ * Permitted inference provider IDs. An empty list permits no inference.
+ */
+allowedModelProviders: Array<string> | null,
+/**
  * Complete required provider definitions, using config.toml field names.
  */
 modelProviders: { [key in string]?: JsonValue } | null,
