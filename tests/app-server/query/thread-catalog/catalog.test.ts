@@ -43,7 +43,7 @@ describe("thread catalog", () => {
     await catalog.refreshActiveThreads();
 
     await expect(catalog.refreshActiveThreads()).rejects.toThrow("offline");
-    catalog.facts.apply({ type: "thread-renamed", threadId: "target", name: "from-event" });
+    catalog.acceptFacts({ type: "thread-renamed", threadId: "target", name: "from-event" });
     expect(catalog.activeThreadsSnapshot()?.[0]?.name).toBe("from-event");
     await expect(catalog.fetchActiveThreads()).resolves.toMatchObject([{ ...thread("target"), name: "refreshed" }]);
   });
@@ -95,7 +95,7 @@ describe("thread catalog", () => {
       await finish.promise;
       return publish(thread("target"));
     });
-    catalog.facts.apply({ type, threadId: "target" });
+    catalog.acceptFacts({ type, threadId: "target" });
     finish.resolve();
     await expect(read).resolves.toBeNull();
     expect(catalog.activeThreadsSnapshot()?.map((row) => row.id)).not.toContain("target");
@@ -113,10 +113,7 @@ describe("thread catalog", () => {
         return publish(thread("source"));
       });
     const beforeArchive = resume();
-    catalog.facts.applyBatch([
-      { type: "thread-archived", threadId: "source" },
-      { type: "thread-unarchived", threadId: "source" },
-    ]);
+    catalog.acceptFacts({ type: "thread-archived", threadId: "source" }, { type: "thread-unarchived", threadId: "source" });
     const afterRestore = resume();
     replacement.finish(true);
     release.resolve();
@@ -137,7 +134,7 @@ describe("thread catalog", () => {
     const stop = catalog.watchArchivedThreads(({ value }) => archivedResults(value));
     try {
       expect(archivedResults).toHaveBeenLastCalledWith([expect.objectContaining(thread("archived", true))]);
-      catalog.facts.apply({ type: "thread-deleted", threadId: "archived" });
+      catalog.acceptFacts({ type: "thread-deleted", threadId: "archived" });
       expect(archivedResults).toHaveBeenLastCalledWith([]);
       expect(catalog.activeThreadsSnapshot()).toMatchObject([thread("active")]);
     } finally {
@@ -154,7 +151,7 @@ describe("thread catalog", () => {
       if (value?.length === 0) stopSecond?.();
     });
     stopSecond = catalog.watchArchivedThreads(archived);
-    catalog.facts.apply({ type: "thread-deleted", threadId: "archived" });
+    catalog.acceptFacts({ type: "thread-deleted", threadId: "archived" });
 
     expect(archived).toHaveBeenCalledOnce();
     expect(archived.mock.lastCall?.[0].value).toMatchObject([thread("archived", true)]);
@@ -168,7 +165,7 @@ describe("thread catalog", () => {
     expect(catalog.hasMoreActiveThreads()).toBe(true);
     expect(listThreads).toHaveBeenCalledOnce();
 
-    catalog.facts.apply({ type: "thread-renamed", threadId: "first", name: "renamed" });
+    catalog.acceptFacts({ type: "thread-renamed", threadId: "first", name: "renamed" });
     await catalog.loadMoreActiveThreads();
     expect(catalog.activeThreadsSnapshot()).toEqual([{ ...thread("first"), name: "renamed" }, thread("second")]);
     expect(catalog.hasMoreActiveThreads()).toBe(false);
@@ -240,7 +237,7 @@ describe("thread catalog", () => {
     await catalog.refreshActiveThreads();
     await catalog.loadMoreActiveThreads();
 
-    catalog.facts.apply({ type: "thread-upserted", thread: { ...older, recencyAt: 30 } });
+    catalog.acceptFacts({ type: "thread-upserted", thread: { ...older, recencyAt: 30 } });
 
     expect(catalog.activeThreadsSnapshot()?.map((item) => item.id)).toEqual(["older", "recent"]);
     expect(catalog.recentActiveThreadsSnapshot()?.map((item) => item.id)).toEqual(["older"]);
@@ -252,13 +249,10 @@ describe("thread catalog", () => {
     await catalog.refreshActiveThreads();
     await catalog.loadMoreActiveThreads();
 
-    catalog.facts.apply({ type: "thread-upserted", thread: { ...thread("new"), recencyAt: 30 } });
+    catalog.acceptFacts({ type: "thread-upserted", thread: { ...thread("new"), recencyAt: 30 } });
     expect(catalog.recentActiveThreadsSnapshot()?.map((item) => item.id)).toEqual(["new"]);
 
-    catalog.facts.applyBatch([
-      { type: "thread-deleted", threadId: "new" },
-      { type: "thread-deleted", threadId: "first" },
-    ]);
+    catalog.acceptFacts({ type: "thread-deleted", threadId: "new" }, { type: "thread-deleted", threadId: "first" });
     expect(catalog.recentActiveThreadsSnapshot()?.map((item) => item.id)).toEqual(["second"]);
   });
 
@@ -366,10 +360,10 @@ describe("thread catalog", () => {
     await nextEventLoopTurn();
     firstPage = { data: [child], nextCursor: "after" };
     if (replacement) replacement.finish(true);
-    else catalog.facts.apply({ type: "thread-deleted", threadId: source.id });
+    else catalog.acceptFacts({ type: "thread-deleted", threadId: source.id });
     stale.resolve({ data: [source], nextCursor: null });
     await nextEventLoopTurn();
-    catalog.facts.apply({ type: replacement ? "thread-archived" : "thread-deleted", threadId: source.id });
+    catalog.acceptFacts({ type: replacement ? "thread-archived" : "thread-deleted", threadId: source.id });
     currentPage.resolve({ data: [older], nextCursor: null });
     await loadMore;
 
@@ -385,7 +379,7 @@ describe("thread catalog", () => {
     const catalog = catalogWithListHandler(listThreads);
     await catalog.refreshActiveThreads();
 
-    catalog.facts.apply({ type: "thread-upserted", thread: thread("new-first") });
+    catalog.acceptFacts({ type: "thread-upserted", thread: thread("new-first") });
     expect(catalog.activeThreadsSnapshot()?.map((item) => item.id)).toEqual(["new-first", "old-first", "old-second"]);
     expect(listThreads).toHaveBeenCalledOnce();
 
@@ -403,7 +397,7 @@ describe("thread catalog", () => {
       .mockResolvedValueOnce({ data: [thread("new-second")], nextCursor: null });
     const catalog = catalogWithListHandler(listThreads);
     await catalog.refreshActiveThreads();
-    catalog.facts.apply({ type: "thread-upserted", thread: thread("event-thread") });
+    catalog.acceptFacts({ type: "thread-upserted", thread: thread("event-thread") });
 
     await catalog.loadMoreActiveThreads();
     expect(catalog.activeThreadsSnapshot()).toEqual([thread("event-thread"), thread("new-second")]);
@@ -421,7 +415,7 @@ describe("thread catalog", () => {
     await catalog.refreshActiveThreads();
     await catalog.loadMoreActiveThreads();
 
-    catalog.facts.apply({ type: "thread-upserted", thread: { ...thread("second"), name: "Updated without re-ranking" } });
+    catalog.acceptFacts({ type: "thread-upserted", thread: { ...thread("second"), name: "Updated without re-ranking" } });
 
     expect(catalog.activeThreadsSnapshot()).toEqual([thread("first"), { ...thread("second"), name: "Updated without re-ranking" }]);
     expect(listThreads).toHaveBeenCalledTimes(2);
@@ -439,7 +433,7 @@ describe("thread catalog", () => {
 
     const refresh = catalog.refreshActiveThreads();
     await nextEventLoopTurn();
-    catalog.facts.apply({ type: "thread-renamed", threadId: "target", name: "from-event" });
+    catalog.acceptFacts({ type: "thread-renamed", threadId: "target", name: "from-event" });
 
     expect(catalog.activeThreadsSnapshot()?.[0]?.name).toBe("from-event");
     staleRead.resolve({ data: [{ ...thread("target"), name: "stale" }], nextCursor: null });
@@ -456,7 +450,7 @@ describe("thread catalog", () => {
 
     const initial = catalog.fetchActiveThreads();
     await nextEventLoopTurn();
-    catalog.facts.apply({ type: "thread-renamed", threadId: "target", name: "from-event" });
+    catalog.acceptFacts({ type: "thread-renamed", threadId: "target", name: "from-event" });
     staleRead.resolve({ data: [{ ...thread("target"), name: "stale" }], nextCursor: null });
 
     await vi.waitFor(() => expect(listThreads).toHaveBeenCalledTimes(2));
@@ -474,7 +468,7 @@ describe("thread catalog", () => {
     const catalog = catalogWithListHandler(listThreads);
 
     await expect(catalog.refreshActiveThreads()).rejects.toThrow("threads offline");
-    catalog.facts.apply({ type: "thread-upserted", thread: thread("created") });
+    catalog.acceptFacts({ type: "thread-upserted", thread: thread("created") });
 
     await vi.waitFor(() => expect(listThreads).toHaveBeenCalledTimes(2));
     await vi.waitFor(() => expect(catalog.activeThreadsSnapshot()).toEqual([thread("created")]));

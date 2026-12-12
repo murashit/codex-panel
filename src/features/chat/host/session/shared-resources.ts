@@ -7,7 +7,7 @@ import type { RateLimitSnapshot } from "../../../../domain/runtime/usage";
 import type { Thread } from "../../../../domain/threads/model";
 import type { RuntimeSettingsResources } from "../../application/runtime/snapshot";
 import type { ChatSessionActor } from "../../application/state/actor";
-import type { CodexChatHost } from "../contracts";
+import type { ChatThreadSource, CodexChatHost } from "../contracts";
 import { chatResourceSignals } from "../shell/display-resources";
 
 import { observeSelection } from "../shell/state-selector";
@@ -26,7 +26,7 @@ export interface SessionSharedResources extends RuntimeSettingsResources {
 }
 
 export function createSessionSharedResources(
-  plugin: Pick<CodexChatHost, "appServerQueries" | "threadCatalog" | "toolInventoryQueries">,
+  plugin: Pick<CodexChatHost, "appServerQueries" | "toolInventoryQueries"> & { threadCatalog: ChatThreadSource },
   sessionActor: ChatSessionActor,
 ): SessionSharedResources {
   const queries = plugin.appServerQueries;

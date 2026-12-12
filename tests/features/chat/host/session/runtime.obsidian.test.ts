@@ -40,8 +40,8 @@ import { openSideChatFixture, resumedThreadFixture } from "../../support/activat
 import { userDialogueFixture } from "../../support/dialogue";
 import {
   appServerQueriesFixture,
+  chatThreadCatalogFixture,
   disconnectedChatLeaseFixture,
-  threadCatalogPublicationFixture,
   threadGoalQueriesFixture,
   threadTitlePortFixture,
   toolInventoryQueriesFixture,
@@ -688,7 +688,6 @@ describe("chat panel session runtime", () => {
       appServerConnection?: ChatPanelEnvironment["plugin"]["appServerConnection"];
       workspace?: Partial<ChatPanelEnvironment["plugin"]["workspace"]>;
       threadCatalog?: Partial<ChatPanelEnvironment["plugin"]["threadCatalog"]>;
-      threadFacts?: Partial<ChatPanelEnvironment["plugin"]["threadFacts"]>;
       appServerQueries?: Partial<ChatPanelEnvironment["plugin"]["appServerQueries"]>;
       toolInventoryQueries?: ChatPanelEnvironment["plugin"]["toolInventoryQueries"];
       threadGoalQueries?: ChatPanelEnvironment["plugin"]["threadGoalQueries"];
@@ -703,7 +702,7 @@ describe("chat panel session runtime", () => {
   }
 
   function chatPanelEnvironmentFixture(overrides: PartialChatPanelEnvironment = {}): ChatPanelEnvironment {
-    const threadCatalog = threadCatalogFixture(overrides.plugin?.threadCatalog);
+    const threadCatalog = chatThreadCatalogFixture(overrides.plugin?.threadCatalog);
     const appServerQueries = appServerQueriesFixture(overrides.plugin?.appServerQueries);
     const settingsSource: CodexPanelSettings = {
       ...DEFAULT_SETTINGS,
@@ -749,10 +748,6 @@ describe("chat panel session runtime", () => {
         toolInventoryQueries: overrides.plugin?.toolInventoryQueries ?? toolInventoryQueriesFixture(),
         threadGoalQueries: overrides.plugin?.threadGoalQueries ?? threadGoalQueriesFixture(),
         threadCatalog,
-        threadFacts: {
-          apply: overrides.plugin?.threadFacts?.apply ?? vi.fn(),
-          applyBatch: overrides.plugin?.threadFacts?.applyBatch ?? vi.fn(),
-        },
         threadActivity: noThreadActivity,
         threadMutations: overrides.plugin?.threadMutations ?? threadMutationCommandsMock(),
         runtimeSettingsCommitQueue: overrides.plugin?.runtimeSettingsCommitQueue ?? createKeyedOperationCoordinator(),
@@ -810,22 +805,6 @@ describe("chat panel session runtime", () => {
       platformFamily: "unix",
       platformOs: "macos",
       userAgent: "codex-test",
-    };
-  }
-
-  function threadCatalogFixture(
-    overrides: Partial<ChatPanelEnvironment["plugin"]["threadCatalog"]> = {},
-  ): ChatPanelEnvironment["plugin"]["threadCatalog"] {
-    return {
-      ...threadCatalogPublicationFixture(),
-      hasMoreActiveThreads: vi.fn(() => false),
-      loadMoreActiveThreads: vi.fn().mockResolvedValue(undefined),
-      fetchActiveThreads: vi.fn().mockResolvedValue([]),
-      refreshActiveThreads: vi.fn().mockResolvedValue(undefined),
-      activeThreadsSnapshot: vi.fn(() => null),
-      recentActiveThreadsSnapshot: vi.fn(() => null),
-      observeActiveThreadsResult: vi.fn(() => () => undefined),
-      ...overrides,
     };
   }
 

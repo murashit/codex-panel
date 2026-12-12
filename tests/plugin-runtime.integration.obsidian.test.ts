@@ -37,10 +37,6 @@ import { threadListClient, threadListRecord } from "./support/thread-catalog";
 
 installObsidianDomShims();
 
-function threadFacts(plugin: CodexPanelPlugin) {
-  return currentChatHost(plugin).threadFacts;
-}
-
 describe("CodexPanelPlugin runtime integration", () => {
   setupPluginRuntimeIntegration();
 
@@ -183,7 +179,7 @@ describe("CodexPanelPlugin runtime integration", () => {
     await catalog.fetchActiveThreads();
     const opening = panel.surface.activateThread("target");
     await waitForAsyncWork(() => expect(resume.mock.calls.map(([params]) => resumeThreadId(params))).toContain("target"));
-    threadFacts(plugin).apply({ type: "thread-deleted", threadId: "target" });
+    transport.emitLine({ method: "thread/deleted", params: { threadId: "target" } });
     await expect(opening).resolves.toBe(false);
     reply.resolve(resumedThread("target"));
     await waitForAsyncWork(() =>
@@ -433,7 +429,7 @@ describe("CodexPanelPlugin runtime integration", () => {
     await vi.waitFor(() => expect(view.containerEl.querySelector("input")).not.toBeNull());
 
     archived = true;
-    threadFacts(plugin).apply({ type: "thread-archived", threadId: record.id });
+    transport.emitLine({ method: "thread/archived", params: { threadId: record.id } });
     await vi.waitFor(() => expect(view.containerEl.querySelector(".codex-panel-threads__row")).toBeNull());
     expect(matchingView.getState()).toEqual({ version: 1 });
     expect(unrelatedView.getState()).toMatchObject({ threadId: "other", threadTitle: "Other title" });
@@ -441,7 +437,7 @@ describe("CodexPanelPlugin runtime integration", () => {
     for (const panel of [restored, matching, unrelated]) expect(panel.detach).not.toHaveBeenCalled();
 
     archived = false;
-    threadFacts(plugin).apply({ type: "thread-unarchived", threadId: record.id });
+    transport.emitLine({ method: "thread/unarchived", params: { threadId: record.id } });
     await view.refresh();
     await vi.waitFor(() => expect(view.containerEl.querySelector(rename)).not.toBeNull());
     expect(view.containerEl.querySelector("input")).toBeNull();
@@ -476,7 +472,7 @@ describe("CodexPanelPlugin runtime integration", () => {
       await catalog.fetchActiveThreads();
       await archivedCatalog.refreshArchivedThreads();
       await second.setState({ threadId: "unrelated", threadTitle: "Other thread" }, {} as never);
-      threadFacts(plugin).apply({ type: "thread-renamed", threadId: "thread-1", name: "Renamed thread" });
+      transport.emitLine({ method: "thread/name/updated", params: { threadId: "thread-1", threadName: "Renamed thread" } });
       expect(first.getDisplayText()).toContain("Renamed thread");
       expect(second.getState()).toMatchObject({ threadId: "unrelated", threadTitle: "Other thread" });
 

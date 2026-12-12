@@ -9,19 +9,16 @@ describe("thread catalog lifecycle notifications", () => {
     const original = catalog.activeThreadsSnapshot();
     const archivedBefore = await catalog.refreshArchivedThreads();
 
-    catalog.facts.applyBatch([
+    catalog.acceptFacts(
       { type: "thread-upserted", thread: panelThreadFixture({ id: "child" }) },
       { type: "thread-pinned", threadId: "child", isPinned: true },
       { type: "thread-archived", threadId: "child" },
       { type: "thread-renamed", threadId: "child", name: "Archived title" },
-    ]);
+    );
     expect(catalog.activeThreadsSnapshot()).toMatchObject([{ id: "source" }]);
     expect(catalog.archivedThreadsSnapshot()).toMatchObject([{ id: "child", archived: true, isPinned: true, name: "Archived title" }]);
 
-    catalog.facts.applyBatch([
-      { type: "thread-pinned", threadId: "child", isPinned: false },
-      { type: "thread-unarchived", threadId: "child" },
-    ]);
+    catalog.acceptFacts({ type: "thread-pinned", threadId: "child", isPinned: false }, { type: "thread-unarchived", threadId: "child" });
     expect(catalog.archivedThreadsSnapshot()).toEqual([]);
     expect(catalog.activeThreadsSnapshot()).toEqual(
       expect.arrayContaining([
@@ -36,10 +33,10 @@ describe("thread catalog lifecycle notifications", () => {
   it("keeps ephemeral and subagent creations out of the visible catalog", async () => {
     const { catalog } = threadCatalogFixture(async () => []);
     await catalog.refreshActiveThreads();
-    catalog.facts.applyBatch([
+    catalog.acceptFacts(
       { type: "thread-upserted", thread: panelThreadFixture({ id: "side", ephemeral: true }) },
       { type: "thread-upserted", thread: panelThreadFixture({ id: "child", provenance: { kind: "subagent", parentThreadId: "parent" } }) },
-    ]);
+    );
     expect(catalog.activeThreadsSnapshot()).toEqual([]);
   });
 
@@ -53,7 +50,7 @@ describe("thread catalog lifecycle notifications", () => {
       );
       await Promise.all([catalog.refreshActiveThreads(), catalog.refreshArchivedThreads()]);
       moved = true;
-      catalog.facts.apply({ type, threadId: "unknown" });
+      catalog.acceptFacts({ type, threadId: "unknown" });
       await vi.waitFor(() => {
         const destination = archived ? catalog.archivedThreadsSnapshot() : catalog.activeThreadsSnapshot();
         expect(destination).toMatchObject([{ id: "unknown", name: "Recovered", archived }]);

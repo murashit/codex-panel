@@ -5,7 +5,7 @@ import {
   type InfiniteQueryObserverResult,
 } from "@tanstack/query-core";
 import { applyThreadCatalogChange, type ThreadCatalogChange, threadCatalogChangeList } from "../../../domain/threads/catalog";
-import type { ThreadFact, ThreadFactSink } from "../../../domain/threads/facts";
+import type { ThreadFact } from "../../../domain/threads/facts";
 import type { Thread } from "../../../domain/threads/model";
 import type { ObservedPaginatedResult, ObservedPaginatedResultListener, ResultListener } from "../../../shared/async/observed-result";
 import { listPinnedThreads, listThreads, readThreadPage, type ThreadPage } from "../../services/threads";
@@ -30,7 +30,8 @@ interface PendingResume {
   confirmed?: Partial<Pick<Thread, "name" | "isPinned">>;
 }
 
-type CatalogRead = { kind: "first-page"; previousRows: readonly Thread[] } | { kind: "next-page" | "search" | "archived" };
+type FullThreadList = "search" | "archived";
+type CatalogRead = { kind: "first-page"; previousRows: readonly Thread[] } | { kind: "next-page" | FullThreadList };
 
 type ActiveThreadsQueryKey = typeof ACTIVE_THREADS_QUERY_KEY;
 
@@ -40,19 +41,14 @@ export class ThreadCatalog {
   private readonly pendingResumes = new Set<PendingResume>();
   private replacements: PendingReplacement[] = [];
 
-  readonly facts: ThreadFactSink = {
-    apply: (fact) => {
-      this.acceptFacts([fact]);
-    },
-    applyBatch: (facts) => {
-      this.acceptFacts(facts);
-    },
-  };
-
   constructor(
     private readonly scope: AppServerQueryScope,
     private readonly onPublishedFacts: (facts: readonly ThreadFact[]) => void = () => undefined,
   ) {}
+
+  readonly recordStartedThread = (thread: Thread): void => {
+    this.acceptFacts({ type: "thread-upserted", thread });
+  };
 
   async withResumePublication<T>(threadId: string, operation: (publish: (thread: Thread) => Thread | null) => Promise<T>): Promise<T> {
     const read: PendingResume = { threadId };
@@ -63,7 +59,7 @@ export class ThreadCatalog {
       return await operation((thread) => {
         const publishable = current(thread);
         if (!publishable) return null;
-        this.facts.apply({ type: "thread-upserted", thread: publishable });
+        this.acceptFacts({ type: "thread-upserted", thread: publishable });
         // Publishing notifies listeners synchronously. They may retire or update this read.
         return current(thread);
       });
@@ -80,7 +76,7 @@ export class ThreadCatalog {
     return this.replacements.find((pending) => pending.sourceThreadId === id || pending.childId === id);
   }
 
-  private acceptFacts(facts: readonly ThreadFact[]): void {
+  acceptFacts(...facts: readonly ThreadFact[]): void {
     const immediate: ThreadFact[] = [];
     for (const fact of facts) {
       if (fact.type === "thread-archived" || fact.type === "thread-deleted") this.retireResumes(fact.threadId);
@@ -132,7 +128,7 @@ export class ThreadCatalog {
       },
       finish: (sourceArchived: boolean) => {
         if (pending.finished) return;
-        if (sourceArchived && !pending.sourceRemovalRecorded) this.facts.apply({ type: "thread-archived", threadId: sourceThreadId });
+        if (sourceArchived && !pending.sourceRemovalRecorded) this.acceptFacts({ type: "thread-archived", threadId: sourceThreadId });
         const facts = pending.finish();
         try {
           this.publishFacts(facts);
@@ -292,7 +288,7 @@ export class ThreadCatalog {
     }
   }
 
-  private publishListChanges(list: "search" | "archived", changes: readonly ThreadCatalogChange[]): void {
+  private publishListChanges(list: FullThreadList, changes: readonly ThreadCatalogChange[]): void {
     const options = this.listQueryOptions(list);
     const before = this.scope.client.getQueryData<readonly Thread[]>(options.queryKey);
     const after = changes.reduce<readonly Thread[] | null>(applyThreadCatalogChange, before ?? null) ?? undefined;
@@ -394,7 +390,7 @@ export class ThreadCatalog {
     };
   }
 
-  private listQueryOptions(list: "search" | "archived"): AppServerQueryOptions<readonly Thread[]> {
+  private listQueryOptions(list: FullThreadList): AppServerQueryOptions<readonly Thread[]> {
     return {
       queryKey: list === "archived" ? ARCHIVED_THREADS_QUERY_KEY : SEARCH_QUERY_KEY,
       queryFn: async ({ signal }) => {

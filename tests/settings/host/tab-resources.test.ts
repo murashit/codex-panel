@@ -119,7 +119,7 @@ describe("SettingsTabResources", () => {
     expect(client.requestHandlers["thread/list"]).toHaveBeenCalledTimes(1);
     expect(client.requestHandlers["thread/delete"]).not.toHaveBeenCalled();
     expect(client.requestHandlers["thread/unarchive"]).toHaveBeenCalledExactlyOnceWith({ threadId: "thread-archived" });
-    resources.threadCatalog.facts.apply({ type: "thread-unarchived", threadId: "thread-archived" });
+    resources.threadCatalog.acceptFacts({ type: "thread-unarchived", threadId: "thread-archived" });
     expect(controller.archivedThreads()).toMatchObject({ kind: "loading", threads: [] });
 
     restore.resolve({ thread: appServerThread("thread-archived") });

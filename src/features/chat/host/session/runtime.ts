@@ -148,9 +148,7 @@ export function createChatPanelSessionRuntime(host: ChatPanelSessionRuntimeHost)
     onThreadActivated: notifyActiveThreadIdentityChanged,
     hydrateCreatedFork: (threadId) => history.loadLatest(threadId, "restore"),
     runtimeSnapshotForState: (state) => runtimeSettingsForSession(state, sharedResources),
-    recordStartedThread: (thread) => {
-      environment.plugin.threadFacts.apply({ type: "thread-upserted", thread });
-    },
+    recordStartedThread: environment.plugin.threadCatalog.recordStartedThread,
   });
   const threadFeatures = createSessionThreadFeatures(host, {
     appServer,

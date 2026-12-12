@@ -380,7 +380,7 @@ describe("CodexThreadsView", () => {
     expectActiveRow("Replacement");
 
     act(() => {
-      catalog.facts.apply({ type: "thread-renamed", threadId: replacement.id, name: "Renamed" });
+      catalog.acceptFacts({ type: "thread-renamed", threadId: replacement.id, name: "Renamed" });
     });
     await waitForAsyncWork(() => expectActiveRow("Renamed"));
   });
