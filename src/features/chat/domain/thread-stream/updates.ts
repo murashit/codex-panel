@@ -18,13 +18,10 @@ export function userDialogueWithLocalContext(
 }
 
 export function mergeThreadStreamItem(previous: ThreadStreamItem, next: ThreadStreamItem): ThreadStreamItem {
-  // eslint-disable-next-line @typescript-eslint/no-unsafe-type-assertion -- Same-identity items retain their variant. Omitted snapshot fields preserve known display data, including Panel-owned reasoning completion; the overlays retain streamed output and changes.
-  return {
-    ...previous,
-    ...next,
+  return Object.assign({}, previous, next, {
     output: mergeOutput(previous, next),
     changes: mergeChanges(previous, next),
-  } as ThreadStreamItem;
+  });
 }
 
 function mergeOutput(previous: ThreadStreamItem, next: ThreadStreamItem): string | undefined {

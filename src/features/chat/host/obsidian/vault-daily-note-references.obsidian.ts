@@ -10,11 +10,6 @@ const RELATIVE_DAILY_NOTES = [
   { keyword: "yesterday", display: "Yesterday", dayOffset: -1 },
 ] as const;
 
-interface DailyNoteMoment {
-  add(amount: number, unit: "day"): DailyNoteMoment;
-  format(pattern: string): string;
-}
-
 export function configuredDailyNoteReferences(app: App): readonly DailyNoteReferenceCandidate[] {
   try {
     if (!appHasDailyNotesPluginLoaded()) return [];
@@ -33,10 +28,8 @@ function dailyNoteReferencesFromSettings(
 ): readonly DailyNoteReferenceCandidate[] {
   const format = settings.format;
   if (!format) return [];
-  // eslint-disable-next-line @typescript-eslint/no-unsafe-type-assertion -- Obsidian supplies the callable Moment factory at runtime; its declaration exposes the module namespace instead of its call signature.
-  const createMoment = moment as unknown as (input: Date) => DailyNoteMoment;
   return RELATIVE_DAILY_NOTES.map(({ keyword, display, dayOffset }) => {
-    const filename = createMoment(referenceDate).add(dayOffset, "day").format(format);
+    const filename = moment.utc(referenceDate).local().add(dayOffset, "day").format(format);
     const path = dailyNotePath(settings.folder ?? "", filename);
     const existingFile = app.vault.getFileByPath(path);
     return {
