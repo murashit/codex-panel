@@ -1,5 +1,6 @@
 import { Fragment, type ComponentChild as UiNode } from "preact";
-import { ToolbarIconAction, type ToolbarIconActionProps } from "../../../../shared/ui/icon.dom";
+import { ToolbarIconButton } from "../../../../shared/ui/icon.dom";
+import { RovingActions } from "../../../../shared/ui/roving-actions.dom";
 import { NavRow } from "../../../../shared/ui/nav-row.dom";
 import { ThreadActionControls, type ThreadRenameControlActions, threadRenameControls } from "../../../threads/ui/thread-controls.dom";
 import type { RateLimitSummary, ToolbarStatusRow, ToolbarStatusSection, ToolbarThreadRow, ToolbarViewModel } from "./model";
@@ -42,61 +43,50 @@ export interface ToolbarActions {
 }
 
 export function Toolbar({ model, actions }: { model: ToolbarViewModel; actions: ToolbarActions }): UiNode {
-  const historyOpen = model.openPanel === "history";
-  const chatActionsOpen = model.openPanel === "chat-actions";
+  const toggles = [
+    {
+      panel: "history",
+      icon: "history",
+      name: "thread list",
+      className: "codex-panel__history-toggle",
+      onClick: actions.primary.toggleHistory,
+    },
+    {
+      panel: "chat-actions",
+      icon: "messages-square",
+      name: "chat actions",
+      className: "codex-panel__new-chat",
+      onClick: actions.primary.toggleChatActions,
+    },
+    {
+      panel: "status",
+      icon: "waypoints",
+      name: "status",
+      className: "codex-panel__status-menu-toggle",
+      onClick: actions.primary.toggleStatusPanel,
+    },
+  ];
   return (
     <>
       <div className="nav-header codex-panel__toolbar-primary">
-        <div className="nav-buttons-container codex-panel__toolbar-buttons">
-          <ToolbarIconButton
-            icon="history"
-            label={historyOpen ? "Hide thread list" : "Show thread list"}
-            className={["codex-panel__history-toggle", historyOpen ? "is-active" : ""].filter(Boolean).join(" ")}
-            onClick={actions.primary.toggleHistory}
-          />
-          <ToolbarIconButton
-            icon="messages-square"
-            label={chatActionsOpen ? "Hide chat actions" : "Show chat actions"}
-            className={["codex-panel__new-chat", chatActionsOpen ? "is-active" : ""].filter(Boolean).join(" ")}
-            onClick={actions.primary.toggleChatActions}
-          />
-          <StatusButton model={model} actions={actions.primary} />
-        </div>
+        <RovingActions className="nav-buttons-container codex-panel__toolbar-buttons">
+          {toggles.map(({ panel, icon, name, className, onClick }) => {
+            const open = model.openPanel === panel;
+            return (
+              <ToolbarIconButton
+                key={panel}
+                icon={icon}
+                aria-expanded={open}
+                label={`${open ? "Hide" : "Show"} ${name}`}
+                className={open ? `${className} is-active` : className}
+                onClick={onClick}
+              />
+            );
+          })}
+        </RovingActions>
       </div>
       <ToolbarPanel model={model} actions={actions} />
     </>
-  );
-}
-
-function ToolbarIconButton({
-  icon,
-  label,
-  className,
-  ...props
-}: {
-  icon: string;
-  label: string;
-  className?: string;
-} & Omit<ToolbarIconActionProps, "className" | "icon" | "label">): UiNode {
-  return (
-    <ToolbarIconAction
-      {...props}
-      icon={icon}
-      label={label}
-      className={["clickable-icon nav-action-button codex-panel-ui__toolbar-action", className ?? ""].filter(Boolean).join(" ")}
-    />
-  );
-}
-
-function StatusButton({ model, actions }: { model: ToolbarViewModel; actions: ToolbarPrimaryActions }): UiNode {
-  const statusOpen = model.openPanel === "status";
-  return (
-    <ToolbarIconButton
-      icon="waypoints"
-      label={statusOpen ? "Hide status" : "Show status"}
-      className={["codex-panel__status-menu-toggle", statusOpen ? "is-active" : ""].filter(Boolean).join(" ")}
-      onClick={actions.toggleStatusPanel}
-    />
   );
 }
 
@@ -295,13 +285,12 @@ function ThreadList({
           label={initialLoading ? "Loading threads…" : "No threads"}
           disabled={true}
           className="codex-panel__thread codex-panel__thread--empty"
-          interactive={false}
         />
       </div>
     );
   }
   return (
-    <div className="codex-panel__threads">
+    <RovingActions className="codex-panel__threads" rowSelector=".codex-panel-ui__nav-row">
       {threads.map((thread, index) => (
         <Fragment key={thread.threadId}>
           {!thread.isPinned && threads[index - 1]?.isPinned ? <hr className="codex-panel__thread-group-divider" /> : null}
@@ -321,7 +310,7 @@ function ThreadList({
           onClick={actions.loadMore}
         />
       ) : null}
-    </div>
+    </RovingActions>
   );
 }
 
@@ -351,16 +340,13 @@ function ThreadListRow({ thread, actions }: { thread: ToolbarThreadRow; actions:
       main={
         rename ? (
           <ToolbarPanelItem
-            label={thread.title}
+            label={<div className="codex-panel__thread-rename-field">{rename.input}</div>}
             className="codex-panel__thread codex-panel__thread-rename"
-            interactive={false}
-            renderContent={() => <div className="codex-panel__thread-rename-field">{rename.input}</div>}
           />
         ) : (
           <ToolbarPanelItem
             label={thread.title}
             selected={thread.selected}
-            selectionStyle="row"
             className="codex-panel__thread"
             onClick={() => {
               actions.resume(thread.threadId);
@@ -405,57 +391,23 @@ function ThreadListRow({ thread, actions }: { thread: ToolbarThreadRow; actions:
 
 function ToolbarPanelItem({
   label,
-  selected = false,
-  disabled = false,
-  selectionStyle = "item",
-  meta,
-  className = "",
-  interactive = true,
-  renderContent,
+  selected,
+  disabled,
+  className,
   onClick,
 }: {
-  label: string;
-  selected?: boolean | undefined;
-  disabled?: boolean | undefined;
-  selectionStyle?: "item" | "row" | undefined;
-  meta?: string | undefined;
-  className?: string | undefined;
-  interactive?: boolean | undefined;
-  renderContent?: () => UiNode;
+  label: UiNode;
+  selected?: boolean;
+  disabled?: boolean;
+  className: string;
   onClick?: () => void;
 }): UiNode {
-  const itemClassName = [
-    "codex-panel-ui__nav-item",
-    "codex-panel__toolbar-panel-item",
-    className,
-    selected && selectionStyle === "item" ? "is-selected" : "",
-    disabled ? "is-disabled" : "",
-  ]
-    .filter(Boolean)
-    .join(" ");
-  const content = renderContent ? (
-    renderContent()
-  ) : (
-    <>
-      <span className="codex-panel__toolbar-panel-label">{label}</span>
-      {meta ? <span className="codex-panel__toolbar-panel-meta">{meta}</span> : null}
-    </>
-  );
-  if (!interactive) {
-    return <div className={itemClassName}>{content}</div>;
-  }
+  const itemClassName = `codex-panel-ui__nav-item codex-panel__toolbar-panel-item ${className}${disabled ? " is-disabled" : ""}`;
+  const content = typeof label === "string" ? <span className="codex-panel__toolbar-panel-label">{label}</span> : label;
+  if (!onClick) return <div className={itemClassName}>{content}</div>;
   return (
-    <div
-      className={itemClassName}
-      onClick={
-        disabled
-          ? undefined
-          : () => {
-              onClick?.();
-            }
-      }
-    >
+    <button type="button" className={itemClassName} disabled={disabled} aria-current={selected || undefined} onClick={onClick}>
       {content}
-    </div>
+    </button>
   );
 }

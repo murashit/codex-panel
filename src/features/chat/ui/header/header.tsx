@@ -59,7 +59,6 @@ export function ConversationHeader({ title, persistence, thread, actions }: Conv
             <ThreadActionControls
               renameDisabled={thread.renameDisabled}
               archiveDisabled={thread.archiveDisabled}
-              restoreFocusOnSynchronousArchiveTransition
               archiveConfirm={thread.archiveConfirm}
               classNames={{
                 action: "codex-panel__conversation-action",

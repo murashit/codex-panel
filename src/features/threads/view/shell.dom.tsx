@@ -1,6 +1,7 @@
 import { Fragment, type ComponentChild as UiNode } from "preact";
 import { renderObsidianUiRoot } from "../../../shared/obsidian/preact-root.obsidian";
-import { ToolbarIconAction, type ToolbarIconActionProps } from "../../../shared/ui/icon.dom";
+import { ToolbarIconButton } from "../../../shared/ui/icon.dom";
+import { RovingActions } from "../../../shared/ui/roving-actions.dom";
 import { NavRow } from "../../../shared/ui/nav-row.dom";
 import { unmountUiRoot } from "../../../shared/ui/preact-root.dom";
 import { ThreadActionControls, type ThreadRenameControlActions, threadRenameControls } from "../ui/thread-controls.dom";
@@ -47,12 +48,12 @@ function ThreadsViewShell({ model, actions }: { model: ThreadsViewShellModel; ac
   return (
     <>
       <div className="nav-header codex-panel-threads__toolbar">
-        <div className="nav-buttons-container codex-panel-threads__toolbar-actions">
-          <ThreadsToolbarButton icon="message-square-plus" label="Open new panel" onClick={actions.openNewPanel} />
-          <ThreadsToolbarButton icon="refresh-cw" label="Refresh threads" onClick={actions.refresh} />
-        </div>
+        <RovingActions className="nav-buttons-container codex-panel-threads__toolbar-actions">
+          <ToolbarIconButton icon="message-square-plus" label="Open new panel" onClick={actions.openNewPanel} />
+          <ToolbarIconButton icon="refresh-cw" label="Refresh threads" onClick={actions.refresh} />
+        </RovingActions>
       </div>
-      <div className="codex-panel-threads__list">
+      <RovingActions className="codex-panel-threads__list" rowSelector=".codex-panel-ui__nav-row">
         {model.rows.length === 0 && !model.hasMore ? <ThreadsViewState status={model.status} /> : null}
         {model.rows.map((row, index) => (
           <Fragment key={row.threadId}>
@@ -70,7 +71,7 @@ function ThreadsViewShell({ model, actions }: { model: ThreadsViewShellModel; ac
             {model.loading ? "Loading..." : "Load more threads"}
           </button>
         ) : null}
-      </div>
+      </RovingActions>
     </>
   );
 }
@@ -129,9 +130,9 @@ function ThreadRow({ row, actions }: { row: ThreadsRowModel; actions: ThreadsVie
             <div className="codex-panel-threads__rename-field">{rename.input}</div>
           </div>
         ) : (
-          <div className={mainClassName} onClick={open}>
+          <button type="button" className={mainClassName} aria-current={row.selected} onClick={open}>
             <span className="codex-panel-threads__row-title">{row.title}</span>
-          </div>
+          </button>
         )
       }
       actions={
@@ -173,22 +174,4 @@ function liveStatusClassName(status: NonNullable<ThreadsRowModel["liveStatus"]>)
   if (status === "pending") return "codex-panel-threads__row--pending";
   if (status === "unread") return "codex-panel-threads__row--unread";
   return "codex-panel-threads__row--running";
-}
-
-function ThreadsToolbarButton({
-  icon,
-  label,
-  ...props
-}: {
-  icon: string;
-  label: string;
-} & Omit<ToolbarIconActionProps, "className" | "icon" | "label">): UiNode {
-  return (
-    <ToolbarIconAction
-      {...props}
-      icon={icon}
-      label={label}
-      className="clickable-icon nav-action-button codex-panel-ui__toolbar-action codex-panel-threads__toolbar-button"
-    />
-  );
 }

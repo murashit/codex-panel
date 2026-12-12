@@ -17,6 +17,7 @@ export function NavRow({
 }): UiNode {
   return (
     <div
+      tabIndex={onFocusOut ? -1 : undefined}
       onFocusOut={onFocusOut}
       onKeyDown={onKeyDown}
       className={["codex-panel-ui__nav-row", className, persistentActions ? "codex-panel-ui__nav-row--actions-visible" : ""]

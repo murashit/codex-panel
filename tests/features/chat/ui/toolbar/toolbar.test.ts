@@ -31,6 +31,60 @@ function toolbarItem(parent: HTMLElement, label: string): HTMLElement {
 }
 
 describe("Toolbar decisions", () => {
+  it("leaves one Tab stop per group and preserves keyboard focus when the list reorders", () => {
+    const parent = document.createElement("div");
+    const actions = toolbarActionsFixture();
+    const first = toolbarThreadRowFixture({ threadId: "a", title: "Alpha", selected: false, renameDisabled: true });
+    const second = toolbarThreadRowFixture({ threadId: "b", title: "Bravo" });
+    const history = toolbarModel({ openPanel: "history", threads: [first, second] });
+    mountToolbar(parent, history, actions);
+    const stops = () => [...parent.querySelectorAll<HTMLButtonElement>("button:enabled")].filter((el) => el.tabIndex === 0);
+    const press = (key: string) =>
+      document.activeElement?.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true }));
+    const historyButton = expectPresent(parent.querySelector<HTMLButtonElement>('[aria-label="Hide thread list"]'));
+    const bravo = toolbarItem(parent, "Bravo");
+    expect(stops()).toEqual([historyButton, bravo]);
+    historyButton.focus();
+    press("End");
+    const status = expectPresent(parent.querySelector<HTMLButtonElement>('[aria-label="Show status"]'));
+    expect(document.activeElement).toBe(status);
+    expect(status.getAttribute("aria-expanded")).toBe("false");
+    bravo.focus();
+    press("ArrowUp");
+    expect(document.activeElement).toBe(toolbarItem(parent, "Alpha"));
+    press("ArrowRight");
+    expect(document.activeElement?.getAttribute("aria-label")).toBe("Archive thread");
+    press("ArrowRight");
+    const pin = expectPresent(parent.querySelector<HTMLButtonElement>('[aria-label="Pin thread"]'));
+    expect(stops()).toEqual([status, pin]);
+    renderUiRoot(parent, h(Toolbar, { model: { ...history, threads: [second, first] }, actions }));
+    expect(document.activeElement).toBe(pin);
+    pin.click();
+    expect(actions.threads.setPinned).toHaveBeenCalledWith("a", true);
+  });
+  it("keeps keyboard rename on its own row while saving and respects focus moved out of the list", () => {
+    const parent = document.createElement("div");
+    const actions = toolbarActionsFixture();
+    const first = toolbarThreadRowFixture({ threadId: "a", title: "Alpha", selected: false });
+    const second = toolbarThreadRowFixture({ threadId: "b", title: "Bravo" });
+    const model = (rename: ToolbarThreadRow["rename"]) => toolbarModel({ openPanel: "history", threads: [first, { ...second, rename }] });
+    const editing = { kind: "editing", draft: "Bravo", canAutoName: false } as const;
+    const render = (rename: ToolbarThreadRow["rename"]) => renderUiRoot(parent, h(Toolbar, { model: model(rename), actions }));
+    mountToolbar(parent, model(editing), actions);
+    const input = expectPresent(parent.querySelector("input"));
+    expect(document.activeElement).toBe(input);
+    render({ ...editing, kind: "saving" });
+    expect(document.activeElement).toBe(input.closest(".codex-panel__thread-row"));
+    render(null);
+    expect(document.activeElement).toBe(toolbarItem(parent, "Bravo"));
+    render(editing);
+    render({ ...editing, kind: "saving" });
+    const status = expectPresent(parent.querySelector<HTMLButtonElement>('[aria-label="Show status"]'));
+    status.focus();
+    render(null);
+    expect(document.activeElement).toBe(status);
+  });
+
   it("renders chat actions in the new chat toolbar menu", () => {
     const parent = document.createElement("div");
     const actions = toolbarActionsFixture();

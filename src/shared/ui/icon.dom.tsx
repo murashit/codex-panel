@@ -51,27 +51,11 @@ export function IconButton({ icon, label, buttonRef, ...props }: IconButtonProps
   );
 }
 
-export type ToolbarIconActionProps = Omit<HTMLAttributes<HTMLDivElement>, "className"> & {
-  icon: string;
-  label: string;
-  actionRef?: Ref<HTMLDivElement> | undefined;
-  className?: string | undefined;
-  disabled?: boolean | undefined;
-};
-
-export function ToolbarIconAction({ icon, label, actionRef, className, disabled, onClick, ...props }: ToolbarIconActionProps): UiNode {
-  const ref = useRef<HTMLDivElement | null>(null);
-  useRenderedIcon(ref, icon);
+export function ToolbarIconButton({ className, ...props }: Omit<IconButtonProps, "className"> & { className?: string }): UiNode {
   return (
-    <div
+    <IconButton
       {...props}
-      ref={(element) => {
-        ref.current = element;
-        assignRef(actionRef, element);
-      }}
-      className={[className, disabled ? "is-disabled" : ""].filter(Boolean).join(" ")}
-      aria-label={label}
-      onClick={disabled ? undefined : onClick}
+      className={["clickable-icon nav-action-button codex-panel-ui__toolbar-action", className].filter(Boolean).join(" ")}
     />
   );
 }

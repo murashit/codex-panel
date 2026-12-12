@@ -50,17 +50,10 @@ export default defineConfig({
       },
     },
     // The header and navigation row delegate Escape from their child controls.
-    delegatedEvents(["src/shared/ui/nav-row.dom.tsx", "src/features/chat/ui/header/header.tsx"], "onKeyDown"),
+    delegatedEvents(["src/shared/ui/{nav-row,roving-actions}.dom.tsx", "src/features/chat/ui/header/header.tsx"], "onKeyDown"),
     // Composer shortcuts use pointer-down to preserve focus in the editor.
     delegatedEvents(["src/features/chat/ui/composer/composer.tsx"], "onMouseDown"),
-    // Obsidian-style icon actions and navigation rows handle clicks on a div.
-    delegatedEvents(
-      [
-        "src/shared/ui/icon.dom.tsx",
-        "src/features/threads/view/shell.dom.tsx",
-        "src/features/chat/ui/{thread-stream/status,toolbar/toolbar}.tsx",
-      ],
-      "onClick",
-    ),
+    // Live summaries mirror the agent links in the activity details.
+    delegatedEvents(["src/features/chat/ui/thread-stream/status.tsx"], "onClick"),
   ],
 });

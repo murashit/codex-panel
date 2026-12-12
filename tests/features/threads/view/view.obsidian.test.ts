@@ -5,6 +5,7 @@ import { describe, expect, it, onTestFinished, vi } from "vitest";
 import { BUILT_IN_PINNED_THREAD_SECTION_ID } from "../../../../src/app-server/protocol/thread";
 import { type PanelThreadActivity, threadListActivity } from "../../../../src/domain/threads/activity";
 import type { Thread } from "../../../../src/domain/threads/model";
+import { expectPresent } from "../../../support/expect-present";
 import type { ThreadTitleContext } from "../../../../src/domain/threads/title";
 import type { ThreadsViewHost } from "../../../../src/features/threads/view/session";
 import type { CodexThreadsView } from "../../../../src/features/threads/view/view.obsidian";
@@ -142,7 +143,11 @@ describe("CodexThreadsView", () => {
     document.body.append(view.containerEl);
     view.containerEl.querySelector<HTMLButtonElement>('[aria-label="Archive thread"]')?.focus();
     openArchiveConfirmation(view);
-    expect(document.activeElement).not.toBe(view.containerEl.querySelector(".codex-panel-threads__archive-default"));
+    const confirmation = expectPresent(view.containerEl.querySelector<HTMLButtonElement>(".codex-panel-threads__archive-default"));
+    expect(document.activeElement).toBe(confirmation);
+    const heldEnter = new KeyboardEvent("keydown", { key: "Enter", repeat: true, bubbles: true, cancelable: true });
+    confirmation.dispatchEvent(heldEnter);
+    expect(heldEnter.defaultPrevented).toBe(true);
     const primary = () => view.containerEl.querySelector(".codex-panel-threads__archive-default")?.getAttribute("aria-label");
     expect(primary()).toBe("Archive thread without saving");
     void act(() => {
@@ -648,9 +653,12 @@ describe("CodexThreadsView", () => {
       autoName.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
     });
     expect(view.containerEl.querySelector(".codex-panel-threads__rename-input")).toBeNull();
+    expect(document.activeElement).toBe(view.containerEl.querySelector(".codex-panel-threads__row-main"));
     expect(
-      [...view.containerEl.querySelectorAll(".codex-panel-threads__row button")].map((button) => button.getAttribute("aria-label")),
-    ).toEqual(["Rename thread", "Archive thread", "Pin thread"]);
+      [...view.containerEl.querySelectorAll(".codex-panel-threads__row button")].map(
+        (button) => button.getAttribute("aria-label") ?? button.textContent,
+      ),
+    ).toEqual(["Thread preview", "Rename thread", "Archive thread", "Pin thread"]);
     moveOutsideThreadsView();
     expect(view.containerEl.querySelector(".codex-panel-threads__row-title")?.textContent).toBe("Thread preview");
     expect(host.threadMutations.renameThread).not.toHaveBeenCalled();
