@@ -22,6 +22,8 @@ const cliHits = lineHits(cli);
 const desktopHits = lineHits(desktopSources);
 const totals = { executable: 0, unit: 0, withCli: 0, combined: 0 };
 const files = {};
+let hasCliHits = false;
+let hasDesktopHits = false;
 for (const [file, lines] of lineHits(baseline)) {
   const native = cliHits.get(file);
   const obsidian = desktopHits.get(file);
@@ -29,11 +31,19 @@ for (const [file, lines] of lineHits(baseline)) {
   for (const [line, hits] of Object.entries(lines)) {
     totals.executable++;
     if (hits) totals.unit++;
-    if (hits || native?.[line]) totals.withCli++;
-    if (hits || native?.[line] || obsidian?.[line]) totals.combined++;
+    const cliHit = native?.[line] > 0;
+    const desktopHit = obsidian?.[line] > 0;
+    hasCliHits ||= cliHit;
+    hasDesktopHits ||= desktopHit;
+    if (hits || cliHit) totals.withCli++;
+    if (hits || cliHit || desktopHit) totals.combined++;
     else uncovered.push(Number(line));
   }
   files[path.relative(process.cwd(), file)] = uncovered;
 }
+if (!totals.executable) throw Error("Vitest coverage contains no executable Panel lines.");
+if (!totals.unit) throw Error("Vitest recorded no hits on executable Panel lines.");
+if (!hasCliHits) throw Error("CLI coverage recorded no hits on the Panel lines measured by Vitest.");
+if (!hasDesktopHits) throw Error("Desktop coverage recorded no hits on the Panel lines measured by Vitest.");
 if (!desktopHits.has(path.resolve("src/main.ts"))) throw Error("Desktop coverage did not map to Panel sources");
 await writeReport("reports/coverage-lines.json", { totals, uncoveredLines: files });
