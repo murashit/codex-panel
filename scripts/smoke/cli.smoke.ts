@@ -1,6 +1,6 @@
 import { type ChildProcess, execFileSync, spawn } from "node:child_process";
 import { realpathSync } from "node:fs";
-import { copyFile, mkdir, mkdtemp, realpath, rm, symlink, unlink, writeFile } from "node:fs/promises";
+import { copyFile, link, mkdir, mkdtemp, realpath, rm, symlink, unlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { basename, join, resolve } from "node:path";
 import { expect, it, onTestFinished, vi } from "vitest";
@@ -29,7 +29,7 @@ it.each(windows ? ["exe", "cmd", "bat"] : ["native"])("starts and stops the %s l
     for (const pid of findServers(binary)) process.kill(pid, "SIGKILL");
   });
   await mkdir(home);
-  await copyFile(resolve(source), binary);
+  await link(await realpath(source), binary).catch(() => copyFile(resolve(source), binary));
   expect(execFileSync(binary, ["--version"], { encoding: "utf8", env: { ...process.env, CODEX_HOME: home } }).trim()).toBe(
     `codex-cli ${compatibility.codexAppServer.testedCliVersion}`,
   );
