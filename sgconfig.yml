@@ -1,4 +1,4 @@
-ruleDirs: [rules]
+ruleDirs: [scripts/lint/ast-grep/rules]
 languageGlobs:
   tsx: ['*.ts', '*.mts', '*.cts', '*.js', '*.mjs', '*.cjs', '*.jsx']
-utilDirs: [utils]
+utilDirs: [scripts/lint/ast-grep/utils]
