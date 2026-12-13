@@ -1,0 +1,15 @@
+id: module-load
+language: tsx
+rule:
+  kind: string_fragment
+  inside:
+    any: [{kind: string}, {kind: template_string}]
+    inside:
+      any:
+        - kind: import_statement
+        - kind: export_statement
+        - kind: import_require_clause
+        - kind: arguments
+          inside:
+            kind: call_expression
+            has: {field: function, regex: '^(import|require|vi\.importActual)$'}

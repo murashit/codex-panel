@@ -3,11 +3,7 @@ import { execFileSync } from "node:child_process";
 const oracleSuffix = /(?:\.model\.ts|\.oracle(?:\.obsidian)?\.test\.tsx?)$/;
 const oraclePath = (path) => path.startsWith("tests/") && oracleSuffix.test(path);
 const policyPath = (path) =>
-  path.startsWith("scripts/oracles/") ||
-  path === "scripts/ci.mjs" ||
-  path === "scripts/ci.test.mjs" ||
-  path === "vitest.config.mts" ||
-  oraclePath(path);
+  path.startsWith("scripts/oracles/") || path === "scripts/ci.mjs" || path === "vitest.config.mts" || oraclePath(path);
 
 const git = (...args) => execFileSync("git", args, { encoding: "utf8" }).trimEnd();
 function contractRevision(commits, base, head) {

@@ -5,18 +5,16 @@ files: ['**/tests/**']
 rule:
   kind: string_fragment
   regex: '^(\.\.?/)*(scripts/|(oxlint\.config\.mts|\.oxfmtrc\.json)$)|^(oxlint|oxlint-config-presets|oxlint-tsgolint|oxfmt|@ast-grep)(/|$)'
-  inside:
-    any: [{kind: string}, {kind: template_string}]
-    inside:
-      any:
-        - kind: import_statement
-        - kind: export_statement
-        - kind: import_require_clause
-        - kind: arguments
+  any:
+    - matches: module-load
+    - inside:
+        any: [{kind: string}, {kind: template_string}]
+        inside:
+          kind: arguments
           inside:
             any:
               - kind: call_expression
-                has: {field: function, regex: '^(import|require|require\.resolve|import\.meta\.resolve|vi\.importActual|(fs\.)?readFile(Sync)?)$'}
+                has: {field: function, regex: '^(require\.resolve|import\.meta\.resolve|(fs\.)?readFile(Sync)?)$'}
               - kind: new_expression
                 has: {field: constructor, regex: '^URL$'}
 message: Loading development tools couples Panel tests to project checks. Exercise scripts and lint rules directly with representative inputs.
@@ -40,3 +38,13 @@ rule:
         kind: call_expression
         has: {field: function, regex: '^(promisify\()?(childProcess\.)?(exec(File)?|spawn|fork)(Sync)?\)?$'}
 message: Spawning development tools in Vitest reruns project checks in the product suite. Run the tool directly with representative inputs instead.
+---
+id: no-development-script-tests
+language: tsx
+severity: error
+files: ['**/scripts/**']
+ignores: ['**/scripts/smoke/**/*.smoke.{ts,mts}', '**/scripts/oracles/calls.mjs']
+rule:
+  matches: module-load
+  regex: '^(node:test|vitest)$'
+message: Permanent tests for development tools couple the suite to tooling changes. Run the script directly with representative inputs.
