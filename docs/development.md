@@ -22,7 +22,7 @@ Derive the expected result from the user workflow or the caller’s contract. Ch
 
 Name the outcome the test protects. Cross the actual wait or state capture when timing matters. Use a test double only when exercising an external effect, failure or timing boundary directly is impractical.
 
-Workers share modules. Restore DOM overrides and dispose fixture-owned resources.
+CI runs the Obsidian and unit projects in sequence with one worker at a time. Files in the same project and environment share modules and run in shuffled order. Restore DOM overrides and dispose fixture-owned resources.
 
 Exercise development scripts with representative inputs. For each new or changed lint diagnostic, try both a violation and a similar valid example. The diagnostic alone should explain the problem, its impact and the correction.
 

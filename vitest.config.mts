@@ -21,6 +21,7 @@ export default defineConfig({
         extends: true,
         test: {
           name: "unit",
+          sequence: { groupOrder: 1 },
           exclude: [...configDefaults.exclude, "upstream/codex/**", "**/*.obsidian.test.{ts,tsx}"],
         },
       },
