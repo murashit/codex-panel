@@ -5,14 +5,10 @@ description: Design or review a Codex Panel oracle around a user-visible or prot
 
 # Oracle design
 
-A useful law lets a maintainer predict the outcome of a short history and recognize a false alarm. Follow the [maintainer approval boundary](../../../AGENTS.md#oracle-changes). After npm ci, read the relevant installed skill in `node_modules/@tanstack/oracles/skills/<name>/SKILL.md`. Use `oracles-explore` to find potential laws, `oracles-design` to implement them, `oracles-review` to challenge them, `oracles-evaluate-review` to verify findings, and `oracles-setup` when changing the integration. See [Development](../../../docs/development.md#stateful-behavior-and-oracles) for a working example, replay and mutation review.
+Check [approval](../../../AGENTS.md#oracle-changes) and [when to use a model](../../../docs/development.md#stateful-behavior-and-oracles). Use desktop smoke for outcomes Obsidian controls, such as focus or layout.
 
-Start with the outcome of a user workflow or a contract another component relies on. Use one law when different histories change the expected result. A single UI interaction with one expected outcome can usually stay an ordinary test. Use the desktop smoke when Obsidian itself decides the result, such as focus or layout.
+After `npm ci`, read `node_modules/@tanstack/oracles/skills/<name>/SKILL.md` for the task. Use `oracles-explore` to find laws, `oracles-design` to implement them, `oracles-review` to challenge them, `oracles-evaluate-review` to verify findings or `oracles-setup` for integration.
 
-**Find the decision.** Two panels hand off a thread. If the resume reply arrives while neither panel wants it, release the subscription and resume when the second panel claims it. If the second panel already claimed it, the same reply satisfies both requests. The expected RPCs follow from who wants the thread when the reply arrives.
-
-**Observe what matters.** A reader who scrolls up should stay in place when a response grows. The final scroll position can establish that promise across different browser APIs. For an async command, an intermediate checkpoint can matter just as much: a stale history reply must leave the live answer visible even if a later refresh would restore it.
-
-**Try both sides of the boundary.** Updating one command must preserve the output of the others. Taking a copy before the update exposes an in-place mutation that a reference comparison can miss. Conversely, an absent attachment list and an empty one can render identically. Would the checker accept both?
-
-**Keep the model independent and small.** When the inputs determine the next operation, the production state machine can express that decision directly. A test can still predict the resulting RPCs from the panel actions. When several owners cooperate, a short expected conversation or sequence of writes can cover the whole interaction without recreating each owner's states.
+- **What changes the result?** During a thread handoff, release the subscription if neither panel wants it when resume completes. If the second panel already claimed it, the same reply serves both. Predict the RPCs from panel actions without rebuilding each owner's state machine.
+- **When must it hold?** Check the reader's scroll position after a response grows. Check a stale history reply immediately, before another refresh can hide a lost live answer.
+- **What should pass or fail?** Snapshot other commands' output before an update to detect in-place mutation. Allow equivalent representations, such as absent and empty attachment lists when they render identically.
