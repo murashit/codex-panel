@@ -1,7 +1,7 @@
 name: Native CLI
 on:
   workflow_dispatch:
-  pull_request:
+  workflow_call:
 permissions:
   contents: read
 jobs:
@@ -15,23 +15,15 @@ jobs:
     steps:
       - uses: actions/checkout@v7.0.1
         with:
-          fetch-depth: 2
           persist-credentials: false
       - uses: actions/setup-node@v7.2.0
         with:
           node-version-file: .node-version
           cache: npm
-      - id: changes
-        if: github.event_name == 'pull_request'
-        run: node scripts/ci.mjs
       - name: Install smoke dependencies
-        if: steps.changes.outputs.skip_smoke != 'true'
         shell: bash
-        run: |
-          npm ci
-          bash scripts/smoke/install-cli.sh
+        run: bash scripts/smoke/install-cli.sh --with-dependencies
       - name: Run CLI checks
-        if: steps.changes.outputs.skip_smoke != 'true'
         shell: bash
         run: |
           if [[ "$RUNNER_OS" == Linux ]]; then

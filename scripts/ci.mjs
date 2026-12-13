@@ -14,9 +14,9 @@ export function ordinaryTest(file) {
 export function scope(files) {
   const code = files.filter((file) => !/^(?:README|AGENTS|docs\/.+|\.agents\/skills\/.+)\.md$/.test(file));
   if (!code.length) return "docs";
-  if (code.every(ordinaryTest)) return "unit";
+  if (code.every(ordinaryTest)) return "tests";
   if (code.every((file) => file.startsWith("tests/") || file.startsWith("scripts/oracles/") || file === "vitest.config.mts"))
-    return "oracles";
+    return "coverage";
   return "full";
 }
 
@@ -44,10 +44,8 @@ export function needsReplay(paths) {
 if (import.meta.main) {
   const [base = "HEAD^1", merged = "HEAD", contract] = process.argv.slice(2);
   const files = changed(base, merged);
-  const selection = scope(files);
-  const outputs = [`scope=${selection}`];
+  const outputs = [`scope=${scope(files)}`];
   if (needsBindings(files)) outputs.push("bindings=true");
-  if (selection !== "full") outputs.push("skip_smoke=true");
   if (contract && needsReplay(changed(contract, merged, "tests", "scripts", "vitest.config.mts"))) outputs.push(`tree=${contract}`);
   for (const output of outputs) console.log(output);
   if (process.env.GITHUB_OUTPUT) appendFileSync(process.env.GITHUB_OUTPUT, outputs.join("\n") + "\n");

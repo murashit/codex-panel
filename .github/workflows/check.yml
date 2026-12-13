@@ -28,6 +28,7 @@ jobs:
     timeout-minutes: 30
     outputs:
       sha: ${{ steps.stage.outputs.sha }}
+      scope: ${{ steps.contract.outputs.scope }}
     env:
       BASE_SHA: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || github.event.before }}
       HEAD_SHA: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.sha || github.sha }}
@@ -109,11 +110,7 @@ jobs:
           test "$(git rev-parse HEAD^1)" = "$BASE_SHA"
           test "$(git rev-parse HEAD^2)" = "$HEAD_SHA"
           policy="$RUNNER_TEMP/oracle-policy.mjs"
-          if git cat-file -e "$BASE_SHA:scripts/oracles/changes.mjs" 2>/dev/null; then
-            git show "$BASE_SHA:scripts/oracles/changes.mjs" > "$policy"
-          else
-            cp scripts/oracles/changes.mjs "$policy"
-          fi
+          git show "$BASE_SHA:scripts/oracles/changes.mjs" > "$policy"
           contract=$(node "$policy" "$BASE_SHA" "$HEAD_SHA")
           tree=$(git merge-tree --write-tree "$BASE_SHA" "$contract")
           node "$policy" --verify-tree "$tree" "$GITHUB_SHA"
@@ -126,19 +123,9 @@ jobs:
           npm run check:docs
           npm run check:laws
 
-      - name: Check
+      - name: Validate and build
         if: steps.contract.outputs.scope != 'docs'
-        id: check
-        env:
-          PANEL_ORACLE_BASE: ${{ github.event.pull_request.base.sha }}
-          PANEL_CHECK_SCOPE: ${{ steps.contract.outputs.scope }}
-        run: npm run check
-
-      - name: Require completed oracle verification
-        if: github.event_name == 'pull_request' && steps.contract.outputs.scope != 'docs' && steps.check.outputs.verified_suite != 'full'
-        run: |
-          echo "::error::npm run check did not complete the full Vitest suite and oracle verification"
-          exit 1
+        run: npm run ${{ github.event_name == 'pull_request' && 'validate' || 'check' }}
 
       - name: Check API baseline metadata
         run: npm run api:baseline
@@ -200,41 +187,114 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
-  regressions:
+  select:
+    name: Select PR checks
     if: github.event_name == 'pull_request'
-    name: Test production mutations
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04-arm
+    outputs:
+      scope: ${{ steps.changes.outputs.scope }}
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - id: changes
+        run: node scripts/ci.mjs
+
+  native:
+    needs: select
+    if: needs.select.outputs.scope == 'full'
+    uses: ./.github/workflows/native-cli.yml
+
+  desktop:
+    needs: select
+    if: needs.select.outputs.scope == 'full'
+    uses: ./.github/workflows/desktop-smoke.yml
+
+  tests:
+    needs: select
+    if: needs.select.outputs.scope != 'docs'
+    name: Test (${{ matrix.mode }})
+    strategy:
+      fail-fast: false
+      matrix:
+        mode: [suite, order]
+    runs-on: ${{ matrix.mode == 'suite' && 'ubuntu-24.04-arm' || 'ubuntu-latest' }}
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v7.0.1
         with:
           fetch-depth: 2
           persist-credentials: false
-
       - uses: actions/setup-node@v7.2.0
         with:
           node-version-file: .node-version
           cache: npm
-
-      - id: changes
-        run: node scripts/ci.mjs
-
-      - name: Run production regression checks
-        if: steps.changes.outputs.scope != 'docs' && steps.changes.outputs.scope != 'unit'
+      - run: npm ci
+      - name: Run the complete suite and verify the oracles
+        if: matrix.mode == 'suite'
+        id: suite
+        env:
+          PANEL_ORACLE_BASE: ${{ github.event.pull_request.base.sha }}
+          PANEL_CHECK_SCOPE: ${{ needs.select.outputs.scope }}
+        run: npm test -- --maxWorkers=4 --no-sequence.shuffle
+      - name: Require completed oracle verification
+        if: matrix.mode == 'suite' && steps.suite.outputs.verified_suite != 'full'
         run: |
-          npm ci
-          npm run review:oracle-gaps -- --controls
+          echo "::error::Vitest did not complete the full suite and oracle verification"
+          exit 1
+      - name: Shuffle files sharing a worker
+        if: matrix.mode == 'order'
+        run: node_modules/.bin/concurrently --group 'npm run test:order -- --project unit' 'npm run test:order -- --project obsidian'
+
+  regressions:
+    needs: select
+    if: needs.select.outputs.scope == 'coverage' || needs.select.outputs.scope == 'full'
+    name: Test production mutations (${{ matrix.shard }})
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7.2.0
+        with:
+          node-version-file: .node-version
+          cache: npm
+      - run: npm ci
+      - run: npm run review:oracle-gaps -- --controls ${{ matrix.shard }}/${{ strategy.job-total }}
+        env:
+          NODE_COMPILE_CACHE: ${{ runner.temp }}/node-compile-cache
 
   required:
     name: npm run check
-    needs: [check, regressions]
+    needs: [check, select, tests, regressions, native, desktop]
     if: always() && github.event_name == 'pull_request'
     runs-on: ubuntu-latest
     steps:
-      - name: Require validation and mutation checks
+      - name: Require validation and all selected checks
+        env:
+          SCOPE: ${{ needs.check.outputs.scope }}
+          SELECTED: ${{ needs.select.outputs.scope }}
         run: |
           test "${{ needs.check.result }}" = success
-          test "${{ needs.regressions.result }}" = success
+          test "${{ needs.select.result }}" = success
+          test "$SCOPE" = "$SELECTED"
+          case "$SCOPE" in
+            docs)     tests=skipped; mutations=skipped; smoke=skipped ;;
+            tests)    tests=success; mutations=skipped; smoke=skipped ;;
+            coverage) tests=success; mutations=success; smoke=skipped ;;
+            full)     tests=success; mutations=success; smoke=success ;;
+            *) exit 1 ;;
+          esac
+          test "${{ needs.tests.result }}" = "$tests"
+          test "${{ needs.regressions.result }}" = "$mutations"
+          test "${{ needs.native.result }}" = "$smoke"
+          test "${{ needs.desktop.result }}" = "$smoke"
 
   release:
     name: Maintain release PR or publish checked draft

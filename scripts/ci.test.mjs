@@ -7,10 +7,22 @@ const driver = "tests/view.oracle.obsidian.test.tsx";
 
 it("keeps checks for the most demanding change in a mixed PR", () => {
   expect(scope(["README.md", "docs/oracle-laws.md"])).toBe("docs");
-  expect(scope([unit, "AGENTS.md"])).toBe("unit");
+  expect(scope([unit, "AGENTS.md"])).toBe("tests");
   for (const input of [driver, "tests/view.model.ts", helper, "scripts/oracles/gaps.mjs", "vitest.config.mts"])
-    expect(scope([unit, input])).toBe("oracles");
-  for (const path of ["src/view.tsx", "package-lock.json", "scripts/ci.mjs", "other.md"]) expect(scope([unit, driver, path])).toBe("full");
+    expect(scope([unit, input])).toBe("coverage");
+  for (const path of [
+    "src/features/chat/ui/view.tsx",
+    "src/settings/secret-environment.ts",
+    "src/styles/10-base.css",
+    "src/app-server/services/threads.ts",
+    "package-lock.json",
+    "scripts/ci.mjs",
+    "scripts/lint/oxlint/preact.mts",
+    "other.md",
+  ]) {
+    expect(scope([path])).toBe("full");
+    expect(scope([unit, driver, path])).toBe("full");
+  }
 });
 
 it("replays changed helpers and tooling even when ordinary tests also changed", () => {

@@ -1,7 +1,8 @@
 import { fileURLToPath } from "node:url";
 import { configDefaults, defineConfig } from "vitest/config";
+import { coverage } from "./scripts/oracles/coverage.mts";
 
-const measure = Boolean(process.env["PANEL_ORACLE_BASE"]) && process.env["PANEL_CHECK_SCOPE"] !== "unit";
+const measure = Boolean(process.env["PANEL_ORACLE_BASE"]) && process.env["PANEL_CHECK_SCOPE"] !== "tests";
 
 export default defineConfig({
   plugins: [
@@ -40,13 +41,7 @@ export default defineConfig({
     fsModuleCache: true,
     isolate: false,
     setupFiles: ["./tests/support/restore-vitest.ts", ...(measure ? ["./scripts/oracles/calls.mjs"] : [])],
-    coverage: {
-      enabled: measure,
-      provider: measure ? "istanbul" : "v8",
-      exclude: ["src/generated/**"],
-      include: ["src/**/*.{ts,tsx}"],
-      reporter: ["json"],
-    },
+    coverage: { ...coverage, enabled: measure },
     environment: "node",
     globals: false,
   },

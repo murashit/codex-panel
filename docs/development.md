@@ -22,7 +22,7 @@ Derive the expected result from the user workflow or the caller’s contract. Ch
 
 Name the outcome the test protects. Cross the actual wait or state capture when timing matters. Use a test double only when exercising an external effect, failure or timing boundary directly is impractical.
 
-CI runs the Obsidian and unit projects in sequence with one worker at a time. Files in the same project and environment share modules and run in shuffled order. Restore DOM overrides and dispose fixture-owned resources.
+Files in the same project and environment can share modules. PRs run a separate shuffled pass with one worker per project to expose order dependencies. Restore DOM overrides and dispose fixture-owned resources.
 
 Exercise development scripts with representative inputs. For each new or changed lint diagnostic, try both a violation and a similar valid example. The diagnostic alone should explain the problem, its impact and the correction.
 
@@ -45,7 +45,7 @@ The call check identifies the module. It cannot tell whether the named `#functio
 
 ### Focused test runs
 
-Run `npm test -- <file>` offline. Use `.obsidian.test.ts(x)` for simulated Obsidian. For a generated failure, use the full replay command printed by the test. Substitute `npm test --` for `vitest run` to use the installed version. For order-dependent failures use `npm run test:order -- --sequence.seed <reported-seed>`.
+Run `npm test -- <file>` offline. Use `.obsidian.test.ts(x)` for simulated Obsidian. For a generated failure, use the full replay command printed by the test. Substitute `npm test --` for `vitest run` to use the installed version. For order-dependent failures use `npm run test:order -- --project <unit-or-obsidian> --sequence.seed <reported-seed>` with the project and seed from the failing command.
 
 For native contracts, export `PANEL_CODEX_BINARY` with the absolute path to the executable for the patch in [compatibility.json](../src/app-server/compatibility.json) and run `npm run test:cli`.
 
@@ -69,7 +69,7 @@ For a regression fix or a change to an [adopted guarantee](../AGENTS.md#oracle-c
 
 Use `npm run review:mutation` to investigate changes since `origin/main`. To check a particular oracle owner, run `npm run review:oracle-gaps -- src/path/to/owned.ts` from a clean checkout. Omit the paths for all owned sources. Read the gap count even on success. Add a test for a missed regression. For an equivalent or permitted change, record the mutation key and why the result is valid.
 
-For Linux coverage, set `PANEL_CODEX_BINARY` to the supported native executable and run `npm run test:coverage` with the desktop smoke prerequisites below. The command combines Vitest, native CLI contracts and the pinned Obsidian desktop smoke, including restart. For a fast local Vitest measurement, use `npm run test:coverage:unit`. `reports/coverage-lines.json` lists uncovered Panel source lines using the Vitest executable-line denominator. The command prints the report path. Vitest alone writes `coverage/coverage-final.json`.
+For Linux coverage, set `PANEL_CODEX_BINARY` to the supported native executable and run `npm run test:coverage` with the desktop smoke prerequisites below. The command combines Istanbul coverage from Vitest, native CLI contracts and the pinned Obsidian desktop smoke, including restart. For a fast local Vitest measurement, use `npm run test:coverage:unit`. `reports/coverage-lines.json` lists uncovered Panel source lines using the Vitest executable-line denominator. The command prints the report path. Vitest alone writes `coverage/coverage-final.json`.
 
 ## Validate a change
 
@@ -84,20 +84,24 @@ For Linux coverage, set `PANEL_CODEX_BINARY` to the supported native executable 
 
 ### Reproduce PR checks
 
-[Check](../.github/workflows/check.yml) validates commit order, formatting, documentation, the law catalog, API compatibility metadata and release metadata on every PR. [Selection](../scripts/ci.mjs) compares the merged tree with the PR base. Read the first matching row, ignoring accompanying documentation.
+[Check](../.github/workflows/check.yml) validates commit order, formatting, documentation, the law catalog, API compatibility metadata and release metadata on every PR. [Selection](../scripts/ci.mjs) compares the merged tree with the PR base. Use the first row that covers every changed file.
 
 | Changed files | Additional PR checks |
 | --- | --- |
-| Only README, AGENTS or Markdown under `docs/` or `.agents/skills/` | None |
-| Only ordinary `tests/**/*.test.ts(x)` files | Full `npm run check`, including the oracles and skip guard |
-| Only files under `tests/`, `scripts/oracles/` or `vitest.config.mts` | Full check with PR coverage and parallel [production mutations](../scripts/oracles/mutants/) |
-| Any other change, including product code, dependencies or workflows | Same plus native CLI and Obsidian smoke tests |
+| README, AGENTS or Markdown under `docs/` or `.agents/skills/` | None |
+| Above plus ordinary `tests/**/*.test.ts(x)` | Full `npm run check`, including the oracles and skip guard |
+| Above plus other files under `tests/`, `scripts/oracles/` or `vitest.config.mts` | Full check with PR coverage and parallel [production mutations](../scripts/oracles/mutants/) |
+| Any other change, including product code, CSS, dependencies or workflows | Same plus all native CLI and Obsidian smoke tests |
 
-The required `npm run check` status combines validation and the parallel mutation job. The mutation job skips installation and testing for documentation and ordinary tests alone. Changes to [binding inputs](../scripts/ci.mjs) also trigger source pin verification and binding regeneration.
+[Native CLI](../.github/workflows/native-cli.yml) checks startup and shutdown on Linux, macOS and Windows. Linux also exercises app-server contracts. [Obsidian](../.github/workflows/desktop-smoke.yml) loads the built plugin in a temporary vault and checks connection, editor and window behavior, and settings persistence across restart.
+
+PRs split `npm run check` into static checks and build (`npm run validate`) and a complete four-worker Vitest run. The shuffled pass runs in parallel. Production mutations are divided among four runners. Each runs the unmodified owner tests twice before applying its assigned mutations.
+
+CI selects jobs before starting their runners. The required `npm run check` status checks that selection against the merged tree and requires every selected job to pass. Changes to [binding inputs](../scripts/ci.mjs) also trigger source pin verification and binding regeneration.
 
 Run `node scripts/oracles/changes.mjs <base> <head>` to check commit order and identify the revision before implementation. CI merges that revision with the base to preserve new expectations. It reruns the oracles on the merged product with the earlier inputs only when helpers or tooling differ under `tests/`, `scripts/` or in `vitest.config.mts`. Ordinary test entries do not trigger replay. Oracles and setup must import shared helpers separately. Commit those helpers before implementation.
 
-Use `node scripts/ci.mjs <base> <merged> [<earlier-tree>]` to see the selection. To reproduce PR coverage on POSIX, run `CI=1 PANEL_ORACLE_BASE=<base-sha> npm run check` with the full base commit SHA. Use `npm run review:oracle-gaps -- --controls` for the mutations.
+Use `node scripts/ci.mjs <base> <merged> [<earlier-tree>]` to see the selection. To reproduce PR coverage on POSIX, run `CI=1 PANEL_ORACLE_BASE=<base-sha> npm test -- --maxWorkers=4 --no-sequence.shuffle` with the full base commit SHA. Use `npm run review:oracle-gaps -- --controls` for all mutations or append the shard number and count, such as `2/4`.
 
 ### Validate in Obsidian
 
