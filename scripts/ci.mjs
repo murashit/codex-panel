@@ -11,7 +11,7 @@ export function ordinaryTest(file) {
   return /^tests\/.*\.test\.tsx?$/.test(file) && !/\.oracle(?:\.obsidian)?\.test\.tsx?$/.test(file);
 }
 
-export function scope(files) {
+function scope(files) {
   const code = files.filter((file) => !/^(?:README|AGENTS|docs\/.+|\.agents\/skills\/.+)\.md$/.test(file));
   if (!code.length) return "docs";
   if (code.every(ordinaryTest)) return "tests";
@@ -33,11 +33,11 @@ const bindingInputs = [
   "src/generated/app-server",
 ];
 
-export function needsBindings(files) {
+function needsBindings(files) {
   return files.some((file) => bindingInputs.some((path) => file === path || file.startsWith(path + "/")));
 }
 
-export function needsReplay(paths) {
+function needsReplay(paths) {
   return paths.some((path) => !ordinaryTest(path));
 }
 
