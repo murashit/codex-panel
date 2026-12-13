@@ -2,20 +2,18 @@
 
 ## What belongs in the panel
 
-Codex defines how threads, permissions, and execution work. The panel gives those capabilities an Obsidian interface. Add a Codex setting here when users need to manage it in context, and apply the change through Codex. Store preferences in the vault when they govern the panel's own behavior. Limit protocol compatibility work to app-server versions the panel supports.
+Before adding state or coordination, check what the current owner knows and what Codex or Obsidian guarantees.
 
-Notes, attachments, and read-only vault tool results supply context for a prompt. They grant no permissions. Codex remains responsible for authorizing resource access.
+Codex owns threads, permissions and execution. Expose a Codex setting when users need it during a conversation and apply it through Codex. Limit protocol workarounds to supported app-server versions. Store Panel preferences in the vault. Notes, attachments and vault tool results supply context without granting access.
 
 ## Which state wins
 
-A successful action in one panel should be visible wherever the affected thread appears. An incomplete page or failed refresh must preserve facts already established for that thread. Updates from independent Codex clients may converge on a later read.
-
-Treat the Codex executable and vault root together as the runtime context. List conversations for the exact vault root; pass that root when starting, resuming for chat, or forking a conversation. Turns inherit the session’s working directory. A command can still report its own working directory. A result from a retired context cannot update its replacement. Within the same context, closing a view dismisses its local work but must still allow a committed change to reach other views and required cleanup to finish.
-
-Each panel is an independent working surface. Give a persistent thread at most one panel owner so two panels cannot drive the same conversation. Actions available from several surfaces should obey the same thread-state rules.
+- **Across runtimes.** The Codex executable and exact vault root identify the context. List, start, resume for chat and fork in that root. Turns inherit the session directory. A command can report its own directory. Discard results from a retired context.
+- **Across panels.** Give each persistent thread at most one panel owner. Apply the same action rules everywhere. Closing a view dismisses local work. Let committed changes reach other views and finish cleanup in the same context.
+- **Across refreshes.** Reflect successful actions everywhere the thread appears. Preserve established facts through partial pages and failed refreshes. Changes from independent Codex clients can arrive on a later read.
 
 ## Interaction principles
 
-Offer a runtime control when its effect on the active thread is clear. Turn a server request into an interaction when the user can answer it in context. Keep other requests with diagnostics, and show troubleshooting details that help the user take action.
+Offer controls with clear effects on the active thread. Prompt for server requests the user can answer in context. Route others to diagnostics. On failure, explain the outcome and the next available action.
 
-Keep conversation items recognizable as they move from a live response into history. Preserve the reader's place when content arrives. Follow Obsidian's interaction conventions and reserve custom treatment for states specific to Codex.
+Follow Obsidian conventions and reserve custom treatment for Codex-specific states. Preserve the reader's place as content arrives and keep live items recognizable in history.

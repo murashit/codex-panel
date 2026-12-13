@@ -1,60 +1,51 @@
 # Release
 
-[Check](../.github/workflows/check.yml) runs tagpr. The [publisher](../scripts/release/publish.mjs) attaches verified install assets and publishes the merged release PR body.
-
 ## Authorization
 
-A release request authorizes preparation. Before merge, tagging or publication obtain approval for the exact notes, version, previous tag and proposed head/range. Leave auto-merge off. Reuse approval only while notes, version and included changes remain identical. Stop on uncertainty or mismatch. Recovery requires approval for both exact contents and recovery action. Preparation grants no authority to move tags or overwrite releases.
+A release request authorizes preparation only. Leave auto-merge off. Before merge, tagging or publication, obtain approval for the exact notes, version, previous tag and proposed head or range. Reuse approval only while the notes, version and included changes remain identical. Stop on uncertainty or mismatch. Recovery requires approval of both contents and action. Preparation never authorizes moving tags or overwriting releases.
 
-## Prepare the release PR and notes
+## Prepare the candidate
 
-Audit the entire previous-tag-to-head range against implementation, tests and callers. Select the highest-impact version independently of note headings.
+Audit the full range since the previous tag against callers and tests. Choose the highest impact independently of note headings.
 
-| Bump | User impact |
+| Impact | Bump |
 | --- | --- |
-| Patch | Workflow-preserving fixes, internals, routine CLI series updates |
-| Minor | New capabilities, non-disruptive changes/removals, higher Obsidian floor |
-| Major | Disrupted workflows, settings, stored data or support policy |
+| Disrupted workflows, settings, stored data or support policy | Major |
+| New capabilities, non-disruptive changes or removals, higher Obsidian floor | Minor |
+| Workflow-preserving fixes, internals, routine CLI series updates | Patch |
 
-Review tagpr's version. Labels tagpr:minor and tagpr:major apply on the next main push. Wait and verify, or set the version on the PR branch with `npm version X.Y.Z --no-git-tag-version --ignore-scripts` and update manifest.json to match. For floor changes see [compatibility](development.md#obsidian). Preserve generated commit subjects until finalization so tagpr recognizes them.
+Keep generated commit subjects until tagpr settles. Labels `tagpr:minor` and `tagpr:major` apply on the next main push. To correct the version immediately, run `npm version X.Y.Z --no-git-tag-version --ignore-scripts` on the PR branch and match `manifest.json`.
 
 ### Write the public notes
 
-Match the previous three [releases](https://github.com/murashit/codex-panel/releases). Group changes by what they mean for someone who uses Panel but hasn't seen the PR. Give that reader enough context to try a feature or recognize when a fix matters and what changes for them. A familiar UI label or a follow-up step can help.
+Replace the entire PR body. Match the last three [releases](https://github.com/murashit/codex-panel/releases). Describe how to try a feature, recognize a fixed problem or migrate a disrupted workflow. Put support changes under Compatibility even for major releases. Give old and new minimums and the required update. Verify and thank contributing issue authors by handle.
 
-Verify contributing Issue authors and thank them by handle.
+Leave internals to Full Changelog. For internal-only releases use `No user-facing changes.`
 
-| Heading | Content |
+## Finalize and merge
+
+1. Avoid concurrent pushes and edits. Fetch main and the PR head. Inspect the range and tree. Consolidate the bump into one `chore(release): X.Y.Z` commit directly on current main.
+2. Run all [code and metadata checks](development.md#validate-a-change) and commitlint. With that commit checked out and `origin/main` fresh, pipe the exact PR body to `node scripts/release/notes.mjs`. Push only the unmerged branch with a lease against the inspected head.
+3. Obtain [approval](#authorization). Immediately before merge, verify the live body byte-for-byte, version files, range, base, single commit and successful CI at the approved head. On lease failure, regeneration or other changes, fetch again and repeat affected checks.
+4. Merge with `gh pr merge --match-head-commit HEAD_SHA`. This starts publication. The head guard cannot detect body edits.
+
+## Verify publication
+
+| Destination | Evidence |
 | --- | --- |
-| Breaking Changes | Disrupted action or migration and how to adapt |
-| Compatibility | Changed CLI series or Obsidian floor, old/new minimums and required update |
-| Features & Changes | New or changed actions with limited disruption |
-| Bug Fixes | Trigger and corrected outcome |
+| GitHub | Monitor the run. Compare merged and published notes with approval. Verify the install assets. |
+| [Community dashboard](https://community.obsidian.md/account/plugins/codex-panel) | Check existing submissions before using [Check for new releases](https://docs.obsidian.md/community-directory/faq). Confirm the target Current release, Completed review and Pass build match. |
 
-Keep support changes under Compatibility even for major releases. Leave internals to Full Changelog. Use `No user-facing changes.` for internal-only releases.
+Report the candidate or published version, evidence and outstanding approvals or recovery. Distinguish GitHub publication from pending Community review.
 
-### Finalize the release PR
+## Recover an interrupted release
 
-After generation settles, avoid concurrent main pushes or PR edits. Fetch main and PR head, inspect range and tree. Consolidate the release branch into one commit on current main with a direct version bump and subject `chore(release): X.Y.Z`. Replace the entire PR body with final public notes.
+Inspect the run, tag, merged PR, release and assets. Resolve discrepancies with the approver before [authorized recovery](#authorization). Preserve the tag. Never bypass verification by editing metadata or rerunning tagpr.
 
-Run [release checks](development.md#validate-a-change) and commitlint. With the final commit checked out and origin/main fresh, pipe the exact proposed body to `node scripts/release/notes.mjs`. Push only the unmerged branch with a lease against the inspected remote head. On lease failure, main movement or regeneration, fetch and reverify tree, history, version, subject, notes and CI at the resulting head. Obtain [approval](#authorization).
-
-## Make the publication decision
-
-Immediately before merge, fetch the current body, head, base/main SHA, version files, history and required checks. Confirm approved notes byte-for-byte, approved version and range, single finalized commit and successful CI at its head. Repeat affected finalization on change. Use `gh pr merge --match-head-commit HEAD_SHA`; body edits are independent of that guard. Merge initiates publication.
-
-## Verify the result or recover
-
-Monitor the run. Compare merged body and published notes to approval. Verify main.js, manifest.json and styles.css. If interrupted, inspect run, exact tag, merged PR and current release/assets before retrying. Follow [recovery authorization](#authorization).
-
-For an existing tag on main's history use `gh workflow run check.yml --ref main -f tag=X.Y.Z`. This uses main's publisher and builds the immutable tag. After a publisher fix, merge it before dispatching a new run. A job retry uses its original workflow. Preserve the tag. Recovery derives notes from the unique tagpr PR merged at that commit and validates the current format. If the tag, notes or assets differ from the approved release, pause recovery and confirm the intended contents with the release approver. Never edit metadata to bypass verification or rerun tagpr to recreate a tag.
-
-## Verify Community publication
-
-Using the owner's signed-in [dashboard](https://community.obsidian.md/account/plugins/codex-panel), check existing submissions before submitting. If needed use **Check for new releases** ([FAQ](https://docs.obsidian.md/community-directory/faq)). Community publication is verified when Current release shows the target version, review is Completed and build match is Pass. GitHub publication can succeed while Community review is pending.
+For an existing tag on main's history, use `gh workflow run check.yml --ref main -f tag=X.Y.Z`. Merge publisher fixes before dispatching. A job retry uses the original workflow.
 
 ## Automated PR authentication
 
-For CLI update PRs and tagpr, install the dedicated GitHub App only on this repository with Contents and Pull requests write, Issues read and no branch-protection bypass. Set both Actions secrets `CODEX_PANEL_APP_CLIENT_ID` and `CODEX_PANEL_APP_PRIVATE_KEY`. Verify automatic checks on the next tagpr PR and by dispatching the CLI update on main when a newer series is available.
+Install the dedicated GitHub App only here with Contents and Pull requests write, Issues read and no branch-protection bypass. Set Actions secrets `CODEX_PANEL_APP_CLIENT_ID` and `CODEX_PANEL_APP_PRIVATE_KEY`. Verify automatic checks on the next tagpr PR and dispatch the CLI update on main when a newer series is available.
 
-Without App secrets, tagpr uses `GITHUB_TOKEN`. Enable **Allow GitHub Actions to create and approve pull requests** in Settings → Actions → General. Checks may need approval. Release publication uses `GITHUB_TOKEN`.
+Without App secrets, enable **Allow GitHub Actions to create and approve pull requests** in Settings → Actions → General for tagpr. Checks may need approval.
