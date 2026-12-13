@@ -110,16 +110,17 @@ try {
   const lines = [
     "# Oracle laws",
     "",
-    "These behavioral tests describe what Panel is expected to do. Read each example against the intended workflow. A linked workflow, design principle or protocol field may leave the specific outcome open. Review that choice before checking the model and the observations made by its driver.",
+    "Check each guarantee against the intended workflow before reviewing the model. Where the source leaves a choice open, decide whether the example matches user expectations.",
     "",
-    "The expandable predictions are computed from calibration inputs, falling back to the first available history. They show expected observations only. Calibration checks a deliberately wrong answer. Neither establishes what a live Obsidian or Codex instance will do. See [validation](development.md#validate-a-change) for host checks.",
+    "Expand a law to compare inputs with model predictions. Calibration tests whether the checker catches a specific fault. Verify host behavior [in Obsidian](development.md#validate-in-obsidian).",
     "",
-    "## Guarantees at a glance",
+    "## Laws by area",
     "",
-    "Each statement links to the histories, predictions and limits of its model.",
-    "",
-    ...laws.map(({ id, law }) => `- [${id}](#${id.replaceAll(".", "")}) — ${law.statement}`),
   ];
+  for (const [area, entries] of Map.groupBy(laws, ({ id }) => id.split(".")[0])) {
+    const links = entries.map(({ id }) => `[${id.slice(area.length + 1) || id}](#${id.replaceAll(".", "")})`);
+    lines.push(`- **${area}** · ${links.join(" · ")}`);
+  }
   for (const [i, { id, file, law, scope, examples, calibrations }] of laws.entries()) {
     if (laws[i - 1]?.id === id) throw new Error(`Duplicate law: ${id}`);
     lines.push("", `## ${id}`, "", law.statement, "", `**Example** — ${law.authority}`, "", `**Scope** — ${scope}. ${law.limits}`);
