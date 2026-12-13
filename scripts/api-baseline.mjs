@@ -14,7 +14,10 @@ if (process.argv.slice(2).some((arg) => arg !== "--json")) {
 
 const report = await createApiBaselineReport();
 if (process.argv.includes("--json")) console.log(JSON.stringify(report, null, 2));
-else await writeReport("reports/api-baseline.json", report);
+else {
+  for (const failure of report.failures) console.error(failure);
+  await writeReport("reports/api-baseline.json", report);
+}
 if (report.failures.length) process.exitCode = 1;
 
 function minorKey(version) {
