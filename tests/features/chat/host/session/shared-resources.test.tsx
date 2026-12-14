@@ -14,10 +14,9 @@ import { createKeyedOperationCoordinator } from "../../../../../src/shared/async
 import { renderUiRoot, unmountUiRoot } from "../../../../../src/shared/ui/preact-root.dom";
 import { deferred } from "../../../../support/async";
 import { modelMetadataFixture } from "../../../../support/model-metadata";
-import { panelThreadFixture } from "../../../../support/panel-thread";
 import { runtimeConfigFixture } from "../../../../support/runtime-config";
+import { resumeSession } from "../../support/activation-event";
 import { chatSharedSourcesFixture } from "../../support/shared-sources";
-import { threadActivationFixture } from "../../support/thread-activation";
 
 it("uses the provider catalogue for restored controls and display while isolating panels and failures", async () => {
   let providerAModel = "A-only";
@@ -60,14 +59,7 @@ it("uses the provider catalogue for restored controls and display while isolatin
     );
     const root = document.createElement("div");
     const resume = (provider: string) =>
-      store.send({
-        type: "active-thread.resumed",
-        ...threadActivationFixture(panelThreadFixture({ id: `thread-${provider}` }), {
-          model: "shared",
-          modelProvider: provider,
-          reasoningEffort: "high",
-        }),
-      });
+      resumeSession(store, `thread-${provider}`, { model: "shared", modelProvider: provider, reasoningEffort: "high" });
     onTestFinished(() => {
       unmountUiRoot(root);
     });

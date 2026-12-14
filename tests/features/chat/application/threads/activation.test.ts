@@ -1,7 +1,6 @@
 import { setImmediate as nextTask } from "node:timers/promises";
 import { describe, expect, it, vi } from "vitest";
 import type { ThreadTokenUsage } from "../../../../../src/domain/runtime/usage";
-import type { Thread as PanelThread } from "../../../../../src/domain/threads/model";
 import { planChatInboundNotification } from "../../../../../src/features/chat/app-server/inbound/notification-plan";
 import { activeThreadId, activeThreadState } from "../../../../../src/features/chat/application/state/model";
 import type { ThreadResumeEffects } from "../../../../../src/features/chat/application/threads/activation";
@@ -10,11 +9,9 @@ import type { ThreadHistoryPage } from "../../../../../src/features/chat/domain/
 import type { ThreadStreamItem } from "../../../../../src/features/chat/domain/thread-stream/items";
 import { appServerTurnFixture } from "../../../../support/app-server-records";
 import { deferred, expectPending, waitForAsyncWork } from "../../../../support/async";
-import { panelThreadFixture } from "../../../../support/panel-thread";
 import { resumeSnapshot as activation, createThreadActivationFixture } from "../../support/activation";
-import { applyPersistentForkFixture, resumedThreadFixture } from "../../support/activation-event";
+import { reopenWhen, applyPersistentForkFixture, resumeSession } from "../../support/activation-event";
 import { userDialogueFixture } from "../../support/dialogue";
-import { threadActivationFixture } from "../../support/thread-activation";
 import { historyPage, historyPageSize, taskProgressFixture as taskProgress } from "../../support/thread-stream";
 import { transcriptFromItems } from "../../support/transcript";
 
@@ -39,12 +36,7 @@ describe("ThreadActivation", () => {
 
   it("does not hydrate a different incarnation of the resumed thread", async () => {
     const { commands, sessionActor, host, readHistoryPage } = createThreadActivationFixture();
-    const sub = sessionActor.subscribe((snapshot) => {
-      if (!snapshot.matches({ display: "active" })) return;
-      sub.unsubscribe();
-      sessionActor.send({ type: "active-thread.cleared" });
-      sessionActor.send({ type: "active-thread.resumed", ...threadActivationFixture(panelThreadFixture({ id: "thread" })) });
-    });
+    reopenWhen(sessionActor, "thread", (snapshot) => snapshot.matches({ display: "active" }));
     await expect(commands.activate("thread")).resolves.toBe(false);
     expect(host.notifyActiveThreadIdentityChanged).not.toHaveBeenCalled();
     expect(readHistoryPage).not.toHaveBeenCalled();
@@ -253,7 +245,7 @@ describe("ThreadActivation", () => {
     });
 
     if (reconnect) {
-      sessionActor.send(resumedThreadFixture("thread"));
+      resumeSession(sessionActor, "thread");
       sessionActor.send({ type: "turn.started", threadId: "thread", turnId: "prior" });
       sessionActor.send({ type: "turn.completed", turnId: "prior", outcome: "completed", turnItems: [] });
       sessionActor.send({ type: "connection.scoped-cleared" });
@@ -304,7 +296,7 @@ describe("ThreadActivation", () => {
     const { commands, sessionActor, host, readHistoryPage, resumeThread } = createThreadActivationFixture();
     const pending = deferred<ThreadHistoryPage>();
     const resume = deferred();
-    sessionActor.send(resumedThreadFixture("old"));
+    resumeSession(sessionActor, "old");
     readHistoryPage.mockReturnValueOnce(pending.promise);
     resumeThread.mockImplementationOnce(async (id, adopt) => {
       await resume.promise;
@@ -336,7 +328,7 @@ describe("ThreadActivation", () => {
     readHistoryPage.mockReturnValueOnce(history.promise);
     const resumed = commands.activate("thread");
     await vi.waitFor(() => expect(readHistoryPage).toHaveBeenCalledOnce());
-    sessionActor.send(resumedThreadFixture(panelThread("other")));
+    resumeSession(sessionActor, "other");
     const streamBeforeReply = sessionActor.getSnapshot().context.threadStream;
     history.resolve(historyPage({ turn: [message("answer", "Old answer", "assistant")] }));
     await expect(resumed).resolves.toBe(false);
@@ -413,7 +405,7 @@ describe("ThreadActivation", () => {
     const { commands, host, recordResumedThread, sessionActor, readHistoryPage } = createThreadActivationFixture({
       effects: { resumeThread: effect },
     });
-    sessionActor.send({ type: "active-thread.resumed", ...activation("active").activation });
+    resumeSession(sessionActor, "active");
     const pending = commands.activate("other");
     await vi.waitFor(() => expect(effect).toHaveBeenCalledOnce());
     sessionActor.send({ type: "turn.started", threadId: "active", turnId: "turn" });
@@ -428,7 +420,7 @@ describe("ThreadActivation", () => {
 
   it("does not switch threads while a different turn is busy", async () => {
     const { commands, host, resumeThread, sessionActor } = createThreadActivationFixture();
-    sessionActor.send(resumedThreadFixture(panelThread("active")));
+    resumeSession(sessionActor, "active");
     sessionActor.send({ type: "turn.started", threadId: "active", turnId: "turn" });
 
     await commands.activate("other");
@@ -439,7 +431,7 @@ describe("ThreadActivation", () => {
 
   it("keeps a queued switch refusal out of a newly restored conversation", async () => {
     const { commands, host, sessionActor } = createThreadActivationFixture();
-    sessionActor.send(resumedThreadFixture(panelThread("active")));
+    resumeSession(sessionActor, "active");
     sessionActor.send({ type: "turn.started", threadId: "active", turnId: "turn" });
     let pending: Promise<boolean> | undefined;
     const subscription = sessionActor
@@ -481,7 +473,7 @@ describe("ThreadActivation", () => {
     const { commands, sessionActor } = createThreadActivationFixture({ response: first, recoverTokenUsageFromRollout });
 
     await commands.activate("thread");
-    sessionActor.send(resumedThreadFixture(second.activation.thread));
+    resumeSession(sessionActor, second.activation.thread);
 
     recovery.resolve(tokenUsageFixture(42));
     await Promise.resolve();
@@ -522,14 +514,6 @@ describe("ThreadActivation", () => {
     expect(vi.mocked(host.addSystemMessage).mock.calls).toEqual(publicationsBeforeRecovery);
   });
 });
-
-function panelThread(id: string): PanelThread {
-  return panelThreadFixture({
-    id,
-    createdAt: 0,
-    updatedAt: 0,
-  });
-}
 
 function message(id: string, text: string, role: "assistant" | "user"): ThreadStreamItem {
   return role === "user"

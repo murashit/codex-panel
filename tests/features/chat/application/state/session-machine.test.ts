@@ -14,9 +14,10 @@ import { sideChatDraft } from "../../../../../src/features/chat/application/thre
 import { approvalDetailsDisclosureId } from "../../../../../src/features/chat/domain/pending-requests/model";
 import { setCollaborationModeIntent } from "../../../../../src/features/chat/domain/runtime/intent";
 import type { ThreadStreamItem } from "../../../../../src/features/chat/domain/thread-stream/items";
-import { resumedThreadFixture } from "../../support/activation-event";
+import { resumeEvents, resumeState, resumeSession } from "../../support/activation-event";
 import { assistantDialogueFixture, userDialogueFixture } from "../../support/dialogue";
 import { sessionFixture, transitionSession, withSessionFixture, withSessionPatch } from "../../support/state";
+import { threadActivationFixture } from "../../support/thread-activation";
 import { assistantDelta, sessionStreamItems, withStableItems } from "../../support/thread-stream";
 import { transcriptFromItems } from "../../support/transcript";
 
@@ -45,7 +46,7 @@ describe("transitionSession", () => {
     store.subscribe((snapshot) => {
       if (snapshot.matches({ display: { empty: "creating" } })) {
         store.send({ type: "panel.restored-thread-applied", threadId: "replacement", fallbackTitle: null });
-        store.send({ ...resumedThreadFixture("late"), type: "active-thread.created", expectedPanelTargetRevision: revision });
+        store.send({ ...threadActivationFixture("late"), type: "active-thread.created", revision });
       }
     });
     const result = sendAndRead(store, { type: "creation.requested", revision });
@@ -70,7 +71,7 @@ describe("transitionSession", () => {
     });
     state = transitionSession(state, { type: "connection.scoped-cleared" });
 
-    const resumed = transitionSession(state, resumedThreadFixture("thread-1"));
+    const resumed = resumeState(state, "thread-1");
 
     expect(resumed.context.composer.draft).toBe("Continue here");
   });
@@ -78,68 +79,44 @@ describe("transitionSession", () => {
   it("keeps pending web input on creation and discards it on navigation", () => {
     const pending = pendingWebSubmission("current-web");
     const state = withPending(sessionFixture(), pending.id, "committed");
-    const created = transitionSession(state, { ...resumedThreadFixture("created-thread"), type: "active-thread.created" });
-    const navigated = transitionSession(state, resumedThreadFixture("resumed-thread"));
+    const revision = state.context.panelTargetRevision;
+    const creating = transitionSession(state, { type: "creation.requested", revision });
+    const created = transitionSession(creating, {
+      ...threadActivationFixture("created-thread"),
+      type: "active-thread.created",
+      revision,
+    });
+    const navigated = transitionSession(state, { type: "panel.restored-thread-applied", threadId: "resumed-thread", fallbackTitle: null });
     expect(created.context.pendingSubmission).toEqual({ ...pending, phase: "committed", targetThreadId: "created-thread" });
     expect(navigated.context.pendingSubmission).toBeNull();
   });
 
-  it.each([
-    { label: "a different submission", phase: "committed", actionId: "older-web" },
-    { label: "an uncommitted submission", phase: "cancellable", actionId: "current-web" },
-  ] as const)("ignores an optimistic turn start owned by $label", ({ phase, actionId }) => {
-    const state = withPending(sessionFixture({ activeThread: { id: "thread" } }), "current-web", phase);
-    const item = pendingWebSubmission("optimistic").item;
-
-    const next = transitionSession(state, {
-      type: "turn.optimistic-started",
-      target: { threadId: "thread", revision: 0 },
-      item,
-
-      pendingSubmissionId: actionId,
-    });
-
-    expect(next.context.pendingSubmission).toMatchObject({ id: "current-web", phase });
-    expect(next.hasTag("turn-busy")).toBe(false);
-    expect(sessionStreamItems(next)).toEqual([]);
-  });
-
-  it("adopts an optimistic turn start from the matching committed web submission", () => {
-    const state = withPending(sessionFixture({ activeThread: { id: "thread" } }), "current-web", "committed");
-    const item = pendingWebSubmission("optimistic").item;
-
-    const next = transitionSession(state, {
-      type: "turn.optimistic-started",
-      target: { threadId: "thread", revision: 0 },
-      item,
-
-      pendingSubmissionId: "current-web",
-    });
-
-    expect(next.context.pendingSubmission).toBeNull();
-    expect(next.context.threadStream.activeSegment?.items).toEqual([item]);
+  it.each(["turn.optimistic-started", "turn.steer-pending"] as const)("admits %s only for the matching committed submission", (type) => {
+    const steer = type === "turn.steer-pending";
+    const ready = sessionFixture({ activeThread: { id: "thread" }, activeTurn: { turnId: steer ? "running" : null } });
+    const item = {
+      ...pendingWebSubmission("adopted-web").item,
+      ...(steer ? { clientId: "local-steer", turnId: "running" } : {}),
+      contextAttachments: [{ label: "Web page", detail: "https://example.com/" }],
+      referencedFiles: [{ name: "Note.md", path: "/vault/Note.md" }],
+    };
+    const action = { type, target: { threadId: "thread", revision: 0 }, pendingSubmissionId: "original", item };
+    const accepted = checkSubmissionOwner(ready, action, "committed");
+    expect(accepted.context.pendingSubmission).toBeNull();
+    expect(accepted.context.threadStream.pendingSteers).toEqual(steer ? [item] : []);
+    expect(sessionStreamItems(accepted)).toEqual(steer ? [] : [item]);
+    expect(accepted.context.threadStream.activeSegment?.items ?? []).toEqual(steer ? [] : [item]);
   });
 
   it.each([
     ["web-submission.committed", "cancellable"],
     ["web-submission.cancelled", "cancellable"],
     ["web-submission.failed", "committed"],
-    ["web-submission.steer-pending", "committed"],
   ] as const)("ignores %s for a replaced submission or an incompatible phase", (type, phase) => {
-    const submissionId = "original";
-    const action =
-      type === "web-submission.steer-pending" ? { type, submissionId, item: pendingWebSubmission("steer").item } : { type, submissionId };
-    const original = withPending(sessionFixture(), submissionId, phase === "cancellable" ? "committed" : "cancellable");
-    const replacement = withPending(sessionFixture(), "replacement", phase);
-    expect(withPending(sessionFixture(), submissionId, phase).can(action)).toBe(true);
-    expect(original.can(action)).toBe(false);
-    expect(replacement.can(action)).toBe(false);
-    for (const before of [original, replacement]) {
-      const reservation = structuredClone(before.context.pendingSubmission);
-      const after = transitionSession(before, action);
-      expect(after.context.pendingSubmission).toEqual(reservation);
-      expect(after.context.threadStream.pendingSteers).toEqual([]);
-    }
+    const accepted = checkSubmissionOwner(sessionFixture(), { type, submissionId: "original" }, phase);
+    expect(accepted.context.pendingSubmission).toEqual(
+      type === "web-submission.committed" ? { ...pendingWebSubmission("original"), phase: "committed" } : null,
+    );
   });
 
   it.each(["cancellable", "committed"] as const)("keeps the %s reservation when another submission tries to reserve", (phase) => {
@@ -154,27 +131,6 @@ describe("transitionSession", () => {
     });
     expect(released.can(request)).toBe(true);
     expect(transitionSession(released, request).context.pendingSubmission?.id).toBe("next");
-  });
-
-  it("moves a committed web submission into the pending steer projection", () => {
-    let state = sessionFixture();
-    state = withPending(state, "current-web", "committed");
-    const adoptedItem = {
-      ...pendingWebSubmission("adopted-web").item,
-      clientId: "local-steer",
-      contextAttachments: [{ label: "Web page", detail: "https://example.com/" }],
-      referencedFiles: [{ name: "Note.md", path: "/vault/Note.md" }],
-    };
-
-    const next = transitionSession(state, {
-      type: "web-submission.steer-pending",
-      submissionId: "current-web",
-      item: adoptedItem,
-    });
-
-    expect(next.context.pendingSubmission).toBeNull();
-    expect(sessionStreamItems(next)).toEqual([]);
-    expect(next.context.threadStream.pendingSteers).toEqual([adoptedItem]);
   });
 
   it("applies restored thread identity as an atomic thread-scoped transition", () => {
@@ -198,11 +154,11 @@ describe("transitionSession", () => {
   });
 
   it("invalidates an old panel lease even when navigation returns to the same thread", () => {
-    let state = transitionSession(sessionFixture(), resumedThreadFixture("first"));
+    let state = resumeState(sessionFixture(), "first");
     const oldLease = capturePanelTargetLease(state);
 
-    state = transitionSession(state, resumedThreadFixture("second"));
-    state = transitionSession(state, resumedThreadFixture("first"));
+    state = resumeState(state, "second");
+    state = resumeState(state, "first");
 
     expect(panelTargetLeaseIsCurrent(state, oldLease)).toBe(false);
   });
@@ -215,24 +171,33 @@ describe("transitionSession", () => {
     });
     const lease = capturePanelTargetLease(state);
 
-    state = transitionSession(state, resumedThreadFixture("restored"));
+    state = resumeState(state, "restored");
 
     expect(panelTargetLeaseIsCurrent(state, lease)).toBe(true);
   });
 
+  it("rejects unsolicited creation and a resume for the wrong thread", () => {
+    const state = sessionFixture();
+    const other = threadActivationFixture("other");
+    const created = transitionSession(state, { ...other, type: "active-thread.created", revision: state.context.panelTargetRevision });
+    expect(activeThreadState(created)).toBeNull();
+    const [request, completion] = resumeEvents(state, "requested");
+    const opening = transitionSession(state, request);
+    expect(activeThreadState(transitionSession(opening, { ...completion, thread: other.thread }))).toBeNull();
+    expect(activeThreadState(transitionSession(opening, completion))?.id).toBe("requested");
+  });
+
   it("ignores stale clear and resume transitions after the panel target changes", () => {
-    let state = transitionSession(sessionFixture(), resumedThreadFixture("first"));
+    let state = resumeState(sessionFixture(), "first");
     const staleRevision = state.context.panelTargetRevision;
-    state = transitionSession(state, resumedThreadFixture("newer"));
+    state = resumeState(state, "newer");
 
     const staleClear = transitionSession(state, {
       type: "active-thread.cleared",
       expectedPanelTargetRevision: staleRevision,
     });
-    const staleResume = transitionSession(state, {
-      ...resumedThreadFixture("stale-resume"),
-      expectedPanelTargetRevision: staleRevision,
-    });
+    const [request, completion] = resumeEvents(state, "stale-resume");
+    const staleResume = transitionSession(transitionSession(state, request), { ...completion, revision: staleRevision });
 
     for (const result of [staleClear, staleResume]) {
       expect(activeThreadState(result)?.id).toBe("newer");
@@ -241,17 +206,14 @@ describe("transitionSession", () => {
   });
 
   it("applies clear and resume transitions with the current panel target revision", () => {
-    const state = transitionSession(sessionFixture(), resumedThreadFixture("current"));
+    const state = resumeState(sessionFixture(), "current");
     const currentRevision = state.context.panelTargetRevision;
 
     const cleared = transitionSession(state, {
       type: "active-thread.cleared",
       expectedPanelTargetRevision: currentRevision,
     });
-    const resumed = transitionSession(state, {
-      ...resumedThreadFixture("next"),
-      expectedPanelTargetRevision: currentRevision,
-    });
+    const resumed = resumeState(state, "next");
 
     expect(cleared.matches({ display: "empty" })).toBe(true);
     expect(cleared.context.panelTargetRevision).toBeGreaterThan(currentRevision);
@@ -335,19 +297,18 @@ describe("transitionSession", () => {
   });
 
   it("resets thread-scoped state when resuming a thread", () => {
-    const state = threadScopedResidue({ threadId: "previous-thread", turnId: "previous-turn" });
+    const state = withSessionPatch(threadScopedResidue({ threadId: "previous-thread", turnId: "previous-turn" }), {
+      activeThread: { provenance: { kind: "subagent", parentThreadId: "parent" } },
+    });
     const resumedItems = [dialogueItem("resumed-message")];
 
-    const next = transitionSession(
-      state,
-      resumedThreadFixture("resumed-thread", {
-        model: "gpt-5.1",
-        reasoningEffort: "high",
-        serviceTier: "fast",
-        approvalsReviewer: "user",
-        history: transcriptFromItems(resumedItems),
-      }),
-    );
+    const next = resumeState(state, "resumed-thread", {
+      model: "gpt-5.1",
+      reasoningEffort: "high",
+      serviceTier: "fast",
+      approvalsReviewer: "user",
+      history: transcriptFromItems(resumedItems),
+    });
 
     expect(activeThreadState(next)).toMatchObject({ id: "resumed-thread" });
     expect(next.context.runtime.active.collaborationMode).toBeNull();
@@ -359,7 +320,7 @@ describe("transitionSession", () => {
     let state = sessionFixture();
     state = withStableItems(state, [dialogueItem("previous-message")]);
 
-    const next = transitionSession(state, resumedThreadFixture("resumed-thread"));
+    const next = resumeState(state, "resumed-thread");
 
     expect(sessionStreamItems(next)).toEqual([]);
   });
@@ -561,41 +522,29 @@ describe("transitionSession", () => {
   });
 
   it("marks the service tier returned by activation as known", () => {
-    const state = transitionSession(
-      sessionFixture(),
-      resumedThreadFixture("thread", { model: "gpt-5.1", reasoningEffort: "high", approvalsReviewer: "user" }),
-    );
+    const state = resumeState(sessionFixture(), "thread", { model: "gpt-5.1", reasoningEffort: "high", approvalsReviewer: "user" });
 
     expect(state.context.runtime.active.serviceTier).toBeNull();
     expect(state.context.runtime.active.serviceTierKnown).toBe(true);
   });
 
   it("keeps panel-local thread, request, and composer state isolated across stores", () => {
-    const panelA = createChatSessionActor();
-    const panelB = createChatSessionActor();
-
-    panelA.send(resumedThreadFixture("thread-a"));
-    panelA.send({ type: "composer.draft-set", draft: "panel A draft" });
-    panelA.send({ type: "request.user-input-queued", input: userInput(1) });
-    panelA.send({
-      type: "request.user-input-draft-set",
-      requestId: 1,
-      questionId: "note",
-      autoResolutionAtMs: null,
-      value: "panel A answer",
-    });
-
-    panelB.send(resumedThreadFixture("thread-b"));
-    panelB.send({ type: "composer.draft-set", draft: "panel B draft" });
-    panelB.send({ type: "request.user-input-queued", input: userInput(2) });
-    panelB.send({
-      type: "request.user-input-draft-set",
-      requestId: 2,
-      questionId: "note",
-      autoResolutionAtMs: null,
-      value: "panel B answer",
-    });
-
+    function openPanel(thread: string, name: string, requestId: number) {
+      const panel = createChatSessionActor();
+      resumeSession(panel, thread);
+      panel.send({ type: "composer.draft-set", draft: `panel ${name} draft` });
+      panel.send({ type: "request.user-input-queued", input: userInput(requestId) });
+      panel.send({
+        type: "request.user-input-draft-set",
+        requestId,
+        questionId: "note",
+        autoResolutionAtMs: null,
+        value: `panel ${name} answer`,
+      });
+      return panel;
+    }
+    const panelA = openPanel("thread-a", "A", 1);
+    const panelB = openPanel("thread-b", "B", 2);
     panelA.send({ type: "request.resolved", requestId: 1 });
     panelA.send({ type: "active-thread.cleared" });
 
@@ -617,6 +566,23 @@ describe("transitionSession", () => {
 
 function dialogueItem(id: string): ThreadStreamItem {
   return assistantDialogueFixture(id, id);
+}
+
+function checkSubmissionOwner(ready: ChatSessionSnapshot, action: ChatSessionEvent, phase: "cancellable" | "committed") {
+  const wrongPhase = withPending(ready, "original", phase === "cancellable" ? "committed" : "cancellable");
+  const replacement = withPending(ready, "replacement", phase);
+  for (const state of [wrongPhase, replacement]) {
+    const reservation = structuredClone(state.context.pendingSubmission);
+    expect(state.can(action)).toBe(false);
+    const next = transitionSession(state, action);
+    expect(next.context.pendingSubmission).toEqual(reservation);
+    expect(next.value).toEqual(state.value);
+    expect(next.context.threadStream.pendingSteers).toEqual([]);
+    expect(sessionStreamItems(next)).toEqual([]);
+  }
+  const owner = withPending(ready, "original", phase);
+  expect(owner.can(action)).toBe(true);
+  return transitionSession(owner, action);
 }
 
 function withPending(snapshot: ChatSessionSnapshot, id: string, phase: "cancellable" | "committed") {

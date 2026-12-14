@@ -52,10 +52,8 @@ describe("TurnRuntimeFact projection", () => {
       type: "thread-stream.item-upserted",
       item: assistantDialogueFixture("before", "before", { sourceItemId: "before", turnId: "turn-active" }),
     });
-    state = transitionSession(state, {
-      type: "thread-stream.pending-steer-added",
-      item: pendingSteerFixture(),
-    });
+    state = withPendingSteer(state);
+    expect(state.context.threadStream.pendingSteers).toHaveLength(1);
 
     const projection = projectTurnRuntimeFact(state, {
       type: "turn.completed",
@@ -75,11 +73,8 @@ describe("TurnRuntimeFact projection", () => {
   });
 
   it("clears pending steers when a terminal fact has no item payload", () => {
-    let state = activeRunningState();
-    state = transitionSession(state, {
-      type: "thread-stream.pending-steer-added",
-      item: pendingSteerFixture(),
-    });
+    const state = withPendingSteer(activeRunningState());
+    expect(state.context.threadStream.pendingSteers).toHaveLength(1);
 
     const projection = projectTurnRuntimeFact(state, {
       type: "turn.completed",
@@ -113,7 +108,7 @@ describe("TurnRuntimeFact projection", () => {
     ]);
     state = transitionSession(state, assistantDelta({ itemId: "answer", turnId: "turn-active", delta: "Hello" }));
     const steer = userDialogueFixture("steer", "Clarify", { clientId: "steer", turnId: "turn-active" });
-    state = transitionSession(state, { type: "thread-stream.pending-steer-added", item: steer });
+    state = withPendingSteer(state, steer);
     const item: ThreadStreamItem = {
       reviewKind: "automaticResult",
       id: "review-1",
@@ -147,8 +142,9 @@ describe("TurnRuntimeFact projection", () => {
   });
 });
 
-function pendingSteerFixture(
-  overrides: Partial<Extract<ThreadStreamItem, { kind: "dialogue"; dialogueKind: "user" }>> = {},
-): Extract<ThreadStreamItem, { kind: "dialogue"; dialogueKind: "user" }> {
-  return userDialogueFixture("local-steer", "follow up", { clientId: "local-steer", turnId: "turn-active", ...overrides });
+function withPendingSteer(
+  state: ChatSessionSnapshot,
+  item = userDialogueFixture("local-steer", "follow up", { clientId: "local-steer", turnId: "turn-active" }),
+) {
+  return transitionSession(state, { type: "turn.steer-pending", target: { threadId: "thread-active", revision: 0 }, item });
 }

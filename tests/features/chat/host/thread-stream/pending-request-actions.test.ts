@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { ServerRequest } from "../../../../../src/app-server/connection/rpc-messages";
 import { commandApprovalRequestFixture, mcpFormRequestFixture, userInputRequestFixture } from "../../../../support/server-requests";
-import { resumedThreadFixture } from "../../support/activation-event";
+import { resumeSession } from "../../support/activation-event";
 import { inputRequest } from "../../support/optional-input";
 import { pendingRequestFixture } from "../../support/pending-requests";
 import { sessionStreamItems } from "../../support/thread-stream";
@@ -53,12 +53,12 @@ describe("pending request actions", () => {
       const original = receive(request);
       const action = sessionActor.getSnapshot().context.requests.approvals[0]?.actionOptions?.[0]?.action;
       if (!action) throw new Error("Expected command approval");
-      sessionActor.send(resumedThreadFixture("thread-active"));
+      resumeSession(sessionActor, "thread-active");
       expect(sessionActor.getSnapshot().context.requests.approvals).toEqual([expect.objectContaining({ requestId: 81 })]);
       handler.clearServerRequests(reason);
       sessionActor.send({ type: "connection.scoped-cleared" });
       expect(sessionActor.getSnapshot().context.requests.approvals).toEqual([]);
-      sessionActor.send(resumedThreadFixture("thread-active"));
+      resumeSession(sessionActor, "thread-active");
       expect(original.respond).not.toHaveBeenCalled();
       expect(original.reject).not.toHaveBeenCalled();
       const replayed = receive(request);

@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { deferred, expectPending, waitForAsyncWork } from "../../../../support/async";
 import { panelThreadFixture } from "../../../../support/panel-thread";
-import { resumedThreadFixture } from "../../support/activation-event";
+import { resumeSession } from "../../support/activation-event";
 import { type ChatConnectionPort, createCoordinatorHarness } from "./connection-coordinator.fixture";
 
 describe("ChatConnectionCoordinator", () => {
@@ -146,7 +146,7 @@ describe("ChatConnectionCoordinator", () => {
     const { coordinator, host, sessionActor } = createCoordinatorHarness({ connected: true });
     const initializeResponse = { codexHome: "/codex", platformFamily: "unix", platformOs: "macos", userAgent: "test" } as const;
     sessionActor.send({ type: "connection.initialized", initializeResponse });
-    sessionActor.send(resumedThreadFixture(panelThreadFixture({ id: "thread-1", preview: "Thread 1", name: "Thread 1" })));
+    resumeSession(sessionActor, panelThreadFixture({ id: "thread-1", preview: "Thread 1", name: "Thread 1" }));
 
     coordinator.handleExit();
 

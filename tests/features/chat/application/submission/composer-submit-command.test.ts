@@ -1,6 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
 import type { AppServerClient } from "../../../../../src/app-server/connection/client";
-import type { Thread } from "../../../../../src/domain/threads/model";
 import { createThreadReferenceResolver } from "../../../../../src/features/chat/app-server/adapters/thread-reference-resolver";
 import { createChatInboundHandler } from "../../../../../src/features/chat/app-server/inbound/handler";
 import type { ComposerAttachment } from "../../../../../src/features/chat/application/composer/attachments";
@@ -10,14 +9,13 @@ import { runtimeSettingsForSession } from "../../../../../src/features/chat/appl
 import { createChatSessionActor } from "../../../../../src/features/chat/application/state/actor";
 import { submitComposer } from "../../../../../src/features/chat/application/submission/composer-submit-command";
 import { createGoalCommands } from "../../../../../src/features/chat/application/threads/goal-commands";
-import { createThreadStartCommand } from "../../../../../src/features/chat/application/threads/thread-start-command";
 import { canSwitchToThread } from "../../../../../src/features/chat/application/threads/thread-switching";
 import { appServerTurnFixture } from "../../../../support/app-server-records";
 import { deferred, waitForAsyncWork } from "../../../../support/async";
 import { panelThreadFixture } from "../../../../support/panel-thread";
 import { threadGoalFixture } from "../../../../support/thread-goal";
 import { createThreadActivationFixture } from "../../support/activation";
-import { openSideChatFixture, resumedThreadFixture } from "../../support/activation-event";
+import { openSideChatFixture, resumeSession } from "../../support/activation-event";
 import {
   attachmentFixture,
   attachmentSaveResult,
@@ -28,19 +26,12 @@ import {
 } from "../../support/composer-input-fixture";
 import { sessionFixture } from "../../support/state";
 import { threadActivationFixture } from "../../support/thread-activation";
+import { threadStartFixture } from "../../support/thread-start";
 import { sessionStreamItems } from "../../support/thread-stream";
 import { pendingWebSubmissionFixture } from "../../support/web-submission";
 import { runtimeCommandsFixture, settingsPortFixture } from "../runtime/settings-commands.fixture";
 import { panelSlashHost } from "../slash-commands/panel-host.test-support";
 import { submissionFixture } from "./submission.test-support";
-
-function thread(id: string): Thread {
-  return panelThreadFixture({
-    id,
-    createdAt: 0,
-    updatedAt: 0,
-  });
-}
 
 function createHost(draft: string, options: { subagent?: boolean; input?: Partial<ComposerInputOptions> } = {}) {
   const sessionActor =
@@ -59,19 +50,11 @@ function createHost(draft: string, options: { subagent?: boolean; input?: Partia
   const ensureConnected = vi.fn().mockResolvedValue(true);
   const status = { setStatus: vi.fn(), addSystemMessage: vi.fn() };
   const slashHost = panelSlashHost(sessionActor, { addSystemMessage: status.addSystemMessage });
-  const starter = createThreadStartCommand({
+  const starter = threadStartFixture(
     sessionActor,
-    withThreadActivation: async (operation) => operation(),
-    onThreadActivated: vi.fn(),
-    hydrateCreatedFork: vi.fn().mockResolvedValue(undefined),
-    runtimeSnapshotForState: (state) => runtimeSettingsForSession(state, sharedResourcesFixture()),
-    recordStartedThread: vi.fn(),
-    effects: {
-      forkSideChat: vi.fn(),
-      forkThread: vi.fn(),
-      startThread: vi.fn().mockResolvedValue({ kind: "completed", value: threadActivationFixture(thread("thread")) }),
-    },
-  });
+    { startThread: vi.fn().mockResolvedValue({ kind: "completed", value: threadActivationFixture("thread") }) },
+    { runtimeSnapshotForState: (state) => runtimeSettingsForSession(state, sharedResourcesFixture()) },
+  );
   const ensureRestoredThreadLoaded = vi.fn().mockResolvedValue(true);
   const host = {
     ...turn,
@@ -92,7 +75,7 @@ describe("submitComposer", () => {
   it.each(["regular", "side chat"])("routes /compact from a %s through thread commands before connecting", async (panel) => {
     const { host, input, sessionActor, ensureConnected } = createHost("");
     if (panel === "side chat") openSideChatFixture(sessionActor, "thread");
-    else resumeActiveThread(sessionActor, "thread");
+    else resumeSession(sessionActor, "thread");
     host.connectionAvailable = () => false;
     ensureConnected.mockResolvedValue(false);
     input.setDraft("/compact");
@@ -118,7 +101,7 @@ describe("submitComposer", () => {
       host.ensureRestoredThreadLoaded.mockImplementation(() => activation.ensureRestoredThreadLoaded());
       vi.mocked(host.resumeThread).mockImplementation(async (id) => {
         input.setDraft("Next message");
-        host.sessionActor.send(resumedThreadFixture(id));
+        resumeSession(host.sessionActor, id);
       });
       vi.mocked(host.startNewThread).mockImplementation(async () => {
         input.setDraft("Next message");
@@ -189,7 +172,10 @@ describe("submitComposer", () => {
     sessionActor.send({ type: "panel.restored-thread-applied", threadId: "thread", fallbackTitle: null });
     input.setDraft("my follow-up");
     host.ensureRestoredThreadLoaded.mockImplementation(async () => {
-      sessionActor.send(resumedThreadFixture("thread", { canAcceptDirectInput: false, activeTurnId: "running" }));
+      resumeSession(sessionActor, "thread", {
+        canAcceptDirectInput: false,
+        initialHistoryPage: { turns: [], nextCursor: null, activeTurnId: "running" },
+      });
       return true;
     });
 
@@ -213,7 +199,7 @@ describe("submitComposer", () => {
     if (event === "a web submission arrives") {
       sessionActor.send({ type: "web-submission.pending", submission: pendingWebSubmissionFixture(null) });
     } else {
-      resumeActiveThread(sessionActor, "other");
+      resumeSession(sessionActor, "other");
       input.setDraft("other draft");
     }
     restored.resolve(true);
@@ -322,7 +308,7 @@ describe("submitComposer", () => {
 
   it("retries an unconfirmed Plan mode change before sending the accompanying message", async () => {
     const { host, input, sessionActor, startTurn } = createHost("");
-    sessionActor.send(resumedThreadFixture("thread", { model: "gpt-5.5", collaborationMode: "default" }));
+    resumeSession(sessionActor, "thread", { model: "gpt-5.5", collaborationMode: "default" });
     const retry = deferred<{ kind: "accepted" }>();
     const updateThreadSettings = vi.fn().mockResolvedValueOnce({ kind: "unknown" }).mockReturnValueOnce(retry.promise);
     const settings = runtimeCommandsFixture(sessionActor, settingsPortFixture({ updateThreadSettings }), [], {}, [
@@ -439,7 +425,8 @@ describe("submitComposer", () => {
     const { host, input, readWebUrl, startTurn, sessionActor, fetch } = webFetchHost("/web https://example.com summarize");
     const submitting = submitComposer(host);
     await vi.waitFor(() => expect(readWebUrl).toHaveBeenCalledOnce());
-    resumeActiveThread(sessionActor, "other");
+    sessionActor.send({ type: "active-thread.cleared" });
+    resumeSession(sessionActor, "other");
     input.setDraft("Other draft");
     if (outcome === "success") fetch.resolve(webPage);
     else fetch.reject(new Error("offline"));
@@ -503,7 +490,7 @@ describe("submitComposer", () => {
 
   it("reports the pending setting without promising to restore the consumed command", async () => {
     const { host, input, sessionActor, startTurn } = createHost("");
-    resumeActiveThread(sessionActor, "thread");
+    resumeSession(sessionActor, "thread");
     const messages: string[] = [];
     const port = settingsPortFixture({ updateThreadSettings: async () => ({ kind: "unknown" }) });
     host.runtimeSettings = runtimeCommandsFixture(sessionActor, port, messages);
@@ -534,12 +521,12 @@ describe("submitComposer", () => {
     const { host, input, ensureConnected, sessionActor } = createHost("");
     const connection = deferred<boolean>();
     ensureConnected.mockImplementation(() => connection.promise);
-    resumeActiveThread(sessionActor, "first");
+    resumeSession(sessionActor, "first");
     input.setDraft("/model example-model");
     const submitting = submitComposer(host);
     await vi.waitFor(() => expect(ensureConnected).toHaveBeenCalledOnce());
-    resumeActiveThread(sessionActor, "other");
-    resumeActiveThread(sessionActor, "first");
+    resumeSession(sessionActor, "other");
+    resumeSession(sessionActor, "first");
     input.setDraft("Returned draft");
     connection.resolve(true);
     await submitting;
@@ -549,7 +536,7 @@ describe("submitComposer", () => {
 
   it("publishes a slash command replacement before the draft typed during execution", async () => {
     const { host, input, ensureConnected, startTurn, showLatest, sessionActor } = createHost("");
-    resumeActiveThread(sessionActor, "thread");
+    resumeSession(sessionActor, "thread");
     input.setDraft("/goal edit");
     vi.mocked(host.goals.activeGoal).mockReturnValue(threadGoalFixture({ objective: "Current objective" }));
     const connection = deferred<boolean>();
@@ -586,7 +573,7 @@ describe("submitComposer", () => {
     ["existing", "saved"],
   ] as const)("preserves the next draft and inline editor after a slash goal save from an %s panel (%s)", async (panel, outcome) => {
     const { host, input, sessionActor, starter } = createHost("");
-    if (panel === "existing") resumeActiveThread(sessionActor, "thread");
+    if (panel === "existing") resumeSession(sessionActor, "thread");
     const saving = deferred<{ kind: "completed"; value: undefined }>();
     const setThreadGoal = vi.fn(() => saving.promise);
     const goals = createGoalCommands({
@@ -634,7 +621,7 @@ describe("submitComposer", () => {
       host.referThread = referThread;
       const pending = submitComposer(host);
       await vi.waitFor(() => expect(request).toHaveBeenCalledOnce());
-      if (failure === "stale-target") resumeActiveThread(sessionActor, "another");
+      if (failure === "stale-target") resumeSession(sessionActor, "another");
       input.setDraft("next message");
       if (failure === "empty-history") response.resolve({ data: [], nextCursor: null });
       else response.reject(new Error("history unavailable"));
@@ -655,7 +642,7 @@ describe("submitComposer", () => {
     host.listedThreads = () => [panelThreadFixture({ id: "thread-next", name: "Next" })];
     vi.mocked(host.resumeThread).mockImplementation(async (threadId) => {
       input.setDraft("next message");
-      resumeActiveThread(sessionActor, threadId);
+      resumeSession(sessionActor, threadId);
     });
     await submitComposer(host);
     expect(input.draft).toBe("next message");
@@ -667,7 +654,7 @@ describe("submitComposer", () => {
     async (mode) => {
       const { host, interruptTurn, showLatest, sessionActor } = createHost("");
       if (mode === "side-chat") openSideChatFixture(sessionActor, "thread");
-      else sessionActor.send(resumedThreadFixture({ ...thread("thread"), ephemeral: mode === "ordinary" }));
+      else resumeSession(sessionActor, panelThreadFixture({ id: "thread", ephemeral: mode === "ordinary" }));
       sessionActor.send({ type: "turn.started", threadId: "thread", turnId: "turn" });
 
       await submitComposer(host);
@@ -719,7 +706,7 @@ describe("submitComposer", () => {
     const { host, sessionActor, interruptTurn } = createHost("");
     host.setStatus.mockImplementation((statusText: string) => sessionActor.send({ type: "connection.status-set", statusText }));
     interruptTurn.mockReturnValue(reply.promise);
-    sessionActor.send(resumedThreadFixture("thread"));
+    resumeSession(sessionActor, "thread");
     sessionActor.send({ type: "turn.started", threadId: "thread", turnId: "turn" });
 
     const submitting = submitComposer(host);
@@ -735,7 +722,7 @@ describe("submitComposer", () => {
 
   it("interrupts a running turn even when the thread rejects direct input", async () => {
     const { host, input, interruptTurn, startTurn, sessionActor } = createHost("unsent draft");
-    sessionActor.send(resumedThreadFixture(thread("thread"), { canAcceptDirectInput: false }));
+    resumeSession(sessionActor, "thread", { canAcceptDirectInput: false });
     sessionActor.send({ type: "turn.started", threadId: "thread", turnId: "turn" });
 
     input.setDraft("unsent draft");
@@ -761,8 +748,4 @@ function webFetchHost(draft: string, options?: Parameters<typeof createHost>[1])
   const fetch = deferred<PreparedInput>();
   const readWebUrl = vi.mocked(fixture.host.readWebUrl).mockReturnValue(fetch.promise);
   return { ...fixture, fetch, readWebUrl };
-}
-
-function resumeActiveThread(sessionActor: ReturnType<typeof createChatSessionActor>, id: string): void {
-  sessionActor.send(resumedThreadFixture(thread(id)));
 }

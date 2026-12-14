@@ -1,5 +1,4 @@
 import { describe, expect, it, vi } from "vitest";
-import type { Thread } from "../../../../../src/domain/threads/model";
 import {
   type ChatReconnectCommandHost,
   createReconnectPanelCommand,
@@ -8,7 +7,7 @@ import { activeThreadId } from "../../../../../src/features/chat/application/sta
 import { deferred } from "../../../../support/async";
 import { panelThreadFixture } from "../../../../support/panel-thread";
 import { createThreadActivationFixture } from "../../support/activation";
-import { openSideChatFixture, resumedThreadFixture } from "../../support/activation-event";
+import { openSideChatFixture, resumeSession } from "../../support/activation-event";
 import { userDialogueFixture } from "../../support/dialogue";
 import { sessionStreamItems } from "../../support/thread-stream";
 import { transcriptFromItems } from "../../support/transcript";
@@ -17,7 +16,7 @@ function createHost() {
   const activation = createThreadActivationFixture();
   const { sessionActor } = activation;
   sessionActor.send({ type: "ui.panel-set", panel: "history" });
-  sessionActor.send(resumedThreadFixture(threadFixture()));
+  resumeSession(sessionActor);
   sessionActor.send({
     type: "request.user-input-queued",
     input: {
@@ -81,7 +80,7 @@ describe("createReconnectPanelCommand", () => {
   ] as const)("resumes the same $label thread after an unexpected exit", async ({ thread }) => {
     const { sessionActor, reconnect } = createHost();
     const transcript = [userDialogueFixture("prompt", "Keep this conversation visible")];
-    sessionActor.send(resumedThreadFixture(thread, { history: transcriptFromItems(transcript) }));
+    resumeSession(sessionActor, thread, { history: transcriptFromItems(transcript) });
     sessionActor.send({ type: "connection.scoped-cleared" });
     expect(sessionStreamItems(sessionActor.getSnapshot())).toEqual(transcript);
     expect(sessionActor.getSnapshot().matches({ display: "awaiting-resume" })).toBe(true);
@@ -172,10 +171,3 @@ describe("createReconnectPanelCommand", () => {
     expect(resumeThread).not.toHaveBeenCalled();
   });
 });
-
-function threadFixture(overrides: Partial<Thread> = {}): Thread {
-  return panelThreadFixture({
-    id: "thread",
-    ...overrides,
-  });
-}

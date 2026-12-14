@@ -1,19 +1,18 @@
 import { describe, expect, it, vi } from "vitest";
-import type { ThreadActivationSnapshot } from "../../../../../src/domain/threads/model";
 import type { EffectOutcome } from "../../../../../src/features/chat/application/effect-outcome";
 import { runtimeSettingsForSession } from "../../../../../src/features/chat/application/runtime/snapshot";
 import { activeThreadId } from "../../../../../src/features/chat/application/state/model";
 import { submitComposer } from "../../../../../src/features/chat/application/submission/composer-submit-command";
 import { createThreadCommands } from "../../../../../src/features/chat/application/threads/thread-commands";
-import { createThreadStartCommand } from "../../../../../src/features/chat/application/threads/thread-start-command";
 import { resolveRuntimeControls } from "../../../../../src/features/chat/domain/runtime/resolution";
 import { pendingRuntimeSettingsPatch } from "../../../../../src/features/chat/domain/runtime/thread-settings-patch";
 import { ThreadTranscript } from "../../../../../src/features/chat/domain/thread-stream/transcript";
 import { deferred, waitForAsyncWork } from "../../../../support/async";
 import { panelThreadFixture } from "../../../../support/panel-thread";
 import { runtimeConfigFromAppServerFixture } from "../../../../support/runtime-config";
-import { resumedThreadFixture } from "../../support/activation-event";
+import { resumeSession } from "../../support/activation-event";
 import { threadActivationFixture } from "../../support/thread-activation";
+import { threadStartFixture } from "../../support/thread-start";
 import { taskProgressFixture as taskProgress } from "../../support/thread-stream";
 import { transcriptFromItems } from "../../support/transcript";
 import { createHost } from "../submission/submission-workflow.fixture";
@@ -30,7 +29,7 @@ describe("thread management commands", () => {
     const compacting = createThreadCommands(host).compactThread("source");
     await waitForAsyncWork(() => expect(host.ensureConnected).toHaveBeenCalledOnce());
 
-    host.sessionActor.send(resumedThreadFixture("other"));
+    resumeSession(host.sessionActor, "other");
     connection.resolve(true);
     await compacting;
 
@@ -73,14 +72,14 @@ describe("thread management commands", () => {
     const compact = deferred<EffectOutcome<void>>();
     const host = hostMock({ items: [] });
     host.effects.compactThread.mockReturnValue(compact.promise);
-    host.sessionActor.send(resumedThreadFixture("source"));
+    resumeSession(host.sessionActor, "source");
     const controller = createThreadCommands(host);
 
     const pendingCompact = controller.compactThread("source");
     await waitForAsyncWork(() => {
       expect(host.effects.compactThread).toHaveBeenCalledWith("source");
     });
-    host.sessionActor.send(resumedThreadFixture("other"));
+    resumeSession(host.sessionActor, "other");
     compact.resolve(completed(undefined));
     await pendingCompact;
 
@@ -310,7 +309,7 @@ describe("thread management commands", () => {
     { serviceTier: "priority", intent: "reset" },
   ])("preserves inherited runtime through preparation and creation without resending it (%j)", async ({ serviceTier, intent }) => {
     const host = hostMock({ items: turnItems(), activeThread: { id: "source" } });
-    const activation: ThreadActivationSnapshot = threadActivationFixture(panelThreadFixture({ id: "source" }), {
+    const activation = threadActivationFixture("source", {
       canAcceptDirectInput: true,
       approvalPolicy: "never",
       sandboxPolicy: { type: "readOnly", networkAccess: false },
@@ -318,7 +317,6 @@ describe("thread management commands", () => {
       serviceTier,
       approvalsReviewer: "auto_review",
     });
-    host.sessionActor.send({ type: "active-thread.resumed", ...activation, history: transcriptFromItems(turnItems()) });
     host.sessionActor.send({ type: "active-thread.settings-applied", ...activation, collaborationMode: "plan" });
     if (intent !== "unchanged")
       host.sessionActor.send({
@@ -359,15 +357,11 @@ describe("thread management commands", () => {
       expect(draft[field]).toEqual(source[field]);
     }
     const forkThread = vi.fn(async () => completed({ ...activation, model: "server-model", thread: panelThreadFixture({ id: "child" }) }));
-    const starter = createThreadStartCommand({
-      withThreadActivation: async (operation) => operation(),
-      sessionActor: host.sessionActor,
-      effects: { forkSideChat: vi.fn(), forkThread, startThread: vi.fn() },
-      runtimeSnapshotForState: (state) => runtimeSettingsForSession(state, shared),
-      recordStartedThread: vi.fn(),
-      hydrateCreatedFork: vi.fn(),
-      onThreadActivated: vi.fn(),
-    });
+    const starter = threadStartFixture(
+      host.sessionActor,
+      { forkThread },
+      { runtimeSnapshotForState: (state) => runtimeSettingsForSession(state, shared) },
+    );
     await starter("edited prompt");
     expect(host.sessionActor.getSnapshot().context.runtime.active.model).toBe("server-model");
     expect(forkThread).toHaveBeenCalledWith(

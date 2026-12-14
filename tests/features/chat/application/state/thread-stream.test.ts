@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  addPendingSteer,
   initialChatThreadStreamState,
   reduceThreadStreamSlice,
   threadStreamActiveState,
@@ -28,7 +29,7 @@ describe("thread stream state", () => {
       referencedFiles: [{ name: "Note", path: "Note.md" }],
       contextAttachments: [{ label: "Pending context" }],
     }) satisfies Extract<ThreadStreamItem, { dialogueKind: "user" }>;
-    state = reduceThreadStreamSlice(state, { type: "thread-stream.pending-steer-added", item: pending });
+    state = addPendingSteer(state, pending);
     state = reduceThreadStreamSlice(state, assistantDelta({ itemId: "assistant", turnId: "turn", delta: "working" }));
 
     expect(threadStreamItems(state).map((item) => item.id)).toEqual(["prompt", "assistant"]);
@@ -116,10 +117,7 @@ describe("thread stream state", () => {
 
   it("does not carry pending steers into a different active turn", () => {
     let state = activeView("turn-old", []);
-    state = reduceThreadStreamSlice(state, {
-      type: "thread-stream.pending-steer-added",
-      item: userDialogueFixture("local-steer", "follow up", { clientId: "local-steer", turnId: "turn-old" }),
-    });
+    state = addPendingSteer(state, userDialogueFixture("local-steer", "follow up", { clientId: "local-steer", turnId: "turn-old" }));
 
     const next = threadStreamActiveState("turn-new", [], state.pendingSteers);
 
@@ -129,10 +127,7 @@ describe("thread stream state", () => {
   it("commits one pending steer without disturbing the remaining FIFO order", () => {
     let state = activeView("turn", []);
     for (const clientId of ["first", "second", "third"]) {
-      state = reduceThreadStreamSlice(state, {
-        type: "thread-stream.pending-steer-added",
-        item: userDialogueFixture(clientId, clientId, { clientId, turnId: "turn" }),
-      });
+      state = addPendingSteer(state, userDialogueFixture(clientId, clientId, { clientId, turnId: "turn" }));
     }
 
     const next = reduceThreadStreamSlice(state, {

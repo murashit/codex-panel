@@ -1013,7 +1013,8 @@ describe("ChatInboundHandler", () => {
 
     it("places an observed steer in canonical order and preserves it through the normal completion summary", () => {
       let state = transitionSession(activeRunningState(), {
-        type: "thread-stream.pending-steer-added",
+        type: "turn.steer-pending",
+        target: { threadId: "thread-active", revision: 0 },
         item: userDialogueFixture("local-steer-1", "steer", {
           clientId: "local-steer-1",
           contextAttachments: [{ label: "Web page", detail: "https://example.com/" }],

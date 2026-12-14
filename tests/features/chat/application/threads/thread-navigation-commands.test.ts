@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { type ChatSessionActor, createChatSessionActor } from "../../../../../src/features/chat/application/state/actor";
+import { createChatSessionActor } from "../../../../../src/features/chat/application/state/actor";
 import { activeThreadId } from "../../../../../src/features/chat/application/state/model";
 import { createActiveThreadIdentitySync } from "../../../../../src/features/chat/application/threads/active-thread-identity-sync";
 import { sideChatDraft } from "../../../../../src/features/chat/application/threads/fork-draft";
@@ -8,23 +8,7 @@ import {
   type ThreadNavigationCommandsHost,
 } from "../../../../../src/features/chat/application/threads/thread-navigation-commands";
 import { panelThreadFixture } from "../../../../support/panel-thread";
-import { resumedThreadFixture } from "../../support/activation-event";
-
-function resumeThreadState(sessionActor: ChatSessionActor, threadId: string, subagent = false): void {
-  sessionActor.send(
-    resumedThreadFixture(
-      panelThreadFixture({
-        id: threadId,
-        provenance: subagent
-          ? {
-              kind: "subagent",
-              parentThreadId: "parent",
-            }
-          : { kind: "interactive" },
-      }),
-    ),
-  );
-}
+import { applyPersistentForkFixture, resumeSession } from "../../support/activation-event";
 
 function createActionsHarness() {
   const sessionActor = createChatSessionActor();
@@ -42,7 +26,7 @@ function createActionsHarness() {
 describe("ThreadNavigationCommands", () => {
   it("opens a blank composer from active thread history", async () => {
     const { commands, host, sessionActor } = createActionsHarness();
-    resumeThreadState(sessionActor, "active");
+    resumeSession(sessionActor, "active");
     sessionActor.send({ type: "ui.panel-set", panel: "history" });
 
     await commands.startNewThread();
@@ -55,7 +39,7 @@ describe("ThreadNavigationCommands", () => {
 
   it("ignores blank chat navigation while a turn is running", async () => {
     const { commands, host, sessionActor } = createActionsHarness();
-    resumeThreadState(sessionActor, "active");
+    resumeSession(sessionActor, "active");
     sessionActor.send({ type: "ui.panel-set", panel: "history" });
     sessionActor.send({ type: "turn.started", threadId: "active", turnId: "turn" });
 
@@ -68,7 +52,7 @@ describe("ThreadNavigationCommands", () => {
 
   it("allows switching away from a running subagent through workspace coordination", async () => {
     const { commands, host, sessionActor } = createActionsHarness();
-    resumeThreadState(sessionActor, "child", true);
+    resumeSession(sessionActor, panelThreadFixture({ id: "child", provenance: { kind: "subagent", parentThreadId: "parent" } }));
     sessionActor.send({ type: "turn.started", threadId: "child", turnId: "turn" });
 
     await commands.selectThread("other");
@@ -78,7 +62,7 @@ describe("ThreadNavigationCommands", () => {
 
   it("blocks switching away while a turn is running", async () => {
     const { commands, host, sessionActor } = createActionsHarness();
-    resumeThreadState(sessionActor, "active");
+    resumeSession(sessionActor, "active");
     sessionActor.send({ type: "turn.started", threadId: "active", turnId: "turn" });
 
     await commands.selectThread("other");
@@ -105,20 +89,11 @@ describe("ThreadNavigationCommands", () => {
   it.each(["turn", "persistent", "side-chat"] as const)("routes toolbar selection away from a busy origin (%s)", async (busy) => {
     const { commands, host, sessionActor } = createActionsHarness();
     if (busy === "turn") {
-      resumeThreadState(sessionActor, "active");
+      resumeSession(sessionActor, "active");
       sessionActor.send({ type: "turn.started", threadId: "active", turnId: "turn" });
     } else {
-      const preparation = sideChatDraft("source", "Source");
-      sessionActor.send({
-        type: "panel.fork-draft-applied",
-        preparation:
-          busy === "side-chat"
-            ? preparation
-            : {
-                ...preparation,
-                draft: { kind: "persistent", sourceThreadId: "source", boundary: { kind: "through-turn", turnId: "turn" } },
-              },
-      });
+      if (busy === "side-chat") sessionActor.send({ type: "panel.fork-draft-applied", preparation: sideChatDraft("source", "Source") });
+      else applyPersistentForkFixture(sessionActor);
       sessionActor.send({ type: "creation.requested", revision: sessionActor.getSnapshot().context.panelTargetRevision });
     }
     sessionActor.send({ type: "ui.panel-set", panel: "history" });

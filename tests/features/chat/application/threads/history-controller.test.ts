@@ -7,8 +7,7 @@ import { captureForkDisplaySnapshot } from "../../../../../src/features/chat/app
 import { projectTurnRuntimeFact } from "../../../../../src/features/chat/application/turns/runtime-fact-projection";
 import type { ThreadHistoryPage } from "../../../../../src/features/chat/domain/thread-stream/history";
 import { deferred, expectPending } from "../../../../support/async";
-import { panelThreadFixture } from "../../../../support/panel-thread";
-import { resumedThreadFixture } from "../../support/activation-event";
+import { resumeSession } from "../../support/activation-event";
 import { userDialogueFixture } from "../../support/dialogue";
 import {
   assistantDelta,
@@ -90,7 +89,7 @@ describe("HistoryController", () => {
     if (change === "disposal") sessionActor.send({ type: "panel.disposed" });
     else {
       for (const id of ["other", "thread"]) {
-        sessionActor.send(resumedThreadFixture(panelThreadFixture({ id })));
+        resumeSession(sessionActor, id);
       }
     }
     pending.resolve(historyPage({ turn: [message("assistant", "Stale")] }, "stale-cursor"));
@@ -263,7 +262,7 @@ describe("HistoryController", () => {
     sessionActor.send({ type: "turn.started", threadId: "thread", turnId: "running" });
     sessionActor.send(assistantDelta({ itemId: "answer", turnId: "running", delta: "Hello" }));
     const steer = userDialogueFixture("steer", "Clarify", { clientId: "steer", turnId: "running" });
-    sessionActor.send({ type: "thread-stream.pending-steer-added", item: steer });
+    sessionActor.send({ type: "turn.steer-pending", target: { threadId: "thread", revision: 0 }, item: steer });
 
     const canonicalUser = userDialogueFixture("external-user", "Live parent input", { turnId: "running" });
     for (const action of projectTurnRuntimeFact(sessionActor.getSnapshot(), {
