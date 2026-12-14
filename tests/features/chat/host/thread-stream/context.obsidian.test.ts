@@ -111,7 +111,8 @@ describe("thread stream surface", () => {
       },
     ]);
     state = transitionSession(state, {
-      type: "thread-stream.pending-steer-added",
+      type: "turn.steer-pending",
+      target: { threadId: "thread", revision: 0 },
       item: userDialogueFixture("pending-display", "follow up", { clientId: "local-steer", turnId: "turn" }),
     });
 

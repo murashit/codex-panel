@@ -36,7 +36,7 @@ import { panelThreadFixture } from "../../../../support/panel-thread";
 import { runtimeConfigFixture } from "../../../../support/runtime-config";
 import { threadGoalFixture } from "../../../../support/thread-goal";
 import { noThreadActivity, threadMutationCommandsMock } from "../../../../support/thread-mutations";
-import { openSideChatFixture, resumedThreadFixture } from "../../support/activation-event";
+import { openSideChatFixture, resumeSession, createSessionThread } from "../../support/activation-event";
 import { userDialogueFixture } from "../../support/dialogue";
 import {
   appServerQueriesFixture,
@@ -47,7 +47,6 @@ import {
   toolInventoryQueriesFixture,
 } from "../../support/host-contracts";
 import { chatComposerSharedValuesFixture } from "../../support/shared-display-values";
-import { threadActivationFixture } from "../../support/thread-activation";
 import { transcriptFromItems } from "../../support/transcript";
 
 installObsidianDomShims();
@@ -93,11 +92,9 @@ describe("chat panel session runtime", () => {
           },
         });
         await runtime.connection.coordinator.ensureConnected();
-        sessionActor.send(
-          resumedThreadFixture(origin, {
-            history: transcriptFromItems([userDialogueFixture("prompt", "Old prompt", { turnId: "turn" })]),
-          }),
-        );
+        resumeSession(sessionActor, origin, {
+          history: transcriptFromItems([userDialogueFixture("prompt", "Old prompt", { turnId: "turn" })]),
+        });
         let submission: Promise<void> | undefined;
         if (operation === "pin") runtime.shell.parts.toolbar.actions.threads.setPinned(origin.id, true);
         else if (operation === "archive-result") runtime.shell.parts.toolbar.actions.threads.archive.confirm(origin.id, false);
@@ -110,9 +107,9 @@ describe("chat panel session runtime", () => {
         }
         await waitForAsyncWork(() => expect(operation.includes("archive") ? archiveMutation : mutation).toHaveBeenCalledOnce());
         if (destination !== "current") {
-          sessionActor.send(resumedThreadFixture(threadFixture({ id: "another" })));
+          resumeSession(sessionActor, threadFixture({ id: "another" }));
           if (destination === "returned") {
-            sessionActor.send(resumedThreadFixture(origin));
+            resumeSession(sessionActor, origin);
           }
         }
         runtime.composer.input.setDraft("Keep this draft");
@@ -145,7 +142,7 @@ describe("chat panel session runtime", () => {
     });
     if (origin === "restored") sessionActor.send({ type: "panel.restored-thread-applied", threadId: "thread-1", fallbackTitle: null });
     else {
-      sessionActor.send(resumedThreadFixture("active"));
+      resumeSession(sessionActor, "active");
       runtime.composer.input.setDraft("Keep this draft");
     }
     const restoring = origin === "restored" ? runtime.thread.ensureRestoredThreadLoaded() : runtime.thread.activation.activate("thread-1");
@@ -166,7 +163,7 @@ describe("chat panel session runtime", () => {
     const { runtime, sessionActor } = sessionRuntimeFixture({
       environment: { plugin: { threadCatalog: { activeThreadsSnapshot: () => [row] } } },
     });
-    sessionActor.send(resumedThreadFixture(threadFixture({ id: "active" })));
+    resumeSession(sessionActor, threadFixture({ id: "active" }));
     const { actions, renameEditor } = runtime.shell.parts.toolbar;
     actions.threads.rename.start(row.id);
     actions.threads.archive.start(row.id);
@@ -201,14 +198,12 @@ describe("chat panel session runtime", () => {
           },
         },
       });
-      sessionActor.send(
-        resumedThreadFixture(threadFixture(), {
-          initialHistoryPage: chatThreadHistoryPageFromNewestFirstTurnsPage({
-            data: [visible],
-            nextCursor: status === "completed" ? "older" : null,
-          }),
+      resumeSession(sessionActor, threadFixture(), {
+        initialHistoryPage: chatThreadHistoryPageFromNewestFirstTurnsPage({
+          data: [visible],
+          nextCursor: status === "completed" ? "older" : null,
         }),
-      );
+      });
       runtime.shell.parts.toolbar.actions.threads.rename.start("thread");
       await nextTurn();
       expect(runtime.shell.parts.toolbar.renameEditor.drafts.value.get("thread")).toMatchObject({ canAutoName: status === "completed" });
@@ -288,7 +283,7 @@ describe("chat panel session runtime", () => {
     });
     try {
       await runtime.connection.coordinator.ensureConnected();
-      sessionActor.send({ type: "active-thread.created", ...threadActivationFixture(threadFixture({ id: "named" })) });
+      createSessionThread(sessionActor, "named");
       sessionActor.send({ type: "turn.started", threadId: "named", turnId: "turn" });
       contextConnection.notify({
         method: "item/completed",
@@ -316,7 +311,7 @@ describe("chat panel session runtime", () => {
     const { sessionActor } = sessionRuntimeFixture({
       environment: { plugin: { threadGoalQueries: { ...threadGoalQueriesFixture(), observeChanges } } },
     });
-    sessionActor.send(resumedThreadFixture(threadFixture({ id: "thread-1" })));
+    resumeSession(sessionActor, "thread-1");
     sessionActor.send({ type: "ui.disclosure-set", bucket: "goalObjectiveExpanded", id: "thread-1", open: true });
     const initial = goalFixture({ objective: "Initial" });
     expect(observeChanges).toHaveBeenCalledOnce();
@@ -463,7 +458,7 @@ describe("chat panel session runtime", () => {
         },
       },
     });
-    sessionActor.send(resumedThreadFixture("thread", { initialHistoryPage: { turns: [], nextCursor: "older" } }));
+    resumeSession(sessionActor, "thread", { initialHistoryPage: { turns: [], nextCursor: "older" } });
     runtime.shell.parts.threadStream.context.loadOlderTurns();
     expect(request).toHaveBeenCalledWith("thread/turns/list", expect.objectContaining({ threadId: "thread", cursor: "older" }));
     expect(sessionActor.getSnapshot().hasTag("loading-history")).toBe(true);
@@ -560,7 +555,7 @@ describe("chat panel session runtime", () => {
       const environment = { plugin: { appServerConnection: context.connection, runtimeSettingsCommitQueue: queue } };
       const first = sessionRuntimeFixture({ environment });
       await first.runtime.connection.coordinator.ensureConnected();
-      first.sessionActor.send(resumedThreadFixture(threadFixture()));
+      resumeSession(first.sessionActor);
       const selectModel = (panel: typeof first, model: string) => {
         const availableModels = ["old", "queued", "new"].map((id) => modelMetadataFixture(id));
         const presentation = panel.runtime.composer.controller.renderState(
@@ -577,7 +572,7 @@ describe("chat panel session runtime", () => {
       await first.runtime.dispose(vi.fn());
       const reopened = sessionRuntimeFixture({ environment });
       await reopened.runtime.connection.coordinator.ensureConnected();
-      reopened.sessionActor.send(resumedThreadFixture(threadFixture()));
+      resumeSession(reopened.sessionActor);
       request.mockResolvedValue({});
       selectModel(reopened, "new");
       await vi.waitFor(() => expect(settingsCalls()).toHaveLength(2));
@@ -631,7 +626,7 @@ describe("chat panel session runtime", () => {
       const peer = sessionRuntimeFixture({ environment });
       await runtime.connection.coordinator.ensureConnected();
       await peer.runtime.connection.coordinator.ensureConnected();
-      peer.sessionActor.send(resumedThreadFixture("peer"));
+      resumeSession(peer.sessionActor, "peer");
       runtime.connection.manager.recordThreadSubscription("side-thread", client);
       openSideChatFixture(sessionActor, "side-thread");
       sessionActor.send({ type: "turn.started", threadId: "side-thread", turnId: "turn-1" });

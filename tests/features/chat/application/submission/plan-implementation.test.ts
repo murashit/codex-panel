@@ -3,7 +3,7 @@ import type { ChatSessionActor } from "../../../../../src/features/chat/applicat
 import { implementPlan, type PlanImplementationHost } from "../../../../../src/features/chat/application/submission/plan-implementation";
 import type { ThreadStreamItem } from "../../../../../src/features/chat/domain/thread-stream/items";
 import { deferred, waitForAsyncWork } from "../../../../support/async";
-import { openSideChatFixture, resumedThreadFixture } from "../../support/activation-event";
+import { openSideChatFixture, resumeSession } from "../../support/activation-event";
 import { createInput } from "../../support/composer-input-fixture";
 import { planDialogueFixture } from "../../support/dialogue";
 import { transcriptFromItems } from "../../support/transcript";
@@ -15,7 +15,7 @@ const streamingPlanItem = (id: string): ThreadStreamItem => planDialogueFixture(
 
 function resumeThread(sessionActor: ChatSessionActor, items: readonly ThreadStreamItem[], sideChat = false): void {
   if (sideChat) openSideChatFixture(sessionActor, "thread", items);
-  else sessionActor.send(resumedThreadFixture("thread", { history: transcriptFromItems(items) }));
+  else resumeSession(sessionActor, "thread", { history: transcriptFromItems(items) });
   sessionActor.send({
     type: "active-thread.settings-applied",
     ...sessionActor.getSnapshot().context.runtime.active,

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { createChatSessionActor } from "../../../../../src/features/chat/application/state/actor";
 import type { AgentCoordinationUpdate } from "../../../../../src/features/chat/domain/thread-stream/agent-coordination";
-import { resumedThreadFixture } from "../../support/activation-event";
+import { resumeSession } from "../../support/activation-event";
 
 describe("subagent activity state", () => {
   it("keeps the child label current without reviving interrupted work on delayed start", () => {
@@ -54,7 +54,7 @@ describe("subagent activity state", () => {
 
 function runningParent() {
   const actor = createChatSessionActor();
-  actor.send(resumedThreadFixture("parent", { activeTurnId: "parent-turn" }));
+  resumeSession(actor, "parent", { initialHistoryPage: { turns: [], nextCursor: null, activeTurnId: "parent-turn" } });
   const coordinate = (update: Exclude<AgentCoordinationUpdate, "snapshot">, agentLabel = "/root/scout") =>
     actor.send({
       type: "subagent-activity.coordination-observed",

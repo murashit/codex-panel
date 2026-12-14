@@ -1,49 +1,31 @@
 import { describe, expect, it, vi } from "vitest";
 import { codexTextInput as textInput } from "../../../../../src/domain/input/input";
-import type { Thread } from "../../../../../src/domain/threads/model";
 import type { EffectOutcome } from "../../../../../src/features/chat/application/effect-outcome";
-import type { createChatSessionActor } from "../../../../../src/features/chat/application/state/actor";
+import type { ChatSessionActor } from "../../../../../src/features/chat/application/state/actor";
 import { activeThreadId } from "../../../../../src/features/chat/application/state/model";
 import { submitComposer } from "../../../../../src/features/chat/application/submission/composer-submit-command";
 import { localUserDialogueItemFromInput } from "../../../../../src/features/chat/application/submission/local-user-dialogue";
 import { runSubmission, submitText } from "../../../../../src/features/chat/application/submission/submission-workflow";
 import { deferred } from "../../../../support/async";
+import { panelThreadFixture } from "../../../../support/panel-thread";
 import { createThreadActivationFixture } from "../../support/activation";
-import { openSideChatFixture, resumedThreadFixture } from "../../support/activation-event";
+import { reopenWhen, openSideChatFixture, createSessionThread, resumeSession } from "../../support/activation-event";
 import { userDialogueFixture } from "../../support/dialogue";
-import { threadActivationFixture } from "../../support/thread-activation";
 import { sessionStreamItems } from "../../support/thread-stream";
-import { completed, createHost, notStarted, sendWeb, setup, thread } from "./submission-workflow.fixture";
+import { completed, createHost, notStarted, sendWeb, setup } from "./submission-workflow.fixture";
 
-function resumeThread(sessionActor: ReturnType<typeof createChatSessionActor>, created = false, threadId = "thread") {
-  sessionActor.send({
-    ...threadActivationFixture(thread(threadId)),
-    type: created ? "active-thread.created" : "active-thread.resumed",
-  });
-}
-
-function resumeSubagentThread(sessionActor: ReturnType<typeof createChatSessionActor>, canAcceptDirectInput: boolean | null = null) {
-  const child: Thread = {
-    ...thread("child"),
-    provenance: {
-      kind: "subagent",
-      parentThreadId: "parent",
-    },
-  };
-  sessionActor.send(resumedThreadFixture(child, { canAcceptDirectInput }));
+function resumeSubagentThread(sessionActor: ChatSessionActor, canAcceptDirectInput: boolean | null = null) {
+  const child = panelThreadFixture({ id: "child", provenance: { kind: "subagent", parentThreadId: "parent" } });
+  resumeSession(sessionActor, child, { canAcceptDirectInput });
 }
 
 describe("turn submission", () => {
   it("revalidates the send target after publishing the optimistic prompt", async () => {
     const { host, sessionActor, startTurn } = createHost();
-    resumeThread(sessionActor);
-    const subscription = sessionActor.subscribe(() => {
-      if (!sessionActor.getSnapshot().matches({ display: { active: "starting" } })) return;
-      subscription.unsubscribe();
-      sessionActor.send({ type: "active-thread.cleared" });
-      resumeThread(sessionActor);
-    });
+    resumeSession(sessionActor);
+    reopenWhen(sessionActor, "thread", (snapshot) => snapshot.matches({ display: { active: "starting" } }));
     await expect(submitText(host, "original")).resolves.toBe(false);
+    expect(activeThreadId(sessionActor.getSnapshot())).toBe("thread");
     expect(startTurn).not.toHaveBeenCalled();
   });
 
@@ -72,11 +54,11 @@ describe("turn submission", () => {
     const { host, startTurn, sessionActor } = createHost({
       ensureConnected,
     });
-    resumeThread(sessionActor, undefined, "first");
+    resumeSession(sessionActor, "first");
 
     const submitting = submitText(host, "hello");
     await vi.waitFor(() => expect(ensureConnected).toHaveBeenCalledOnce());
-    resumeThread(sessionActor, undefined, "second");
+    resumeSession(sessionActor, "second");
     connection.resolve(true);
 
     await expect(submitting).resolves.toBe(false);
@@ -112,7 +94,7 @@ describe("turn submission", () => {
 
   it("does not start a turn when the loaded thread rejects direct input", async () => {
     const { host, startTurn, sessionActor } = createHost();
-    sessionActor.send(resumedThreadFixture(thread("thread"), { canAcceptDirectInput: false }));
+    resumeSession(sessionActor, "thread", { canAcceptDirectInput: false });
 
     await expect(submitText(host, "hello")).resolves.toBe(false);
 
@@ -240,7 +222,7 @@ describe("turn submission", () => {
     const { host, startTurn, sessionActor } = createHost();
     host.startThread = vi.fn().mockImplementation(async () => {
       await threadStarting.promise;
-      resumeThread(sessionActor, true);
+      createSessionThread(sessionActor);
       return { threadId: "thread", revision: sessionActor.getSnapshot().context.panelTargetRevision };
     });
     const { pending, sending: submitting } = sendWeb(host);
@@ -258,7 +240,7 @@ describe("turn submission", () => {
 
   it("releases the matching web reservation when its claim expires at commit", async () => {
     const { host, startTurn, sessionActor } = createHost();
-    resumeThread(sessionActor);
+    resumeSession(sessionActor);
     const subscription = sessionActor.subscribe((state) => {
       if (state.context.pendingSubmission?.phase === "committed") state.context.inputClaim?.settle("failed");
     });
@@ -273,7 +255,7 @@ describe("turn submission", () => {
 
   it("cleans up a committed web import when pending runtime settings fail", async () => {
     const { host, startTurn, sessionActor } = createHost({ applyPendingThreadSettings: vi.fn().mockResolvedValue(false) });
-    resumeThread(sessionActor);
+    resumeSession(sessionActor);
     await sendWeb(host).sending;
 
     expect(startTurn).not.toHaveBeenCalled();
@@ -283,7 +265,7 @@ describe("turn submission", () => {
   it("moves a pending web import into the steer queue before the RPC settles", async () => {
     const steering = deferred<EffectOutcome<void>>();
     const { host, sessionActor, steerTurn } = createHost();
-    resumeThread(sessionActor);
+    resumeSession(sessionActor);
     sessionActor.send({ type: "turn.started", threadId: "thread", turnId: "turn" });
     steerTurn.mockImplementation(() => steering.promise);
     const { pending, sending: submitting } = sendWeb(host);
@@ -305,7 +287,7 @@ describe("turn submission", () => {
 
   it("cleans up a committed pending web steer when the RPC fails", async () => {
     const { host, sessionActor, steerTurn } = createHost();
-    resumeThread(sessionActor);
+    resumeSession(sessionActor);
     sessionActor.send({ type: "turn.started", threadId: "thread", turnId: "turn" });
     steerTurn.mockResolvedValue(notStarted());
     await sendWeb(host).sending;
@@ -319,7 +301,7 @@ describe("turn submission", () => {
     "removes the optimistic web prompt after a failed start (%s)",
     async (failure) => {
       const { host, startTurn, sessionActor } = createHost();
-      resumeThread(sessionActor);
+      resumeSession(sessionActor);
       const reply = deferred<EffectOutcome<{ turnId: string }>>();
       startTurn.mockReturnValue(reply.promise);
       const { pending, sending } = sendWeb(host);
@@ -339,7 +321,7 @@ describe("turn submission", () => {
   it("preserves a turn that starts on the same thread while settings are pending", async () => {
     const settings = deferred<boolean>();
     const { host, startTurn, sessionActor } = createHost({ applyPendingThreadSettings: vi.fn(() => settings.promise) });
-    resumeThread(sessionActor);
+    resumeSession(sessionActor);
     const sending = submitText(host, "first");
     await vi.waitFor(() => expect(host.applyPendingThreadSettings).toHaveBeenCalledOnce());
     sessionActor.send({ type: "turn.started", threadId: "thread", turnId: "other-turn" });
@@ -352,29 +334,25 @@ describe("turn submission", () => {
   it("suppresses a failed start when its rollback notifies a subscriber that navigates", async () => {
     const reply = deferred<EffectOutcome<{ turnId: string }>>();
     const { host, startTurn, sessionActor } = createHost();
-    resumeThread(sessionActor);
+    resumeSession(sessionActor);
     startTurn.mockReturnValue(reply.promise);
     const sending = submitText(host, "first");
     await vi.waitFor(() => expect(startTurn).toHaveBeenCalledOnce());
-    const subscription = sessionActor.subscribe((snapshot) => {
-      if (snapshot.hasTag("turn-busy")) return;
-      subscription.unsubscribe();
-      sessionActor.send({ type: "active-thread.cleared" });
-      resumeThread(sessionActor);
-    });
+    reopenWhen(sessionActor, "thread", (snapshot) => !snapshot.hasTag("turn-busy"));
     reply.reject(new Error("old failure"));
     await expect(sending).resolves.toBe(false);
+    expect(activeThreadId(sessionActor.getSnapshot())).toBe("thread");
     expect(host.addSystemMessage).not.toHaveBeenCalled();
   });
 
   it("does not send fetched web context to a thread selected while settings are pending", async () => {
     const settings = deferred<boolean>();
     const { host, startTurn, sessionActor } = createHost({ applyPendingThreadSettings: vi.fn(() => settings.promise) });
-    resumeThread(sessionActor);
+    resumeSession(sessionActor);
     const { sending: submitting } = sendWeb(host);
     await vi.waitFor(() => expect(host.applyPendingThreadSettings).toHaveBeenCalledOnce());
     sessionActor.send({ type: "active-thread.cleared" });
-    resumeThread(sessionActor, undefined, "other-thread");
+    resumeSession(sessionActor, "other-thread");
     settings.resolve(true);
 
     await submitting;
@@ -396,13 +374,14 @@ describe("turn submission", () => {
   it("keeps the new draft and suppresses stale turn-start errors after navigation", async () => {
     const accepted = deferred<EffectOutcome<{ turnId: string }>>();
     const { host, startTurn, sessionActor } = createHost();
-    resumeThread(sessionActor);
+    resumeSession(sessionActor);
     const input = host.composer;
     input.setDraft("first message");
     startTurn.mockReturnValue(accepted.promise);
     const submitting = submitComposer(host);
     await vi.waitFor(() => expect(startTurn).toHaveBeenCalledOnce());
-    resumeThread(sessionActor, false, "other");
+    sessionActor.send({ type: "active-thread.cleared" });
+    resumeSession(sessionActor, "other");
     input.setDraft("other draft");
     accepted.reject(new Error("offline"));
 
@@ -414,7 +393,7 @@ describe("turn submission", () => {
 
   it("steers a running turn instead of starting another turn", async () => {
     const { host, startTurn, sessionActor, steerTurn } = createHost();
-    resumeThread(sessionActor);
+    resumeSession(sessionActor);
     sessionActor.send({ type: "turn.started", threadId: "thread", turnId: "turn" });
     const input = host.composer;
     input.setDraft("follow up");
@@ -439,7 +418,7 @@ describe("turn submission", () => {
 
   it("commits a successful pending web steer when its user message arrives before the RPC settles", async () => {
     const { host, sessionActor, steerTurn } = createHost();
-    resumeThread(sessionActor);
+    resumeSession(sessionActor);
     sessionActor.send({ type: "turn.started", threadId: "thread", turnId: "turn" });
     const { pending, sending: webSending } = sendWeb(host);
     const steering = deferred<EffectOutcome<void>>();
@@ -473,7 +452,7 @@ describe("turn submission", () => {
     ["notification-first", "delivery-unknown"],
   ] as const)("commits one observed steer (%s, %s)", async (order, outcome) => {
     const { host, sessionActor, steerTurn } = createHost();
-    resumeThread(sessionActor);
+    resumeSession(sessionActor);
     sessionActor.send({ type: "turn.started", threadId: "thread", turnId: "turn" });
     const reply = deferred<Awaited<ReturnType<typeof host.turnPort.steerTurn>>>();
     steerTurn.mockReturnValue(reply.promise);
@@ -500,7 +479,7 @@ describe("turn submission", () => {
 
   it("removes and reports a steer explicitly rejected by app-server", async () => {
     const { host, sessionActor, steerTurn } = createHost();
-    resumeThread(sessionActor);
+    resumeSession(sessionActor);
     sessionActor.send({ type: "turn.started", threadId: "thread", turnId: "turn" });
     steerTurn.mockResolvedValue({ kind: "failed", error: new Error("cannot steer this turn") });
 
@@ -512,7 +491,7 @@ describe("turn submission", () => {
 
   it.each(["failed", "not-started"] as const)("discards a %s steer reply after the panel closes", async (kind) => {
     const { host, sessionActor, steerTurn, startTurn, dispose } = createHost();
-    resumeThread(sessionActor);
+    resumeSession(sessionActor);
     sessionActor.send({ type: "turn.started", threadId: "thread", turnId: "turn" });
     const reply = deferred<Awaited<ReturnType<typeof host.turnPort.steerTurn>>>();
     steerTurn.mockReturnValue(reply.promise);
@@ -528,10 +507,11 @@ describe("turn submission", () => {
 
   it("does not publish a steer rejection into a newly selected thread", async () => {
     const { host, sessionActor, steerTurn } = createHost();
-    resumeThread(sessionActor, undefined, "first");
+    resumeSession(sessionActor, "first");
     sessionActor.send({ type: "turn.started", threadId: "first", turnId: "turn" });
     steerTurn.mockImplementation(async () => {
-      resumeThread(sessionActor, undefined, "second");
+      sessionActor.send({ type: "active-thread.cleared" });
+      resumeSession(sessionActor, "second");
       return { kind: "failed", error: new Error("first thread rejected the steer") };
     });
 
@@ -544,7 +524,7 @@ describe("turn submission", () => {
   it.each(["accepted", "rejected"] as const)("does not publish an old %s steer into the next turn of the same thread", async (result) => {
     const { host, sessionActor, steerTurn } = createHost();
     const steering = deferred<Awaited<ReturnType<typeof host.turnPort.steerTurn>>>();
-    resumeThread(sessionActor);
+    resumeSession(sessionActor);
     sessionActor.send({ type: "turn.started", threadId: "thread", turnId: "first-turn" });
     steerTurn.mockImplementation(() => steering.promise);
     const submitting = submitText(host, "follow up");
@@ -565,7 +545,7 @@ describe("turn submission", () => {
 
   it("reports busy turns that cannot be steered", async () => {
     const { host, startTurn, sessionActor, steerTurn } = createHost();
-    resumeThread(sessionActor);
+    resumeSession(sessionActor);
     const item = localUserDialogueItemFromInput({ id: "local-user", text: "pending", codexInput: textInput("pending") });
     sessionActor.send({
       type: "turn.optimistic-started",
@@ -588,10 +568,10 @@ describe("turn submission", () => {
         .mockImplementationOnce(() => connecting.promise)
         .mockResolvedValue(true),
     });
-    resumeThread(sessionActor, false, "first");
+    resumeSession(sessionActor, "first");
     const first = submitText(host, "first");
     await vi.waitFor(() => expect(host.ensureConnected).toHaveBeenCalledOnce());
-    resumeThread(sessionActor, false, "second");
+    resumeSession(sessionActor, "second");
     await expect(submitText(host, "second")).resolves.toBe(true);
     connecting.resolve(true);
     await expect(first).resolves.toBe(false);
@@ -603,7 +583,7 @@ describe("turn submission", () => {
     const first = createHost();
     const second = createHost();
     for (const host of [first.host, second.host]) {
-      resumeThread(host.sessionActor);
+      resumeSession(host.sessionActor);
     }
 
     await submitText(first.host, "first");
@@ -618,7 +598,7 @@ describe("turn submission", () => {
 
   it("does not append stale steer dialogues after the active turn changes", async () => {
     const { host, startTurn, sessionActor, steerTurn } = createHost();
-    resumeThread(sessionActor);
+    resumeSession(sessionActor);
     sessionActor.send({ type: "turn.started", threadId: "thread", turnId: "turn" });
     steerTurn.mockImplementation(async () => {
       sessionActor.send({ type: "active-thread.cleared" });
@@ -648,7 +628,7 @@ describe("deferred fork submission", () => {
         deferGoalContinuation: true,
       }),
     );
-    expect(test.publication.attach).toHaveBeenCalledExactlyOnceWith({ ...thread("forked"), preview: "edited prompt" });
+    expect(test.publication.attach).toHaveBeenCalledExactlyOnceWith(panelThreadFixture({ id: "forked", preview: "edited prompt" }));
     expect(test.recordStartedThread).not.toHaveBeenCalled();
     expect(test.archiveSource).not.toHaveBeenCalled();
     expect(activeThreadId(test.sessionActor.getSnapshot())).toBe("forked");
@@ -688,8 +668,8 @@ describe("deferred fork submission", () => {
   it.each(["unrelated", "forked"])("does not acquire a newly selected %s target during creation handoff", async (selected) => {
     const test = setup();
     test.onThreadActivated.mockImplementation(() => {
-      resumeThread(test.sessionActor, undefined, "unrelated");
-      if (selected === "forked") resumeThread(test.sessionActor, undefined, "forked");
+      resumeSession(test.sessionActor, "unrelated");
+      if (selected === "forked") resumeSession(test.sessionActor, "forked");
     });
     await expect(submitText(test.host, "edited prompt")).resolves.toBe(false);
     expect(test.host.applyPendingThreadSettings).not.toHaveBeenCalled();
@@ -704,7 +684,7 @@ describe("deferred fork submission", () => {
     test.hydrateCreatedFork.mockReturnValue(history.promise);
     const sending = submitText(test.host, "edited prompt");
     await vi.waitFor(() => expect(test.hydrateCreatedFork).toHaveBeenCalledOnce());
-    resumeThread(test.sessionActor, undefined, "unrelated");
+    resumeSession(test.sessionActor, "unrelated");
     history.resolve();
     await expect(sending).resolves.toBe(false);
     expect(activeThreadId(test.sessionActor.getSnapshot())).toBe("unrelated");
@@ -748,7 +728,7 @@ describe("deferred fork submission", () => {
     pending.resolve(completed({ turnId: "first" }));
     await expect(sending).resolves.toBe(true);
     expect(test.archiveSource).toHaveBeenCalledOnce();
-    resumeThread(test.sessionActor, undefined, "forked");
+    resumeSession(test.sessionActor, "forked");
     test.startTurn.mockResolvedValue(completed({ turnId: "second" }));
     await expect(submitText(test.host, "next message")).resolves.toBe(true);
     expect(test.archiveSource).toHaveBeenCalledOnce();
@@ -758,7 +738,7 @@ describe("deferred fork submission", () => {
     const test = setup(false);
     const beginPublication = vi.spyOn(test.host.forkReplacement, "beginPublication");
     await expect(submitText(test.host, "new branch")).resolves.toBe(true);
-    expect(test.recordStartedThread).toHaveBeenCalledExactlyOnceWith({ ...thread("forked"), preview: "new branch" });
+    expect(test.recordStartedThread).toHaveBeenCalledExactlyOnceWith(panelThreadFixture({ id: "forked", preview: "new branch" }));
     expect(beginPublication).not.toHaveBeenCalled();
     expect(test.archiveSource).not.toHaveBeenCalled();
     expect(test.sessionActor.getSnapshot().context.threadStream.hasPriorTurns).toBe(true);
@@ -766,7 +746,7 @@ describe("deferred fork submission", () => {
 
   it("discards replacement intent when returning to the source without creating the fork", async () => {
     const test = setup();
-    resumeThread(test.sessionActor, undefined, "source");
+    resumeSession(test.sessionActor, "source");
     await expect(submitText(test.host, "continue source")).resolves.toBe(true);
     expect(test.forkThread).not.toHaveBeenCalled();
     expect(test.archiveSource).not.toHaveBeenCalled();

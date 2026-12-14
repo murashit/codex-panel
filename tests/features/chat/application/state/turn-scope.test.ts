@@ -131,7 +131,8 @@ describe("active turn aggregate", () => {
   it("rejects stale parent tracking and pending steers after an active turn changes", () => {
     let state = sessionFixture({ activeThread: { id: "thread" }, activeTurn: { turnId: "turn-a" } });
     state = transitionSession(state, {
-      type: "thread-stream.pending-steer-added",
+      type: "turn.steer-pending",
+      target: { threadId: "thread", revision: 0 },
       item: userDialogueFixture("local-steer", "follow up", { clientId: "local-steer", turnId: "turn-a" }),
     });
     state = transitionSession(state, { type: "turn.completed", turnId: "turn-a", outcome: "completed", turnItems: [] });

@@ -5,7 +5,7 @@ import { createThreadRenameEditorActions } from "../../../../../src/features/cha
 import type { ThreadMutationCommands } from "../../../../../src/features/threads/workflows/thread-mutation-commands";
 import { deferred } from "../../../../support/async";
 import { panelThreadFixture } from "../../../../support/panel-thread";
-import { resumedThreadFixture } from "../../support/activation-event";
+import { resumeSession } from "../../support/activation-event";
 
 it("begins a fresh edit on the same thread immediately after its UI resets during a save", async () => {
   const pending = deferred();
@@ -13,8 +13,7 @@ it("begins a fresh edit on the same thread immediately after its UI resets durin
   const reportError = vi.fn();
   const session = createChatSessionActor();
   const thread = panelThreadFixture({ id: "thread" });
-  const open = resumedThreadFixture(thread);
-  session.send(open);
+  resumeSession(session, thread);
   const editor = createThreadRenameEditorActions(session, {
     threadById: () => thread,
     persistedContext: async () => null,
@@ -26,7 +25,8 @@ it("begins a fresh edit on the same thread immediately after its UI resets durin
   editor.save(thread.id, "Old title");
   const signal = renameThread.mock.calls[0]?.[2];
   expect(signal?.aborted).toBe(false);
-  session.send(open);
+  session.send({ type: "connection.scoped-cleared" });
+  resumeSession(session, thread);
   expect(signal?.aborted).toBe(true);
   expect(editor.start(thread.id)).toBe(true);
   editor.updateDraft(thread.id, "Fresh draft");

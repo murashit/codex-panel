@@ -23,7 +23,7 @@ import { modelMetadataFixture } from "../../../../support/model-metadata";
 import { panelThreadFixture } from "../../../../support/panel-thread";
 import { mcpFormRequestFixture } from "../../../../support/server-requests";
 import { noThreadActivity } from "../../../../support/thread-mutations";
-import { resumedThreadFixture } from "../../support/activation-event";
+import { resumeSession } from "../../support/activation-event";
 import { composerPropsFixture } from "../../support/composer-shell";
 import { userDialogueFixture } from "../../support/dialogue";
 import { pendingRequestFixture } from "../../support/pending-requests";
@@ -36,7 +36,7 @@ installObsidianDomShims();
 
 describe("ChatPanelShell", () => {
   it("labels form and URL requests only from matching registrations in the active thread", async () => {
-    const fixture = pendingRequestFixture();
+    const fixture = pendingRequestFixture({ sessionActor: createChatSessionActor() });
     const store = fixture.sessionActor;
     const props = shellProps(store);
     props.toolbarVisible = () => false;
@@ -50,11 +50,9 @@ describe("ChatPanelShell", () => {
     const plain = "MCP request from notes";
     const scoped = "MCP request from notes (work)";
     const receive = (threadId: string) => {
-      store.send(
-        resumedThreadFixture(threadId, {
-          history: transcriptFromItems([userDialogueFixture("prompt", "Check registrations")]),
-        }),
-      );
+      resumeSession(store, threadId, {
+        history: transcriptFromItems([userDialogueFixture("prompt", "Check registrations")]),
+      });
       store.send({ type: "connection.status-set", statusText: "Connected", phase: { kind: "connected" } });
       fixture.receive(
         mcpFormRequestFixture(
@@ -276,7 +274,7 @@ describe("ChatPanelShell", () => {
   it("uses the archive preference and forwards header confirmation choices for the current thread", async () => {
     const store = createChatSessionActor();
     const thread = panelThreadFixture({ id: "thread", name: "Thread" });
-    store.send(resumedThreadFixture(thread));
+    resumeSession(store, thread);
     store.send({ type: "ui.panel-set", panel: "history" });
     const container = document.body.appendChild(document.createElement("div"));
     const saveMarkdown = signal(true);
@@ -376,7 +374,7 @@ describe("ChatPanelShell", () => {
     const store = createChatSessionActor();
     const thread = panelThreadFixture({ id: "current", name: "Current" });
     const other = panelThreadFixture({ id: "other", name: "Other" });
-    store.send(resumedThreadFixture(thread));
+    resumeSession(store, thread);
     store.send({ type: "ui.panel-set", panel: "history" });
     let saving!: Deferred<void>;
     const rename = createThreadRenameEditorActions(store, {
@@ -505,7 +503,7 @@ describe("ChatPanelShell", () => {
   it("keeps history open when the rename editor declines a header request", async () => {
     const store = createChatSessionActor();
     const thread = panelThreadFixture({ id: "thread", name: "Thread" });
-    store.send(resumedThreadFixture(thread));
+    resumeSession(store, thread);
     store.send({ type: "ui.panel-set", panel: "history" });
     const parts = shellParts();
     parts.toolbar.actions.threads.rename.start = vi.fn(() => false);
