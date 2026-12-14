@@ -39,11 +39,13 @@ function threadListChangesForFact(snapshots: ThreadLists, fact: ThreadFact): Thr
     case "thread-unarchived": {
       const archived = fact.type === "thread-archived";
       const from = archived ? "active" : "archived";
-      const thread = snapshots[from]?.find((thread) => thread.id === fact.threadId);
-      return [
-        { kind: "remove", list: from, threadId: fact.threadId },
-        thread ? { kind: "upsert", thread: { ...thread, archived } } : { kind: "revalidate", list: archived ? "archived" : "active" },
-      ];
+      const [thread, ...others] = snapshots[from]?.filter((row) => row.id === fact.threadId) ?? [];
+      const changes: ThreadCatalogChange[] = [{ kind: "remove", list: from, threadId: fact.threadId }];
+      if (thread) changes.push({ kind: "upsert", thread: { ...thread, archived } });
+      if (!thread || others.some((row) => row.name !== thread.name || !!row.isPinned !== !!thread.isPinned)) {
+        changes.push({ kind: "revalidate", list: archived ? "archived" : "active" });
+      }
+      return changes;
     }
     case "thread-deleted":
       return [
