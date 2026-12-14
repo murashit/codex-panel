@@ -1,4 +1,4 @@
-import { QueryObserver } from "@tanstack/query-core";
+import { type Query, QueryObserver } from "@tanstack/query-core";
 import { shortDiagnosticErrorMessage } from "../../domain/runtime/diagnostics";
 import {
   type McpServerAuthenticationIssue,
@@ -13,16 +13,12 @@ import {
 import { readInstalledPluginInventory, readMcpServerInventory } from "../services/tool-inventory";
 import type { AppServerQueryOptions, AppServerQueryScope } from "./query-scope";
 
-const TOOL_INVENTORY_QUERY_KEY = ["tools"] as const;
-const INSTALLED_PLUGINS_QUERY_KEY = [...TOOL_INVENTORY_QUERY_KEY, "plugins"] as const;
-const MCP_SERVERS_QUERY_KEY = [...TOOL_INVENTORY_QUERY_KEY, "mcp-servers"] as const;
-const MCP_STARTUP_DIAGNOSTICS_QUERY_KEY = [...TOOL_INVENTORY_QUERY_KEY, "mcp-startup-diagnostics"] as const;
-
+const INSTALLED_PLUGINS_QUERY_KEY = ["tools", "plugins"] as const;
 type McpStartupDiagnostics = ReadonlyMap<string, McpServerDiagnostic>;
 
 export class AppServerToolInventoryQueries {
   private readonly pluginsQueryOptions: AppServerQueryOptions<readonly ToolInventoryPlugin[]>;
-  private readonly mcpRevalidationRevisions = new Map<string | null, number>();
+  private readonly invalidatedReads = new WeakSet<Query>();
 
   constructor(private readonly scope: AppServerQueryScope) {
     this.pluginsQueryOptions = {
@@ -83,12 +79,16 @@ export class AppServerToolInventoryQueries {
 
   async ensure(threadId: string | null): Promise<ToolInventorySnapshot> {
     this.scope.assertUsable();
-    await Promise.allSettled([
-      this.scope.client.query(this.pluginsQueryOptions),
-      this.scope.client.query(this.mcpServersQueryOptions(threadId)),
-    ]);
-    this.scope.assertUsable();
-    return this.snapshot(threadId) ?? emptyToolInventorySnapshot();
+    const mcp = this.mcpServersQueryOptions(threadId);
+    const observer = new QueryObserver(this.scope.client, { ...mcp, enabled: false });
+    const release = this.scope.trackObserver(observer.subscribe(() => {}));
+    try {
+      await Promise.allSettled([this.scope.client.query(this.pluginsQueryOptions), this.scope.client.query(mcp)]);
+      this.scope.assertUsable();
+      return this.snapshot(threadId) ?? emptyToolInventorySnapshot();
+    } finally {
+      release();
+    }
   }
 
   async refresh(threadId: string | null): Promise<ToolInventorySnapshot> {
@@ -105,7 +105,7 @@ export class AppServerToolInventoryQueries {
   }
 
   handleMcpOauthLoginCompleted(threadId: string | null): void {
-    this.revalidateMcpServersForThread(threadId);
+    this.revalidateMcpServers(threadId);
   }
 
   handleMcpStartupStatusUpdated(input: {
@@ -124,37 +124,46 @@ export class AppServerToolInventoryQueries {
       message: input.error,
       authenticationIssue: input.failureReason,
     };
-    this.scope.client.setQueryData<McpStartupDiagnostics>(mcpStartupDiagnosticsQueryKey(input.threadId), (current) =>
-      new Map(current).set(mcpServerRegistrationKey(diagnostic), diagnostic),
-    );
-  }
-
-  private revalidateMcpServers(): void {
-    if (this.scope.isDisposed()) return;
-    const queries = this.scope.client.getQueryCache().findAll({ queryKey: MCP_SERVERS_QUERY_KEY });
-    for (const query of queries) {
-      const threadId = query.queryKey[2];
-      this.revalidateMcpServersForThread(typeof threadId === "string" ? threadId : null);
+    const key = mcpStartupDiagnosticsQueryKey(input.threadId);
+    const previous = this.mcpStartupDiagnostics(input.threadId);
+    const records = new Map(previous);
+    records.set(mcpServerRegistrationKey(diagnostic), diagnostic);
+    if (input.threadId !== null && !hasIssue(previous) && hasIssue(records)) {
+      const observer = new QueryObserver<McpStartupDiagnostics>(this.scope.client, { queryKey: key, enabled: false });
+      const release = this.scope.trackObserver(
+        observer.subscribe(({ data }) => {
+          if (!hasIssue(data)) release();
+        }),
+      );
     }
+    this.scope.client.setQueryData(key, records);
   }
 
-  private revalidateMcpServersForThread(threadId: string | null): void {
+  private revalidateMcpServers(threadId?: string | null): void {
     if (this.scope.isDisposed()) return;
-    this.mcpRevalidationRevisions.set(threadId, this.mcpRevalidationRevision(threadId) + 1);
-    void this.scope.client.invalidateQueries({ queryKey: mcpServersQueryKey(threadId), exact: true }).catch(() => undefined);
+    const client = this.scope.client;
+    const filters = {
+      queryKey: ["thread-resource"],
+      predicate: ({ queryKey }: Query) => queryKey[2] === "mcp-servers" && (threadId === undefined || queryKey[1] === threadId),
+    };
+    for (const query of client.getQueryCache().findAll(filters)) this.invalidatedReads.add(query);
+    void client.invalidateQueries(filters);
   }
 
   private mcpServersQueryOptions(threadId: string | null): AppServerQueryOptions<readonly McpServerStatusSummary[]> {
     return {
       queryKey: mcpServersQueryKey(threadId),
       queryFn: async ({ signal }) => {
+        const query = this.scope.client.getQueryCache().find({ queryKey: mcpServersQueryKey(threadId) });
         for (;;) {
-          const revalidationRevision = this.mcpRevalidationRevision(threadId);
+          signal.throwIfAborted();
+          if (query) this.invalidatedReads.delete(query);
           const startup = this.mcpStartupDiagnostics(threadId);
           const inventory = await this.scope.runWithClient((client) => readMcpServerInventory(client, threadId, signal));
-          if (revalidationRevision !== this.mcpRevalidationRevision(threadId)) continue;
+          signal.throwIfAborted();
+          if (query && this.invalidatedReads.has(query)) continue;
           if (startup?.size && startup === this.mcpStartupDiagnostics(threadId)) {
-            this.scope.client.setQueryData<McpStartupDiagnostics>(mcpStartupDiagnosticsQueryKey(threadId), new Map());
+            this.scope.client.setQueryData(mcpStartupDiagnosticsQueryKey(threadId), new Map());
           }
           return inventory;
         }
@@ -162,21 +171,21 @@ export class AppServerToolInventoryQueries {
     };
   }
 
-  private mcpRevalidationRevision(threadId: string | null): number {
-    return this.mcpRevalidationRevisions.get(threadId) ?? 0;
-  }
-
   private mcpStartupDiagnostics(threadId: string | null): McpStartupDiagnostics | undefined {
     return this.scope.client.getQueryData<McpStartupDiagnostics>(mcpStartupDiagnosticsQueryKey(threadId));
   }
 }
 
-function mcpServersQueryKey(threadId: string | null): readonly ["tools", "mcp-servers", string | null] {
-  return [...MCP_SERVERS_QUERY_KEY, threadId];
+function hasIssue(records: McpStartupDiagnostics | undefined) {
+  return records && [...records.values()].some((record) => record.connectionStatus !== "connected");
 }
 
-function mcpStartupDiagnosticsQueryKey(threadId: string | null): readonly ["tools", "mcp-startup-diagnostics", string | null] {
-  return [...MCP_STARTUP_DIAGNOSTICS_QUERY_KEY, threadId];
+function mcpServersQueryKey(threadId: string | null) {
+  return ["thread-resource", threadId, "mcp-servers"] as const;
+}
+
+function mcpStartupDiagnosticsQueryKey(threadId: string | null) {
+  return ["thread-resource", threadId, "mcp-startup-diagnostics"] as const;
 }
 
 function queryErrorMessage(error: unknown): string | null {

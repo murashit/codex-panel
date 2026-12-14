@@ -54,6 +54,6 @@ export class AppServerThreadGoalQueries {
   }
 }
 
-function threadGoalQueryKey(threadId: string): readonly ["threads", string, "goal"] {
-  return ["threads", threadId, "goal"];
+function threadGoalQueryKey(threadId: string): readonly ["thread-resource", string, "goal"] {
+  return ["thread-resource", threadId, "goal"];
 }
