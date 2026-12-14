@@ -2,8 +2,7 @@ import { vi } from "vitest";
 import { createLocalIdSource } from "../../../../../src/features/chat/application/local-id-source";
 import { createChatSessionActor } from "../../../../../src/features/chat/application/state/actor";
 import type { SubmissionHost } from "../../../../../src/features/chat/application/submission/submission-workflow";
-import { panelThreadFixture } from "../../../../support/panel-thread";
-import { threadActivationFixture } from "../../support/thread-activation";
+import { createSessionThread } from "../../support/activation-event";
 
 export function submissionFixture(overrides: Partial<SubmissionHost> = {}) {
   const sessionActor = overrides.sessionActor ?? createChatSessionActor();
@@ -26,7 +25,7 @@ export function submissionFixture(overrides: Partial<SubmissionHost> = {}) {
     },
     ensureRestoredThreadLoaded: vi.fn().mockResolvedValue(true),
     startThread: vi.fn().mockImplementation(async () => {
-      sessionActor.send({ ...threadActivationFixture(panelThreadFixture({ id: "thread" })), type: "active-thread.created" });
+      createSessionThread(sessionActor);
       return { threadId: "thread", revision: sessionActor.getSnapshot().context.panelTargetRevision };
     }),
     applyPendingThreadSettings: vi.fn().mockResolvedValue(true),

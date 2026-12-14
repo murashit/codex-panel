@@ -1,8 +1,12 @@
 import type { Thread, ThreadActivationSnapshot } from "../../../../src/domain/threads/model";
+import { panelThreadFixture } from "../../../support/panel-thread";
 
-export function threadActivationFixture(thread: Thread, overrides: Partial<ThreadActivationSnapshot> = {}): ThreadActivationSnapshot {
+export function threadActivationFixture(
+  thread: Thread | string,
+  overrides: Partial<ThreadActivationSnapshot> = {},
+): ThreadActivationSnapshot {
   return {
-    thread,
+    thread: typeof thread === "string" ? panelThreadFixture({ id: thread }) : thread,
     canAcceptDirectInput: null,
     collaborationMode: null,
     model: null,

@@ -5,7 +5,7 @@ import type { SlashCommandName } from "../../../../../src/features/chat/applicat
 import { executePanelSlashCommand, type PanelSlashCommandHost } from "../../../../../src/features/chat/application/slash-commands/execute";
 import { type ChatSessionActor, createChatSessionActor } from "../../../../../src/features/chat/application/state/actor";
 import { panelThreadFixture } from "../../../../support/panel-thread";
-import { resumedThreadFixture } from "../../support/activation-event";
+import { resumeSession } from "../../support/activation-event";
 import { slashRuntimeSettingsFixture, slashSubmissionFixture } from "../../support/slash-command-ports";
 
 export function panelSlashHost(sessionActor: ChatSessionActor, overrides: Partial<PanelSlashCommandHost> = {}): PanelSlashCommandHost {
@@ -57,7 +57,7 @@ export function slashCommandFixture({
   onTestFinished(() => {
     actor.stop();
   });
-  if (activeThread) actor.send(resumedThreadFixture(activeThread));
+  if (activeThread) resumeSession(actor, activeThread);
   const host = panelSlashHost(actor, { listedThreads: () => listedThreads });
   const submission = slashSubmissionFixture(inputSnapshot);
   return Object.assign(host, {
