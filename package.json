@@ -81,7 +81,7 @@
     "istanbul-lib-source-maps": "^5.0.6",
     "jscpd": "^5.4.3",
     "jsdom": "^31.0.1",
-    "knip": "^6.52.0",
+    "knip": "^6.53.0",
     "moment": "^2.31.0",
     "obsidian": "^1.16.0",
     "obsidian-min": "npm:obsidian@<=1.14.4",
