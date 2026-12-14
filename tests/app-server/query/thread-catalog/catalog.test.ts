@@ -621,3 +621,26 @@ function catalogWithListHandler(list: (params: unknown) => Promise<unknown>) {
     }),
   );
 }
+
+it.each([true, false])(
+  "rechecks conflicting titles when archiving and retains the active title on failure (online: %s)",
+  async (online) => {
+    const row = (name: string) => threadListRecord({ id: "target", name });
+    const read = vi
+      .fn<ThreadListReader>()
+      .mockResolvedValueOnce([])
+      .mockResolvedValueOnce([row("active")])
+      .mockResolvedValueOnce([row("search")]);
+    if (online) read.mockResolvedValueOnce([row("confirmed")]);
+    else read.mockRejectedValueOnce(new Error("offline"));
+    const { catalog } = threadCatalogFixture(read);
+    await catalog.refreshArchivedThreads();
+    await catalog.fetchActiveThreads();
+    await catalog.fetchActiveThreadSearch();
+    catalog.acceptFacts({ type: "thread-archived", threadId: "target" });
+    expect(catalog.archivedThreadsSnapshot()?.[0]?.name).toBe("active");
+    await nextEventLoopTurn();
+    expect(read).toHaveBeenLastCalledWith(true, null);
+    expect(catalog.archivedThreadsSnapshot()?.[0]?.name).toBe(online ? "confirmed" : "active");
+  },
+);
