@@ -9,7 +9,7 @@ import type {
 } from "../../../../../src/features/chat/application/runtime/settings-commands";
 import { createChatSessionActor } from "../../../../../src/features/chat/application/state/actor";
 import { deferred } from "../../../../support/async";
-import { resumedThreadFixture } from "../../support/activation-event";
+import { resumeSession } from "../../support/activation-event";
 import { sessionFixture } from "../../support/state";
 import { applySettingsNotification, runtimeCommandsFixture, settingsPortFixture } from "./settings-commands.fixture";
 import { definition } from "./settings-commands.model";
@@ -40,7 +40,7 @@ oracleProperty({
       const old = commands.requestModel("gpt-5.5");
       await firstSent.promise;
       store.send({ type: "active-thread.cleared" });
-      store.send(resumedThreadFixture("thread"));
+      resumeSession(store, "thread");
       const current = commands.requestModel("gpt-5.5");
 
       if (outcome === "failed") first.reject(new Error("Old connection closed"));

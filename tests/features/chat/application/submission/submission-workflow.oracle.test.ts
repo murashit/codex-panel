@@ -12,7 +12,11 @@ import { definition } from "./submission-workflow.model";
 oracleProperty({
   ...definition,
   check: definition.check,
-  owns: ["src/features/chat/application/submission/submission-workflow.ts", "src/features/chat/application/threads/fork-replacement.ts"],
+  owns: [
+    "src/features/chat/application/threads/thread-start-command.ts#createThreadStartCommand",
+    "src/features/chat/application/submission/submission-workflow.ts",
+    "src/features/chat/application/threads/fork-replacement.ts",
+  ],
   async driver({ failures, source }, observe) {
     const test = setup();
     const { catalog, scope } = threadCatalogFixture(async (archived) => (archived ? [] : [threadListRecord({ id: "source" })]));

@@ -23,6 +23,8 @@ oracleProperty({
   ...definition,
   check: definition.check,
   owns: [
+    "src/features/chat/application/composer/input.ts#ComposerInput.claimInput",
+    "src/features/chat/application/state/actor.ts#requestOperation",
     "src/features/chat/application/slash-commands/execute.ts#executePanelSlashCommand",
     "src/features/chat/application/slash-commands/execute-context.ts#executeGoalCommand",
     "src/features/chat/application/slash-commands/execute-thread.ts#resume",
@@ -97,7 +99,10 @@ oracleProperty({
         );
         await deliver();
         observe("pending follow-up visible", correctionCount() > 0);
-        if (!stayed) resumeComposerThread(sessionActor, "B");
+        if (!stayed) {
+          sessionActor.send({ type: "active-thread.cleared" });
+          resumeComposerThread(sessionActor, "B");
+        }
         host.composer.setDraft(stayed ? "Next thought" : "Question for B");
         if (history === "follow-up delivery unknown") {
           reply.resolve({ kind: "delivery-unknown" });
@@ -159,7 +164,10 @@ oracleProperty({
           observe("after server refusal", "no request was sent");
           return;
         }
-        if (!stayed) resumeComposerThread(sessionActor, "other");
+        if (!stayed) {
+          sessionActor.send({ type: "active-thread.cleared" });
+          resumeComposerThread(sessionActor, "other");
+        }
         host.composer.setDraft(stayed ? "later" : "other draft");
         const reason = "The server refused this turn";
         rejection.reject(new AppServerRpcError("turn/start", { code: -32000, message: reason }));

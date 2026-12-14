@@ -48,7 +48,7 @@ oracleProperty({
         session.send({ type: "turn.optimistic-started", target, item: local });
         session.send({ type: "turn.start-acknowledged", target, anchorItemId: local.id, turnId: "t" });
         session.send({ type: "thread-stream.user-message-observed", item: userDialogue("prompt", "Repeat", "t", local.id) });
-        session.send({ type: "thread-stream.pending-steer-added", item: steer });
+        session.send({ type: "turn.steer-pending", target, item: steer });
         if (h.steer === "refused") session.send({ type: "thread-stream.pending-steer-removed", clientId: steer.id });
         session.send({
           type: "thread-stream.user-message-observed",
