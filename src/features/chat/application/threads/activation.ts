@@ -74,13 +74,12 @@ export class ThreadActivation {
         reply: receipt.resolve,
       },
     });
-    return receipt.afterDispatch((result) => {
-      if (result !== "blocked") return result;
-      if (!this.host.closing() && panelTargetLeaseIsCurrent(this.host.sessionActor.getSnapshot(), panelTarget)) {
-        this.host.addSystemMessage("Finish or interrupt the current turn before switching threads.");
-      }
-      return false;
-    });
+    const result = await receipt.result;
+    if (result !== "blocked") return result;
+    if (!this.host.closing() && panelTargetLeaseIsCurrent(this.host.sessionActor.getSnapshot(), panelTarget)) {
+      this.host.addSystemMessage("Finish or interrupt the current turn before switching threads.");
+    }
+    return false;
   }
 
   async ensureRestoredThreadLoaded(displaySnapshot?: ForkDisplaySnapshot): Promise<boolean> {
@@ -144,10 +143,9 @@ export class ThreadActivation {
       ...response.activation,
       thread,
       resumeId,
-      expectedPanelTargetRevision: previous.revision,
+      revision: previous.revision,
       ...(displaySnapshot ? { history: displaySnapshot.history } : {}),
       initialHistoryPage: response.initialHistoryPage,
-      activeTurnId: response.initialHistoryPage?.activeTurnId ?? null,
     });
     if (!this.adoptionIsCurrent(resumeId, target)) return null;
     this.host.notifyActiveThreadIdentityChanged();

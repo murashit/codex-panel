@@ -16,7 +16,7 @@ import {
 import { threadInputDecision } from "../panel-operation-policy";
 import { threadSwitchPolicy } from "../threads/thread-switching";
 import { dataTransitions, inputDeadlineId, onEvent } from "./data-transitions";
-import type { ChatSessionEvent, EventOf } from "./events";
+import type { ChatSessionEvent, EventOf, SessionOperation } from "./events";
 import {
   contextHasActiveTarget,
   dataThreadId,
@@ -58,9 +58,6 @@ function matchesStartAnchor({ context, event }: Args<EventOf<"turn.start-failed"
   return contextHasActiveTarget(context, event.target) && context.activeTurn.anchorItemId === event.anchorItemId;
 }
 
-function currentRevision({ context, event }: Args<{ expectedPanelTargetRevision?: number }>) {
-  return event.expectedPanelTargetRevision === undefined || event.expectedPanelTargetRevision === context.panelTargetRevision;
-}
 function currentOperation({ context, event }: Args<{ revision: number }>) {
   return event.revision === context.panelTargetRevision;
 }
@@ -78,12 +75,29 @@ function switchPolicy({ context, event }: Args<ChatSessionEvent>) {
   if (event.type === "resume.requested") return threadSwitchPolicy(context, event.attempt.threadId);
   return event.type === "active-thread.resumed" ? threadSwitchPolicy(context, event.thread.id) : "blocked";
 }
+function acceptOperation({ event }: Args<SessionOperation>) {
+  event.onAccepted?.(true);
+}
+
+function maySubmit({ context, event }: Args<EventOf<"turn.optimistic-started" | "turn.steer-pending">>) {
+  return (
+    contextHasActiveTarget(context, event.target) &&
+    "thread" in context.panel &&
+    threadInputDecision(context.panel.thread).kind === "allowed" &&
+    context.pendingSubmission?.id === event.pendingSubmissionId &&
+    (!context.pendingSubmission || context.pendingSubmission.phase === "committed")
+  );
+}
+
 const beginCreation = {
   target: "creating",
   guard: currentOperation,
-  actions: ({ event }: Args<EventOf<"creation.requested">>) => event.onAccepted?.(true),
+  actions: acceptOperation,
 };
-const finishCreation = { target: "ready", guard: currentOperation };
+const creationEvents = {
+  "creation.finished": { target: "ready", guard: currentOperation },
+  "active-thread.created": { target: "#session.display.active", guard: currentOperation, ...onEvent(activateThread) },
+};
 const resetConnection = [onEvent(clearConnectionScopedState).actions, "connectionCleared"] as const;
 const types: {
   context?: SessionContext;
@@ -109,7 +123,10 @@ export const sessionMachine = setup({
   },
   actions: { connectionCleared: emit({ type: "connection.cleared" }) },
   guards: {
-    currentResume: ({ context, event }) => event.type === "active-thread.resumed" && context.resumeAttempt?.id === event.resumeId,
+    currentResume: ({ context, event }) =>
+      event.type === "active-thread.resumed" &&
+      context.resumeAttempt?.id === event.resumeId &&
+      context.resumeAttempt.threadId === event.thread.id,
     requiresReadyFork: (args) => switchPolicy(args) === "fork-ready",
     maySwitch: or([
       (args) => switchPolicy(args) === "allowed",
@@ -135,7 +152,6 @@ export const sessionMachine = setup({
     },
     "web-submission.cancelled": { guard: reservationIn("cancellable"), actions: assign({ pendingSubmission: null }) },
     "web-submission.failed": { guard: reservationIn("committed"), actions: assign({ pendingSubmission: null }) },
-    "web-submission.steer-pending": { guard: reservationIn("committed"), ...onEvent(acceptPendingSteer) },
 
     "active-thread.read-receipt-set": {
       guard: ({ context, event }) => context.threadReadReceipt !== event.receipt,
@@ -162,9 +178,8 @@ export const sessionMachine = setup({
           inputClaim: event.claim,
           composer: event.draft === undefined ? context.composer : { ...context.composer, draft: "", suggestions: [], suggestSelected: 0 },
         })),
-        ({ event }) => {
-          event.onAccepted?.();
-        },
+        ({ event }) => event.takeDraft?.(),
+        acceptOperation,
       ],
     },
     "input.released": { guard: ({ context, event }) => context.inputClaim === event.claim, actions: assign({ inputClaim: null }) },
@@ -303,14 +318,9 @@ export const sessionMachine = setup({
         "panel.disposed": {
           actions: assign({ resumeAttempt: null, panelTargetRevision: ({ context }) => context.panelTargetRevision + 1 }),
         },
-        "active-thread.created": {
-          target: ".active",
-          guard: currentRevision,
-          ...onEvent(activateThread),
-        },
         "active-thread.resumed": {
           target: ".active",
-          guard: and([currentRevision, or([({ event }) => event.resumeId === undefined, and(["currentResume", "maySwitch"])])]),
+          guard: and([stateIn({ selection: "opening" }), currentOperation, "currentResume", "maySwitch"]),
           ...onEvent(activateThread),
         },
         "panel.fork-draft-applied": {
@@ -332,7 +342,8 @@ export const sessionMachine = setup({
         ],
         "active-thread.cleared": {
           target: ".empty",
-          guard: currentRevision,
+          guard: ({ context, event }) =>
+            event.expectedPanelTargetRevision === undefined || event.expectedPanelTargetRevision === context.panelTargetRevision,
           ...onEvent((context) => clearThreadScopedState(context)),
         },
         "panel.view-state-cleared": { target: ".empty", ...onEvent((context) => clearView(context)) },
@@ -359,7 +370,7 @@ export const sessionMachine = setup({
             creating: {
               tags: "creating-conversation",
               entry: assign({ panel: ({ context }) => ({ ephemeral: emptyPanelEphemeral(context) }) }),
-              on: { "creation.finished": finishCreation },
+              on: creationEvents,
             },
           },
         },
@@ -371,7 +382,7 @@ export const sessionMachine = setup({
                 "creation.requested": beginCreation,
                 "panel.cancellation-started": {
                   target: "cancelling",
-                  actions: ({ event }) => event.onAccepted?.(true),
+                  actions: acceptOperation,
                   guard: ({ context, event }) =>
                     currentOperation({ context, event }) &&
                     !context.inputClaim &&
@@ -382,7 +393,7 @@ export const sessionMachine = setup({
             },
             creating: {
               tags: "fork-busy",
-              on: { "creation.finished": finishCreation },
+              on: creationEvents,
             },
             cancelling: {
               tags: "fork-busy",
@@ -409,14 +420,8 @@ export const sessionMachine = setup({
               on: {
                 "turn.optimistic-started": {
                   target: "starting",
-                  guard: ({ context, event }) =>
-                    contextHasActiveTarget(context, event.target) &&
-                    "thread" in context.panel &&
-                    threadInputDecision(context.panel.thread).kind === "allowed" &&
-                    (context.pendingSubmission
-                      ? !!event.pendingSubmissionId && ownsWebReservation(context.pendingSubmission, event.pendingSubmissionId, "committed")
-                      : event.pendingSubmissionId === undefined),
-                  ...onEvent(reduceTurnOptimisticStartedTransition),
+                  guard: maySubmit,
+                  actions: [onEvent(reduceTurnOptimisticStartedTransition).actions, acceptOperation],
                 },
               },
             },
@@ -434,6 +439,14 @@ export const sessionMachine = setup({
                   guard: ({ context, event }) =>
                     contextHasActiveTarget(context, event.target) && context.activeTurn.turnId === event.turnId,
                   ...onEvent(reduceTurnStartedTransition),
+                },
+                "turn.steer-pending": {
+                  guard: (args) =>
+                    maySubmit(args) &&
+                    args.event.item.turnId === args.context.activeTurn.turnId &&
+                    !!args.event.item.clientId &&
+                    !args.context.threadStream.pendingSteers.some((item) => item.clientId === args.event.item.clientId),
+                  actions: [onEvent(acceptPendingSteer).actions, acceptOperation],
                 },
                 "turn.completed": {
                   target: "idle",

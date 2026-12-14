@@ -21,19 +21,18 @@ import type { PendingWebSubmission } from "./pending-submission";
 import type { TurnScopeAction } from "./turn-scope";
 import type { GoalDraft, UiAction } from "./ui";
 
-interface ThreadActivationOptions {
-  resumeId?: symbol;
+export interface ActiveThreadCreatedAction extends ThreadActivationSnapshot {
+  type: "active-thread.created";
+  revision: number;
+}
+
+export interface ActiveThreadResumedAction extends ThreadActivationSnapshot {
+  type: "active-thread.resumed";
+  revision: number;
+  resumeId: symbol;
   history?: ThreadTranscript;
   initialHistoryPage?: ThreadHistoryPage | null;
-  activeTurnId?: string | null;
-  expectedPanelTargetRevision?: number;
 }
-
-export interface ActiveThreadResumedAction extends ThreadActivationSnapshot, ThreadActivationOptions {
-  type: "active-thread.resumed";
-}
-
-export type ActiveThreadCreatedAction = Omit<ActiveThreadResumedAction, "type"> & { type: "active-thread.created" };
 
 export interface ActiveThreadSettingsAppliedAction extends Omit<ActiveThreadRuntimeState, "serviceTierKnown"> {
   type: "active-thread.settings-applied";
@@ -52,10 +51,18 @@ type PendingSubmissionAction =
   | { type: "web-submission.pending"; submission: PendingWebSubmission }
   | { type: "web-submission.committed"; submissionId: string }
   | { type: "web-submission.cancelled"; submissionId: string }
-  | { type: "web-submission.failed"; submissionId: string }
-  | { type: "web-submission.steer-pending"; submissionId: string; item: UserThreadStreamDialogueItem };
+  | { type: "web-submission.failed"; submissionId: string };
+
+export type SessionOperation = (
+  | { type: "input.claimed"; claim: SubmissionInput; revision: number; draft?: string; takeDraft?: () => void }
+  | { type: "creation.requested"; revision: number }
+  | { type: "panel.cancellation-started"; revision: number }
+  | { type: "turn.optimistic-started"; target: ActiveThreadTarget; item: UserThreadStreamDialogueItem; pendingSubmissionId?: string }
+  | { type: "turn.steer-pending"; target: ActiveThreadTarget; item: UserThreadStreamDialogueItem; pendingSubmissionId?: string }
+) & { onAccepted?: (accepted: true) => void };
 
 type ChatTransitionAction =
+  | SessionOperation
   | { type: "input.deadlines-cleared" }
   | { type: "input.deadline-elapsed"; input: PendingUserInput; expire: (input: PendingUserInput) => void }
   | { type: "history.requested"; request: HistoryRead }
@@ -70,11 +77,8 @@ type ChatTransitionAction =
       revision: number;
       intent: "select" | "focus";
     }
-  | { type: "input.claimed"; claim: SubmissionInput; revision: number; draft?: string; onAccepted?: () => void }
   | { type: "input.released"; claim: SubmissionInput }
-  | { type: "creation.requested"; revision: number; onAccepted?: (accepted: true) => void }
   | { type: "creation.finished"; revision: number }
-  | { type: "panel.cancellation-started"; revision: number; onAccepted?: (accepted: true) => void }
   | { type: "panel.cancellation-finished"; revision: number }
   | { type: "panel.ephemeral-default-set"; ephemeral: boolean }
   | { type: "panel.ephemeral-choice-set"; ephemeral: boolean }
@@ -90,7 +94,6 @@ type ChatTransitionAction =
   | { type: "panel.disposed" }
   | { type: "turn.started"; threadId: string; turnId: string }
   | { type: "turn.completed"; turnId: string; outcome: TurnOutcome; turnItems: readonly ThreadStreamItem[] }
-  | { type: "turn.optimistic-started"; target: ActiveThreadTarget; item: UserThreadStreamDialogueItem; pendingSubmissionId?: string }
   | { type: "turn.start-acknowledged"; target: ActiveThreadTarget; anchorItemId: string; turnId: string }
   | { type: "turn.start-failed"; target: ActiveThreadTarget; anchorItemId: string }
   | { type: "request.resolved"; requestId: PendingRequestId; resultItem?: ThreadStreamItem }

@@ -4,7 +4,7 @@ import { errorMessage } from "../../../../domain/text/error-message";
 import { threadWindowTitle } from "../../../../domain/threads/title";
 import { DeferredTask } from "../../../../shared/async/deferred-task";
 import { disposeDomListeners, listenDomEvent } from "../../../../shared/ui/events.dom";
-import { type ChatSessionActor, createChatSessionActor, sessionReply } from "../../application/state/actor";
+import { type ChatSessionActor, createChatSessionActor, requestOperation } from "../../application/state/actor";
 import {
   activeThreadState,
   awaitingResumeThreadState,
@@ -140,15 +140,10 @@ export class ChatPanelSession implements ChatPanelHandle {
     const state = this.state;
     const draft = forkDraft(state);
     const cancel = { type: "panel.cancellation-started", revision: state.context.panelTargetRevision } as const;
-    if (!draft || !state.can(cancel)) return;
+    if (!draft) return;
     const target = capturePanelTargetLease(state);
     const isCurrent = () => !this.closing && panelTargetLeaseIsCurrent(this.state, target);
-    const receipt = sessionReply(false);
-    this.sessionActor.send({
-      ...cancel,
-      onAccepted: receipt.resolve,
-    });
-    if (!(await receipt.afterDispatch((accepted) => accepted)) || !isCurrent()) return;
+    if (!(await requestOperation(this.sessionActor, cancel)) || !isCurrent()) return;
     try {
       if (
         state.context.composer.draft !== (draft.initialPrompt ?? "") &&

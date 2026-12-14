@@ -55,7 +55,6 @@ export type ThreadStreamAction =
   | { type: "thread-stream.system-item-added"; item: ThreadStreamItem }
   | { type: "thread-stream.deduped-log-added"; text: string; item: ThreadStreamItem }
   | { type: "thread-stream.item-upserted"; item: ThreadStreamItem }
-  | { type: "thread-stream.pending-steer-added"; item: UserThreadStreamDialogueItem }
   | { type: "thread-stream.pending-steer-removed"; clientId: string }
   | { type: "thread-stream.user-message-observed"; item: UserThreadStreamDialogueItem }
   | { type: "thread-stream.reasoning-completed"; turnId: string }
@@ -138,6 +137,15 @@ export function mergeHistoryPage(state: ChatThreadStreamState, action: LoadedHis
   });
 }
 
+export function addPendingSteer(state: ChatThreadStreamState, item: UserThreadStreamDialogueItem): ChatThreadStreamState {
+  const notes = promptContext([item], true);
+  return {
+    ...state,
+    pendingSteers: [...state.pendingSteers, item],
+    offPageContext: notes.length ? [...state.offPageContext, ...notes] : state.offPageContext,
+  };
+}
+
 export function reduceThreadStreamSlice(state: ChatThreadStreamState, action: ThreadStreamAction): ChatThreadStreamState {
   switch (action.type) {
     case "thread-stream.item-added":
@@ -151,15 +159,6 @@ export function reduceThreadStreamSlice(state: ChatThreadStreamState, action: Th
       });
     case "thread-stream.item-upserted":
       return upsertThreadStreamItem(state, action.item);
-    case "thread-stream.pending-steer-added": {
-      if (!action.item.clientId) return state;
-      if (state.pendingSteers.some((item) => item.clientId === action.item.clientId)) return state;
-      const notes = promptContext([action.item], true);
-      return patchObject(state, {
-        pendingSteers: [...state.pendingSteers, action.item],
-        offPageContext: notes.length ? [...state.offPageContext, ...notes] : state.offPageContext,
-      });
-    }
     case "thread-stream.pending-steer-removed":
       return removePendingSteer(state, action.clientId);
     case "thread-stream.user-message-observed":
