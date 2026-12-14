@@ -13,6 +13,7 @@ import { dataThreadId, resumedTarget } from "./model";
 import { patchObject } from "./patch";
 import {
   acknowledgeThreadStreamPrompt,
+  addPendingSteer,
   initialChatThreadStreamState,
   reduceThreadStreamSlice,
   settleThreadStream,
@@ -24,18 +25,15 @@ import { clearAllRequestDisclosures, clearResolvedRequestDisclosures, initialUiS
 
 const STATUS_TURN_RUNNING = "Turn running...";
 
-export function acceptPendingSteer(state: SessionContext, action: EventOf<"web-submission.steer-pending">): SessionContext {
-  const threadStream = reduceThreadStreamSlice(state.threadStream, {
-    type: "thread-stream.pending-steer-added",
-    item: action.item,
-  });
-  return patchObject(state, { threadStream, pendingSubmission: null });
+export function acceptPendingSteer(state: SessionContext, action: EventOf<"turn.steer-pending">): SessionContext {
+  return { ...state, threadStream: addPendingSteer(state.threadStream, action.item), pendingSubmission: null };
 }
 
 export function activateThread(state: SessionContext, action: ActiveThreadResumedAction | ActiveThreadCreatedAction): SessionContext {
   const details = state.panel;
   const threadId = dataThreadId(state);
-  const creating = action.type === "active-thread.created" && threadId === null;
+  const creating = action.type === "active-thread.created";
+  const resume = creating ? null : action;
   const creatingFork = creating && "draft" in details;
   const sameConversation = creating || threadId === action.thread.id;
   const replacement =
@@ -49,15 +47,16 @@ export function activateThread(state: SessionContext, action: ActiveThreadResume
   const nextPanelTargetRevision = creating
     ? state.panelTargetRevision
     : resumedTarget({ threadId, revision: state.panelTargetRevision }, action.thread.id).revision;
-  const refreshing = action.type === "active-thread.resumed" && threadId === action.thread.id && !action.history;
+  const refreshing = resume && threadId === action.thread.id && !resume.history;
   const threadStream = initialChatThreadStreamState(
-    creatingFork ? state.threadStream.history : action.history,
-    action.initialHistoryPage,
+    creatingFork ? state.threadStream.history : resume?.history,
+    resume?.initialHistoryPage,
     creatingFork ? details.draft.kind === "persistent" : threadId === action.thread.id && state.threadStream.hasPriorTurns,
     refreshing ? [...state.threadStream.offPageContext, ...promptContext(turnScopedState.threadStream.history.items)] : undefined,
   );
-  const restoredTurn = action.activeTurnId
-    ? activeTurnStarted(initialChatActiveTurnState(), threadStream, action.activeTurnId)
+  const activeTurnId = resume?.initialHistoryPage?.activeTurnId;
+  const restoredTurn = activeTurnId
+    ? activeTurnStarted(initialChatActiveTurnState(), threadStream, activeTurnId)
     : { activeTurn: initialChatActiveTurnState(), threadStream };
   return {
     ...turnScopedState,
@@ -86,9 +85,9 @@ export function activateThread(state: SessionContext, action: ActiveThreadResume
 
     connection: {
       ...state.connection,
-      statusText: action.activeTurnId ? STATUS_TURN_RUNNING : state.connection.statusText,
+      statusText: activeTurnId ? STATUS_TURN_RUNNING : state.connection.statusText,
     },
-    resumeAttempt: state.resumeAttempt?.id === action.resumeId ? state.resumeAttempt : null,
+    resumeAttempt: creating ? null : state.resumeAttempt,
     panelTargetRevision: nextPanelTargetRevision,
     threadReadReceipt: sameConversation ? state.threadReadReceipt : null,
     runtime: {
@@ -174,7 +173,7 @@ export function reduceTurnOptimisticStartedTransition(state: SessionContext, act
   return patchObject(state, {
     activeTurn: { ...initialChatActiveTurnState(), anchorItemId: action.item.id },
     threadStream: { ...state.threadStream, ...threadStreamActiveState(null, [action.item], state.threadStream.pendingSteers) },
-    pendingSubmission: action.pendingSubmissionId ? null : state.pendingSubmission,
+    pendingSubmission: null,
   });
 }
 

@@ -8,8 +8,7 @@ import { activePanelOperationDecision } from "../panel-operation-policy";
 import { type RuntimeSettingsResources, runtimeSettingsForSession } from "../runtime/snapshot";
 import { type ThreadCommandTarget, threadCommandTargetForDraft } from "../slash-commands/arguments";
 import { activePanelOperationForSlashCommandSuggestion } from "../slash-commands/catalog";
-import type { ChatSessionActor } from "../state/actor";
-import { sessionReply } from "../state/actor";
+import { type ChatSessionActor, requestOperation } from "../state/actor";
 import {
   activeThreadState,
   type ChatSessionSnapshot,
@@ -235,23 +234,21 @@ export class ComposerInput {
         }
       },
     );
-    const receipt = sessionReply(false);
-    this.options.sessionActor.send({
+    const accepted = await requestOperation(this.options.sessionActor, {
       type: "input.claimed",
       claim,
       revision: this.state.context.panelTargetRevision,
       ...(consumeDraft && { draft: this.state.context.composer.draft }),
-      onAccepted: () => {
+      takeDraft: () => {
         if (consumeDraft) {
           claimedSelectionContexts = this.takeSelectionContexts();
           this.attachments = [];
           this.activeNoteContextSnapshots = [];
           this.threadCommandTarget = null;
         }
-        receipt.resolve(true);
       },
     });
-    return receipt.afterDispatch((accepted) => (accepted && this.submissionInput === claim && claim.isCurrent() ? claim : null));
+    return accepted && this.submissionInput === claim && claim.isCurrent() ? claim : null;
   }
 
   private reconcilePanelTarget(): void {

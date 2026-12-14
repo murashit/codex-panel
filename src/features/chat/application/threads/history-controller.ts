@@ -35,7 +35,7 @@ export class HistoryController {
     return this.loadPage(threadId, state.context.threadStream.historyCursor, "older");
   }
 
-  private loadPage(threadId: string, cursor: string | null, mode: HistoryReadMode): Promise<void> {
+  private async loadPage(threadId: string, cursor: string | null, mode: HistoryReadMode): Promise<void> {
     const state = this.state;
     const historyAtStart = state.context.threadStream.history;
     const receipt = sessionReply<Promise<void> | undefined>(undefined);
@@ -58,6 +58,6 @@ export class HistoryController {
         started: receipt.resolve,
       },
     });
-    return receipt.afterDispatch((result) => result);
+    await receipt.result;
   }
 }

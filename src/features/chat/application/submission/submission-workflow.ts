@@ -4,7 +4,7 @@ import type { ComposerInput } from "../composer/input";
 import type { PreparedInput } from "../composer/prepared-input";
 import type { LocalIdSource } from "../local-id-source";
 import { activePanelOperationDecision } from "../panel-operation-policy";
-import type { ChatSessionActor } from "../state/actor";
+import { type ChatSessionActor, requestOperation } from "../state/actor";
 import {
   type ActiveThreadTarget,
   activeThreadId,
@@ -163,17 +163,9 @@ async function startTurn(
       codexInput: prepared.input,
     });
     const start = { type: "turn.optimistic-started" as const, target, item, ...(webId ? { pendingSubmissionId: webId } : {}) };
-    if (!sessionActor.getSnapshot().can(start)) {
-      return failed;
-    }
-    sessionActor.send(start);
-    const published = sessionActor.getSnapshot();
-    if (
-      !activeThreadTargetIsCurrent(published, target) ||
-      !published.matches({ display: { active: "starting" } }) ||
-      published.context.activeTurn.anchorItemId !== anchorItemId
-    )
-      return failed;
+    const accepted = await requestOperation(sessionActor, start);
+    const current = sessionActor.getSnapshot();
+    if (!accepted || current.status !== "active" || !current.can(failure)) return failed;
     const result = await host.turnPort.startTurn({ threadId: target.threadId, input: prepared.input, clientUserMessageId: clientId });
     if (result.kind === "completed") return { kind: "started", target, anchorItemId, turnId: result.value.turnId };
     if (activeThreadTargetIsCurrent(sessionActor.getSnapshot(), target)) sessionActor.send(failure);
@@ -204,14 +196,13 @@ async function steerTurn(
     text: prepared.text,
     codexInput: prepared.input,
   });
-  host.sessionActor.send(
-    webId ? { type: "web-submission.steer-pending", submissionId: webId, item } : { type: "thread-stream.pending-steer-added", item },
-  );
-  if (
-    !activeTurnTargetIsCurrent(state(), target, turnId) ||
-    !state().context.threadStream.pendingSteers.some((pending) => pending.clientId === clientId)
-  )
-    return failed;
+  const accepted = await requestOperation(host.sessionActor, {
+    type: "turn.steer-pending",
+    target,
+    item,
+    ...(webId ? { pendingSubmissionId: webId } : {}),
+  });
+  if (!accepted || !activeTurnTargetIsCurrent(state(), target, turnId)) return failed;
   const result = await host.turnPort.steerTurn({ threadId: target.threadId, turnId, input: prepared.input, clientUserMessageId: clientId });
   if (result.kind === "completed") return { kind: "steered", target, turnId };
   if (result.kind === "delivery-unknown") return { kind: "accepted" };

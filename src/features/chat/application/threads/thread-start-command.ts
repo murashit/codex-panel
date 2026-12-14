@@ -5,7 +5,7 @@ import type { Thread, ThreadActivationSnapshot } from "../../../../domain/thread
 import type { RuntimeSettingsSnapshot } from "../../domain/runtime/state";
 import { permissionProfileRequestForThreadStart, serviceTierRequestForThreadStart } from "../../domain/runtime/thread-settings-patch";
 import type { EffectOutcome } from "../effect-outcome";
-import { type ChatSessionActor, sessionReply } from "../state/actor";
+import { type ChatSessionActor, requestOperation } from "../state/actor";
 import {
   type ActiveThreadTarget,
   activeThreadTargetIsCurrent,
@@ -47,21 +47,17 @@ export interface ThreadStartCommandHost {
 export type StartThread = (preview?: string, recordStartedThread?: (thread: Thread) => void) => Promise<ActiveThreadTarget | null>;
 
 export function createThreadStartCommand(host: ThreadStartCommandHost): StartThread {
-  return (preview, recordStartedThread) => {
+  return async (preview, recordStartedThread) => {
     const state = host.sessionActor.getSnapshot();
     const revision = state.context.panelTargetRevision;
-    const request = { type: "creation.requested", revision } as const;
-    if (state.status !== "active" || !state.can(request)) return Promise.resolve(null);
-    const receipt = sessionReply(false);
-    host.sessionActor.send({ ...request, onAccepted: receipt.resolve });
-    return receipt.afterDispatch((accepted) =>
-      accepted
-        ? createAndActivateThread(host, state, preview, recordStartedThread).finally(() => {
-            const finish = { type: "creation.finished", revision } as const;
-            if (host.sessionActor.getSnapshot().can(finish)) host.sessionActor.send(finish);
-          })
-        : null,
-    );
+    const accepted = requestOperation(host.sessionActor, { type: "creation.requested", revision });
+    if (!(typeof accepted === "boolean" ? accepted : await accepted)) return null;
+    try {
+      return await createAndActivateThread(host, state, preview, recordStartedThread);
+    } finally {
+      const finish = { type: "creation.finished", revision } as const;
+      if (host.sessionActor.getSnapshot().can(finish)) host.sessionActor.send(finish);
+    }
   };
 }
 
@@ -103,7 +99,7 @@ async function createAndActivateThread(
         : { ...activation.thread, preview: fallbackPreview };
     if (!sideChat && !thread.ephemeral) recordStartedThread(thread);
     if (!panelTargetLeaseIsCurrent(host.sessionActor.getSnapshot(), panelTarget)) return null;
-    host.sessionActor.send({ ...activation, thread, type: "active-thread.created", expectedPanelTargetRevision: panelTarget.revision });
+    host.sessionActor.send({ ...activation, thread, type: "active-thread.created", revision: panelTarget.revision });
     return { revision: panelTarget.revision, threadId: thread.id };
   });
   if (!target) return null;
