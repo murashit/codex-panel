@@ -49,12 +49,12 @@ export class TFile {
   name: string;
   extension: string;
 
-  constructor(path = "", basename = "") {
+  constructor(path = "") {
     this.path = path;
     this.name = path.split("/").pop() ?? path;
     const dotIndex = this.name.lastIndexOf(".");
     this.extension = dotIndex === -1 ? "" : this.name.slice(dotIndex + 1);
-    this.basename = basename || (dotIndex === -1 ? this.name : this.name.slice(0, dotIndex));
+    this.basename = dotIndex === -1 ? this.name : this.name.slice(0, dotIndex);
   }
 }
 
