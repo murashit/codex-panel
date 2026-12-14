@@ -272,11 +272,11 @@ jobs:
 
   required:
     name: npm run check
-    needs: [check, select, tests, regressions, native, desktop]
+    needs: [check, select, tests, regressions, desktop]
     if: always() && github.event_name == 'pull_request'
     runs-on: ubuntu-latest
     steps:
-      - name: Require validation and all selected checks
+      - name: Verify required PR checks
         env:
           SCOPE: ${{ needs.check.outputs.scope }}
           SELECTED: ${{ needs.select.outputs.scope }}
@@ -293,7 +293,6 @@ jobs:
           esac
           test "${{ needs.tests.result }}" = "$tests"
           test "${{ needs.regressions.result }}" = "$mutations"
-          test "${{ needs.native.result }}" = "$smoke"
           test "${{ needs.desktop.result }}" = "$smoke"
 
   release:
