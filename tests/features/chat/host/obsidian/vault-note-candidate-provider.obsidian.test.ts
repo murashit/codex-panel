@@ -1,11 +1,11 @@
 // @vitest-environment jsdom
 
-import { type App, type EventRef, TFile } from "obsidian";
+import type { App } from "obsidian";
 import * as dailyNotesInterface from "obsidian-daily-notes-interface";
 import { beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { configuredDailyNoteReferences } from "../../../../../src/features/chat/host/obsidian/vault-daily-note-references.obsidian";
 import { VaultNoteCandidateProvider } from "../../../../../src/features/chat/host/obsidian/vault-note-candidate-provider.obsidian";
-import { TExternalFile } from "../../../../mocks/obsidian";
+import { TExternalFile, TFile } from "../../../../mocks/obsidian";
 import { createInput } from "../../support/composer-input-fixture";
 
 describe("VaultNoteCandidateProvider", () => {
@@ -31,9 +31,9 @@ describe("VaultNoteCandidateProvider", () => {
       format: "YYYY/MM/YYYY-MM-DD",
       template: "",
     });
-    const existingToday = tFile("Journal/2026/07/2026-07-10.md", "2026-07-10");
+    const existingToday = new TFile("Journal/2026/07/2026-07-10.md");
     const app = appFixture({
-      filesByPath: new Map([[existingToday.path, existingToday]]),
+      lookupFiles: [existingToday],
       fileToLinktext: (file, sourcePath, omitExtension) =>
         file === existingToday && sourcePath === "" && omitExtension ? "2026-07-10" : file.path,
       getFirstLinkpathDest: (target) => (target === "2026-07-10" ? existingToday : null),
@@ -50,7 +50,7 @@ describe("VaultNoteCandidateProvider", () => {
     expect(input.draft).toBe("Inspect [[2026-07-10]]");
     expect(prepareInput(input.draft).input).toContainEqual({
       type: "fileReference",
-      name: existingToday.basename,
+      name: "2026-07-10",
       path: existingToday.path,
     });
     edit("@tomorrow");
@@ -67,11 +67,11 @@ describe("VaultNoteCandidateProvider", () => {
 
   it("preserves link text and file extensions in composer candidates", () => {
     const app = appFixture({
-      files: [
-        { basename: "Daily", path: "Work/Daily.md", stat: { mtime: 100 } },
-        { basename: "Paper", path: "References/Paper.pdf", stat: { mtime: 200 } },
-        { basename: "Diagram", path: "Assets/Diagram.png", stat: { mtime: 300 } },
-        { basename: "LICENSE", path: "Attachments/LICENSE", stat: { mtime: 400 } },
+      getFiles: () => [
+        candidateFile("Work/Daily.md", 100),
+        candidateFile("References/Paper.pdf", 200),
+        candidateFile("Assets/Diagram.png", 300),
+        candidateFile("Attachments/LICENSE", 400),
       ],
       linktexts: new Map([
         ["Work/Daily.md", "Work/Daily"],
@@ -93,10 +93,7 @@ describe("VaultNoteCandidateProvider", () => {
     const recent = ["Alpha.md"];
     const headings = new Map<string, { heading: string; level: number }[]>();
     const app = appFixture({
-      files: [
-        { basename: "Alpha", path: "Alpha.md", stat: { mtime: 1 } },
-        { basename: "Beta", path: "Beta.md", stat: { mtime: 2 } },
-      ],
+      getFiles: () => [candidateFile("Alpha.md", 1), candidateFile("Beta.md", 2)],
       lastOpenFiles: recent,
       headings,
     });
@@ -116,7 +113,7 @@ describe("VaultNoteCandidateProvider", () => {
   });
 
   it("shares candidate caches and event subscriptions across panel providers", () => {
-    let files = vaultFiles([{ basename: "Alpha", path: "Alpha.md", stat: { mtime: 1 } }]);
+    let files = [candidateFile("Alpha.md", 1)];
     const getFiles = vi.fn(() => files);
     const app = appFixture({ getFiles });
     const first = new VaultNoteCandidateProvider(app);
@@ -127,26 +124,23 @@ describe("VaultNoteCandidateProvider", () => {
     first.dispose();
 
     expect(getFiles).toHaveBeenCalledOnce();
-    files = vaultFiles([
-      { basename: "Alpha", path: "Alpha.md", stat: { mtime: 1 } },
-      { basename: "Beta", path: "Beta.md", stat: { mtime: 2 } },
-    ]);
+    files = [candidateFile("Alpha.md", 1), candidateFile("Beta.md", 2)];
     app.triggerEvent("vault", "create");
     expect(second.candidates().map((candidate) => candidate.path)).toEqual(["Alpha.md", "Beta.md"]);
     second.dispose();
     expect(app.listenerCount()).toBe(0);
 
-    files = vaultFiles([{ basename: "Gamma", path: "Gamma.md", stat: { mtime: 3 } }]);
+    files = [candidateFile("Gamma.md", 3)];
     const reopened = new VaultNoteCandidateProvider(app);
     onTestFinished(() => reopened.dispose());
     expect(reopened.candidates().map((candidate) => candidate.path)).toEqual(["Gamma.md"]);
   });
 
   it("sends real paths for externally resolved wikilinks", () => {
-    const external = new TExternalFile("file:/outside/Target.md") as unknown as TFile;
+    const external = new TExternalFile("file:/outside/Target.md");
     const app = appFixture({
       getFirstLinkpathDest: (target) => (target === "Target" ? external : null),
-      filesByPath: new Map([[external.path, external]]),
+      lookupFiles: [external],
     });
     const provider = new VaultNoteCandidateProvider(app);
     onTestFinished(() => provider.dispose());
@@ -156,12 +150,12 @@ describe("VaultNoteCandidateProvider", () => {
   });
 
   it("uses the vault-wide resolution of non-Markdown references even when a file exists at the typed path", () => {
-    const direct = tFile("Projects.base", "Projects");
-    const linked = tFile("Bases/Projects.base", "Projects");
+    const direct = new TFile("Projects.base");
+    const linked = new TFile("Bases/Projects.base");
     const provider = new VaultNoteCandidateProvider(
       appFixture({
         getFirstLinkpathDest: (target, source) => (target === direct.path && source === "" ? linked : null),
-        filesByPath: new Map([[direct.path, direct]]),
+        lookupFiles: [direct],
       }),
     );
     onTestFinished(() => provider.dispose());
@@ -180,46 +174,38 @@ function appFixture(
   options: {
     getFirstLinkpathDest?: (target: string, sourcePath: string) => TFile | null;
     lastOpenFiles?: string[];
-    files?: { basename: string; path: string; stat: { mtime: number } }[];
-    getFiles?: () => TFile[];
-    filesByPath?: Map<string, TFile>;
+    getFiles?: () => ReturnType<typeof candidateFile>[];
+    lookupFiles?: TFile[];
     linktexts?: Map<string, string>;
     fileToLinktext?: (file: TFile, sourcePath: string, omitMdExtension?: boolean) => string;
     headings?: Map<string, { heading: string; level: number }[]>;
   } = {},
 ): AppFixture {
-  const refs: { source: AppFixtureEventSource; name: string; callback: () => void; ref: EventRef }[] = [];
-  const offref =
-    (source: AppFixtureEventSource) =>
-    (ref: EventRef): void => {
-      const index = refs.findIndex((event) => event.source === source && event.ref === ref);
-      if (index !== -1) refs.splice(index, 1);
-    };
-  const on =
-    (source: AppFixtureEventSource) =>
-    (name: string, callback: () => void): EventRef => {
-      const ref = {
-        id: `${source}:${name}:${refs.length.toString()}`,
-        __obsidianMockCleanup: () => offref(source)(ref as unknown as EventRef),
-      } as unknown as EventRef;
-      refs.push({ source, name, callback, ref });
-      return ref;
-    };
+  type Listener = { source: AppFixtureEventSource; name: string; callback: () => void };
+  const listeners = new Set<Listener>();
+  const events = (source: AppFixtureEventSource) => ({
+    on(name: string, callback: () => void) {
+      const listener = { source, name, callback, __obsidianMockCleanup: () => listeners.delete(listener) };
+      listeners.add(listener);
+      return listener;
+    },
+    offref(listener: Listener) {
+      if (listener.source === source) listeners.delete(listener);
+    },
+  });
   return {
-    listenerCount: () => refs.length,
+    listenerCount: () => listeners.size,
     triggerEvent: (source: AppFixtureEventSource, name: string) => {
-      for (const event of refs.filter((ref) => ref.source === source && ref.name === name)) {
-        event.callback();
+      for (const listener of [...listeners].filter((entry) => entry.source === source && entry.name === name)) {
+        listener.callback();
       }
     },
     workspace: {
-      on: on("workspace"),
-      offref: offref("workspace"),
+      ...events("workspace"),
       getLastOpenFiles: () => options.lastOpenFiles ?? [],
     },
     metadataCache: {
-      on: on("metadata"),
-      offref: offref("metadata"),
+      ...events("metadata"),
       getFirstLinkpathDest: options.getFirstLinkpathDest ?? (() => null),
       fileToLinktext:
         options.fileToLinktext ??
@@ -230,21 +216,13 @@ function appFixture(
       }),
     },
     vault: {
-      on: on("vault"),
-      offref: offref("vault"),
-      getFiles: options.getFiles ?? (() => vaultFiles(options.files ?? [])),
-      getFileByPath: (path: string) => options.filesByPath?.get(path) ?? null,
+      ...events("vault"),
+      getFiles: options.getFiles ?? (() => []),
+      getFileByPath: (path: string) => options.lookupFiles?.find((file) => file.path === path) ?? null,
     },
   } as unknown as AppFixture;
 }
 
-function tFile(path: string, basename: string): TFile {
-  const name = path.split("/").pop() ?? path;
-  const extensionStart = name.lastIndexOf(".");
-  const extension = extensionStart === -1 ? "" : name.slice(extensionStart + 1);
-  return Object.assign(new TFile(), { path, basename, extension, name });
-}
-
-function vaultFiles(files: { basename: string; path: string; stat: { mtime: number } }[]): TFile[] {
-  return files.map((file) => Object.assign(tFile(file.path, file.basename), { stat: file.stat }));
+function candidateFile(path: string, mtime: number) {
+  return Object.assign(new TFile(path), { stat: { mtime } });
 }

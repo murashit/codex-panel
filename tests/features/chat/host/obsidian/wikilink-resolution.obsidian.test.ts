@@ -1,11 +1,11 @@
-import type { App, TFile } from "obsidian";
+import type { App } from "obsidian";
 import { describe, expect, it } from "vitest";
 import { resolveObsidianWikilinks } from "../../../../../src/features/chat/host/obsidian/wikilink-resolution.obsidian";
-import { TExternalFile } from "../../../../mocks/obsidian";
+import { TExternalFile, TFile } from "../../../../mocks/obsidian";
 
 describe("Obsidian wikilink resolution", () => {
   it("resolves relative links from an external note and returns real paths", () => {
-    const destination = new TExternalFile("file:/outside/Target.md") as unknown as TFile;
+    const destination = new TExternalFile("file:/outside/Target.md");
     const app = appWithResolver((target, source) => (target === "Target" && source === "file:/outside/Source.md" ? destination : null));
     const result = resolveObsidianWikilinks(app, { sourcePath: "/outside/Source.md", wikilinks: ["[[Target]]"] });
     expect(result.results[0]?.resolvedPath).toBe("/outside/Target.md");
@@ -13,7 +13,7 @@ describe("Obsidian wikilink resolution", () => {
   });
 
   it("leaves absolute wikilinks unresolved when Obsidian cannot resolve them", () => {
-    const destination = new TExternalFile("file:/outside/Target.md") as unknown as TFile;
+    const destination = new TExternalFile("file:/outside/Target.md");
     const app = {
       metadataCache: { getFirstLinkpathDest: () => null },
       vault: { getAbstractFileByPath: (path: string) => (path === destination.path ? destination : null) },
@@ -24,7 +24,7 @@ describe("Obsidian wikilink resolution", () => {
 
   it("resolves a full batch in input order without note context", () => {
     const files = Array.from({ length: 16 }, (_, index) => `Note ${index}`);
-    const app = appWithResolver((target, source) => (source === "" ? ({ path: `${target}.md` } as TFile) : null));
+    const app = appWithResolver((target, source) => (source === "" ? new TFile(`${target}.md`) : null));
     const result = resolveObsidianWikilinks(app, { wikilinks: files.map((name) => `[[${name}]]`) });
     expect(result.sourcePath).toBeNull();
     expect(result.results.map(({ resolvedPath }) => resolvedPath)).toEqual(files.map((name) => `${name}.md`));
