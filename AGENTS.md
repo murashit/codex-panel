@@ -23,7 +23,7 @@ Strengthen enforcement of adopted laws directly. Changing a guarantee, domain, o
 
 ## Review and completion
 
-If a material design choice remains open, get independent read-only advice before implementation. Give the reviewer the decision and constraints before proposing a solution.
+Before presenting a plan, independently derive the simplest design that satisfies the requirements. Challenge the proposed design against it, including tests and supporting code. Repeat this comparison against the implemented result before handoff.
 
 At handoff, use fresh, independent read-only review for these changes.
 
