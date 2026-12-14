@@ -11,9 +11,8 @@ import type { NoteCandidateProvider } from "../../../../src/features/chat/applic
 import { prepareComposerInput } from "../../../../src/features/chat/application/composer/prepared-input";
 import type { ComposerSelection } from "../../../../src/features/chat/application/composer/selection";
 import { type ChatSessionActor, createChatSessionActor } from "../../../../src/features/chat/application/state/actor";
-import { panelThreadFixture } from "../../../support/panel-thread";
 import { substringMatcher } from "../application/composer/fuzzy-matcher.test-support";
-import { threadActivationFixture } from "./thread-activation";
+import { createSessionThread, resumeSession } from "./activation-event";
 
 export function composerInputOptions(
   sessionActor: ChatSessionActor,
@@ -96,10 +95,8 @@ export function sharedResourcesFixture(
 }
 
 export function resumeComposerThread(sessionActor: ChatSessionActor, threadId: string, created = false): void {
-  sessionActor.send({
-    ...threadActivationFixture(panelThreadFixture({ id: threadId })),
-    type: created ? "active-thread.created" : "active-thread.resumed",
-  });
+  if (created) createSessionThread(sessionActor, threadId);
+  else resumeSession(sessionActor, threadId);
 }
 
 export function noteProvider(overrides: Partial<NoteCandidateProvider> = {}): NoteCandidateProvider {
