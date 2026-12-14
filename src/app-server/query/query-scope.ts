@@ -1,4 +1,4 @@
-import { QueryClient, QueryObserver } from "@tanstack/query-core";
+import { type Query, QueryClient, QueryObserver } from "@tanstack/query-core";
 import type { AppServerExecutionContext } from "../../domain/runtime/execution-context";
 import type { ResultListener } from "../../shared/async/observed-result";
 import type { AppServerClient, AppServerClientAccess } from "../connection/client";
@@ -84,8 +84,11 @@ export class AppServerQueryScope {
   }
 }
 
+const MAX_IDLE_THREADS = 64;
+const THREAD_GC_TIME = 30 * 60 * 1000;
+
 function createAppServerQueryClient(): QueryClient {
-  return new QueryClient({
+  const client = new QueryClient({
     defaultOptions: {
       queries: {
         gcTime: Number.POSITIVE_INFINITY,
@@ -94,5 +97,25 @@ function createAppServerQueryClient(): QueryClient {
         staleTime: Number.POSITIVE_INFINITY,
       },
     },
+  });
+  retainThreadResources(client);
+  return client;
+}
+
+function retainThreadResources(client: QueryClient): void {
+  const idle = new Set<string>();
+  const cache = client.getQueryCache();
+  client.setQueryDefaults(["thread-resource"], { gcTime: THREAD_GC_TIME });
+  client.setQueryDefaults(["thread-resource", null], { gcTime: Number.POSITIVE_INFINITY });
+  cache.subscribe(({ query, type }: { query: Query; type: string }) => {
+    if (type !== "updated" && type !== "observerAdded" && type !== "observerRemoved" && type !== "removed") return;
+    const [group, id] = query.queryKey;
+    if (group !== "thread-resource" || typeof id !== "string") return;
+    const resources = cache.findAll({ queryKey: [group, id] });
+    if (type === "removed" && resources.length) return;
+    idle.delete(id);
+    if (!resources.length || resources.some((entry) => entry.getObserversCount() || entry.state.fetchStatus !== "idle")) return;
+    idle.add(id);
+    if (idle.size > MAX_IDLE_THREADS) client.removeQueries({ queryKey: [group, idle.values().next().value] });
   });
 }
