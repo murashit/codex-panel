@@ -2,7 +2,7 @@ import { oracleProperty } from "@tanstack/oracles";
 import { createChatSessionActor } from "../../../../../src/features/chat/application/state/actor";
 import { activeThreadId } from "../../../../../src/features/chat/application/state/model";
 import { threadStreamItems } from "../../../../../src/features/chat/application/state/thread-stream";
-import { resumedThreadFixture } from "../../support/activation-event";
+import { resumeSession } from "../../support/activation-event";
 import { assistantDelta } from "../../support/thread-stream";
 import { definition } from "./turn-scope.model";
 
@@ -23,7 +23,8 @@ oracleProperty({
     }
     try {
       for (const [index, { thread, deliveries }] of visits.entries()) {
-        actor.send(resumedThreadFixture(thread, { activeTurnId: `turn-${index}` }));
+        if (index) actor.send({ type: "connection.scoped-cleared" });
+        resumeSession(actor, thread, { initialHistoryPage: { turns: [], nextCursor: null, activeTurnId: `turn-${index}` } });
         record("resume");
         for (const [position, { age, kind }] of deliveries.entries()) {
           const turnId = `turn-${Math.max(0, index - age)}`;

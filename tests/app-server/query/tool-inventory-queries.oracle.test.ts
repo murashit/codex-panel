@@ -9,7 +9,7 @@ import { definition } from "./tool-inventory-queries.model";
 oracleProperty({
   ...definition,
   check: definition.check,
-  owns: ["src/app-server/query/tool-inventory-queries.ts"],
+  owns: ["src/app-server/query/query-scope.ts#retainThreadResources", "src/app-server/query/tool-inventory-queries.ts"],
   async driver(first, observe) {
     const page = (name: string) => ({ data: [{ name, tools: {}, resources: [], resourceTemplates: [] }], nextCursor: null });
     const replies = { writing: deferred<ReturnType<typeof page>>(), research: deferred<ReturnType<typeof page>>() };

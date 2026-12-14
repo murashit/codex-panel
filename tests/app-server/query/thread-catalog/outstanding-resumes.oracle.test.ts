@@ -8,6 +8,7 @@ oracleProperty({
   ...definition,
   check: definition.check,
   owns: [
+    "src/app-server/query/thread-catalog/thread-projection.ts#projectThreadFacts",
     "src/app-server/query/thread-catalog/thread-catalog.ts#ThreadCatalog.withResumePublication",
     "src/app-server/query/thread-catalog/thread-catalog.ts#ThreadCatalog.acceptFacts",
     "src/app-server/query/thread-catalog/thread-catalog.ts#ThreadCatalog.activeThreadsSnapshot",

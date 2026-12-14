@@ -83,7 +83,8 @@ export async function replayPendingWebSource() {
   try {
     sessionActor.send({ type: "turn.started", threadId: "thread", turnId: "first" });
     sessionActor.send({
-      type: "thread-stream.pending-steer-added",
+      type: "turn.steer-pending",
+      target: { threadId: "thread", revision: 0 },
       item: localUserDialogueItemFromInput({
         id: "web-import-1",
         clientId: "local-steer-1",

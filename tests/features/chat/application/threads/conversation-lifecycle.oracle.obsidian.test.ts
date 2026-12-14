@@ -12,7 +12,7 @@ import {
 import { deferred } from "../../../../support/async";
 import { setupViewConnectionHarness } from "../../host/view-connection-harness";
 import { createThreadActivationFixture, resumeSnapshot } from "../../support/activation";
-import { resumedThreadFixture } from "../../support/activation-event";
+import { resumeSession } from "../../support/activation-event";
 import { assistantDialogueFixture, userDialogueFixture } from "../../support/dialogue";
 import { assistantDelta, historyPage, sessionStreamItems } from "../../support/thread-stream";
 import { replayReferencedSubmissions } from "./conversation-lifecycle.fixture";
@@ -80,7 +80,7 @@ oracleProperty({
           : { kind: item.kind },
       );
     try {
-      sessionActor.send(resumedThreadFixture("thread"));
+      resumeSession(sessionActor, "thread");
       const initial = deferred<ThreadHistoryPage>();
       readHistoryPage.mockReturnValueOnce(initial.promise);
       const loading = host.history.loadLatest("thread", "refresh");
