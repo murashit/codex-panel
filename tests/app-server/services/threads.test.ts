@@ -119,6 +119,25 @@ describe("app-server thread response adapters", () => {
     ]);
   });
 
+  it("preserves an image-only user message in a paginated archive", async () => {
+    const imageRef = { turnId: "turn-1", itemId: "user-1", index: 0, width: null, height: null, sourceKey: null };
+    const client = paginatedArchiveFixture([
+      {
+        cursor: null,
+        nextCursor: null,
+        data: [
+          {
+            turnId: "turn-1",
+            item: { ...userMessage("user-1", ""), content: [{ type: "image", imageRef, detail: null }] },
+          },
+        ],
+      },
+    ]);
+    await expect(readThreadForArchiveExport(client, "thread")).resolves.toMatchObject({
+      transcriptEntries: [{ kind: "user", text: "[image]", timestamp: 1 }],
+    });
+  });
+
   it.each(["legacy", undefined, "future-mode"])("exports inline archive history for historyMode %s", async (mode) => {
     const client = {
       request: vi.fn().mockImplementation(async (method: string, params: { threadId: string; includeTurns: boolean }) => {

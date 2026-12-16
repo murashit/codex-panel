@@ -8,6 +8,7 @@ import {
 } from "../../../../../src/features/chat/app-server/mappers/thread-stream/review-result-items";
 import { taskProgressThreadStreamItem } from "../../../../../src/features/chat/app-server/mappers/thread-stream/task-progress";
 import {
+  chatThreadHistoryPageFromNewestFirstTurnsPage,
   threadStreamItemFromTurnItem,
   threadStreamItemsFromTurn,
 } from "../../../../../src/features/chat/app-server/mappers/thread-stream/turn-items";
@@ -26,6 +27,36 @@ describe("turn item conversion preserves app-server semantics", () => {
       dialogueState: "completed",
     };
     expect(threadStreamItemsFromTurn(completedTurn([item], { id: "t1" }))).toMatchObject([expected]);
+  });
+
+  it("restores deferred images without treating the reference as an image URL", () => {
+    const imageRef = { turnId: "t1", itemId: "u1", index: 0, width: null, height: null, sourceKey: null };
+    const page = chatThreadHistoryPageFromNewestFirstTurnsPage({
+      nextCursor: null,
+      data: [
+        {
+          ...completedTurn([], { id: "t1" }),
+          items: [
+            { type: "userMessage", id: "u1", clientId: null, content: [{ type: "image", imageRef, detail: null }] },
+            {
+              type: "imageGeneration",
+              id: "image-1",
+              status: "completed",
+              revisedPrompt: null,
+              generationId: null,
+              failure: null,
+              imageRef: { ...imageRef, itemId: "image-1" },
+              transparentBackground: null,
+            },
+          ],
+        },
+      ],
+    });
+
+    expect(page.turns[0]?.items).toMatchObject([
+      { id: "u1", kind: "dialogue", text: "[image]", copyText: "[image]" },
+      { id: "image-1", kind: "tool", executionState: "completed", imageGeneration: { result: "" } },
+    ]);
   });
 
   it.each(["failed", "interrupted"] as const)("restores a %s turn's error reason from history", (status) => {

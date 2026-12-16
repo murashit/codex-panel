@@ -1,4 +1,4 @@
-import { type TurnItem, type TurnRecord, turnUserItemText } from "../../../../../app-server/protocol/turn";
+import { type HistoryTurnItem, type HistoryTurnRecord, turnUserItemText } from "../../../../../app-server/protocol/turn";
 import { isObjectValue } from "../../../../../domain/objects/object-value";
 import { definedProp } from "../../../../../domain/objects/optional-properties";
 import { createStructuredSystemItem } from "../../../domain/thread-stream/factories/system-items";
@@ -26,29 +26,29 @@ import {
 import { normalizeFileChanges } from "./file-changes";
 import { createReviewResultItem } from "./review-result-items";
 
-type UserMessageItem = Extract<TurnItem, { type: "userMessage" }>;
-type HookPromptItem = Extract<TurnItem, { type: "hookPrompt" }>;
-type ReasoningItem = Extract<TurnItem, { type: "reasoning" }>;
-type CommandExecutionItem = Extract<TurnItem, { type: "commandExecution" }>;
+type UserMessageItem = Extract<HistoryTurnItem, { type: "userMessage" }>;
+type HookPromptItem = Extract<HistoryTurnItem, { type: "hookPrompt" }>;
+type ReasoningItem = Extract<HistoryTurnItem, { type: "reasoning" }>;
+type CommandExecutionItem = Extract<HistoryTurnItem, { type: "commandExecution" }>;
 type CommandAction = CommandExecutionItem["commandActions"][number];
-type FileChangeItem = Extract<TurnItem, { type: "fileChange" }>;
-type McpToolCallItem = Extract<TurnItem, { type: "mcpToolCall" }>;
-type DynamicToolCallItem = Extract<TurnItem, { type: "dynamicToolCall" }>;
-type WebSearchItem = Extract<TurnItem, { type: "webSearch" }>;
-type ImageViewItem = Extract<TurnItem, { type: "imageView" }>;
-type SleepItem = Extract<TurnItem, { type: "sleep" }>;
-type ImageGenerationItem = Extract<TurnItem, { type: "imageGeneration" }>;
-type ReviewModeItem = Extract<TurnItem, { type: "enteredReviewMode" }> | Extract<TurnItem, { type: "exitedReviewMode" }>;
-type ContextCompactionItem = Extract<TurnItem, { type: "contextCompaction" }>;
+type FileChangeItem = Extract<HistoryTurnItem, { type: "fileChange" }>;
+type McpToolCallItem = Extract<HistoryTurnItem, { type: "mcpToolCall" }>;
+type DynamicToolCallItem = Extract<HistoryTurnItem, { type: "dynamicToolCall" }>;
+type WebSearchItem = Extract<HistoryTurnItem, { type: "webSearch" }>;
+type ImageViewItem = Extract<HistoryTurnItem, { type: "imageView" }>;
+type SleepItem = Extract<HistoryTurnItem, { type: "sleep" }>;
+type ImageGenerationItem = Extract<HistoryTurnItem, { type: "imageGeneration" }>;
+type ReviewModeItem = Extract<HistoryTurnItem, { type: "enteredReviewMode" }> | Extract<HistoryTurnItem, { type: "exitedReviewMode" }>;
+type ContextCompactionItem = Extract<HistoryTurnItem, { type: "contextCompaction" }>;
 interface TurnItemSourceFields {
   id: string;
   turnId?: string;
   sourceItemId: string;
 }
 
-type TurnError = NonNullable<TurnRecord["error"]>;
+type TurnError = NonNullable<HistoryTurnRecord["error"]>;
 
-function turnErrorThreadStreamItem(turn: Pick<TurnRecord, "id" | "status" | "error">): ThreadStreamItem | null {
+function turnErrorThreadStreamItem(turn: Pick<HistoryTurnRecord, "id" | "status" | "error">): ThreadStreamItem | null {
   const { error } = turn;
   if ((turn.status !== "failed" && turn.status !== "interrupted") || !error?.message.trim()) return null;
 
@@ -72,7 +72,7 @@ export function turnErrorNoticeSections(error: TurnError): ThreadStreamNoticeSec
 }
 
 export function chatThreadHistoryPageFromNewestFirstTurnsPage(page: {
-  readonly data: readonly TurnRecord[];
+  readonly data: readonly HistoryTurnRecord[];
   readonly nextCursor: string | null;
 }): ThreadHistoryPage {
   const activeTurn = page.data.find((turn) => turn.status === "inProgress");
@@ -83,7 +83,7 @@ export function chatThreadHistoryPageFromNewestFirstTurnsPage(page: {
   };
 }
 
-export function threadStreamItemsFromTurn(turn: TurnRecord): ThreadStreamItem[] {
+export function threadStreamItemsFromTurn(turn: HistoryTurnRecord): ThreadStreamItem[] {
   const items: ThreadStreamItem[] = [];
   for (const item of turn.itemsView === "notLoaded" ? [] : turn.items) {
     const streamItem = threadStreamItemFromTurnItem(item, turn.id);
@@ -94,12 +94,12 @@ export function threadStreamItemsFromTurn(turn: TurnRecord): ThreadStreamItem[] 
   return items;
 }
 
-export function threadStreamItemFromTurnItem(item: TurnItem, turnId?: string): ThreadStreamItem | null {
+export function threadStreamItemFromTurnItem(item: HistoryTurnItem, turnId?: string): ThreadStreamItem | null {
   const streamItem = threadStreamItemFromTurnItemCore(item, turnId);
   return streamItem ? withTurnItemProvenance(streamItem, item) : null;
 }
 
-function threadStreamItemFromTurnItemCore(item: TurnItem, turnId?: string): ThreadStreamItem | null {
+function threadStreamItemFromTurnItemCore(item: HistoryTurnItem, turnId?: string): ThreadStreamItem | null {
   switch (item.type) {
     case "userMessage":
       return userThreadStreamItem(item, turnId);
@@ -150,7 +150,7 @@ function threadStreamItemFromTurnItemCore(item: TurnItem, turnId?: string): Thre
   }
 }
 
-function withTurnItemProvenance(item: ThreadStreamItem, turnItem: TurnItem): ThreadStreamItem {
+function withTurnItemProvenance(item: ThreadStreamItem, turnItem: HistoryTurnItem): ThreadStreamItem {
   const provenance: ThreadStreamItemProvenance = {
     source: "appServer",
     channel: "turnItem",
