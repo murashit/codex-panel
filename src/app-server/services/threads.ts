@@ -15,7 +15,7 @@ import { appServerRuntimeSettingsPatch } from "../protocol/thread-settings";
 import {
   completedTurnTranscriptSummariesFromTurnRecords,
   referencedThreadTurnsFromNewestFirstTurnRecords,
-  type TurnRecord,
+  type HistoryTurnRecord,
   transcriptEntriesFromTurnRecords,
 } from "../protocol/turn";
 import { collectCursorPages, cursorPages } from "./cursor-pages";
@@ -216,7 +216,7 @@ async function readLegacyThreadForArchiveExport(client: AppServerRequestClient, 
   };
 }
 
-async function readCompletePaginatedThreadHistory(client: AppServerRequestClient, threadId: string): Promise<TurnRecord[]> {
+async function readCompletePaginatedThreadHistory(client: AppServerRequestClient, threadId: string): Promise<HistoryTurnRecord[]> {
   const turns = await readAllArchiveTurns(client, threadId);
   const turnsById = new Map(turns.map((turn) => [turn.id, turn]));
   const pages = cursorPages(
@@ -240,7 +240,7 @@ async function readCompletePaginatedThreadHistory(client: AppServerRequestClient
   return turns;
 }
 
-async function readAllArchiveTurns(client: AppServerRequestClient, threadId: string): Promise<TurnRecord[]> {
+async function readAllArchiveTurns(client: AppServerRequestClient, threadId: string): Promise<HistoryTurnRecord[]> {
   return collectCursorPages(async (cursor) => {
     const page = await client.request("thread/turns/list", {
       threadId,
