@@ -26,6 +26,7 @@ oracleProperty({
     "src/features/chat/application/composer/input.ts#ComposerInput.claimInput",
     "src/features/chat/application/state/actor.ts#requestOperation",
     "src/features/chat/application/slash-commands/execute.ts#executePanelSlashCommand",
+    "src/features/chat/application/slash-commands/catalog.ts#activePanelOperationForSlashCommand",
     "src/features/chat/application/slash-commands/execute-context.ts#executeGoalCommand",
     "src/features/chat/application/slash-commands/execute-thread.ts#resume",
     "src/features/chat/application/slash-commands/execute-thread.ts#rollback",
