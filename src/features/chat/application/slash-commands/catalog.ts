@@ -219,22 +219,6 @@ export function activePanelOperationForSlashCommand(command: SlashCommandName, a
   }
 }
 
-export function activePanelOperationForSlashCommandSuggestion(command: SlashCommandName): ActivePanelOperation | null {
-  switch (command) {
-    case "goal":
-    case "compact":
-    case "fork":
-    case "rollback":
-    case "btw":
-    case "fast":
-    case "auto-review":
-    case "plan":
-      return activePanelOperationForSlashCommand(command, "");
-    default:
-      return null;
-  }
-}
-
 export function slashCommandDefinition(command: SlashCommandName): SlashCommandDefinition {
   const definition = SLASH_COMMANDS.find((item) => item.command === `/${command}`);
   if (!definition) throw new Error(`Unknown slash command: ${command}`);

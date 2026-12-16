@@ -7,7 +7,7 @@ import { resolveRuntimeControls } from "../../domain/runtime/resolution";
 import { activePanelOperationDecision } from "../panel-operation-policy";
 import { type RuntimeSettingsResources, runtimeSettingsForSession } from "../runtime/snapshot";
 import { type ThreadCommandTarget, threadCommandTargetForDraft } from "../slash-commands/arguments";
-import { activePanelOperationForSlashCommandSuggestion } from "../slash-commands/catalog";
+import { activePanelOperationForSlashCommand } from "../slash-commands/catalog";
 import { type ChatSessionActor, requestOperation } from "../state/actor";
 import {
   activeThreadState,
@@ -339,8 +339,8 @@ export class ComposerInput {
         slashCommandAvailable: (command) => {
           if (activePanelOperationDecision(state, "submit").kind === "blocked") return false;
           if (command === "fast" && !controls.fastMode.available) return false;
-          const operation = activePanelOperationForSlashCommandSuggestion(command);
-          return !operation || activePanelOperationDecision(state, operation).kind === "allowed";
+          const operation = activePanelOperationForSlashCommand(command, "");
+          return !operation || operation === "submit" || activePanelOperationDecision(state, operation).kind === "allowed";
         },
         contextReferences: this.options.contextReferenceProvider.contextReferences(),
         permissionProfiles: this.options.sharedResources.permissionProfilesSnapshot() ?? [],
