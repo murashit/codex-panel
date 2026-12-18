@@ -2,6 +2,7 @@
 
 import { act } from "preact/test-utils";
 import { describe, expect, it, vi } from "vitest";
+import { Scope } from "../../../../mocks/obsidian";
 import { waitForAsyncWork } from "../../../../support/async";
 import {
   chatHost,
@@ -14,6 +15,41 @@ import {
 
 describe("chat toolbar", () => {
   setupViewConnectionHarness();
+
+  it("returns to the renamed row and drops pending archive choices when leaving history by keyboard", async () => {
+    const view = await openedChatView(
+      connectedClient({
+        "thread/list": vi.fn().mockResolvedValue({ data: [threadFixture("one"), threadFixture("two")], nextCursor: null }),
+      }),
+    );
+    await view.surface.connect();
+    const press = (key: string) => Scope.press(view.scope, key);
+    press("F6");
+    const toggle = requiredButton(view.containerEl, '[aria-label="Show thread list"]');
+    expect(document.activeElement).toBe(toggle);
+    toggle.click();
+    const titles = () => view.containerEl.querySelectorAll(".codex-panel-threads__row [aria-current]");
+    await vi.waitFor(() => expect(titles()).toHaveLength(2));
+    press("ArrowDown");
+    press("F2");
+    await vi.waitFor(() => expect(document.activeElement?.matches("input[data-thread-rename-control]")).toBe(true));
+    press("Escape");
+    await vi.waitFor(() => expect(document.activeElement).toBe(titles()[0]));
+    press("ArrowRight");
+    press("ArrowRight");
+    const archive = requiredButton(view.containerEl, '[aria-label="Archive thread"]');
+    expect(document.activeElement).toBe(archive);
+    archive.click();
+    await vi.waitFor(() => expect(view.containerEl.querySelector(".codex-panel__archive-confirm")).not.toBeNull());
+    press("ArrowDown");
+    expect(document.activeElement).toBe(titles()[1]);
+    press("Escape");
+    await vi.waitFor(() => expect(view.containerEl.querySelector(".codex-panel__threads")).toBeNull());
+    expect(document.activeElement).toBe(toggle);
+    toggle.click();
+    await vi.waitFor(() => expect(titles()).toHaveLength(2));
+    expect(view.containerEl.querySelector(".codex-panel__archive-confirm")).toBeNull();
+  });
 
   it.each(["chat actions", "status"])("opens and closes %s from its toolbar button", async (menu) => {
     const { containerEl } = await openedChatView(connectedClient());
@@ -75,6 +111,18 @@ describe("chat toolbar", () => {
     await vi.waitFor(() => expect(view.containerEl.querySelector('[aria-label="Archive thread"]')).not.toBeNull());
     const header = view.containerEl.querySelector(".codex-panel__conversation-header");
     if (!header) throw new Error("Missing conversation header");
+    Scope.press(view.scope, "F6");
+    Scope.press(view.scope, "F6");
+    expect(document.activeElement).toBe(requiredButton(header, '[aria-label="Rename thread"]'));
+    Scope.press(view.scope, "ArrowRight");
+    expect(document.activeElement).toBe(requiredButton(header, '[aria-label="Archive thread"]'));
+    requiredButton(header, '[aria-label="Archive thread"]').click();
+    await vi.waitFor(() => expect(document.activeElement).toBe(header.querySelector(".codex-panel-threads__archive-default")));
+    Scope.press(view.scope, "Escape");
+    await vi.waitFor(() => expect(header.querySelector(".codex-panel-threads__archive-default")).toBeNull());
+    Scope.press(view.scope, "F6");
+    Scope.press(view.scope, "F2");
+    expect(document.activeElement?.localName).toBe("textarea");
     for (const showHistory of [false, true]) {
       if (showHistory) requiredButton(view.containerEl, '[aria-label="Show thread list"]').click();
       requiredButton(header, '[aria-label="Archive thread"]').click();

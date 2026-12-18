@@ -77,3 +77,10 @@ const statusClasses = {
   unread: "codex-panel-threads__row--unread",
   running: "codex-panel-threads__row--running",
 };
+
+export function renameAt(active: Element, repeat: boolean): boolean {
+  const row = active.closest(".codex-panel-threads__row, .codex-panel__conversation-header");
+  if (!row) return false;
+  if (!repeat) row.querySelector<HTMLButtonElement>("[data-thread-rename]:enabled")?.click();
+  return true;
+}
