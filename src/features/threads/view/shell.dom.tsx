@@ -1,10 +1,9 @@
-import { Fragment, type ComponentChild as UiNode } from "preact";
+import type { ComponentChild as UiNode } from "preact";
 import { renderObsidianUiRoot } from "../../../shared/obsidian/preact-root.obsidian";
-import { ToolbarIconButton } from "../../../shared/ui/icon.dom";
 import { RovingActions } from "../../../shared/ui/roving-actions.dom";
-import { NavRow } from "../../../shared/ui/nav-row.dom";
+import { ToolbarIconButton } from "../../../shared/ui/icon.dom";
 import { unmountUiRoot } from "../../../shared/ui/preact-root.dom";
-import { ThreadActionControls, type ThreadRenameControlActions, threadRenameControls } from "../ui/thread-controls.dom";
+import { ThreadRows, type ThreadListActions } from "../ui/thread-rows.dom";
 import type { ThreadsRowModel } from "./state";
 
 export interface ThreadsViewShellModel {
@@ -15,20 +14,12 @@ export interface ThreadsViewShellModel {
   rows: ThreadsRowModel[];
 }
 
-export interface ThreadsViewShellActions {
+export interface ThreadsViewShellActions extends ThreadListActions {
   refresh: () => void;
-  loadMore: () => void;
   openNewPanel: () => void;
-  openThread: (threadId: string) => void;
-  startRename: (threadId: string) => void;
-  rename: ThreadRenameControlActions;
-  setThreadPinned: (threadId: string, isPinned: boolean) => void;
-  startArchive: (threadId: string) => void;
-  archiveThread: (threadId: string, saveMarkdown: boolean) => void;
 }
 
 export function renderThreadsViewShell(parent: HTMLElement, model: ThreadsViewShellModel, actions: ThreadsViewShellActions): void {
-  parent.addClass("codex-panel-threads");
   renderObsidianUiRoot(parent, <ThreadsViewShell model={model} actions={actions} />);
 }
 
@@ -40,30 +31,27 @@ export function isThreadsArchiveConfirmPointer(event: PointerEvent, root: HTMLEl
   const target = event.target;
   const domWindow = viewWindow.document.defaultView;
   if (!domWindow || !(target instanceof domWindow.Element)) return false;
-  const archiveConfirm = target.closest(".codex-panel-threads__archive-confirm");
+  const archiveConfirm = target.closest(".codex-panel__archive-confirm");
   return Boolean(archiveConfirm && root.contains(archiveConfirm));
 }
 
 function ThreadsViewShell({ model, actions }: { model: ThreadsViewShellModel; actions: ThreadsViewShellActions }): UiNode {
   return (
-    <>
+    <RovingActions layout="panel" className="codex-panel-threads">
       <div className="nav-header codex-panel-threads__toolbar">
-        <RovingActions className="nav-buttons-container codex-panel-threads__toolbar-actions">
+        <div role="toolbar" data-panel-action-row="" className="nav-buttons-container codex-panel-threads__toolbar-actions">
           <ToolbarIconButton icon="message-square-plus" label="Open new panel" onClick={actions.openNewPanel} />
           <ToolbarIconButton icon="refresh-cw" label="Refresh threads" onClick={actions.refresh} />
-        </RovingActions>
+        </div>
       </div>
-      <RovingActions className="codex-panel-threads__list" rowSelector=".codex-panel-ui__nav-row">
+      <div className="codex-panel-threads__list">
         {model.rows.length === 0 && !model.hasMore ? <ThreadsViewState status={model.status} /> : null}
-        {model.rows.map((row, index) => (
-          <Fragment key={row.threadId}>
-            {!row.isPinned && model.rows[index - 1]?.isPinned ? <hr className="codex-panel-threads__group-divider" /> : null}
-            <ThreadRow row={row} actions={actions} />
-          </Fragment>
-        ))}
+        <ThreadRows rows={model.rows} actions={actions} />
         {model.hasMore ? (
           <button
             type="button"
+            data-panel-action-row=""
+            tabIndex={-1}
             className="codex-panel-ui__nav-item codex-panel-threads__load-more"
             disabled={model.fetching ?? model.loading}
             onClick={actions.loadMore}
@@ -71,8 +59,8 @@ function ThreadsViewShell({ model, actions }: { model: ThreadsViewShellModel; ac
             {model.loading ? "Loading..." : "Load more threads"}
           </button>
         ) : null}
-      </RovingActions>
-    </>
+      </div>
+    </RovingActions>
   );
 }
 
@@ -85,93 +73,4 @@ function ThreadsViewState({ status }: { status: ThreadsViewShellModel["status"] 
       {status?.message ?? "No threads"}
     </div>
   );
-}
-
-function ThreadRow({ row, actions }: { row: ThreadsRowModel; actions: ThreadsViewShellActions }): UiNode {
-  const archiveConfirm = row.archiveConfirm;
-  const rename = row.rename
-    ? threadRenameControls({
-        state: row.rename,
-        classNames: { input: "codex-panel-threads__rename-input", action: "codex-panel-threads__row-button" },
-        threadId: row.threadId,
-        actions: actions.rename,
-      })
-    : null;
-  const rowClassName = [
-    "codex-panel-threads__row",
-    row.selected ? "codex-panel-threads__row--selected" : "",
-    row.selected ? "is-selected" : "",
-    rename ? "codex-panel-threads__row--renaming" : "",
-    archiveConfirm.active ? "codex-panel-threads__archive-confirm" : "",
-  ]
-    .filter(Boolean)
-    .join(" ");
-  const mainClassName = [
-    "codex-panel-ui__nav-item",
-    "codex-panel-threads__row-main",
-    row.liveStatus ? liveStatusClassName(row.liveStatus) : "",
-    row.selected ? "codex-panel-threads__row--selected" : "",
-  ]
-    .filter(Boolean)
-    .join(" ");
-
-  const open = () => {
-    actions.openThread(row.threadId);
-  };
-  return (
-    <NavRow
-      onFocusOut={rename?.onFocusOut}
-      onKeyDown={rename?.onKeyDown}
-      className={rowClassName}
-      persistentActions={rename !== null || archiveConfirm.active}
-      main={
-        rename ? (
-          <div className={`${mainClassName} codex-panel-threads__rename-form`}>
-            <div className="codex-panel-threads__rename-field">{rename.input}</div>
-          </div>
-        ) : (
-          <button type="button" className={mainClassName} aria-current={row.selected} onClick={open}>
-            <span className="codex-panel-threads__row-title">{row.title}</span>
-          </button>
-        )
-      }
-      actions={
-        rename ? (
-          rename.action
-        ) : (
-          <ThreadActionControls
-            isPinned={row.isPinned}
-            archiveDisabled={row.archiveDisabled}
-            archiveConfirm={archiveConfirm}
-            classNames={{
-              action: "codex-panel-threads__row-button",
-              pin: "codex-panel-threads__row-button codex-panel-threads__pin-button",
-              pinned: "codex-panel-threads__pin-button--pinned",
-              archivePrimary: "codex-panel-threads__archive-default",
-              archiveAlternate: "codex-panel-threads__archive-alternate",
-            }}
-            onRename={() => {
-              actions.startRename(row.threadId);
-            }}
-            onPinChange={(isPinned) => {
-              actions.setThreadPinned(row.threadId, isPinned);
-            }}
-            onArchiveStart={() => {
-              actions.startArchive(row.threadId);
-            }}
-            onArchiveConfirm={(saveMarkdown) => {
-              actions.archiveThread(row.threadId, saveMarkdown);
-            }}
-          />
-        )
-      }
-    />
-  );
-}
-
-function liveStatusClassName(status: NonNullable<ThreadsRowModel["liveStatus"]>): string {
-  if (status === "open") return "codex-panel-threads__row--open";
-  if (status === "pending") return "codex-panel-threads__row--pending";
-  if (status === "unread") return "codex-panel-threads__row--unread";
-  return "codex-panel-threads__row--running";
 }

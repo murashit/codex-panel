@@ -23,7 +23,7 @@ export interface ToolbarPanelActions {
   toggleChatActions(): void;
   toggleStatus(): void;
   closeForThreadSelection(): void;
-  startArchive(threadId: string): void;
+  setArchiveConfirm: (threadId: string | null) => void;
   archiveThread(threadId: string, saveMarkdown: boolean): Promise<void>;
   closeOnOutsidePointer(context: ToolbarOutsidePointerContext): void;
 }
@@ -70,26 +70,27 @@ export function createToolbarPanelActions(host: ToolbarPanelActionsHost): Toolba
     setArchiveConfirm(null);
   };
 
+  const toggle = (panel: "history" | "chat-actions" | "status-panel") => {
+    if (archiveConfirmId()) setArchiveConfirm(null);
+    host.sessionActor.send({ type: "ui.panel-set", panel, toggle: true });
+  };
+
   return {
-    toggleHistory(): void {
-      host.sessionActor.send({ type: "ui.panel-set", panel: "history", toggle: true });
+    toggleHistory: () => {
+      toggle("history");
     },
-
-    toggleChatActions(): void {
-      host.sessionActor.send({ type: "ui.panel-set", panel: "chat-actions", toggle: true });
+    toggleChatActions: () => {
+      toggle("chat-actions");
     },
-
-    toggleStatus(): void {
-      host.sessionActor.send({ type: "ui.panel-set", panel: "status-panel", toggle: true });
+    toggleStatus: () => {
+      toggle("status-panel");
     },
 
     closeForThreadSelection(): void {
       setArchiveConfirm(null);
     },
 
-    startArchive(threadId: string): void {
-      setArchiveConfirm(threadId);
-    },
+    setArchiveConfirm,
 
     async archiveThread(threadId: string, saveMarkdown: boolean): Promise<void> {
       if (archiveConfirmId() === threadId) setArchiveConfirm(null);
@@ -156,9 +157,7 @@ export function createToolbarUiActions(deps: ToolbarUiActionDependencies): Toolb
         deps.runPanelAction(() => deps.threadCommands.setThreadPinned(threadId, isPinned));
       },
       archive: {
-        start: (threadId) => {
-          deps.toolbarPanel.startArchive(threadId);
-        },
+        setConfirmation: deps.toolbarPanel.setArchiveConfirm,
         confirm: (threadId, saveMarkdown) => {
           deps.runPanelAction(() => deps.toolbarPanel.archiveThread(threadId, saveMarkdown));
         },

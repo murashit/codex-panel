@@ -166,7 +166,7 @@ describe("chat panel session runtime", () => {
     resumeSession(sessionActor, threadFixture({ id: "active" }));
     const { actions, renameEditor } = runtime.shell.parts.toolbar;
     actions.threads.rename.start(row.id);
-    actions.threads.archive.start(row.id);
+    actions.threads.archive.setConfirmation(row.id);
     runtime.thread.applyThreadUnavailable("unrelated");
     expect(renameEditor.drafts.value.has(row.id)).toBe(true);
     expect(sessionActor.getSnapshot().context.ui.archiveConfirmThreadId).toBe(row.id);

@@ -477,7 +477,7 @@ describe("CodexPanelPlugin runtime integration", () => {
       expect(second.getState()).toMatchObject({ threadId: "unrelated", threadTitle: "Other thread" });
 
       first.containerEl.querySelector<HTMLButtonElement>('[aria-label="Show thread list"]')?.click();
-      const pinSelector = '.codex-panel__thread-row--selected [aria-label="Pin thread"]';
+      const pinSelector = '.codex-panel-threads__row.is-selected [aria-label="Pin thread"]';
       await vi.waitFor(() => expect(first.containerEl.querySelector(pinSelector)).not.toBeNull());
       first.containerEl.querySelector<HTMLButtonElement>(pinSelector)?.click();
       await waitForAsyncWork(() => expect(move).toHaveBeenCalledOnce());

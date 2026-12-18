@@ -98,14 +98,13 @@ function ChatPanelShell({
   return (
     <>
       {showToolbar ? (
-        <div key="toolbar" className="codex-panel__toolbar">
-          <ChatPanelToolbarRegion
-            display={display}
-            dependencies={parts.toolbar.dependencies}
-            archiveExportEnabled={archiveExportEnabled}
-            actions={parts.toolbar.actions}
-          />
-        </div>
+        <ChatPanelToolbarRegion
+          key="toolbar"
+          display={display}
+          dependencies={parts.toolbar.dependencies}
+          archiveExportEnabled={archiveExportEnabled}
+          actions={parts.toolbar.actions}
+        />
       ) : null}
       <div key="body" className="codex-panel__body">
         <div className="codex-panel__region codex-panel__region--heading">

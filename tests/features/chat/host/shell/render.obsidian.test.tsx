@@ -314,8 +314,8 @@ describe("ChatPanelShell", () => {
         archive()?.click();
         await settleShellEffects();
       });
-      expect(header?.querySelector(".codex-panel__archive-default")?.getAttribute("aria-label")).toBe("Save and archive thread");
-      expect(document.activeElement).toBe(header?.querySelector(".codex-panel__archive-default"));
+      expect(header?.querySelector(".codex-panel-threads__archive-default")?.getAttribute("aria-label")).toBe("Save and archive thread");
+      expect(document.activeElement).toBe(header?.querySelector(".codex-panel-threads__archive-default"));
       await act(async () => {
         header?.querySelector<HTMLButtonElement>('[aria-label="Save and archive thread"]')?.click();
         await settleShellEffects();
@@ -342,7 +342,10 @@ describe("ChatPanelShell", () => {
         saveMarkdown.value = false;
         await settleShellEffects();
       });
-      expect(header?.querySelector(".codex-panel__archive-default")?.getAttribute("aria-label")).toBe("Archive thread without saving");
+      expect(header?.querySelector(".codex-panel-threads__archive-default")?.getAttribute("aria-label")).toBe(
+        "Archive thread without saving",
+      );
+      expect(document.activeElement).toBe(header?.querySelector('[aria-label="Save and archive thread"]'));
       composer(container).focus();
       await act(async () => {
         store.send({ type: "ui.archive-confirm-set", threadId: null });
@@ -352,7 +355,7 @@ describe("ChatPanelShell", () => {
       expect(document.activeElement).toBe(composer(container));
       const historyArchive = (selected: boolean) =>
         container.querySelector<HTMLButtonElement>(
-          `.codex-panel__thread-row${selected ? ".codex-panel__thread-row--selected" : ":not(.codex-panel__thread-row--selected)"} [aria-label="Archive thread"]`,
+          `.codex-panel-threads__row${selected ? ".is-selected" : ":not(.is-selected)"} [aria-label="Archive thread"]`,
         );
       expect(archive()?.disabled).toBe(true);
       expect(historyArchive(true)?.disabled).toBe(true);
@@ -433,9 +436,12 @@ describe("ChatPanelShell", () => {
         expect(inputs[0]?.hasAttribute("aria-label")).toBe(false);
         expect(inputs[0]?.hasAttribute("title")).toBe(false);
         await act(async () => {
-          inputs[0]?.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+          inputs[0]?.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
           await settleShellEffects();
         });
+        expect(document.activeElement).toBe(
+          area?.querySelector(origin === "header" ? "[data-thread-rename]" : ".codex-panel-threads__row [aria-current]"),
+        );
       }
       const header = container.querySelector<HTMLElement>(".codex-panel__conversation-header");
       await act(async () => {

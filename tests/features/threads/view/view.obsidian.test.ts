@@ -23,7 +23,6 @@ installObsidianDomShims();
 
 describe("CodexThreadsView", () => {
   setupView();
-
   it.each(["thread", "new-panel"])("reports %s navigation failure only while the view is open", async (target) => {
     const pending = deferred();
     const navigate = vi.fn().mockRejectedValueOnce(new Error("Could not open panel")).mockReturnValueOnce(pending.promise);
@@ -164,7 +163,7 @@ describe("CodexThreadsView", () => {
     let archiveConfirmVisibleWhenOpening: boolean | null = null;
     let view!: Awaited<ReturnType<typeof threadsView>>;
     const openThreadInAvailableView = vi.fn(() => {
-      archiveConfirmVisibleWhenOpening = view.containerEl.querySelector(".codex-panel-threads__archive-confirm") !== null;
+      archiveConfirmVisibleWhenOpening = view.containerEl.querySelector(".codex-panel__archive-confirm") !== null;
       return opened.promise;
     });
 
@@ -179,26 +178,31 @@ describe("CodexThreadsView", () => {
       expect(title).not.toBeNull();
       if (!title) return;
 
-      title.dispatchEvent(new MouseEvent("pointerdown", { bubbles: true }));
-      expect(view.containerEl.querySelector(".codex-panel-threads__archive-confirm")).not.toBeNull();
+      title.parentElement?.focus();
+      expect(document.activeElement).toBe(title.parentElement);
+      const down = new MouseEvent("pointerdown", { bubbles: true, cancelable: true });
+      title.dispatchEvent(down);
+      expect(down.defaultPrevented).toBe(true);
+      expect(document.activeElement).toBe(document.body);
+      expect(view.containerEl.querySelector(".codex-panel__archive-confirm")).not.toBeNull();
       title.click();
 
       expect(openThreadInAvailableView).toHaveBeenCalledExactlyOnceWith("thread");
       expect(archiveConfirmVisibleWhenOpening).toBe(false);
-      expect(view.containerEl.querySelector(".codex-panel-threads__archive-confirm")).toBeNull();
+      expect(view.containerEl.querySelector(".codex-panel__archive-confirm")).toBeNull();
 
       openArchiveConfirmation(view);
       void act(() => {
         document.body.dispatchEvent(new MouseEvent("pointerdown", { bubbles: true }));
       });
-      expect(view.containerEl.querySelector(".codex-panel-threads__archive-confirm")).toBeNull();
+      expect(view.containerEl.querySelector(".codex-panel__archive-confirm")).toBeNull();
 
       openArchiveConfirmation(view);
       const archiveWithoutSaving = view.containerEl.querySelector<HTMLButtonElement>('[aria-label="Archive thread without saving"]');
       expect(archiveWithoutSaving).not.toBeNull();
       if (!archiveWithoutSaving) return;
       archiveWithoutSaving.dispatchEvent(new MouseEvent("pointerdown", { bubbles: true }));
-      expect(view.containerEl.querySelector(".codex-panel-threads__archive-confirm")).not.toBeNull();
+      expect(view.containerEl.querySelector(".codex-panel__archive-confirm")).not.toBeNull();
       archiveWithoutSaving.click();
 
       await waitForAsyncWork(() => expect(archiveThread).toHaveBeenCalledWith("thread", { saveMarkdown: false }));
@@ -222,8 +226,14 @@ describe("CodexThreadsView", () => {
     const loadMore = () => view.containerEl.querySelector<HTMLButtonElement>(".codex-panel-threads__load-more");
     await vi.waitFor(() => expect(loadMore()?.textContent).toBe("Load more threads"));
     expect(view.containerEl.textContent).not.toContain("No threads");
+    document.body.append(view.containerEl);
+    loadMore()?.focus();
+    expect(document.activeElement).toBe(loadMore());
     loadMore()?.click();
     await vi.waitFor(() => expect(loadMore()?.disabled).toBe(true));
+    expect(document.activeElement).toBe(
+      view.containerEl.querySelector(empty ? '[aria-label="Open new panel"]' : ".codex-panel-threads__row-main"),
+    );
     next.resolve([threadListRecord({ id: "second", preview: "Second page" })]);
     await vi.waitFor(() => expect(view.containerEl.textContent).toContain("Second page"));
     expect(Array.from(view.containerEl.querySelectorAll(".codex-panel-threads__row-title"), (el) => el.textContent)).toEqual(
@@ -416,9 +426,9 @@ describe("CodexThreadsView", () => {
 
     openArchiveConfirmation(view);
     view.applyThreadUnavailable("other");
-    expect(view.containerEl.querySelector(".codex-panel-threads__archive-confirm")).not.toBeNull();
+    expect(view.containerEl.querySelector(".codex-panel__archive-confirm")).not.toBeNull();
     void act(() => view.applyThreadUnavailable(thread.id));
-    expect(view.containerEl.querySelector(".codex-panel-threads__archive-confirm")).toBeNull();
+    expect(view.containerEl.querySelector(".codex-panel__archive-confirm")).toBeNull();
   });
 
   it("locks a rename save, restores its draft on failure, and closes after a successful retry", async () => {
@@ -504,7 +514,7 @@ describe("CodexThreadsView", () => {
     await waitForAsyncWork(() => expect(notices).toEqual(expectedNotices));
     expect(archiveThread).toHaveBeenCalledWith("thread", { saveMarkdown });
     expect(view.containerEl.querySelector(".codex-panel-threads__status")).toBeNull();
-    expect(view.containerEl.querySelector(".codex-panel-threads__archive-confirm")).not.toBeNull();
+    expect(view.containerEl.querySelector(".codex-panel__archive-confirm")).not.toBeNull();
   });
 
   it("allows keyboard focus to auto-name a draft and saves the generated title when leaving the editor", async () => {
@@ -658,7 +668,7 @@ describe("CodexThreadsView", () => {
       [...view.containerEl.querySelectorAll(".codex-panel-threads__row button")].map(
         (button) => button.getAttribute("aria-label") ?? button.textContent,
       ),
-    ).toEqual(["Thread preview", "Rename thread", "Archive thread", "Pin thread"]);
+    ).toEqual(["Rename thread", "Archive thread", "Pin thread"]);
     moveOutsideThreadsView();
     expect(view.containerEl.querySelector(".codex-panel-threads__row-title")?.textContent).toBe("Thread preview");
     expect(host.threadMutations.renameThread).not.toHaveBeenCalled();

@@ -1,13 +1,12 @@
 import type { ComponentChild as UiNode } from "preact";
+import { RovingActions } from "../../../../shared/ui/roving-actions.dom";
 import { Icon, IconButton } from "../../../../shared/ui/icon.dom";
-import { ThreadActionControls, threadRenameControls } from "../../../threads/ui/thread-controls.dom";
-import type { ToolbarThreadRow } from "../toolbar/model";
-import type { ToolbarThreadActions } from "../toolbar/toolbar";
+import { threadControls, type ThreadActions, type ThreadControlModel } from "../../../threads/ui/thread-controls.dom";
 
 export interface ConversationHeaderProps {
   title: string;
-  thread?: Pick<ToolbarThreadRow, "threadId" | "renameDisabled" | "archiveDisabled" | "archiveConfirm" | "rename"> | undefined;
-  actions?: Pick<ToolbarThreadActions, "rename" | "archive"> | undefined;
+  thread?: ThreadControlModel | undefined;
+  actions?: ThreadActions | undefined;
   persistence:
     | { kind: "selectable"; ephemeral: boolean; disabled: boolean; onToggle: () => void }
     | { kind: "fixed"; ephemeral: boolean }
@@ -16,23 +15,17 @@ export interface ConversationHeaderProps {
 
 export function ConversationHeader({ title, persistence, thread, actions }: ConversationHeaderProps): UiNode {
   const icon = persistence?.ephemeral ? "message-square-dashed" : "message-square";
-  const rename =
-    thread?.rename && actions
-      ? threadRenameControls({
-          state: thread.rename,
-          classNames: { input: "codex-panel__conversation-rename-input", action: "codex-panel__conversation-action" },
-          threadId: thread.threadId,
-          actions: actions.rename,
-        })
-      : null;
+  const controls = thread && actions ? threadControls(thread, actions) : null;
   return (
-    <div
-      onFocusOut={rename?.onFocusOut}
-      onKeyDown={rename?.onKeyDown}
-      className={`codex-panel__conversation-header${thread?.archiveConfirm.active ? " codex-panel__archive-confirm codex-panel__conversation-header--confirming" : ""}`}
+    <RovingActions
+      layout="toolbar"
+      onFocusOut={controls?.onFocusOut}
+      onEscape={controls?.onEscape}
+      className={`codex-panel__conversation-header${controls?.input ? " codex-panel__conversation-header--editing" : ""}${thread?.archiveConfirm.active ? " codex-panel__archive-confirm codex-panel__conversation-header--confirming" : ""}`}
     >
       {persistence?.kind === "selectable" ? (
         <IconButton
+          tabIndex={-1}
           icon={icon}
           label={persistence.ephemeral ? "Use regular conversation" : "Use temporary conversation"}
           className="clickable-icon codex-panel-ui__nav-row-action codex-panel__conversation-persistence codex-panel__conversation-toggle"
@@ -50,34 +43,8 @@ export function ConversationHeader({ title, persistence, thread, actions }: Conv
       ) : (
         <span className="codex-panel-ui__nav-row-action codex-panel__conversation-persistence" aria-hidden="true" />
       )}
-      {rename ? rename.input : <span className="codex-panel__conversation-title">{title}</span>}
-      {thread && actions ? (
-        rename ? (
-          rename.action
-        ) : (
-          <div className="codex-panel__conversation-actions">
-            <ThreadActionControls
-              renameDisabled={thread.renameDisabled}
-              archiveDisabled={thread.archiveDisabled}
-              archiveConfirm={thread.archiveConfirm}
-              classNames={{
-                action: "codex-panel__conversation-action",
-                archivePrimary: "codex-panel__conversation-action codex-panel__archive-default",
-                archiveAlternate: "codex-panel__conversation-action codex-panel__archive-alternate",
-              }}
-              onRename={() => {
-                actions.rename.start(thread.threadId);
-              }}
-              onArchiveStart={() => {
-                actions.archive.start(thread.threadId);
-              }}
-              onArchiveConfirm={(save) => {
-                actions.archive.confirm(thread.threadId, save);
-              }}
-            />
-          </div>
-        )
-      ) : null}
-    </div>
+      {controls?.input ?? <span className="codex-panel__conversation-title">{title}</span>}
+      {controls?.input ? controls.action : controls ? <div className="codex-panel__conversation-actions">{controls.action}</div> : null}
+    </RovingActions>
   );
 }

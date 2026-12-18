@@ -138,20 +138,24 @@ export class ThreadsViewSession {
         this.loadMore();
       },
       openNewPanel: () => void this.runAction(() => this.host.openNewPanel()),
-      openThread: (threadId) => {
+      resume: (threadId) => {
         this.archiveConfirmThreadId.value = null;
         void this.runAction(() => this.host.openThreadInAvailableView(threadId));
       },
-      startRename: (threadId) => {
-        this.archiveConfirmThreadId.value = null;
-        this.renameEditor.start(threadId);
+      rename: {
+        ...this.renameEditor,
+        start: (threadId) => {
+          this.archiveConfirmThreadId.value = null;
+          return this.renameEditor.start(threadId);
+        },
       },
-      rename: this.renameEditor,
-      setThreadPinned: (threadId, isPinned) => void this.runAction(() => this.host.threadMutations.setThreadPinned(threadId, isPinned)),
-      startArchive: (threadId) => {
-        this.archiveConfirmThreadId.value = threadId;
+      setPinned: (threadId, isPinned) => void this.runAction(() => this.host.threadMutations.setThreadPinned(threadId, isPinned)),
+      archive: {
+        setConfirmation: (threadId) => {
+          this.archiveConfirmThreadId.value = threadId;
+        },
+        confirm: (threadId, saveMarkdown) => void this.archiveThread(threadId, saveMarkdown),
       },
-      archiveThread: (threadId, saveMarkdown) => void this.archiveThread(threadId, saveMarkdown),
     };
     this.stopRendering = model.subscribe((value) => {
       renderThreadsViewShell(this.environment.root, value, actions);
