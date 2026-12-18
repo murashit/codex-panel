@@ -1,7 +1,7 @@
 import { spawn, spawnSync } from "node:child_process";
 import { cp, mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { connect, targets, until } from "./desktop.mjs";
+import { connect, targets, until } from "./desktop-driver.mjs";
 
 const vault = "/tmp/Vault";
 const profile = "/tmp/profile";
@@ -10,6 +10,15 @@ await mkdir(process.env.HOME, { recursive: true });
 await mkdir(process.env.XDG_RUNTIME_DIR, { mode: 0o700 });
 await mkdir(profile);
 await mkdir(plugins, { recursive: true });
+const minimal = process.env.PANEL_THEME === "Minimal";
+if (minimal) await cp("/opt/Minimal", `${plugins}/themes/Minimal`, { recursive: true });
+await writeFile(
+  `${plugins}/appearance.json`,
+  JSON.stringify({
+    theme: process.env.PANEL_MODE === "light" ? "moonstone" : "obsidian",
+    cssTheme: minimal ? "Minimal" : "",
+  }),
+);
 await cp("/opt/panel", `${plugins}/plugins/codex-panel`, { recursive: true });
 await writeFile(`${plugins}/plugins/codex-panel/data.json`, JSON.stringify({ scrollThreadFromComposerEdges: true }));
 await writeFile(`${plugins}/community-plugins.json`, JSON.stringify(["codex-panel"]));
@@ -18,8 +27,10 @@ await writeFile(
   JSON.stringify({ vaults: { "123456789abcdeff": { path: vault, ts: Date.now(), open: true } }, updateDisabled: true }),
 );
 const probe = process.argv[2] ?? join(import.meta.dirname, "desktop.mjs");
-const defaultProbe = process.argv[2] === undefined;
-if ((await runDesktop([], defaultProbe)) && defaultProbe) await runDesktop(["--after-restart"]);
+const scenario = process.env.PANEL_SCENARIO ?? "all";
+if (!["all", "settings", "composer", "navigation", "popout"].includes(scenario)) throw Error("Unknown scenario " + scenario);
+const restart = !process.argv[2] && (scenario === "all" || scenario === "settings");
+if ((await runDesktop([], restart)) && restart) await runDesktop(["--after-restart"]);
 
 async function runDesktop(args, restart = false) {
   await rm(`${profile}/DevToolsActivePort`, { force: true });
