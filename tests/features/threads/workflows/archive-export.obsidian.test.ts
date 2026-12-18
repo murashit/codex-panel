@@ -5,7 +5,7 @@ import { join } from "node:path";
 import type { Vault } from "obsidian";
 import { describe, expect, it, onTestFinished } from "vitest";
 import type { ThreadTranscript } from "../../../../src/domain/threads/transcript";
-import { exportArchivedThreadMarkdown } from "../../../../src/features/threads/workflows/archive-export";
+import { type ArchiveExportSettings, exportArchivedThreadMarkdown } from "../../../../src/features/threads/workflows/archive-export";
 import { createObsidianVaultMarkdownDestination } from "../../../../src/shared/vault/write-destination.obsidian";
 import { savedMessages } from "../../../support/archive-note";
 import { deferred, expectPending } from "../../../support/async";
@@ -15,7 +15,7 @@ describe("archive export workflow", () => {
   it("saves concurrent exports to distinct notes in a normalized literal folder", async () => {
     const writing = deferred();
     const release = deferred();
-    const { vault, root } = await fileVault(async () => {
+    const { save, root } = await fileVault(async () => {
       writing.resolve();
       await release.promise;
     });
@@ -25,20 +25,12 @@ describe("archive export workflow", () => {
       archiveExportFilenameTemplate: "{{title}} {{shortId}}",
       archiveExportTags: "codex, archive",
     };
-    const save = (text: string) =>
-      exportArchivedThreadMarkdown(
-        thread({
-          id: "abcdef12-9999",
-          name: "My/Cafe\u0301?",
-          transcriptEntries: [{ kind: "user", text, timestamp: null }],
-        }),
-        settings,
-        createObsidianVaultMarkdownDestination(vault),
-      );
+    const exportMessage = (text: string) =>
+      save({ id: "abcdef12-9999", name: "My/Cafe\u0301?", transcriptEntries: [{ kind: "user", text, timestamp: null }] }, settings);
 
-    const first = save("First transcript");
+    const first = exportMessage("First transcript");
     await writing.promise;
-    const second = save("Second transcript");
+    const second = exportMessage("Second transcript");
     await Promise.all([expectPending(first), expectPending(second)]);
     release.resolve();
     const paths = await Promise.all([first, second]);
@@ -51,11 +43,10 @@ describe("archive export workflow", () => {
   });
 
   it("expands the full thread ID and local date and time into one sanitized Markdown filename", async () => {
-    const { vault } = await fileVault();
-    const path = await exportArchivedThreadMarkdown(
-      thread({ name: "Review" }),
+    const { save } = await fileVault();
+    const path = await save(
+      { name: "Review" },
       { archiveExportFolderTemplate: "Exports", archiveExportFilenameTemplate: "{{title}}/{{date}}-{{time}} {{id}}.MD" },
-      createObsidianVaultMarkdownDestination(vault),
       new Date(2026, 0, 2, 3, 4, 5),
     );
     expect(path).toBe("Exports/Review-2026-01-02-030405 019e0182-cb70-7a72-ab48-8bc9d0b0d781.MD");
@@ -67,24 +58,10 @@ describe("archive export workflow", () => {
     ["Exports", "..", "empty filename"],
     ["../outside", "{{title}}.md", "relative path segments"],
   ])("rejects invalid paths from folder %j and filename %j", async (folder, filename, error) => {
-    const { vault } = await fileVault();
-    await expect(
-      exportArchivedThreadMarkdown(
-        thread(),
-        { archiveExportFolderTemplate: folder, archiveExportFilenameTemplate: filename },
-        createObsidianVaultMarkdownDestination(vault),
-      ),
-    ).rejects.toThrow(error);
+    const { save } = await fileVault();
+    await expect(save({}, { archiveExportFolderTemplate: folder, archiveExportFilenameTemplate: filename })).rejects.toThrow(error);
   });
 });
-
-function thread(overrides: Partial<ThreadTranscript> = {}): ThreadTranscript {
-  return {
-    ...panelThreadFixture({ id: "019e0182-cb70-7a72-ab48-8bc9d0b0d781", preview: "Preview", name: "Thread" }),
-    transcriptEntries: [{ kind: "user", text: "Hello", timestamp: 1 }],
-    ...overrides,
-  };
-}
 
 async function fileVault(beforeWrite?: () => Promise<void>) {
   const temp = await mkdtemp(join(tmpdir(), "codex-panel-archive-"));
@@ -100,5 +77,13 @@ async function fileVault(beforeWrite?: () => Promise<void>) {
       return { path };
     },
   } as unknown as Vault;
-  return { vault, root };
+  function save(overrides: Partial<ThreadTranscript>, settings: ArchiveExportSettings, now?: Date) {
+    const thread: ThreadTranscript = {
+      ...panelThreadFixture({ id: "019e0182-cb70-7a72-ab48-8bc9d0b0d781", preview: "Preview", name: "Thread" }),
+      transcriptEntries: [{ kind: "user", text: "Hello", timestamp: 1 }],
+      ...overrides,
+    };
+    return exportArchivedThreadMarkdown(thread, settings, createObsidianVaultMarkdownDestination(vault), now);
+  }
+  return { save, root };
 }
