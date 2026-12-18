@@ -38,7 +38,13 @@ Assign ownership to a law that can detect a fault in the affected behavior. Modu
 | Generated case fails | Replay the printed command with `npm test --` in place of `vitest run`. |
 | Test fails only in a group | Run `npm run test:order -- --project <project> --sequence.seed <seed>` with the failing project and seed. Check for shared module state, DOM overrides and undisposed fixtures. |
 | Coverage differs from CI | Reproduce the failing step on the proposed merge with the same base SHA, check scope and environment. |
-| A mutation survives | From a clean checkout, run `npm run review:oracle-gaps -- src/path/to/owned.ts`. Read the gap count even on success. Cover missed regressions or record the mutation key and why the outcome is valid. |
+| A mutation survives | From a clean checkout, [run the gap check](#review-oracle-gaps). Cover missed regressions or record the mutation key and why the outcome is valid. |
+
+## Review oracle gaps
+
+Run `npm run review:oracle-gaps -- --source src/path/to/owned.ts` and read the gap count even on success. After a fix, repeat with the same source and `--gaps-of <report-directory>` to revisit the previous gaps, or with `--only '<Key from the report>'` to check one mutant. Finish with an unfiltered run of the same source. Use `--no-store` when a check needs fresh evidence.
+
+Run `npm run test:oracle-controls` to verify the authored regressions. This is the same check CI distributes across shards. Unlike the exploratory gap command, it fails unless each selected regression is caught by its designated law.
 
 ## Validate in Obsidian
 

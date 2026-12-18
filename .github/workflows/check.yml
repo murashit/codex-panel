@@ -266,7 +266,7 @@ jobs:
           node-version-file: .node-version
           cache: npm
       - run: npm ci
-      - run: npm run review:oracle-gaps -- --controls ${{ matrix.shard }}/${{ strategy.job-total }}
+      - run: npm run test:oracle-controls -- ${{ matrix.shard }}/${{ strategy.job-total }}
         env:
           NODE_COMPILE_CACHE: ${{ runner.temp }}/node-compile-cache
 
