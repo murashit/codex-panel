@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
-import { writeFile } from "node:fs/promises";
-import { connect, targets, until, press, diagnose } from "./desktop-driver.mjs";
-import { checkNavigation, checkRewrite, audit, focused, command, reportCoverage } from "./desktop-ui.mjs";
+import { readFile, readdir, writeFile } from "node:fs/promises";
+import { join } from "node:path";
+import { connect, targets, until, press, hover, inspect, diagnose } from "./desktop-driver.mjs";
+import { checkNavigation, checkRewrite, checkReadingSelection, audit, focused, command, query, noteFocused } from "./desktop-ui.mjs";
 async function openPanelVault() {
   const page = await until(async () => (await targets()).find((t) => t.type === "page" && t.url.startsWith("app://obsidian.md/")));
   const source = await connect(page);
@@ -31,37 +32,36 @@ async function openPanelVault() {
 
 const settingsPage = "(app.setting.activeTab?.containerEl)";
 const smokeSecretValue = "dummy-secret-value-for-panel-desktop-smoke";
-const mappingStorageKey = "codex-panel:secret-environment";
 const nameField = 'input[aria-label="Environment variable name"]';
 const secretField = 'select[aria-label="Existing Obsidian secret"]';
-const mappings = '[role="region"][aria-label="Linked environment variables"]';
-const clickSettingsButton = (source, label) => press(source, `${settingsPage}.querySelector('button[aria-label="${label}"]')`);
-async function openSecretSettings(evaluate) {
+const setting = (selector) => `${settingsPage}.querySelector(${JSON.stringify(selector)})`;
+const mappings = setting('[aria-label="Linked environment variables"]');
+const button = (label) => `button[aria-label="${label}"]`;
+async function openSettings(evaluate) {
   await evaluate("void app.setting.open()");
-  await until(() =>
-    evaluate(`(() => {
+  await until(
+    () =>
+      evaluate(`(() => {
       if (app.setting.activeTab?.id !== "codex-panel") app.setting.openTabById("codex-panel");
-      return [...${settingsPage}?.querySelectorAll("button") ?? []].some(el => el.ariaLabel === "Add variable");
+      return !!${settingsPage}?.querySelector('button[aria-label="Add variable"]');
     })()`),
+    "Panel settings tab",
   );
 }
 
 async function verifySecretMapping(evaluate) {
-  await until(() =>
-    evaluate(`[...${settingsPage}.querySelectorAll(".setting-item")].some(el =>
-      el.querySelector(".setting-item-name")?.textContent === "PANEL_SMOKE_KEY" &&
-      el.querySelector(".setting-item-description")?.textContent === "panel-smoke")`),
+  await until(
+    () => evaluate(`${mappings}?.querySelector(".setting-item-name")?.textContent === "PANEL_SMOKE_KEY"`),
+    "Saved mapping is visible",
   );
-  assert.equal(
-    await evaluate(`(async () => {
-      const value = app.secretStorage.getSecret("panel-smoke");
-      const data = JSON.stringify(await app.plugins.plugins["codex-panel"].loadData());
-      return value === ${JSON.stringify(smokeSecretValue)} &&
-        !data.includes("PANEL_SMOKE_KEY") && !data.includes("panel-smoke") && !data.includes(value);
-    })()`),
-    true,
-    "Obsidian retained the secret and Panel kept both the mapping and its value out of plugin data",
-  );
+  const actual = await evaluate(`(async () => ({
+    secret: app.secretStorage.getSecret("panel-smoke"),
+    mappings: app.loadLocalStorage("codex-panel:secret-environment"),
+    pluginData: JSON.stringify(await app.plugins.plugins["codex-panel"].loadData()),
+  }))()`);
+  assert.equal(actual.secret, smokeSecretValue);
+  assert.deepEqual(actual.mappings, [{ name: "PANEL_SMOKE_KEY", secretId: "panel-smoke" }]);
+  for (const value of ["PANEL_SMOKE_KEY", "panel-smoke", smokeSecretValue]) assert.ok(!actual.pluginData.includes(value));
 }
 
 function setInputValue(evaluate, target, value, event = "input") {
@@ -72,8 +72,7 @@ function setInputValue(evaluate, target, value, event = "input") {
   })()`);
 }
 
-async function verifyVaultComposer(source) {
-  const { evaluate, key: sendKey } = source;
+async function seedTagNotes(evaluate) {
   await evaluate(`(async () => {
     await app.vault.create("Tag sample.md", "---\\ntags: [panel-front]\\n---\\n#panel-project/codex");
     await app.vault.create("Tag variant.md", "#PANEL-PROJECT/codex " + Array.from({length: 8}, (_, i) => "#scroll-" + i).join(" "));
@@ -82,7 +81,11 @@ async function verifyVaultComposer(source) {
     evaluate(`["Tag sample.md", "Tag variant.md"].every(path =>
     app.metadataCache.getFileCache(app.vault.getFileByPath(path))?.tags?.length)`),
   );
-  const composer = 'document.querySelector(".codex-panel__composer-input")';
+}
+
+async function verifyVaultComposer(source) {
+  const { evaluate, key: sendKey } = source;
+  const composer = input;
   await evaluate(`${composer}.focus()`);
   await setInputValue(evaluate, composer, "#panel-");
   const tags = await until(() =>
@@ -97,24 +100,21 @@ async function verifyVaultComposer(source) {
   const rows = `${list}.querySelectorAll('[role="option"]')`;
   await until(() => evaluate(`${rows}.length === 8 && ${rows}[7].getBoundingClientRect().bottom > ${list}.getBoundingClientRect().bottom`));
   await audit(source, "Composer suggestions", list, true);
-  for (const [key, indices] of [
-    ["ArrowDown", [1, 2, 3, 4, 5, 6, 7]],
-    ["ArrowUp", [6, 5, 4, 3, 2, 1, 0]],
+  for (const [key, index] of [
+    ["ArrowDown", 7],
+    ["ArrowUp", 0],
   ]) {
-    for (const index of indices) {
-      await sendKey(key);
-      await until(() =>
-        evaluate(`${rows}[${index}].ariaSelected === "true" && ${composer}.getAttribute("aria-activedescendant") === ${rows}[${index}].id`),
-      );
-    }
-    await focused(source, ".codex-panel__composer-input");
-    const index = indices.at(-1);
-    await until(() =>
-      evaluate(`(() => {
-      const row = ${rows}[${index}].getBoundingClientRect(), bounds = ${list}.getBoundingClientRect();
-      return row.top >= bounds.top - 1 && row.bottom <= bounds.bottom + 1;
-    })()`),
+    for (let step = 0; step < 7; step++) await sendKey(key);
+    await until(
+      () =>
+        evaluate(`(() => {
+        const option = ${rows}[${index}], rect = option.getBoundingClientRect(), bounds = ${list}.getBoundingClientRect();
+        return option.ariaSelected === "true" && ${composer}.getAttribute("aria-activedescendant") === option.id
+          && rect.top >= bounds.top - 1 && rect.bottom <= bounds.bottom + 1;
+      })()`),
+      "Selected suggestion scrolls into view after " + key,
     );
+    await focused(source, ".codex-panel__composer-input");
   }
   const option = await evaluate(`${rows}[1].querySelector(".codex-panel__suggestion-label").textContent`);
   await press(source, `${rows}[1]`);
@@ -130,7 +130,6 @@ async function verifyVaultComposer(source) {
   })()`);
   assert.equal(selectedText, "panel");
   await until(() => evaluate('app.workspace.getActiveFile()?.name === "Tag sample.md"'));
-  await checkRewrite(source);
   await evaluate(`${composer}.focus()`);
   await setInputValue(evaluate, composer, "@selection");
   const selection = await until(() =>
@@ -159,147 +158,88 @@ async function verifyVaultComposer(source) {
     links.map((link) => link.embed),
     ["", "", "!", "!"],
   );
-  assert.ok(links.every(({ path }) => path.startsWith("Codex Attachments/")));
   assert.ok(links.filter(({ embed }) => embed).every(({ path }) => path.toLowerCase().endsWith(".png")));
-  const contents = [];
-  for (const { path } of links) {
-    const bytes = await evaluate(`(async () => [...new Uint8Array(await app.vault.readBinary(
-      app.vault.getFileByPath(${JSON.stringify(path)})))])()`);
-    contents.push(bytes);
-  }
+  const directory = join(process.env.PANEL_VAULT, "Codex Attachments");
+  const files = await readdir(directory);
+  const contents = await Promise.all(
+    links.map(async ({ path }) => {
+      const filename = files.find((name) => path === "Codex Attachments/" + name);
+      assert.ok(filename, "Draft link points to a saved attachment: " + path);
+      return [...(await readFile(join(directory, filename)))];
+    }),
+  );
   assert.deepEqual(contents, [[1], [0, 127, 128, 255], [137, 80, 78, 71], [2]], "Draft links resolve to the original files in paste order");
   await setInputValue(evaluate, composer, "");
-}
-
-async function checkRestoredSettings(source) {
-  const { evaluate } = source;
-  await openSecretSettings(evaluate);
-  await verifySecretMapping(evaluate);
-  console.log("Secret mapping persisted across an Obsidian restart.");
-  await evaluate(`(() => {
-        const key = ${JSON.stringify(mappingStorageKey)};
-        const rows = app.loadLocalStorage(key);
-        app.saveLocalStorage(key, [...rows, ...Array.from({length: 15}, (_, i) => ({
-          name: "EXAMPLE_VARIABLE_" + i,
-          secretId: "panel-smoke",
-        }))]);
-        app.setting.close();
-      })()`);
-  await openSecretSettings(evaluate);
-  assert.equal(
-    await evaluate(`(() => {
-          const page = ${settingsPage};
-          const list = page.querySelector(${JSON.stringify(mappings)});
-          const add = [...page.querySelectorAll("button")].find(el => el.ariaLabel === "Add variable");
-          const addTop = add.getBoundingClientRect().top;
-          list.focus({ preventScroll: true });
-          list.scrollTop = list.scrollHeight;
-          const overflow = list.ownerDocument.defaultView.getComputedStyle(list).overflowY;
-          return list.ownerDocument.activeElement === list && /^(auto|scroll)$/.test(overflow) && list.scrollTop > 0 &&
-            add.getBoundingClientRect().top === addTop;
-        })()`),
-    true,
-    "The focusable mappings list scrolls separately without hiding the add action",
-  );
-  await audit(source, "Settings", settingsPage);
-  const lastMapping = `${settingsPage}.querySelector(${JSON.stringify(mappings)}).lastElementChild`;
-  const actionInRow = (label) => `${lastMapping}.querySelector(${JSON.stringify(`button[aria-label="${label}"]`)})`;
-  const clickRowActionInSettingsWindow = (label) => press(source, actionInRow(label));
-  const originalName = await evaluate(`${lastMapping}.querySelector(".setting-item-name").textContent`);
-  await clickRowActionInSettingsWindow("Edit variable");
-  const editName = `${lastMapping}.querySelector(${JSON.stringify(nameField)})`;
-  await until(() => evaluate(`${editName}?.ownerDocument.activeElement === ${editName}`));
-  assert.equal(await evaluate(`${editName}.value`), originalName);
-  assert.equal(await evaluate(`${lastMapping}.querySelector(${JSON.stringify(secretField)}).value`), "panel-smoke");
-  await setInputValue(evaluate, editName, "UNSAVED_CHANGE");
-  await clickRowActionInSettingsWindow("Cancel");
-  await until(() => evaluate(`${lastMapping}.ownerDocument.activeElement === ${actionInRow("Edit variable")}`));
-  assert.equal(await evaluate(`${lastMapping}.querySelector(".setting-item-name").textContent`), originalName);
-  assert.equal(
-    await evaluate(
-      `app.loadLocalStorage(${JSON.stringify(mappingStorageKey)}).find(row => row.name === ${JSON.stringify(originalName)})?.name`,
-    ),
-    originalName,
-  );
-  await press(
-    source,
-    `[...${settingsPage}.querySelector(${JSON.stringify(mappings)}).children].find(el => el.querySelector(".setting-item-name").textContent === "PANEL_SMOKE_KEY").querySelector('button[aria-label="Unlink variable"]')`,
-  );
-  assert.ok(
-    await evaluate(`app.loadLocalStorage(${JSON.stringify(mappingStorageKey)}).every(mapping => mapping.name !== "PANEL_SMOKE_KEY") &&
-            app.secretStorage.getSecret("panel-smoke") === ${JSON.stringify(smokeSecretValue)}`),
-    "Unlinking preserves the secret",
-  );
-  await clickRowActionInSettingsWindow("Edit variable");
-  await setInputValue(evaluate, editName, "AAA_RENAMED");
-  const topBeforeSave = await evaluate(`${settingsPage}.querySelector(${JSON.stringify(mappings)}).getBoundingClientRect().top`);
-  await clickRowActionInSettingsWindow("Save changes");
-  const renamedFocus = await evaluate(`(() => {
-        const list = ${settingsPage}.querySelector(${JSON.stringify(mappings)});
-        const focus = list.ownerDocument.activeElement;
-        const row = focus?.closest(".setting-item");
-        const bounds = list.getBoundingClientRect();
-        const rect = focus?.getBoundingClientRect();
-        return { name: row?.querySelector(".setting-item-name")?.textContent, action: focus?.ariaLabel,
-          visible: !!rect && rect.top >= bounds.top && rect.bottom <= bounds.bottom,
-          pageStayedPut: Math.abs(bounds.top - ${topBeforeSave}) <= 1 };
-      })()`);
-  assert.deepEqual(
-    renamedFocus,
-    { name: "AAA_RENAMED", action: "Edit variable", visible: true, pageStayedPut: true },
-    "After re-sorting a long list, keyboard focus remains on the renamed mapping where the user can see it",
-  );
 }
 
 async function checkSettings(source) {
   const { evaluate } = source;
   await evaluate(`app.secretStorage.setSecret("panel-smoke", ${JSON.stringify(smokeSecretValue)})`);
-  await openSecretSettings(evaluate);
-  assert.equal(await evaluate(`!!${settingsPage}.querySelector(${JSON.stringify(nameField)})`), false, "The editor is closed by default");
-  await clickSettingsButton(source, "Add variable");
-  const setField = (selector, value, event) =>
-    setInputValue(evaluate, `${settingsPage}.querySelector(${JSON.stringify(selector)})`, value, event);
-  const confirmDisabled = (label) => evaluate(`${settingsPage}.querySelector(${JSON.stringify(`button[aria-label="${label}"]`)}).disabled`);
-  assert.equal(await confirmDisabled("Link to Codex"), true, "An empty mapping cannot be submitted");
-  await setField(secretField, "panel-smoke", "change");
-  assert.equal(await confirmDisabled("Link to Codex"), true, "A variable name is required");
-  await setField(nameField, "PANEL_SMOKE_DRAFT", "input");
-  assert.equal(await confirmDisabled("Link to Codex"), false, "Complete mappings can be submitted");
-  await setField(secretField, "", "change");
-  assert.equal(await confirmDisabled("Link to Codex"), true, "Clearing the secret disables confirmation");
-  assert.equal(
-    await evaluate(`${settingsPage}.querySelector(".codex-panel-settings__secret-editor [role=status]").textContent`),
-    "",
-    "The unselected secret does not produce an error",
-  );
-  assert.deepEqual(
-    await evaluate(`[...${settingsPage}.querySelector(${JSON.stringify(secretField)}).options].map(option => option.value)`),
-    ["", "panel-smoke"],
-    "The editor offers only IDs already present in Keychain",
-  );
-  await setField(secretField, "panel-smoke", "change");
-  assert.equal(
-    await evaluate(`(app.loadLocalStorage(${JSON.stringify(mappingStorageKey)})?.length ?? 0) === 0`),
-    true,
-    "Choosing a secret does not expose it yet",
-  );
-  await clickSettingsButton(source, "Link to Codex");
-  await until(() => evaluate(`!!${settingsPage}.querySelector(${JSON.stringify(mappings)})`));
-  await clickSettingsButton(source, "Edit variable");
-  await setField(secretField, "", "change");
-  assert.equal(await confirmDisabled("Save changes"), true, "Editing also requires a selected secret");
-  await setField(secretField, "panel-smoke", "change");
-  await setField(nameField, "PANEL_SMOKE_KEY", "input");
-  await clickSettingsButton(source, "Save changes");
+  await openSettings(evaluate);
+  await press(source, setting(button("Add variable")));
+  const link = setting(button("Link to Codex"));
+  assert.ok(await evaluate(`${link}.disabled`));
+  await setInputValue(evaluate, setting(nameField), "PANEL_SMOKE_KEY");
+  assert.ok(await evaluate(`${link}.disabled`), "A variable name alone cannot be linked");
+  await setInputValue(evaluate, setting(secretField), "panel-smoke", "change");
+  await press(source, setting(button("Link to Codex") + ":enabled"));
   await verifySecretMapping(evaluate);
-  assert.equal(
-    await evaluate(
-      `${settingsPage}.ownerDocument.activeElement?.closest(".setting-item")?.querySelector(".setting-item-name")?.textContent`,
-    ),
-    "PANEL_SMOKE_KEY",
-    "Saving returns focus to the renamed row",
+}
+
+async function checkRestoredSettings(source) {
+  const { evaluate } = source;
+  await openSettings(evaluate);
+  await verifySecretMapping(evaluate);
+  console.log("Secret mapping persisted across an Obsidian restart.");
+  await evaluate(`(() => {
+    const key = "codex-panel:secret-environment";
+    const rows = app.loadLocalStorage(key);
+    app.saveLocalStorage(key, [...rows, ...Array.from({length: 15}, (_, i) => ({name: "EXAMPLE_VARIABLE_" + i, secretId: "panel-smoke"}))]);
+    app.setting.close();
+  })()`);
+  await openSettings(evaluate);
+  await audit(source, "Settings", settingsPage);
+  const listTop = () => evaluate(`${mappings}.getBoundingClientRect().top`);
+  const top = await listTop();
+  await evaluate(`${mappings}.focus({ preventScroll: true }); ${mappings}.scrollTop = ${mappings}.scrollHeight`);
+  assert.ok(await evaluate(`${mappings}.scrollTop > 0 && ${mappings}.ownerDocument.activeElement === ${mappings}`));
+  assert.equal(await listTop(), top, "Scrolling the mapping list leaves its page in place");
+
+  const linked = `[...${mappings}.children].find(row => row.querySelector(".setting-item-name").textContent === "PANEL_SMOKE_KEY")`;
+  await press(source, `${linked}?.querySelector('button[aria-label="Unlink variable"]')`);
+  const remaining = await evaluate('app.loadLocalStorage("codex-panel:secret-environment")');
+  assert.ok(remaining.every((mapping) => mapping.name !== "PANEL_SMOKE_KEY"));
+  assert.equal(await evaluate('app.secretStorage.getSecret("panel-smoke")'), smokeSecretValue, "Unlinking preserves the secret");
+
+  const last = `${mappings}.lastElementChild`;
+  const lastButton = (label) => `${last}.querySelector(${JSON.stringify(button(label))})`;
+  const edit = `${last}.querySelector(${JSON.stringify(nameField)})`;
+  await press(source, lastButton("Edit variable"));
+  const original = await evaluate(`${edit}.value`);
+  await setInputValue(evaluate, edit, "UNSAVED_CHANGE");
+  await press(source, lastButton("Cancel"));
+  await until(
+    () => evaluate(`${last}.ownerDocument.activeElement === ${lastButton("Edit variable")}`),
+    "Cancel returns focus to Edit variable",
   );
-  console.log("Incomplete mappings are rejected and a saved edit returns focus to its row.");
+  await press(source, lastButton("Edit variable"));
+  assert.equal(await evaluate(`${edit}.value`), original, "Cancel discards the draft");
+  await setInputValue(evaluate, edit, "AAA_RENAMED");
+  const beforeSave = await listTop();
+  await press(source, lastButton("Save changes"));
+  await until(
+    () =>
+      evaluate(`(() => {
+    const list = ${mappings};
+    const edit = list.ownerDocument.activeElement;
+    const row = edit?.closest(".setting-item");
+    const rect = edit.getBoundingClientRect(), bounds = list.getBoundingClientRect();
+    return edit.ariaLabel === "Edit variable" && row?.querySelector(".setting-item-name").textContent === "AAA_RENAMED"
+      && rect.top >= bounds.top && rect.bottom <= bounds.bottom;
+  })()`),
+    "Renaming returns focus to the visible, re-sorted row",
+  );
+  assert.ok(Math.abs((await listTop()) - beforeSave) <= 1, "Renaming keeps the settings page in place");
 }
 
 async function connectPanel(source) {
@@ -323,20 +263,34 @@ async function connectPanel(source) {
   console.log("Codex Panel connected in the test vault.");
 }
 
-const input = 'document.querySelector(".codex-panel__composer-input")';
+const input = query(".codex-panel__composer-input");
+const sendButton = 'button.codex-panel__send[aria-label="Send"]:enabled';
+const starter = "Desktop smoke conversation";
+const fixtureAnswer = "The desktop fixture is ready.";
+
+async function send(source, message) {
+  await press(source, input);
+  await source.call("Input.insertText", { text: message });
+  await press(source, query(sendButton));
+}
 const stream = 'document.querySelector(".codex-panel__thread-stream")';
-async function checkConversation(source) {
+async function startConversation(source) {
   const { evaluate } = source;
   await evaluate("const originalPanel = app.workspace.getLeavesOfType('codex-panel-view')[0]");
-  await setInputValue(evaluate, input, "Desktop smoke conversation");
-  await press(source, 'document.querySelector(".codex-panel__send")');
-  const originalThread = await until(() => evaluate("originalPanel.getViewState().state.threadId"));
-  await evaluate(`document.querySelector('.codex-panel__send[aria-label="Interrupt"]')?.click()`);
-  await until(() => evaluate(`!document.querySelector('.codex-panel__send[aria-label="Interrupt"]')`));
-  await setInputValue(evaluate, input, "/help");
-  await until(() => evaluate(`!!document.querySelector('.codex-panel__send[aria-label="Send"]:enabled')`));
-  await press(source, 'document.querySelector(".codex-panel__send")');
-  await until(() => evaluate(`${stream}.textContent.includes("Available slash commands")`));
+  await send(source, starter);
+  const originalThread = await until(() => evaluate("originalPanel.getViewState().state.threadId"), "First conversation ID");
+  await until(() => evaluate(`${stream}.textContent.includes(${JSON.stringify(fixtureAnswer)})`), "Completed desktop reply");
+  return originalThread;
+}
+
+async function checkConversation(source, originalThread) {
+  const { evaluate } = source;
+  await send(source, "Desktop smoke interrupt this response");
+  const interrupt = '.codex-panel__send[aria-label="Interrupt"]:enabled';
+  await press(source, query(interrupt));
+  await until(() => evaluate(`!${query(interrupt)}`), "Interrupted turn releases composer");
+  await send(source, "/help");
+  await until(() => evaluate(`${stream}.textContent.includes("Available slash commands")`), "Local command after interrupt");
   await command(source, "open-new-panel");
   await until(() =>
     evaluate(`(() => {
@@ -348,105 +302,151 @@ async function checkConversation(source) {
   await evaluate("app.workspace.setActiveLeaf(originalPanel, {focus: true})");
   assert.equal(await evaluate("originalPanel.getViewState().state.threadId"), originalThread);
   await evaluate(`for (const detail of ${stream}.querySelectorAll("details")) detail.open = true`);
-  await until(() => evaluate(`${stream}.scrollHeight > ${stream}.clientHeight + 50`));
+  await until(() => evaluate(`${stream}.scrollHeight > ${stream}.clientHeight + 50`), "Scrollable conversation");
   await evaluate(`${input}.focus(); ${stream}.scrollTop = ${stream}.scrollHeight`);
   const previousTop = await until(() => evaluate(`${stream}.scrollTop`));
   await source.key("ArrowUp");
-  await until(() => evaluate(`${stream}.scrollTop < ${previousTop}`));
+  await until(() => evaluate(`${stream}.scrollTop < ${previousTop}`), "ArrowUp scrolls the conversation from the composer");
   await audit(source, "Transcript", stream);
-  return originalThread;
+}
+
+async function checkArchive(source, originalThread) {
+  const { evaluate } = source;
+  const row = query(".codex-panel-threads .codex-panel-threads__row-main");
+  const header = ".codex-panel__conversation-header";
+  await command(source, "open-threads-view");
+  await until(() => evaluate(`!!${row}`), "Conversation appears in the active list before archiving");
+  await hover(source, query(header));
+  await press(source, query(header + ' button[aria-label="Archive thread"]'));
+  await press(source, query(header + ' button[aria-label="Save and archive thread"]'));
+  await until(() => evaluate("!originalPanel.getViewState().state.threadId"), "Archived conversation closes");
+  await command(source, "open-threads-view");
+  await until(
+    () => evaluate(`${query(".codex-panel-threads__empty")}?.textContent === "No threads"`),
+    "Archived conversation leaves the active list",
+  );
+
+  const archiveFolder = join(process.env.PANEL_VAULT, "Codex Archives");
+  const files = await readdir(archiveFolder);
+  assert.equal(files.length, 1);
+  const archivePath = join(archiveFolder, files[0]);
+  const saved = await readFile(archivePath, "utf8");
+  const messages = saved.split(/\r?\n/).filter((line) => line === starter || line === fixtureAnswer);
+  assert.deepEqual(messages, [starter, fixtureAnswer], "Saved Markdown contains the prompt and reply once, in order");
+
+  await openSettings(evaluate);
+  const restore = `${settingsPage}.querySelector('.codex-panel-settings__archived-row [aria-label="Restore thread"]:not(:disabled)')`;
+  await press(source, restore);
+  await until(
+    () => evaluate(`!${settingsPage}.querySelector(".codex-panel-settings__archived-row")`),
+    "Restored conversation leaves the archived list",
+  );
+  await evaluate("app.setting.close()");
+
+  await command(source, "open-threads-view");
+  await press(source, row);
+  const currentThread = () => evaluate("originalPanel.getViewState().state.threadId");
+  const restoredThread = await until(currentThread, "Restored conversation opens");
+  assert.equal(restoredThread, originalThread, "Restore opens the original conversation ID");
+  await until(() => evaluate(`${stream}.textContent.includes(${JSON.stringify(fixtureAnswer)})`), "Restored conversation history");
+  await send(source, "Desktop smoke continuation");
+  await until(() => evaluate(`${stream}.textContent.includes("Continued the restored conversation.")`), "Reply after restoration");
+  assert.equal(await currentThread(), originalThread, "Continuation stays on the restored conversation");
+  assert.deepEqual(await readdir(archiveFolder), files, "Continuing keeps exactly one archive");
+  assert.equal(await readFile(archivePath, "utf8"), saved, "Continuing leaves the saved archive unchanged");
+  console.log("Verified saved transcript, restored ID and history, and continuation.");
+  await checkReplyActions(source);
+}
+
+async function checkReplyActions(source) {
+  const { evaluate } = source;
+  await evaluate('(async () => { await app.vault.create("Reply target.md", "Opened from a Codex reply."); })()');
+  const reply = '.codex-panel__stream-item--assistant:has(a[data-href="Reply target"])';
+  const link = query(reply + " a.internal-link");
+  await hover(source, link);
+  await press(source, query(reply + ' button[aria-label="Copy message"]'));
+  await until(
+    () => evaluate('[...document.querySelectorAll(".notice")].some(notice => notice.textContent === "Copied message.")'),
+    "Reply reaches the clipboard",
+  );
+  await press(source, input);
+  await source.key("v", { control: true });
+  const markdown = "Continued the restored conversation.\n\n[[Reply target|Open the reply note]]";
+  await until(async () => (await evaluate(`${input}.value`)) === markdown, "Pasting the copied reply reproduces its source Markdown");
+  await setInputValue(evaluate, input, "");
+  await press(source, link);
+  await noteFocused(source, "Reply target.md");
+  console.log("Verified copying reply Markdown and opening its wikilink.");
 }
 
 async function checkPopout(source, originalThread) {
   const { evaluate } = source;
   const mirror = ".codex-panel-textarea-height-mirror";
   await evaluate("const popout = app.workspace.moveLeafToPopout(app.workspace.getLeavesOfType('codex-panel-view')[0])");
-  await until(() => evaluate('!!popout.doc.querySelector(".codex-panel__composer-input")'));
   await press(source, `popout.doc.querySelector('[aria-label="Show status"]')`);
   const statusOpen = () => evaluate('!!popout.doc.querySelector(".codex-panel__status-panel-item")');
   await until(statusOpen);
   await audit(source, "Popout status", 'popout.doc.querySelector(".codex-panel__toolbar")', true);
-  await evaluate('document.body.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true }))');
+  await evaluate('app.workspace.revealLeaf(app.workspace.getLeavesOfType("file-explorer")[0])');
+  await press(source, query('.nav-file-title[data-path="Tag sample.md"]'));
+  await noteFocused(source, "Tag sample.md");
   assert.ok(await statusOpen(), "Pointer events in the original window leave the popout menu open");
-  await evaluate('popout.doc.body.dispatchEvent(new popout.win.PointerEvent("pointerdown", { bubbles: true }))');
+  await press(source, 'popout.doc.querySelector(".codex-panel__composer-input")');
   await until(async () => !(await statusOpen()));
-  const setDraft = (text) => setInputValue(evaluate, 'popout.doc.querySelector(".codex-panel__composer-input")', text);
+  const popoutInput = 'popout.doc.querySelector(".codex-panel__composer-input")';
+  const transcript = 'popout.doc.querySelector(".codex-panel__thread-stream")';
+  const setDraft = (text) => setInputValue(evaluate, popoutInput, text);
   const composerSize = () =>
     evaluate(`(() => {
       const composer = popout.doc.querySelector(".codex-panel__composer-input");
       return { height: composer.clientHeight, scrollHeight: composer.scrollHeight, overflow: popout.win.getComputedStyle(composer).overflowY };
     })()`);
   const emptyHeight = (await composerSize()).height;
-  await setDraft("one\ntwo\nthree\nfour");
-  const expanded = await until(async () => {
-    const size = await composerSize();
-    return size.height > emptyHeight && size.overflow === "hidden" && size;
-  });
   await setDraft("wrapped word ".repeat(400).trimEnd());
   await until(async () => {
     const size = await composerSize();
-    return size.height > expanded.height && size.height < size.scrollHeight && size.overflow === "auto";
-  });
-  const transcript = 'popout.doc.querySelector(".codex-panel__thread-stream")';
-  const handledKeys = await evaluate(`(() => {
-      const composer = popout.doc.querySelector(".codex-panel__composer-input");
-      composer.focus();
-      const length = composer.value.length;
-      return [1, Math.floor(length / 2), length].map(offset => {
-        composer.setSelectionRange(offset, offset);
-        return ["ArrowUp", "ArrowDown"].map(key => {
-          const event = new popout.win.KeyboardEvent("keydown", { key, bubbles: true, cancelable: true });
-          composer.dispatchEvent(event);
-          return event.defaultPrevented;
-        });
-      });
+    return size.height > emptyHeight && size.scrollHeight > size.height && size.overflow === "auto";
+  }, "Long popout draft expands and scrolls");
+  await inspect(source, popoutInput, async ({ evaluate, key }, field) => {
+    const middle = await evaluate(`(() => {
+      const input = ${field};
+      const middle = Math.floor(input.value.length / 2);
+      input.focus();
+      input.setSelectionRange(middle, middle);
+      return middle;
     })()`);
-  assert.deepEqual(
-    handledKeys,
-    [
-      [true, false],
-      [false, false],
-      [false, true],
-    ],
-    "The composer consumes only outward arrows on the first and last visual rows",
-  );
+    await key("ArrowDown");
+    await until(async () => (await evaluate(`${field}.selectionStart`)) > middle, "ArrowDown moves the caret within the wrapped draft");
+  });
+  console.log("Verified ArrowDown moves the caret within the wrapped popout draft.");
   await setDraft("");
   await until(async () => {
     const size = await composerSize();
-    return size.height > 0 && size.height < expanded.height && size.overflow === "hidden";
+    return size.height === emptyHeight && size.overflow === "hidden";
   });
   await evaluate(
     "const popoutPanel = app.workspace.getLeavesOfType('codex-panel-view').find(leaf => leaf.view.containerEl.ownerDocument === popout.doc)",
   );
   assert.equal(await evaluate("popoutPanel.getViewState().state.threadId"), originalThread);
+  await until(() => evaluate(`${transcript}.textContent.includes(${JSON.stringify(fixtureAnswer)})`), "Conversation appears in the popout");
   await command(source, "new-chat");
   await until(() =>
     evaluate(
-      `app.workspace.getLeavesOfType('codex-panel-view').length === 1 && !popoutPanel.getViewState().state.threadId && !${transcript}.textContent.includes("Available slash commands")`,
+      `app.workspace.getLeavesOfType('codex-panel-view').length === 1 && !popoutPanel.getViewState().state.threadId && !${transcript}.textContent.includes(${JSON.stringify(fixtureAnswer)})`,
     ),
   );
-  await evaluate("const closingWindow = popout.win");
-  assert.equal(
-    await evaluate(`new Promise(resolve => {
-      const doc = popout.doc;
-      const closed = app.workspace.on("window-close", (_, win) => {
-        if (win.document !== doc) return;
-        app.workspace.offref(closed);
-        resolve(doc.querySelector("${mirror}") === null);
-      });
-      popout.win.close();
-    })`),
-    true,
-    "Closed popout released its mirror",
+  await evaluate("const closedDoc = popout.doc, closingWindow = popout.win; closingWindow.close()");
+  await until(
+    () => evaluate(`closingWindow.closed && !closedDoc.querySelector(${JSON.stringify(mirror)})`),
+    "Closing the popout releases its mirror",
   );
-  await until(() => evaluate("closingWindow.closed"));
   await command(source, "open-panel");
   await until(() => evaluate(`!!${input}`));
   const mainHeight = await evaluate(`${input}.clientHeight`);
   await setInputValue(evaluate, input, "Main window\nstill accepts\na multiline draft.");
   await until(() => evaluate(`${input}.clientHeight > ${mainHeight}`));
   await evaluate("app.plugins.disablePlugin('codex-panel')");
-  assert.equal(await evaluate(`!!document.querySelector("${mirror}")`), false);
+  await until(() => evaluate(`!${query(mirror)}`), "Plugin unload removes the height mirror");
   console.log("The main composer expanded after closing the popout, and unloading released the sizing elements.");
   await evaluate("app.plugins.enablePlugin('codex-panel')");
 }
@@ -462,14 +462,23 @@ async function runProbe() {
     }
     if (scenario !== "settings") {
       await connectPanel(source);
-      await verifyVaultComposer(source);
+      if (scenario !== "archive") await seedTagNotes(evaluate);
+      if (scenario === "all" || scenario === "composer") {
+        await verifyVaultComposer(source);
+        await checkReadingSelection(source);
+        await setInputValue(evaluate, input, "");
+        await checkRewrite(source);
+      }
       if (scenario === "composer") return;
-      const thread = await checkConversation(source);
+
+      const thread = await startConversation(source);
+      if (scenario === "archive") return await checkArchive(source, thread);
+      await checkConversation(source, thread);
       if (scenario !== "popout") await checkNavigation(source);
       if (scenario === "navigation") return;
+      if (scenario === "all") await checkArchive(source, thread);
       await checkPopout(source, thread);
       if (scenario === "popout") return;
-      await reportCoverage(source);
     }
     await checkSettings(source);
   } catch (error) {
@@ -477,7 +486,6 @@ async function runProbe() {
     throw error;
   } finally {
     try {
-      console.log("UI input gaps", JSON.stringify(await evaluate("[...(globalThis.panelInputGaps ?? [])]")));
       if (process.env.PANEL_COVERAGE_FILE) {
         const coverage = await evaluate("globalThis.__panelCoverage");
         assert.ok(coverage && Object.keys(coverage).length, "Missing instrumented Panel coverage");

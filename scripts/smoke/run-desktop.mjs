@@ -1,7 +1,9 @@
-import { spawn, spawnSync } from "node:child_process";
+import { spawn } from "node:child_process";
+import { once } from "node:events";
 import { cp, mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { connect, targets, until } from "./desktop-driver.mjs";
+import { assistantMessage, startModelFixture } from "./model-fixture.mts";
 
 const vault = "/tmp/Vault";
 const profile = "/tmp/profile";
@@ -28,11 +30,37 @@ await writeFile(
 );
 const probe = process.argv[2] ?? join(import.meta.dirname, "desktop.mjs");
 const scenario = process.env.PANEL_SCENARIO ?? "all";
-if (!["all", "settings", "composer", "navigation", "popout"].includes(scenario)) throw Error("Unknown scenario " + scenario);
+if (!["all", "settings", "composer", "navigation", "popout", "archive"].includes(scenario)) throw Error("Unknown scenario " + scenario);
 const restart = !process.argv[2] && (scenario === "all" || scenario === "settings");
-if ((await runDesktop([], restart)) && restart) await runDesktop(["--after-restart"]);
+const fixture = await defaultModel();
+try {
+  if ((await runDesktop([], restart, fixture?.env)) && restart) await runDesktop(["--after-restart"], false, fixture?.env);
+} finally {
+  await fixture?.close();
+}
 
-async function runDesktop(args, restart = false) {
+function defaultModel() {
+  if (process.argv[2] || scenario === "settings") return;
+  return startModelFixture("/tmp/codex-fixture", (body) => {
+    const request = JSON.stringify(body.input?.findLast((item) => item.role === "user") ?? "");
+    if (request.includes("Desktop smoke interrupt this response")) return null;
+    if (body.text?.format?.schema) {
+      const rewrite = JSON.stringify(body.text.format.schema).includes('"replacementText"');
+      return assistantMessage(JSON.stringify(rewrite ? { replacementText: "updated passage" } : { title: "Desktop smoke conversation" }));
+    }
+    if (request.includes("Desktop smoke continuation")) {
+      const history = JSON.stringify(body.input);
+      return assistantMessage(
+        history.includes("Desktop smoke conversation") && history.includes("The desktop fixture is ready.")
+          ? "Continued the restored conversation.\n\n[[Reply target|Open the reply note]]"
+          : "The previous conversation is missing.",
+      );
+    }
+    return assistantMessage("The desktop fixture is ready.");
+  });
+}
+
+async function runDesktop(args, restart, modelEnv) {
   await rm(`${profile}/DevToolsActivePort`, { force: true });
   const app = spawn(
     "/opt/obsidian/obsidian",
@@ -45,7 +73,7 @@ async function runDesktop(args, restart = false) {
       "--remote-debugging-port=0",
       "--remote-debugging-address=127.0.0.1",
     ],
-    { stdio: "inherit" },
+    { stdio: "inherit", env: { ...process.env, ...modelEnv } },
   );
   try {
     const port = await until(async () => {
@@ -63,11 +91,15 @@ async function runDesktop(args, restart = false) {
     if (listeners.length !== 1 || !listeners[0][1].startsWith("0100007F:")) throw Error("Expected loopback debug port");
     process.env.PANEL_CDP = `http://127.0.0.1:${port}`;
     process.env.PANEL_VAULT = vault;
-    const check = spawnSync(process.execPath, [probe, ...args], {
-      stdio: "inherit",
-      timeout: 100000,
-    });
-    if (check.status === 0) {
+    const check = spawn(process.execPath, [probe, ...args], { stdio: "inherit" });
+    const deadline = setTimeout(() => check.kill("SIGKILL"), 100000);
+    let status, signal;
+    try {
+      [status, signal] = await once(check, "exit");
+    } finally {
+      clearTimeout(deadline);
+    }
+    if (status === 0) {
       if (restart) {
         const browser = await connect(await (await fetch(`${process.env.PANEL_CDP}/json/version`)).json());
         try {
@@ -80,8 +112,8 @@ async function runDesktop(args, restart = false) {
       }
       return true;
     }
-    process.exitCode = check.status ?? 1;
-    if (check.error) console.error(check.error);
+    process.exitCode = status ?? 1;
+    if (signal) console.error("Desktop probe exited with", signal);
     try {
       const page = (await targets()).find((page) => page.type === "page" && page.url.startsWith("app://obsidian.md/"));
       if (page) {

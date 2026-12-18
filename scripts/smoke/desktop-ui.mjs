@@ -1,14 +1,16 @@
 import assert from "node:assert/strict";
+import { readFile, writeFile } from "node:fs/promises";
+import { join } from "node:path";
 import { press, until, inspect } from "./desktop-driver.mjs";
 
-const query = (selector) => `document.querySelector(${JSON.stringify(selector)})`;
+export const query = (selector) => `document.querySelector(${JSON.stringify(selector)})`;
 const composer = ".codex-panel__composer-input";
 const sidebar = ".codex-panel-threads";
 const toolbar = ".codex-panel__toolbar";
 const title = ".codex-panel-threads__row-main[aria-current]";
 
 export async function focused(page, selector) {
-  await until(() => page.evaluate(`document.activeElement.matches(${JSON.stringify(selector)})`), "Focus " + selector);
+  await until(() => page.evaluate(`document.activeElement?.matches(${JSON.stringify(selector)})`), "Focus " + selector);
   assert.ok(
     await page.evaluate(`(() => {
     const el = document.activeElement, {x,y,width,height} = el.getBoundingClientRect();
@@ -18,99 +20,46 @@ export async function focused(page, selector) {
   );
 }
 
-const invoked = new Set();
-const views = new Set();
-
 export async function command(page, name) {
   const id = "codex-panel:" + name;
   assert.ok(await page.evaluate(`app.commands.executeCommandById(${JSON.stringify(id)})`), id);
-  invoked.add(id);
-}
-
-export async function reportCoverage(page) {
-  const { commands, registered } = await page.evaluate(`({
-    commands: Object.keys(app.commands.commands).filter(id=>id.startsWith("codex-panel:")),
-    registered: Object.keys(app.viewRegistry.viewByType).filter(id=>id.startsWith("codex-"))
-  })`);
-  assert.ok(commands.length && registered.length, "Missing plugin registration inventory");
-  console.log(
-    "UI coverage gaps",
-    JSON.stringify({
-      commands: commands.filter((id) => !invoked.has(id)),
-      views: registered.filter((id) => !views.has(id)),
-    }),
-  );
-}
-
-function inventory(root, surface) {
-  const selector = "button,input,textarea,select,summary,a[href],[role=button],[role=option],[tabindex]";
-  const doc = root.ownerDocument;
-  const gaps = (globalThis.panelInputGaps ??= new Set());
-  const actionOf = (el) =>
-    el.ariaLabel ||
-    el.dataset.icon ||
-    el.closest(".setting-item")?.querySelector(".setting-item-name")?.textContent ||
-    el.placeholder ||
-    (el.localName === "button" && el.textContent.trim()) ||
-    el.className ||
-    el.localName;
-  const reached = (event) => {
-    const el = event.target.closest(selector);
-    if (el) gaps.delete(surface + " / " + actionOf(el));
-  };
-  for (const event of ["pointerdown", "focusin"]) root.addEventListener(event, reached, true);
-  const sampled = [];
-  for (const el of root.querySelectorAll(selector)) {
-    if (!el.getClientRects().length || el.matches(":disabled")) continue;
-    const { x, y, width, height } = el.getBoundingClientRect();
-    const hit = el.contains(doc.elementFromPoint(x + width / 2, y + height / 2));
-    const action = actionOf(el);
-    sampled.push({ kind: el.role || el.localName, action, tab: el.tabIndex, hit });
-    if (el !== doc.activeElement && (el.tabIndex >= 0 || el.matches("button,[role=button]"))) gaps.add(surface + " / " + action);
-  }
-  return { view: root.closest(".workspace-leaf-content")?.dataset.type, controls: sampled };
 }
 
 export async function audit(source, surface, expression, noTabStops = false) {
-  await inspect(source, expression, async ({ call }, _element, selector) => {
-    const { view, controls } = await source.evaluate(`(${inventory.toString()})(${expression},${JSON.stringify(surface)})`);
+  await inspect(source, expression, async ({ call, evaluate }, element) => {
     const {
-      root: { nodeId },
-    } = await call("DOM.getDocument");
-    const ref = await call("DOM.querySelector", { nodeId, selector });
-    const { nodes } = await call("Accessibility.queryAXTree", ref);
+      result: { objectId },
+    } = await call("Runtime.evaluate", { expression: element });
+    const { nodes } = await call("Accessibility.queryAXTree", { objectId });
+    await call("Runtime.releaseObject", { objectId });
     const roles = new Set(["button", "textbox", "combobox", "checkbox", "radio", "link", "option"]);
-    const interactive = nodes.filter((n) => !n.ignored && roles.has(n.role.value));
-    const unnamed = [];
-    for (const node of interactive.filter((n) => !n.name?.value?.trim())) {
+    const controls = nodes.filter((node) => !node.ignored && roles.has(node.role.value));
+    assert.ok(controls.length, surface + " has no accessible controls");
+    for (const node of controls.filter((node) => !node.name?.value?.trim())) {
+      const role = node.role.value;
+      assert.ok(surface === "Settings" && ["checkbox", "combobox"].includes(role), surface + " has an unnamed " + role);
       const { object } = await call("DOM.resolveNode", { backendNodeId: node.backendDOMNodeId });
       const { result } = await call("Runtime.callFunctionOn", {
         objectId: object.objectId,
         functionDeclaration: `function(){return this.closest(".setting-item")?.querySelector(".setting-item-name")?.textContent}`,
         returnByValue: true,
       });
-      unnamed.push([node.role.value, result.value]);
+      assert.ok(result.value?.trim(), "Unnamed settings " + role + " has no visible label");
+      console.log("Unnamed settings control", role, result.value);
     }
-    if (view) views.add(view);
-    console.log("UI inventory", surface, JSON.stringify({ unnamed, controls }));
-    assert.ok(controls.length, "No controls found in " + surface);
-    const missing =
-      surface === "Settings" ? unnamed.filter(([role, label]) => !label || !["checkbox", "combobox"].includes(role)) : unnamed;
-    assert.deepEqual(missing, [], surface + " has unnamed actions");
     if (noTabStops) {
-      assert.deepEqual(
-        controls.filter((c) => c.tab >= 0),
-        [],
-        surface + " adds Tab stops",
-      );
-      assert.ok(interactive.length, surface + " missing from accessibility tree");
+      const stops = await evaluate(`[...${element}.querySelectorAll("button,input,textarea,select,summary,a[href],[tabindex]")]
+        .filter(el => el.getClientRects().length && !el.matches(":disabled") && el.tabIndex >= 0)
+        .map(el => el.ariaLabel || el.textContent || el.localName)`);
+      assert.deepEqual(stops, [], surface + " adds Tab stops");
     }
   });
 }
 
 async function pressRow(source, selector, row) {
-  await press(source, query(selector), async ({ evaluate }, element) => {
-    const state = await evaluate(`(() => {
+  await press(source, query(selector), {
+    held: async ({ evaluate }, element) => {
+      const state = await evaluate(`(() => {
       const row = ${element}.closest(${JSON.stringify(row)});
       const rings = [row, ${element}].map(el => {
         const {boxShadow,outlineStyle} = getComputedStyle(el);
@@ -118,18 +67,12 @@ async function pressRow(source, selector, row) {
       });
       return {hover: row.matches(":hover"), focus: row.matches(":focus-within"), rings};
     })()`);
-    assert.deepEqual(
-      state,
-      {
-        hover: true,
-        focus: false,
-        rings: [
-          ["none", "none"],
-          ["none", "none"],
-        ],
-      },
-      selector + " while held",
-    );
+      assert.ok(state.hover && !state.focus, selector + " should hover without taking focus while held");
+      assert.ok(
+        state.rings.every(([shadow, outline]) => shadow === "none" && outline === "none"),
+        selector + " shows a focus ring while held",
+      );
+    },
   });
 }
 
@@ -197,7 +140,7 @@ export async function checkNavigation(page) {
   const split = ".mod-right-split";
   const width = () => evaluate(`${query(split)}.offsetWidth`);
   const original = await width();
-  const resize = (dx) => press(page, query(split + " > .workspace-leaf-resize-handle"), (_, __, move) => move(dx));
+  const resize = (dx) => press(page, query(split + " > .workspace-leaf-resize-handle"), { held: (_, __, move) => move(dx) });
   await resize(50);
   await until(async () => (await width()) < original - 20);
   await audit(page, "Narrow composer", query(".codex-panel__composer"));
@@ -230,9 +173,9 @@ export async function checkNavigation(page) {
   await focused(page, composer);
   await key("Tab");
   await focused(page, ".codex-panel__send");
-  await key("Tab", true);
+  await key("Tab", { shift: true });
   await focused(page, composer);
-  await key("Tab", true);
+  await key("Tab", { shift: true });
   await focused(page, ".codex-panel__thread-stream button");
   await key("Tab");
   await focused(page, composer);
@@ -243,6 +186,14 @@ export async function checkNavigation(page) {
   await until(() => evaluate(`!${query(".prompt")}`));
   await evaluate('app.workspace.revealLeaf(app.workspace.getLeavesOfType("file-explorer")[0])');
   await pressRow(page, '.nav-file-title[data-path="Tag sample.md"]', ".nav-file-title");
+  await until(
+    () =>
+      evaluate(`(() => {
+      const view = app.workspace.activeLeaf?.view;
+      return view?.file?.path === "Tag sample.md" && view.containerEl.contains(document.activeElement);
+    })()`),
+    "File Explorer finishes opening the note before switching to Threads",
+  );
   await command(page, "open-threads-view");
   await until(() => evaluate('app.workspace.activeLeaf.view.getViewType()==="codex-threads-view"'));
   await checkRows(page, sidebar, "Home");
@@ -252,11 +203,101 @@ export async function checkNavigation(page) {
   console.log("Verified pointer, keyboard and editing states across both thread lists.");
 }
 
+export function noteFocused(page, path) {
+  return until(async () => {
+    const current = await page.evaluate(`(() => {
+      const view = app.workspace.activeLeaf?.view;
+      return view?.containerEl.contains(document.activeElement) && view.file?.path;
+    })()`);
+    return current === path;
+  }, "Opened note has focus: " + path);
+}
+
 export async function checkRewrite(page) {
+  const filePath = join(process.env.PANEL_VAULT, "Rewrite sample.md");
+  const original = "Keep this prefix. selected words. Keep this suffix.";
+  const expected = "Keep this prefix. updated passage. Keep this suffix.";
+  await writeFile(filePath, original);
+  await until(() => page.evaluate('!!app.vault.getFileByPath("Rewrite sample.md")'), "Obsidian indexes the rewrite fixture");
+  await page.evaluate(`(async () => {
+    const leaf = app.workspace.getLeaf("tab");
+    await leaf.openFile(app.vault.getFileByPath("Rewrite sample.md"), { state: { mode: "source" }, active: true });
+    app.workspace.setActiveLeaf(leaf, { focus: true });
+    leaf.view.editor.focus();
+    leaf.view.editor.setSelection({ line: 0, ch: 18 }, { line: 0, ch: 32 });
+  })()`);
+  const editor = "app.workspace.activeLeaf.view.editor";
+  assert.equal(await page.evaluate(`${editor}.getSelection()`), "selected words");
+  const dialog = ".codex-panel-selection-rewrite";
+  const instruction = dialog + "__instruction";
   await command(page, "rewrite-selection");
-  await focused(page, ".codex-panel-selection-rewrite__instruction");
-  await audit(page, "Selection rewrite", query(".codex-panel-selection-rewrite"));
+  await focused(page, instruction);
   await page.key("Escape");
-  await until(() => page.evaluate(`!${query(".codex-panel-selection-rewrite")}`));
-  assert.equal(await page.evaluate("app.workspace.activeLeaf.view.editor.getSelection()"), "panel");
+  await until(() => page.evaluate(`!${query(dialog)}`), "Rewrite cancellation");
+  assert.equal(await page.evaluate(`${editor}.getSelection()`), "selected words");
+  assert.equal(await page.evaluate(`${editor}.getValue()`), original);
+
+  await command(page, "rewrite-selection");
+  await focused(page, instruction);
+  await page.call("Input.insertText", { text: "Replace the selected words with updated passage" });
+  await press(page, query(dialog + ' [aria-label="Generate"]:enabled'));
+  const apply = dialog + ' [aria-label="Apply"]:enabled';
+  await focused(page, apply);
+  await audit(page, "Selection rewrite preview", query(dialog));
+  const diff = (kind) => page.evaluate(`${query(dialog + " .codex-panel-diff__line--" + kind)}?.textContent`);
+  assert.match(await diff("removed"), /selected words/);
+  assert.match(await diff("added"), /updated passage/);
+  assert.equal(await page.evaluate(`${editor}.getValue()`), original, "Preview leaves the editor unchanged");
+
+  await page.key("Enter");
+  await until(() => page.evaluate(`!${query(dialog)}`), "Rewrite applied");
+  assert.equal(await page.evaluate(`${editor}.getValue()`), expected);
+  await until(async () => (await readFile(filePath, "utf8")) === expected, "Rewritten note saved");
+  console.log("Verified rewrite cancellation, preview and the saved edit.");
+}
+
+export async function checkReadingSelection(page) {
+  const text = "Reading mode passage.";
+  await page.evaluate(`(async () => {
+    const leaf = app.workspace.getLeaf("tab");
+    const file = await app.vault.create("Reading sample.md", "**Reading mode passage.**");
+    await leaf.openFile(file, { state: { mode: "preview" }, active: true });
+    app.workspace.setActiveLeaf(leaf, { focus: true });
+  })()`);
+  await until(
+    () =>
+      page.evaluate(`app.workspace.activeLeaf?.view.file?.path === "Reading sample.md" &&
+                           app.workspace.activeLeaf.view.getMode() === "preview"`),
+    "Reading mode in the selected note",
+  );
+  await press(page, query(".workspace-leaf.mod-active .markdown-preview-view strong"), { clickCount: 3 });
+  assert.equal(await page.evaluate("document.getSelection().toString().trim()"), text);
+  await press(page, query(composer));
+  await page.call("Input.insertText", { text: "@selection" });
+  const option = `[...document.querySelectorAll(".codex-panel__composer-suggestion")]
+    .find(el => el.textContent.includes("Selection · Reading sample"))`;
+  await until(() => page.evaluate(`Boolean(${option})`), "Reading selection suggestion");
+  await page.key("Enter");
+  assert.equal(await page.evaluate(`${query(composer)}.value`), `[[Reading sample]] "${text}"`);
+
+  await page.evaluate(`(async () => {
+    const other = app.vault.getFileByPath("Tag variant.md");
+    const reading = app.workspace.getLeavesOfType("markdown").find(item => item.view.file?.path === "Reading sample.md");
+    await reading.openFile(other, { state: { mode: "preview" }, active: true });
+    app.workspace.setActiveLeaf(reading, { focus: true });
+  })()`);
+  await press(page, query(composer));
+  await page.key("a", { control: true });
+  await page.call("Input.insertText", { text: "@" });
+  const suggestions = '[...document.querySelectorAll(".codex-panel__suggestion-label")].map(el => el.textContent)';
+  const labels = await until(async () => {
+    const labels = await page.evaluate(suggestions);
+    return labels.includes("Active · Tag variant") && labels;
+  }, "Active note suggestion after switching files");
+  assert.ok(
+    labels.every((label) => !label.startsWith("Selection ·")),
+    `Stale selection: ${labels.join(", ")}`,
+  );
+  await page.key("Escape");
+  console.log("Verified Reading mode selection and invalidation after switching notes.");
 }

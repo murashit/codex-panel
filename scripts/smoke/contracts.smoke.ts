@@ -1,10 +1,7 @@
 import { randomUUID } from "node:crypto";
-import { once } from "node:events";
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
-import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { json } from "node:stream/consumers";
 import { isDeepStrictEqual } from "node:util";
 import { signal } from "@preact/signals";
 import { expect, it, vi } from "vitest";
@@ -38,13 +35,8 @@ import { observeToolInventoryResource, resourceFor } from "../../src/features/ch
 import { threadFactFromLifecycleNotification } from "../../src/features/threads/app-server/thread-lifecycle-notifications";
 import { generateThreadTitleWithCodex } from "../../src/features/threads/app-server/thread-title-generation";
 
-interface ModelRequest {
-  model?: string;
-  reasoning?: { effort?: string };
-  text?: { format?: { schema?: unknown } };
-  tools?: { type: string; name?: string; tools?: { type: string; name: string }[] }[];
-  input?: { type: string; call_id?: string; output?: unknown }[];
-}
+import { assistantMessage, startModelFixture } from "./model-fixture.mts";
+import type { ModelRequest } from "./model-fixture.mts";
 
 const test = it.extend<{
   profile: {
@@ -64,57 +56,46 @@ const test = it.extend<{
     if (!binary) throw new Error(`Set PANEL_CODEX_BINARY to run "${task.name}" with the supported native Codex executable.`);
     const cwd = await mkdtemp(join(tmpdir(), "panel-contract-"));
     const home = join(cwd, "profile");
-    const fixtureToken = randomUUID();
-    const readLaunchVariables = () => ({ CODEX_HOME: home, PANEL_FIXTURE_TOKEN: fixtureToken });
-    let responseCount = 0;
     let hold: ((finish: () => void) => void) | undefined;
     let lastModelRequest: ModelRequest = {};
     const lifecycleFacts: ThreadFact[] = [];
     const completedTurns = new Map<string, string>();
-    const model = createServer(async (req, res) => {
-      if (req.method !== "POST" || req.url !== "/v1/responses") {
-        res.writeHead(404).end();
-        return;
-      }
-      if (req.headers.authorization !== `Bearer ${fixtureToken}`) {
-        res.writeHead(401).end();
-        return;
-      }
-      const body = (await json(req)) as ModelRequest;
-      lastModelRequest = body;
-      const responseId = `resp_${++responseCount}`;
-      res.writeHead(200, { "Content-Type": "text/event-stream" });
-      res.write(`data: ${JSON.stringify({ type: "response.created", response: { id: responseId } })}\n\n`);
-      const namespace = body.tools?.find((tool) => tool.type === "namespace" && tool.name === "codex_panel");
-      const backlinkTool = namespace?.tools?.find((tool) => tool.type === "function" && tool.name === "list_backlink_notes");
-      const result = body.input?.find((i) => i.type === "function_call_output" && i.call_id === "panel_call");
-      const answer = body.text?.format?.schema
-        ? '{"title":"Planning notes"}'
-        : JSON.stringify(result?.output ?? "").includes("Found note.md")
-          ? "Found note.md"
-          : "Ready.";
-      const events = [
-        {
-          type: "response.output_item.done",
-          item:
-            backlinkTool && responseCount === 1
-              ? {
-                  type: "function_call",
-                  call_id: "panel_call",
-                  namespace: namespace?.name,
-                  name: backlinkTool.name,
-                  arguments: JSON.stringify({ notePath: "Target.md" }),
-                }
-              : { type: "message", role: "assistant", id: "msg_1", content: [{ type: "output_text", text: answer }] },
-        },
-        { type: "response.completed", response: { id: responseId } },
-      ];
-      const finish = () => res.end(events.map((event) => `data: ${JSON.stringify(event)}\n\n`).join(""));
-      if (hold) {
-        hold(finish);
-        hold = undefined;
-      } else finish();
-    });
+    const model = await startModelFixture(
+      home,
+      async (body, responseCount) => {
+        lastModelRequest = body;
+        const namespace = body.tools?.find((tool) => tool.type === "namespace" && tool.name === "codex_panel");
+        const backlinkTool = namespace?.tools?.find((tool) => tool.type === "function" && tool.name === "list_backlink_notes");
+        const result = body.input?.find((i) => i.type === "function_call_output" && i.call_id === "panel_call");
+        const answer = body.text?.format?.schema
+          ? '{"title":"Planning notes"}'
+          : JSON.stringify(result?.output ?? "").includes("Found note.md")
+            ? "Found note.md"
+            : "Ready.";
+        if (hold) {
+          const release = hold;
+          hold = undefined;
+          await new Promise<void>((resolve) => release(resolve));
+        }
+        if (backlinkTool && responseCount === 1) {
+          return {
+            type: "function_call",
+            call_id: "panel_call",
+            namespace: namespace?.name,
+            name: backlinkTool.name,
+            arguments: JSON.stringify({ notePath: "Target.md" }),
+          };
+        }
+        return assistantMessage(answer);
+      },
+      `[[hooks.PreToolUse]]
+matcher = "Bash"
+[[hooks.PreToolUse.hooks]]
+type = "command"
+command = "echo panel-smoke"
+`,
+    );
+    const readLaunchVariables = () => model.env;
     const client = new AppServerClient({
       codexPath: binary,
       readLaunchVariables,
@@ -142,32 +123,9 @@ const test = it.extend<{
       requestTimeoutMs: 10000,
     });
     try {
-      model.listen(0, "127.0.0.1");
-      await once(model, "listening");
-      const address = model.address();
-      if (!address || typeof address === "string") throw new Error("Expected a loopback TCP address");
       const skill = join(home, "skills", "panel-smoke");
       await mkdir(skill, { recursive: true });
       await writeFile(join(skill, "SKILL.md"), "---\nname: panel-smoke\ndescription: Test profile skill\n---\nSample instructions.\n");
-      await writeFile(
-        join(home, "config.toml"),
-        `model = "gpt-5.5"
-model_provider = "fixture"
-[model_providers.fixture]
-name = "Fixture"
-base_url = "http://127.0.0.1:${address.port}/v1"
-wire_api = "responses"
-requires_openai_auth = false
-env_key = "PANEL_FIXTURE_TOKEN"
-request_max_retries = 0
-stream_max_retries = 0
-[[hooks.PreToolUse]]
-matcher = "Bash"
-[[hooks.PreToolUse.hooks]]
-type = "command"
-command = "echo panel-smoke"
-`,
-      );
       await client.connect();
       await use({
         cwd,
@@ -188,8 +146,7 @@ command = "echo panel-smoke"
       });
     } finally {
       client.disconnect();
-      model.closeAllConnections();
-      await new Promise<void>((resolve) => model.close(() => resolve()));
+      await model.close();
       await rm(cwd, { recursive: true, force: true, maxRetries: 5 });
     }
   },
