@@ -348,12 +348,10 @@ describe("CodexExecutionRuntime", () => {
     async ({ stage, cancellation }) => {
       if (stage === "connect") initialize.mockReturnValue(new Promise(() => undefined));
       vi.when(rpcRequest, { onUnmatched: "throw" })
-        .calledWith("config/read", expect.anything())
-        .thenResolve({ config: {} })
         .calledWith("configRequirements/read", undefined)
         .thenResolve({ requirements: null })
-        .calledWith("thread/start", expect.anything())
-        .thenResolve({ thread: { id: "helper" } })
+        .calledWith("thread/start", expect.objectContaining({ isolatedDynamicTools: true }))
+        .thenResolve({ thread: { id: "helper" }, isolatedDynamicTools: true })
         .calledWith("turn/start", expect.anything())
         .thenResolve({ turn: { id: "turn", status: "inProgress", items: [] } });
       const runtime = executionRuntime();
