@@ -1,7 +1,7 @@
 import type { ReasoningEffort } from "../../../../domain/runtime/catalog";
 import { normalizeReasoningEffort } from "../../../../domain/runtime/catalog";
 import { modelOverrideMessage, permissionProfileOverrideMessage, reasoningEffortOverrideMessage } from "../../domain/runtime/labels";
-import { slashCommandDefinition, slashCommandHelpSections, slashCommandUsage } from "./catalog";
+import { slashCommandHelpSections, slashCommandUsage } from "./catalog";
 import type { SlashCommandExecutionContext, SlashCommandHandler } from "./execution-contracts";
 
 const DEFAULT_RUNTIME_SETTING_ALIASES = new Set(["default", "reset", "clear", "off"]);
@@ -66,7 +66,7 @@ export const runtimeSlashCommands = {
     const requested = parseReasoningEffortOverride(args);
     if (requested === undefined) {
       if (args) {
-        context.addSystemMessage(`Unsupported reasoning level: ${args}. Usage: ${slashCommandUsage(slashCommandDefinition("reasoning"))}`);
+        context.addSystemMessage(`Unsupported reasoning level: ${args}. Usage: ${slashCommandUsage("reasoning")}`);
         return { kind: "consumed" };
       }
       context.addStructuredSystemMessage("Reasoning effort", context.effortStatusDetails());

@@ -19,15 +19,14 @@ function suggestions(
   } = {},
 ) {
   return (
-    activeSlashCommandSuggestions(
-      beforeCursor,
-      options.threads ?? [],
-      options.models ?? [],
-      options.currentModel ?? null,
-      options.activeThreadId ?? null,
-      options.permissionProfiles ?? [],
-      options.available ?? (() => true),
-    ) ?? []
+    activeSlashCommandSuggestions(beforeCursor, {
+      threads: options.threads ?? [],
+      models: options.models ?? [],
+      currentModel: options.currentModel ?? null,
+      activeThreadId: options.activeThreadId ?? null,
+      permissionProfiles: options.permissionProfiles ?? [],
+      available: options.available ?? (() => true),
+    }) ?? []
   );
 }
 
@@ -55,6 +54,28 @@ function model(name: string, efforts: ReasoningEffort[], overrides: Partial<Mode
 }
 
 describe("activeSlashCommandSuggestions", () => {
+  it("keeps the first eight available commands in insertion order", () => {
+    expect(replacements(suggestions("/", { available: (name) => name !== "clear" }))).toEqual([
+      "/resume",
+      "/reconnect",
+      "/refer",
+      "/web",
+      "/fork",
+      "/btw",
+      "/rollback",
+      "/compact",
+    ]);
+  });
+
+  it("replaces only the current argument and stops on long or finished queries", () => {
+    const query = "a".repeat(120);
+    const name = `${query}bc`;
+    const options = { models: [model(name, ["low"])] };
+    expect(suggestions(`/model  ${query}`, options)).toMatchObject([{ start: 8, replacement: name }]);
+    expect(suggestions(`/model ${query}b`, options)).toEqual([]);
+    expect(suggestions("/model a ", options)).toEqual([]);
+  });
+
   it("limits command completion to the beginning of the input and honors availability", () => {
     expect(suggestions("/sta")[0]?.replacement).toBe("/status");
     expect(suggestions("please\n/sta")).toEqual([]);
@@ -148,6 +169,11 @@ describe("activeSlashCommandSuggestions", () => {
     expect(suggestions("/reasoning high ", { models, currentModel: "gpt-5.5" })).toEqual([]);
   });
 
+  it("ranks model name prefixes ahead of display name matches", () => {
+    const models = [model("alternatives", [], { isDefault: true, displayName: "GPT fallback" }), model("gpt-v2", [])];
+    expect(replacements(suggestions("/model gpt", { models }))).toEqual(["gpt-v2", "alternatives"]);
+  });
+
   it("does not invent reasoning effort fallbacks without model metadata", () => {
     expect(suggestions("/reasoning h")).toEqual([]);
     expect(suggestions("/reasoning ", { models: [model("gpt-5.5", [])], currentModel: "gpt-5.5" })).toEqual([
@@ -172,6 +198,7 @@ describe("activeSlashCommandSuggestions", () => {
       "reset",
     ]);
     expect(suggestions("/permissions work", { permissionProfiles })[0]?.replacement).toBe(":workspace");
+    expect(replacements(suggestions("/permissions re", { permissionProfiles }))).toEqual(["reset", ":read-only"]);
     expect(suggestions("/permissions blocked", { permissionProfiles })).toEqual([]);
     expect(suggestions("/permissions DevProfile", { permissionProfiles })).toEqual([]);
   });

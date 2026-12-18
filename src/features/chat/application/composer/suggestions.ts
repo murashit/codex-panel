@@ -39,16 +39,14 @@ export function activeComposerSuggestions(
   currentModel: string | null = null,
   options: ComposerSuggestionOptions,
 ): ComposerSuggestion[] {
-  const slashCommandAvailable = options.slashCommandAvailable ?? (() => true);
-  const slashSuggestions = activeSlashCommandSuggestions(
-    beforeCursor,
+  const slashSuggestions = activeSlashCommandSuggestions(beforeCursor, {
     threads,
     models,
     currentModel,
-    options.activeThreadId ?? null,
-    options.permissionProfiles ?? [],
-    slashCommandAvailable,
-  );
+    activeThreadId: options.activeThreadId ?? null,
+    permissionProfiles: options.permissionProfiles ?? [],
+    available: options.slashCommandAvailable ?? (() => true),
+  });
   return (
     activeWikiLinkSuggestions(beforeCursor, provider, options.fuzzyMatcher) ??
     activeContextReferenceSuggestions(beforeCursor, options.contextReferences, provider) ??

@@ -5,9 +5,9 @@ import {
   goalSubcommandDefinition,
   isSlashCommandName,
   type SlashCommandName,
-  slashCommandDefinition,
   slashCommandUsage,
   subcommandUsage,
+  type ThreadTitleCommand,
 } from "./catalog";
 import type { SlashCommandExecutionContext } from "./execution-contracts";
 
@@ -44,10 +44,6 @@ export function parseWebCommandArgs(args: string): { url: string; message: strin
   const message = match[2] ?? "";
   return url !== undefined ? { url, message } : null;
 }
-
-export const THREAD_TITLE_COMMANDS = ["resume", "refer", "archive", "rename"] as const;
-
-export type ThreadTitleCommand = (typeof THREAD_TITLE_COMMANDS)[number];
 
 export interface ThreadCommandTarget {
   readonly command: ThreadTitleCommand;
@@ -112,8 +108,7 @@ function readQuotedTitle(source: string): { title: string; rest: string | null }
 }
 
 export function usageError(command: SlashCommandName, message: string): string {
-  const definition = slashCommandDefinition(command);
-  return `${definition.command} ${message}. Usage: ${slashCommandUsage(definition)}`;
+  return `/${command} ${message}. Usage: ${slashCommandUsage(command)}`;
 }
 
 type ThreadCommandContext = Pick<SlashCommandExecutionContext, "listedThreads" | "submission" | "activeThreadId" | "addSystemMessage">;

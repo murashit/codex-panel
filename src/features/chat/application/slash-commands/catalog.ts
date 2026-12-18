@@ -9,18 +9,19 @@ const SLASH_COMMAND_SURFACE_LABELS: Record<SlashCommandSurface, string> = {
   composition: "Composition",
 };
 
-export interface SlashCommandSubcommandDefinition {
-  subcommand: string;
-  arguments?: string;
-  detail: string;
+interface SlashCommandSubcommandDefinition {
+  readonly subcommand: string;
+  readonly arguments?: string;
+  readonly detail: string;
 }
 
-export interface SlashCommandDefinitionShape {
-  command: string;
-  arguments?: string;
-  surface: SlashCommandSurface;
-  detail: string;
-  subcommands?: readonly SlashCommandSubcommandDefinition[];
+interface SlashCommandDefinition {
+  readonly operation: ActivePanelOperation | null | ((args: string) => ActivePanelOperation | null);
+  readonly requires: readonly ("connection" | "restored-thread")[];
+  readonly arguments?: string;
+  readonly surface: SlashCommandSurface;
+  readonly detail: string;
+  readonly subcommands?: readonly SlashCommandSubcommandDefinition[];
 }
 
 const GOAL_SUBCOMMANDS = [
@@ -33,201 +34,193 @@ const GOAL_SUBCOMMANDS = [
 
 type GoalSubcommandDefinition = (typeof GOAL_SUBCOMMANDS)[number];
 
-export const SLASH_COMMANDS = [
-  {
-    command: "/clear",
+function overrideOperation(args: string): ActivePanelOperation | null {
+  return args ? "thread-settings" : null;
+}
+
+const commands = {
+  clear: {
     surface: "panelAction",
+    requires: [],
+    operation: "submit",
     detail: "Clear the current panel and start a fresh Codex thread.",
   },
-  {
-    command: "/resume",
-    arguments: "[thread]",
+  resume: {
     surface: "panelAction",
+    requires: ["connection"],
+    operation: "submit",
+    arguments: "[thread]",
     detail: "Resume a recent Codex thread.",
   },
-  {
-    command: "/reconnect",
+  reconnect: {
     surface: "panelAction",
+    requires: [],
+    operation: "submit",
     detail: "Reconnect to Codex app-server and resume the active thread.",
   },
-  {
-    command: "/refer",
-    arguments: "<thread> <message>",
+  refer: {
     surface: "composition",
+    requires: ["connection", "restored-thread"],
+    operation: "submit",
+    arguments: "<thread> <message>",
     detail: "Send a message with recent turns from another non-archived thread.",
   },
-  {
-    command: "/web",
-    arguments: "<url> [message]",
+  web: {
     surface: "composition",
+    requires: ["connection", "restored-thread"],
+    operation: "submit",
+    arguments: "<url> [message]",
     detail: "Fetch readable web content as context and send it with an optional message.",
   },
-  {
-    command: "/fork",
+  fork: {
     surface: "panelAction",
+    requires: ["connection", "restored-thread"],
+    operation: "fork",
     detail: "Fork the active Codex thread.",
   },
-  {
-    command: "/btw",
-    arguments: "[message]",
+  btw: {
     surface: "panelAction",
+    requires: ["connection", "restored-thread"],
+    operation: "start-side-chat",
+    arguments: "[message]",
     detail: "Open a temporary side chat, optionally with an initial message.",
   },
-  {
-    command: "/rollback",
+  rollback: {
     surface: "panelAction",
+    requires: ["connection", "restored-thread"],
+    operation: "rollback",
     detail: "Roll back the latest turn and restore its prompt.",
   },
-  { command: "/compact", surface: "panelAction", detail: "Compact the current thread context." },
-  {
-    command: "/archive",
-    arguments: "<thread>",
+  compact: {
     surface: "panelAction",
+    requires: ["restored-thread"],
+    operation: "compact",
+    detail: "Compact the current thread context.",
+  },
+  archive: {
+    surface: "panelAction",
+    requires: ["connection", "restored-thread"],
+    operation: "submit",
+    arguments: "<thread>",
     detail: "Archive the selected Codex thread.",
   },
-  {
-    command: "/rename",
-    arguments: "<thread> <name>",
+  rename: {
     surface: "panelAction",
+    requires: ["connection", "restored-thread"],
+    operation: "submit",
+    arguments: "<thread> <name>",
     detail: "Rename the selected Codex thread.",
   },
-  {
-    command: "/auto-review",
+  "auto-review": {
     surface: "threadSetting",
+    requires: ["connection", "restored-thread"],
+    operation: "thread-settings",
     detail: "Toggle auto-review for subsequent turns.",
   },
-  {
-    command: "/fast",
+  fast: {
     surface: "threadSetting",
+    requires: ["connection", "restored-thread"],
+    operation: "thread-settings",
     detail: "Toggle fast mode for subsequent turns.",
   },
-  {
-    command: "/plan",
-    arguments: "[message]",
+  plan: {
     surface: "threadSetting",
+    requires: ["connection", "restored-thread"],
+    operation: "thread-settings",
+    arguments: "[message]",
     detail: "Toggle Plan mode for subsequent turns, optionally with a message.",
   },
-  {
-    command: "/goal",
-    arguments: `[${GOAL_SUBCOMMANDS.map(subcommandSyntax).join("|")}]`,
+  goal: {
     surface: "threadSetting",
+    requires: ["connection", "restored-thread"],
+    operation: (args) => (args.trim() ? "goal-mutation" : "goal-read"),
+    arguments: `[${GOAL_SUBCOMMANDS.map(subcommandSyntax).join("|")}]`,
     detail: "Show or manage the current thread goal.",
     subcommands: GOAL_SUBCOMMANDS,
   },
-  {
-    command: "/status",
+  status: {
     surface: "diagnostic",
+    requires: ["connection", "restored-thread"],
+    operation: null,
     detail: "Show current thread, context, and usage limits.",
   },
-  {
-    command: "/permissions",
-    arguments: "[profile|default]",
+  permissions: {
     surface: "threadSetting",
+    requires: ["connection", "restored-thread"],
+    operation: overrideOperation,
+    arguments: "[profile|default]",
     detail: "Show or set the permission profile for subsequent turns.",
   },
-  {
-    command: "/doctor",
+  doctor: {
     surface: "diagnostic",
+    requires: [],
+    operation: null,
     detail: "Show Codex CLI and Codex app-server diagnostics.",
   },
-  {
-    command: "/tools",
+  tools: {
     surface: "diagnostic",
+    requires: ["connection", "restored-thread"],
+    operation: null,
     detail: "Show Codex plugins, tool providers, and skills reported by Codex app-server.",
   },
-  {
-    command: "/model",
-    arguments: "[model|default]",
+  model: {
     surface: "threadSetting",
+    requires: ["connection", "restored-thread"],
+    operation: overrideOperation,
+    arguments: "[model|default]",
     detail: "Show or set the model for subsequent turns.",
   },
-  {
-    command: "/reasoning",
-    arguments: "[level|default]",
+  reasoning: {
     surface: "threadSetting",
+    requires: ["connection", "restored-thread"],
+    operation: overrideOperation,
+    arguments: "[level|default]",
     detail: "Show or set reasoning effort for subsequent turns.",
   },
-  {
-    command: "/help",
+  help: {
     surface: "diagnostic",
+    requires: [],
+    operation: null,
     detail: "Show this command list.",
   },
-] as const satisfies readonly SlashCommandDefinitionShape[];
+} as const satisfies Record<string, SlashCommandDefinition>;
 
-type SlashCommand = (typeof SLASH_COMMANDS)[number]["command"];
+export type SlashCommandName = keyof typeof commands;
 
-export type SlashCommandName = SlashCommand extends `/${infer Name}` ? Name : never;
+export const threadTitleCommands = {
+  resume: "exclude-active",
+  refer: "exclude-active",
+  archive: "active-first-when-empty",
+  rename: "active-first-when-empty",
+} as const satisfies Partial<Record<SlashCommandName, "exclude-active" | "active-first-when-empty">>;
+
+export type ThreadTitleCommand = keyof typeof threadTitleCommands;
+
+export function isThreadTitleCommand(name: SlashCommandName): name is ThreadTitleCommand {
+  return Object.hasOwn(threadTitleCommands, name);
+}
 
 export function isSlashCommandName(value: string): value is SlashCommandName {
-  return SLASH_COMMANDS.some((item) => item.command === `/${value}`);
+  return Object.hasOwn(commands, value);
 }
 
-export type SlashCommandDefinition = (typeof SLASH_COMMANDS)[number];
+export const commandNames: readonly SlashCommandName[] = Object.keys(commands).filter(isSlashCommandName);
 
-const CONNECTION_INDEPENDENT_SLASH_COMMANDS = new Set<SlashCommandName>(["compact", "reconnect", "clear", "help", "doctor"]);
-
-const RESTORATION_INDEPENDENT_SLASH_COMMANDS = new Set<SlashCommandName>(["help", "doctor", "reconnect", "clear", "resume"]);
-
-export function slashCommandRequiresRestoredThread(command: SlashCommandName): boolean {
-  return !RESTORATION_INDEPENDENT_SLASH_COMMANDS.has(command);
+export function slashCommandDefinition(name: SlashCommandName): SlashCommandDefinition {
+  return commands[name];
 }
 
-export interface SlashCommandHelpSection {
-  readonly title: string;
-  readonly auditFacts: readonly { key: string; value: string }[];
+export function slashCommandRequiresConnection(name: SlashCommandName): boolean {
+  return slashCommandDefinition(name).requires.includes("connection");
 }
 
-export function slashCommandRequiresConnection(command: SlashCommandName): boolean {
-  return !CONNECTION_INDEPENDENT_SLASH_COMMANDS.has(command);
+export function slashCommandRequiresRestoredThread(name: SlashCommandName): boolean {
+  return slashCommandDefinition(name).requires.includes("restored-thread");
 }
 
-export function activePanelOperationForSlashCommand(command: SlashCommandName, args: string): ActivePanelOperation | null {
-  switch (command) {
-    case "goal":
-      return args.trim() ? "goal-mutation" : "goal-read";
-    case "compact":
-      return "compact";
-    case "fork":
-      return "fork";
-    case "rollback":
-      return "rollback";
-    case "btw":
-      return "start-side-chat";
-    case "fast":
-    case "auto-review":
-    case "plan":
-      return "thread-settings";
-    case "permissions":
-    case "model":
-    case "reasoning":
-      return args ? "thread-settings" : null;
-    case "status":
-    case "doctor":
-    case "tools":
-    case "help":
-      return null;
-    case "clear":
-    case "resume":
-    case "reconnect":
-    case "refer":
-    case "web":
-    case "archive":
-    case "rename":
-      return "submit";
-    default:
-      return command satisfies never;
-  }
-}
-
-export function slashCommandDefinition(command: SlashCommandName): SlashCommandDefinition {
-  const definition = SLASH_COMMANDS.find((item) => item.command === `/${command}`);
-  if (!definition) throw new Error(`Unknown slash command: ${command}`);
-  return definition;
-}
-
-export function slashCommandSubcommands(command: SlashCommandName): readonly SlashCommandSubcommandDefinition[] {
-  const definition = slashCommandDefinition(command);
-  return "subcommands" in definition ? definition.subcommands : [];
+export function activePanelOperationForSlashCommand(name: SlashCommandName, args: string): ActivePanelOperation | null {
+  const { operation } = commands[name];
+  return typeof operation === "function" ? operation(args) : operation;
 }
 
 function subcommandSyntax(definition: SlashCommandSubcommandDefinition): string {
@@ -238,30 +231,37 @@ export function subcommandUsage(command: string, definition: SlashCommandSubcomm
   return `${command} ${subcommandSyntax(definition)}`;
 }
 
-export function slashCommandUsage(definition: SlashCommandDefinitionShape): string {
-  return definition.arguments ? `${definition.command} ${definition.arguments}` : definition.command;
+export function slashCommandUsage(name: SlashCommandName): string {
+  const { arguments: syntax } = slashCommandDefinition(name);
+  return syntax ? `/${name} ${syntax}` : `/${name}`;
 }
 
 export function goalSubcommandDefinition(subcommand: string): GoalSubcommandDefinition | null {
   return GOAL_SUBCOMMANDS.find((item) => item.subcommand === subcommand) ?? null;
 }
 
+export interface SlashCommandHelpSection {
+  readonly title: string;
+  readonly auditFacts: readonly { key: string; value: string }[];
+}
+
 export function slashCommandHelpSections(): SlashCommandHelpSection[] {
   return Object.entries(SLASH_COMMAND_SURFACE_LABELS)
     .map(([surface, title]) => ({
       title,
-      auditFacts: SLASH_COMMANDS.filter((item) => item.surface === surface).flatMap(slashCommandHelpRows),
+      auditFacts: commandNames.filter((name) => commands[name].surface === surface).flatMap(slashCommandHelpRows),
     }))
     .filter((section) => section.auditFacts.length > 0);
 }
 
-function slashCommandHelpRows(command: SlashCommandDefinition): readonly { key: string; value: string }[] {
-  if (!("subcommands" in command)) return [{ key: slashCommandUsage(command), value: command.detail }];
+function slashCommandHelpRows(name: SlashCommandName) {
+  const command = slashCommandDefinition(name);
+  if (!command.subcommands) return [{ key: slashCommandUsage(name), value: command.detail }];
 
   return [
-    { key: command.command, value: command.detail },
+    { key: `/${name}`, value: command.detail },
     ...command.subcommands.map((subcommand) => ({
-      key: subcommandUsage(command.command, subcommand),
+      key: subcommandUsage(`/${name}`, subcommand),
       value: subcommand.detail,
     })),
   ];

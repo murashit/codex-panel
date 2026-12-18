@@ -27,6 +27,18 @@ describe("slash command validation and routing", () => {
     expect(ctx.threadCommands.renameThread).not.toHaveBeenCalled();
   });
 
+  it("distinguishes a blank argument passed directly to reasoning from a status request", async () => {
+    const host = slashCommandFixture();
+    await host.execute("reasoning", " ");
+    expect(host.addSystemMessage).toHaveBeenCalledExactlyOnceWith("Unsupported reasoning level:  . Usage: /reasoning [level|default]");
+    expect(host.addStructuredSystemMessage).not.toHaveBeenCalled();
+
+    await host.execute("reasoning");
+    expect(host.addStructuredSystemMessage).toHaveBeenCalledExactlyOnceWith("Reasoning effort", []);
+    expect(host.runtimeSettings.requestReasoningEffort).not.toHaveBeenCalled();
+    expect(host.runtimeSettings.resetReasoningEffortToConfig).not.toHaveBeenCalled();
+  });
+
   it("rejects directly typed goal and side-chat commands in a side chat", async () => {
     const host = slashCommandFixture({ activeThread: null });
     openSideChatFixture(host.sessionActor, "side");
