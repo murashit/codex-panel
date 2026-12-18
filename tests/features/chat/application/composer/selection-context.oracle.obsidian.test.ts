@@ -26,6 +26,7 @@ oracleProperty({
   ...definition,
   check: definition.check,
   owns: [
+    "src/domain/input/input.ts#codexTextInputWithReferences",
     "src/features/chat/application/composer/selection-context.ts",
     "src/features/chat/host/obsidian/reading-source-section.obsidian.ts",
   ],
