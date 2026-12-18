@@ -28,6 +28,10 @@ describe("thread stream item updates", () => {
     const result = completeReasoningItems([selected, otherTurn, command], "turn");
 
     expect(result).toEqual([{ ...selected, statusLabel: "Completed", executionState: "completed" }, otherTurn, command]);
+    expect(selected.executionState).toBe("running");
+    expect(result[1]).toBe(otherTurn);
+    expect(result[2]).toBe(command);
+    expect(completeReasoningItems(result, "turn")).toBe(result);
   });
 });
 

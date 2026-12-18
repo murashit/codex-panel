@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   addPendingSteer,
+  type ChatThreadStreamState,
   initialChatThreadStreamState,
   reduceThreadStreamSlice,
   threadStreamActiveState,
@@ -14,7 +15,7 @@ import { transcriptFromItems } from "../../support/transcript";
 
 describe("thread stream state", () => {
   it("appends assistant deltas after stable history", () => {
-    const history = dialogueItem("history");
+    const history = assistantDialogueFixture("history", "history");
     const running = activeView("turn", [], [history]);
     const next = reduceThreadStreamSlice(running, assistantDelta({ itemId: "assistant", turnId: "turn", delta: "hello" }));
 
@@ -22,23 +23,23 @@ describe("thread stream state", () => {
   });
 
   it("keeps pending steers outside canonical stream items until the server observes them", () => {
-    let state = activeView("turn", [dialogueItem("prompt")]);
+    let state = activeView("turn", [assistantDialogueFixture("prompt", "prompt")]);
     const pending = userDialogueFixture("local-steer", "follow up", {
       clientId: "local-steer",
       turnId: "turn",
       referencedFiles: [{ name: "Note", path: "Note.md" }],
       contextAttachments: [{ label: "Pending context" }],
     }) satisfies Extract<ThreadStreamItem, { dialogueKind: "user" }>;
-    state = addPendingSteer(state, pending);
+    state = addPendingSteer(state, structuredClone(pending));
     state = reduceThreadStreamSlice(state, assistantDelta({ itemId: "assistant", turnId: "turn", delta: "working" }));
 
     expect(threadStreamItems(state).map((item) => item.id)).toEqual(["prompt", "assistant"]);
     expect(state.pendingSteers).toEqual([pending]);
 
-    const committed = reduceThreadStreamSlice(state, {
-      type: "thread-stream.user-message-observed",
-      item: userDialogueFixture("server-steer", "follow up", { clientId: "local-steer", turnId: "turn", contextAttachments: [] }),
-    });
+    const committed = observeUser(
+      state,
+      userDialogueFixture("server-steer", "follow up", { clientId: "local-steer", turnId: "turn", contextAttachments: [] }),
+    );
 
     expect(committed.pendingSteers).toEqual([]);
     expect(threadStreamItems(committed)).toEqual([
@@ -54,9 +55,8 @@ describe("thread stream state", () => {
   });
 
   it.each([false, true])("replaces an optimistic prompt in place (stable: %s) and keeps server fields authoritative", (stable) => {
-    const local = userDialogue("local-user-1", {
+    const local = userDialogueFixture("local-user-1", "local display", {
       clientId: "client",
-      text: "local display",
       copyText: "local raw",
       referencedFiles: [{ name: "Note", path: "Note.md" }],
       contextAttachments: [{ label: "Local context" }],
@@ -64,30 +64,26 @@ describe("thread stream state", () => {
     });
     const tool = { id: "tool", kind: "tool", role: "tool", text: "working", turnId: "turn" } as const;
     let state = stable ? activeView("turn", [tool], [local]) : activeView(null, [local, tool]);
-    const server = userDialogue("server", {
+    const server = userDialogueFixture("server", "canonical", {
       sourceItemId: "server",
       clientId: "client",
-      text: "canonical",
       turnId: "turn",
       contextAttachments: [],
     });
-    state = reduceThreadStreamSlice(state, { type: "thread-stream.user-message-observed", item: server });
+    state = observeUser(state, server);
     expect(threadStreamItems(state)).toEqual([{ ...server, referencedFiles: local.referencedFiles }, tool]);
-    state = reduceThreadStreamSlice(state, {
-      type: "thread-stream.user-message-observed",
-      item: { ...server, text: "final" },
-    });
+    state = observeUser(state, { ...server, text: "final" });
     expect(threadStreamItems(state)).toEqual([{ ...server, text: "final", referencedFiles: local.referencedFiles }, tool]);
   });
 
   it("reconciles a delayed user echo with an existing history turn without losing other entries", () => {
-    const earlier = userDialogue("earlier", { turnId: "previous" });
+    const earlier = userDialogueFixture("earlier", "same", { turnId: "previous" });
     const existing = assistantDialogueFixture("reply", "Answer", { turnId: "turn" });
-    const local = userDialogue("local-user-1", { clientId: "client" });
+    const local = userDialogueFixture("local-user-1", "same", { clientId: "client" });
     const notice = { id: "notice", kind: "system", role: "system", text: "Connected" } as const;
     const state = activeView(null, [], [earlier, existing, notice, local]);
-    const server = userDialogue("server", { turnId: "turn", clientId: "client" });
-    const next = reduceThreadStreamSlice(state, { type: "thread-stream.user-message-observed", item: server });
+    const server = userDialogueFixture("server", "same", { turnId: "turn", clientId: "client" });
+    const next = observeUser(state, server);
 
     expect(next.history.turns).toEqual([
       { id: "previous", items: [earlier] },
@@ -101,22 +97,14 @@ describe("thread stream state", () => {
     { match: "source identity alone", text: "different", sourceItemId: "shared", localTurnId: "turn", clientId: "" },
     { match: "a client id from another turn", text: "different", sourceItemId: "other", localTurnId: "other-turn", clientId: "client" },
   ])("does not reconcile by $match", ({ text, sourceItemId, localTurnId, clientId }) => {
-    const local = userDialogue("local-user-1", {
-      clientId: "client",
-      sourceItemId: "shared",
-      text: "same",
-      turnId: localTurnId,
-    });
+    const local = userDialogueFixture("local-user-1", "same", { clientId: "client", sourceItemId: "shared", turnId: localTurnId });
     const state = activeView("turn", [], [local]);
-    const next = reduceThreadStreamSlice(state, {
-      type: "thread-stream.user-message-observed",
-      item: userDialogue("external", { text, sourceItemId, turnId: "turn", clientId }),
-    });
+    const next = observeUser(state, userDialogueFixture("external", text, { sourceItemId, turnId: "turn", clientId }));
     expect(threadStreamItems(next).map((item) => item.id)).toEqual(["local-user-1", "external"]);
   });
 
   it("does not carry pending steers into a different active turn", () => {
-    let state = activeView("turn-old", []);
+    let state = activeView("turn-old");
     state = addPendingSteer(state, userDialogueFixture("local-steer", "follow up", { clientId: "local-steer", turnId: "turn-old" }));
 
     const next = threadStreamActiveState("turn-new", [], state.pendingSteers);
@@ -125,40 +113,28 @@ describe("thread stream state", () => {
   });
 
   it("commits one pending steer without disturbing the remaining FIFO order", () => {
-    let state = activeView("turn", []);
+    let state = activeView("turn");
     for (const clientId of ["first", "second", "third"]) {
       state = addPendingSteer(state, userDialogueFixture(clientId, clientId, { clientId, turnId: "turn" }));
     }
 
-    const next = reduceThreadStreamSlice(state, {
-      type: "thread-stream.user-message-observed",
-      item: userDialogueFixture("server-second", "second", { clientId: "second", turnId: "turn" }),
-    });
+    const next = observeUser(state, userDialogueFixture("server-second", "second", { clientId: "second", turnId: "turn" }));
 
     expect(next.pendingSteers.map((item) => item.clientId)).toEqual(["first", "third"]);
     expect(threadStreamItems(next).map((item) => item.id)).toEqual(["server-second"]);
   });
 
   it("updates repeated output by source item id without exposing the private index", () => {
-    let state = activeView("turn", []);
-    state = reduceThreadStreamSlice(state, {
-      type: "thread-stream.item-output-appended",
-      itemId: "cmd",
-      turnId: "turn",
-      delta: "one",
-    });
-    state = reduceThreadStreamSlice(state, {
-      type: "thread-stream.item-output-appended",
-      itemId: "cmd",
-      turnId: "turn",
-      delta: "two",
-    });
+    let state = activeView("turn");
+    for (const delta of ["one", "two"]) {
+      state = reduceThreadStreamSlice(state, { type: "thread-stream.item-output-appended", itemId: "cmd", turnId: "turn", delta });
+    }
 
     expect(threadStreamItems(state)).toEqual([expect.objectContaining({ id: "cmd", output: "onetwo" })]);
   });
 
   it("keeps v2 activity correlation separate from a dynamic tool with the same protocol id", () => {
-    let state = activeView("turn", []);
+    let state = activeView("turn");
     state = reduceThreadStreamSlice(state, {
       type: "thread-stream.item-upserted",
       item: {
@@ -193,31 +169,18 @@ describe("thread stream state", () => {
   });
 
   it("appends text only when an existing source item has the same kind", () => {
-    let state = activeView("turn", []);
-    state = reduceThreadStreamSlice(state, {
-      type: "thread-stream.item-text-appended",
-      itemId: "shared-source",
-      turnId: "turn",
-      label: "Tool",
-      delta: "tool text",
-      kind: "tool",
-    });
-    const mismatched = reduceThreadStreamSlice(state, {
-      type: "thread-stream.item-text-appended",
-      itemId: "shared-source",
-      turnId: "turn",
-      label: "Reasoning",
-      delta: "reasoning text",
-      kind: "reasoning",
-    });
-    const matching = reduceThreadStreamSlice(state, {
-      type: "thread-stream.item-text-appended",
-      itemId: "shared-source",
-      turnId: "turn",
-      label: "Tool",
-      delta: " more",
-      kind: "tool",
-    });
+    const append = (state: ChatThreadStreamState, kind: "tool" | "reasoning", label: string, delta: string) =>
+      reduceThreadStreamSlice(state, {
+        type: "thread-stream.item-text-appended",
+        itemId: "shared-source",
+        turnId: "turn",
+        label,
+        delta,
+        kind,
+      });
+    const state = append(activeView("turn"), "tool", "Tool", "tool text");
+    const mismatched = append(state, "reasoning", "Reasoning", "reasoning text");
+    const matching = append(state, "tool", "Tool", " more");
 
     expect(threadStreamItems(mismatched)).toEqual([expect.objectContaining({ kind: "tool", text: "Tool: tool text" })]);
     expect(threadStreamItems(matching)).toEqual([expect.objectContaining({ kind: "tool", text: "Tool: tool text more" })]);
@@ -247,18 +210,15 @@ describe("thread stream selectors", () => {
   });
 });
 
-function dialogueItem(id: string): ThreadStreamItem {
-  return assistantDialogueFixture(id, id);
-}
-
-function userDialogue(id: string, fields: Partial<UserThreadStreamDialogueItem> = {}): UserThreadStreamDialogueItem {
-  return userDialogueFixture(id, "same", { ...fields });
+function observeUser(state: ChatThreadStreamState, item: UserThreadStreamDialogueItem) {
+  return reduceThreadStreamSlice(state, { type: "thread-stream.user-message-observed", item: structuredClone(item) });
 }
 
 function activeView(
   turnId: string | null,
-  items: readonly ThreadStreamItem[],
+  items: readonly ThreadStreamItem[] = [],
   stableItems: readonly ThreadStreamItem[] = [],
-): ReturnType<typeof initialChatThreadStreamState> {
-  return { ...initialChatThreadStreamState(transcriptFromItems(stableItems)), ...threadStreamActiveState(turnId, items) };
+): ChatThreadStreamState {
+  const history = transcriptFromItems(structuredClone(stableItems));
+  return { ...initialChatThreadStreamState(history), ...threadStreamActiveState(turnId, structuredClone(items)) };
 }
