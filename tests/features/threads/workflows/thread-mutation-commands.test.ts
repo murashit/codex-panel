@@ -1,21 +1,16 @@
 import { describe, expect, it, vi } from "vitest";
 import type { AppServerClient, AppServerClientAccess } from "../../../../src/app-server/connection/client";
 import { createThreadAutoTitleWork } from "../../../../src/features/threads/workflows/thread-auto-title-work";
-import { appServerAgentMessageFixture, appServerTurnFixture } from "../../../support/app-server-records";
+import { appServerAgentMessageFixture, appServerCompletedTurnFixture } from "../../../support/app-server-records";
 import { deferred, expectPending, waitForAsyncWork } from "../../../support/async";
 import { archivedThread, clientMock, operationsFixture, threadId } from "./thread-mutation-commands.fixture";
 
 describe("ThreadMutationCommands", () => {
   it("skips client acquisition when a queued rename was cancelled", async () => {
-    const occupiedRename = deferred<object>();
-    const client = clientMock();
-    client.request.mockImplementationOnce(async (method: string) => {
-      if (method !== "thread/name/set") throw new Error(`Unexpected app-server request: ${method}`);
-      return occupiedRename.promise;
-    });
+    const { client, save: occupiedRename } = pendingRename();
     const clientAccess: AppServerClientAccess = { withClient: (operation) => operation(client as unknown as AppServerClient) };
     const acquire = vi.spyOn(clientAccess, "withClient");
-    const { mutations } = operationsFixture({ clientAccess });
+    const { mutations } = operationsFixture({ client, clientAccess });
     const controller = new AbortController();
 
     const occupying = mutations.renameThread(threadId, "Current title");
@@ -31,18 +26,7 @@ describe("ThreadMutationCommands", () => {
   });
 
   it("does not overwrite a manual title when the generated rename is waiting for a connection", async () => {
-    const connected = deferred();
-    const acquiring = deferred();
-    const client = clientMock();
-    const { mutations } = operationsFixture({
-      clientAccess: {
-        withClient: async (operation) => {
-          acquiring.resolve();
-          await connected.promise;
-          return operation(client as unknown as AppServerClient);
-        },
-      },
-    });
+    const { connected, acquiring, client, mutations } = pendingConnection();
     const work = createThreadAutoTitleWork({
       mutations,
       titlePort: {
@@ -60,9 +44,8 @@ describe("ThreadMutationCommands", () => {
   });
 
   it("can retry unpinning after a rejected move", async () => {
-    const client = clientMock();
+    const { client, mutations } = operationsFixture();
     client.request.mockRejectedValueOnce(new Error("section unavailable"));
-    const { mutations } = operationsFixture({ client });
 
     await expect(mutations.setThreadPinned(threadId, false)).rejects.toThrow("section unavailable");
     client.request.mockClear();
@@ -71,12 +54,7 @@ describe("ThreadMutationCommands", () => {
   });
 
   it("serializes successive names for the same thread", async () => {
-    const generatedSave = deferred<object>();
-    const client = clientMock();
-    client.request.mockImplementationOnce(async (method: string) => {
-      if (method !== "thread/name/set") throw new Error(`Unexpected app-server request: ${method}`);
-      return generatedSave.promise;
-    });
+    const { client, save: generatedSave } = pendingRename();
     const { mutations } = operationsFixture({ client });
 
     const generated = mutations.renameThread(threadId, "Generated title");
@@ -95,17 +73,8 @@ describe("ThreadMutationCommands", () => {
   });
 
   it.each([false, true])("rechecks busy state after connection acquisition before archiving with saveMarkdown=%s", async (saveMarkdown) => {
-    const connected = deferred();
-    const client = clientMock();
     let busy = false;
-    const clientAccess: AppServerClientAccess = {
-      withClient: async (operation) => {
-        await connected.promise;
-        return operation(client as unknown as AppServerClient);
-      },
-    };
-    const withClient = vi.spyOn(clientAccess, "withClient");
-    const { mutations } = operationsFixture({ client, clientAccess, threadIsBusy: () => busy });
+    const { mutations, client, withClient, connected } = pendingConnection(() => busy);
     const operation = mutations.archiveThread(threadId, { saveMarkdown });
     await vi.waitFor(() => expect(withClient).toHaveBeenCalledOnce());
     busy = true;
@@ -131,17 +100,14 @@ describe("ThreadMutationCommands", () => {
   );
 
   it("saves ordinary vault links as note links but leaves links to the configured metadata folder as paths", async () => {
-    const client = clientMock();
-    const turn = appServerTurnFixture({
-      id: "answered",
-      status: "completed",
-      itemsView: "full",
-      items: [appServerAgentMessageFixture("answer", "[Guide](/vault/Docs/Guide.md) and [config](/vault/vault-config/config.json)")],
-    });
+    const { client, mutations, archiveDestination } = operationsFixture();
+    const turn = appServerCompletedTurnFixture(
+      [appServerAgentMessageFixture("answer", "[Guide](/vault/Docs/Guide.md) and [config](/vault/vault-config/config.json)")],
+      { id: "answered" },
+    );
     client.request.mockImplementation(async (method) =>
       method === "thread/read" ? { thread: { ...archivedThread(), turns: [turn] } } : {},
     );
-    const { mutations, archiveDestination } = operationsFixture({ client });
     await mutations.archiveThread(threadId, { saveMarkdown: true });
     const note = archiveDestination.createMarkdownFile.mock.calls[0]?.[1];
     expect(note).toContain("[Guide](Docs/Guide.md)");
@@ -155,16 +121,11 @@ describe("ThreadMutationCommands", () => {
     const clientAccess: AppServerClientAccess = {
       withClient: async (operation) => operation(currentClient as unknown as AppServerClient),
     };
-    const { mutations, archiveDestination } = operationsFixture({ client: firstClient, clientAccess });
-    const exported = deferred();
-    archiveDestination.createMarkdownFile.mockReturnValue(exported.promise);
-    const afterArchive = vi.fn();
-    const operation = mutations.archiveThread(threadId, { saveMarkdown: true, afterArchive });
-    await vi.waitFor(() => expect(archiveDestination.createMarkdownFile).toHaveBeenCalledOnce());
+    const { operation, afterArchive, write } = await pendingExport({ client: firstClient, clientAccess });
     expect(requestMethods(firstClient)).not.toContain("thread/archive");
     currentClient = replacementClient;
     firstClient.request.mockRejectedValueOnce(new Error("Connection closed."));
-    exported.resolve();
+    write.resolve();
     await expect(operation).resolves.toEqual({
       kind: "failed",
       message: "Connection closed.",
@@ -177,13 +138,7 @@ describe("ThreadMutationCommands", () => {
 
   it("blocks archive when the thread becomes busy during markdown export", async () => {
     let busy = false;
-    const write = deferred();
-    const { mutations, client, archiveDestination } = operationsFixture({ threadIsBusy: () => busy });
-    archiveDestination.createMarkdownFile.mockReturnValue(write.promise);
-    const afterArchive = vi.fn();
-
-    const operation = mutations.archiveThread(threadId, { saveMarkdown: true, afterArchive });
-    await vi.waitFor(() => expect(archiveDestination.createMarkdownFile).toHaveBeenCalledOnce());
+    const { operation, write, afterArchive, client } = await pendingExport({ threadIsBusy: () => busy });
     busy = true;
     write.resolve();
 
@@ -220,8 +175,8 @@ describe("ThreadMutationCommands", () => {
 
   it("does not write or archive when a later history page fails", async () => {
     const pageFailure = new Error("item page failed");
-    const client = clientMock();
-    client.request.mockImplementation((method: string, params: { threadId?: string; name?: string; cursor?: string | null }) => {
+    const { client, mutations, archiveDestination } = operationsFixture();
+    client.request.mockImplementation((method, params) => {
       if (method === "thread/read") {
         return Promise.resolve({ thread: { ...archivedThread(), historyMode: "paginated" as const } });
       }
@@ -236,7 +191,6 @@ describe("ThreadMutationCommands", () => {
       if (method === "thread/archive") return Promise.resolve({});
       throw new Error(`Unexpected app-server request: ${method}`);
     });
-    const { mutations, archiveDestination } = operationsFixture({ client });
 
     await expect(mutations.archiveThread(threadId, { saveMarkdown: true })).rejects.toBe(pageFailure);
 
@@ -279,4 +233,40 @@ describe("ThreadMutationCommands", () => {
 
 function requestMethods(client: { request: ReturnType<typeof vi.fn> }): string[] {
   return client.request.mock.calls.map(([method]) => method);
+}
+
+function pendingRename() {
+  const save = deferred<object>();
+  const client = clientMock();
+  client.request.mockImplementationOnce(async (method) => {
+    if (method !== "thread/name/set") throw new Error(`Unexpected app-server request: ${method}`);
+    return save.promise;
+  });
+  return { client, save };
+}
+
+async function pendingExport(options: Parameters<typeof operationsFixture>[0]) {
+  const { mutations, client, archiveDestination } = operationsFixture(options);
+  const write = deferred();
+  const afterArchive = vi.fn();
+  archiveDestination.createMarkdownFile.mockReturnValue(write.promise);
+  const operation = mutations.archiveThread(threadId, { saveMarkdown: true, afterArchive });
+  await vi.waitFor(() => expect(archiveDestination.createMarkdownFile).toHaveBeenCalledOnce());
+  return { operation, client, write, afterArchive };
+}
+
+function pendingConnection(threadIsBusy = () => false) {
+  const connected = deferred();
+  const acquiring = deferred();
+  const client = clientMock();
+  const clientAccess: AppServerClientAccess = {
+    withClient: async (operation) => {
+      acquiring.resolve();
+      await connected.promise;
+      return operation(client as unknown as AppServerClient);
+    },
+  };
+  const withClient = vi.spyOn(clientAccess, "withClient");
+  const { mutations } = operationsFixture({ client, clientAccess, threadIsBusy });
+  return { connected, acquiring, client, mutations, withClient };
 }

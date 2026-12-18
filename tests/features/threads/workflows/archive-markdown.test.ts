@@ -1,8 +1,12 @@
 import { describe, expect, it } from "vitest";
 import { transcriptEntriesFromTurnRecords } from "../../../../src/app-server/protocol/turn";
 import type { ThreadTranscript, ThreadTranscriptEntry } from "../../../../src/domain/threads/transcript";
-import { archivedThreadMarkdown } from "../../../../src/features/threads/workflows/archive-markdown";
-import { appServerAgentMessageFixture, appServerTurnFixture, appServerUserMessageFixture } from "../../../support/app-server-records";
+import { type ArchiveMarkdownOptions, archivedThreadMarkdown } from "../../../../src/features/threads/workflows/archive-markdown";
+import {
+  appServerAgentMessageFixture,
+  appServerCompletedTurnFixture,
+  appServerUserMessageFixture,
+} from "../../../support/app-server-records";
 import { panelThreadFixture } from "../../../support/panel-thread";
 
 describe("thread archive export", () => {
@@ -71,27 +75,16 @@ describe("thread archive export", () => {
   });
 
   it("preserves mid-turn guidance after the response it follows despite shared turn timestamps", () => {
-    const output = archivedThreadMarkdown(
-      thread({
-        transcriptEntries: transcriptEntriesFromTurnRecords([
-          appServerTurnFixture({
-            id: "turn",
-            itemsView: "full",
-            status: "completed",
-            startedAt: timestamp(2026, 5, 18, 9, 0),
-            completedAt: timestamp(2026, 5, 18, 9, 5),
-            durationMs: 300000,
-            items: [
-              appServerUserMessageFixture("prompt", "Initial request", { clientId: "prompt" }),
-              appServerAgentMessageFixture("commentary", "Intermediate response", { phase: "partial_answer" }),
-              appServerUserMessageFixture("steer", "Follow-up guidance", { clientId: "steer" }),
-              appServerAgentMessageFixture("answer", "Final response"),
-            ],
-          }),
-        ]),
-      }),
-      new Date(2026, 4, 18),
+    const turn = appServerCompletedTurnFixture(
+      [
+        appServerUserMessageFixture("prompt", "Initial request", { clientId: "prompt" }),
+        appServerAgentMessageFixture("commentary", "Intermediate response", { phase: "partial_answer" }),
+        appServerUserMessageFixture("steer", "Follow-up guidance", { clientId: "steer" }),
+        appServerAgentMessageFixture("answer", "Final response"),
+      ],
+      { startedAt: timestamp(2026, 5, 18, 9, 0), completedAt: timestamp(2026, 5, 18, 9, 5), durationMs: 300000 },
     );
+    const output = archivedThreadMarkdown(thread({ transcriptEntries: transcriptEntriesFromTurnRecords([turn]) }), new Date(2026, 4, 18));
 
     const positions = ["Initial request", "Intermediate response", "Follow-up guidance", "Final response"].map((text) =>
       output.indexOf(text),
@@ -125,32 +118,23 @@ describe("thread archive export", () => {
       "[Tilde code block link](/Users/example/Repos/project/README.md)",
       "~~~",
     ];
-    const output = archivedThreadMarkdown(
-      thread({
-        transcriptEntries: [
-          transcriptEntry(
-            "assistant",
-            [
-              "[Vault note](</Users/example/Vault/topics/My Note.md>)",
-              "[Vault note with parens](</Users/example/Vault/topics/My (Note).md>)",
-              "[Vault note with bare parens](/Users/example/Vault/topics/My_(Note).md)",
-              '[**Titled vault note**](/Users/example/Vault/topics/Titled.md "Reference")',
-              "[Vault source line](/Users/example/Vault/src/main.ts:12:4#L12)",
-              "[Encoded vault note](/Users/example/Vault/topics/R%26D%2Bnotes.md#Costs%3A%202026)",
-              "[Literal delimiters](/Users/example/Vault/topics/Part%231%3F%2526%3A123#Cost%20%231%3A%2050%2526)",
-              "[Vault config](/Users/example/Vault/vault-config/plugins/codex-panel/main.js)",
-              "[Canonical vault config](/Users/example/Vault/docs/../vault-config/plugins/codex-panel/main.js)",
-              "[External file](/Users/example/Repos/project/README.md)",
-              "[Escaped vault file](/Users/example/Vault/../project/README.md)",
-              "[External file with backticks](/Users/example/Repos/project/a\\`b``c.md)",
-              ...preservedLines,
-            ].join("\n"),
-            1,
-          ),
-        ],
-      }),
-      new Date(2026, 4, 18),
-      { vaultPath: "/Users/example/Vault", vaultConfigDir: "vault-config" },
+    const output = archiveAnswer(
+      [
+        "[Vault note](</Users/example/Vault/topics/My Note.md>)",
+        "[Vault note with parens](</Users/example/Vault/topics/My (Note).md>)",
+        "[Vault note with bare parens](/Users/example/Vault/topics/My_(Note).md)",
+        '[**Titled vault note**](/Users/example/Vault/topics/Titled.md "Reference")',
+        "[Vault source line](/Users/example/Vault/src/main.ts:12:4#L12)",
+        "[Encoded vault note](/Users/example/Vault/topics/R%26D%2Bnotes.md#Costs%3A%202026)",
+        "[Literal delimiters](/Users/example/Vault/topics/Part%231%3F%2526%3A123#Cost%20%231%3A%2050%2526)",
+        "[Vault config](/Users/example/Vault/vault-config/plugins/codex-panel/main.js)",
+        "[Canonical vault config](/Users/example/Vault/docs/../vault-config/plugins/codex-panel/main.js)",
+        "[External file](/Users/example/Repos/project/README.md)",
+        "[Escaped vault file](/Users/example/Vault/../project/README.md)",
+        "[External file with backticks](/Users/example/Repos/project/a\\`b``c.md)",
+        ...preservedLines,
+      ].join("\n"),
+      { vaultConfigDir: "vault-config" },
     );
 
     expect(output).toContain(
@@ -183,34 +167,27 @@ describe("thread archive export", () => {
       "%% comment %%",
       "- [x] task",
     ].join("\n");
-    const output = archivedThreadMarkdown(
-      thread({ transcriptEntries: [transcriptEntry("assistant", `${obsidianSyntax}\n[Vault](/Users/example/Vault/Note.md)`, 1)] }),
-      new Date(2026, 4, 18),
-      { vaultPath: "/Users/example/Vault" },
-    );
+    const output = archiveAnswer(`${obsidianSyntax}\n[Vault](/Users/example/Vault/Note.md)`);
 
     expect(output).toContain(obsidianSyntax);
     expect(output).toContain("[Vault](Note.md)");
   });
 
   it("preserves escaped pipes in table link labels", () => {
-    const output = archivedThreadMarkdown(
-      thread({
-        transcriptEntries: [
-          transcriptEntry(
-            "assistant",
-            "| Vault | External |\n| --- | --- |\n| [A\\|B](/Users/example/Vault/Note.md) | [C\\|D](/Outside/Note.md) |",
-            1,
-          ),
-        ],
-      }),
-      new Date(2026, 4, 18),
-      { vaultPath: "/Users/example/Vault" },
+    const output = archiveAnswer(
+      "| Vault | External |\n| --- | --- |\n| [A\\|B](/Users/example/Vault/Note.md) | [C\\|D](/Outside/Note.md) |",
     );
 
     expect(output).toContain("| [A\\|B](Note.md) | C\\|D (`/Outside/Note.md`) |");
   });
 });
+
+function archiveAnswer(text: string, settings: ArchiveMarkdownOptions = {}) {
+  return archivedThreadMarkdown(thread({ transcriptEntries: [transcriptEntry("assistant", text, 1)] }), new Date(2026, 4, 18), {
+    vaultPath: "/Users/example/Vault",
+    ...settings,
+  });
+}
 
 function thread(overrides: Partial<ThreadTranscript> = {}): ThreadTranscript {
   return {

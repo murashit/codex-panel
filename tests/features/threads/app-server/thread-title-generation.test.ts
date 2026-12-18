@@ -2,17 +2,18 @@
 
 import { describe, expect, it } from "vitest";
 
-import type { EphemeralStructuredTurnRunner } from "../../../../src/app-server/services/ephemeral-structured-turn";
-
 import { generateThreadTitleWithCodex } from "../../../../src/features/threads/app-server/thread-title-generation";
 
 import { structuredTurnServer } from "../../../app-server/services/structured-turn-server";
 
 describe("thread title", () => {
+  const context = Object.freeze({ userRequest: "Please name this.", assistantResponse: "Done." });
+  const settings = Object.freeze({ threadNamingModel: null, threadNamingEffort: null });
+
   it("disconnects the naming client when the caller cancels an in-flight title", async () => {
     const server = structuredTurnServer();
     const controller = new AbortController();
-    const title = generateThreadTitleWithCodex(server.run, titleContext(), runtimeSettings(), controller.signal);
+    const title = generateThreadTitleWithCodex(server.run, context, settings, controller.signal);
     await server.structuredTurnStarted;
     controller.abort();
 
@@ -33,21 +34,6 @@ describe("thread title", () => {
     ["rejects fenced JSON", '```json\n{"title":"Naming"}\n```', null],
     ["rejects embedded JSON", 'Title: {"title":"Naming"}', null],
   ])("%s", async (_label, text, expected) => {
-    const runner: EphemeralStructuredTurnRunner = async () => text;
-    await expect(generateThreadTitleWithCodex(runner, titleContext(), runtimeSettings())).resolves.toBe(expected);
+    await expect(generateThreadTitleWithCodex(async () => text, context, settings)).resolves.toBe(expected);
   });
 });
-
-function titleContext() {
-  return {
-    userRequest: "Please name this.",
-    assistantResponse: "Done.",
-  };
-}
-
-function runtimeSettings() {
-  return {
-    threadNamingModel: null,
-    threadNamingEffort: null,
-  };
-}
