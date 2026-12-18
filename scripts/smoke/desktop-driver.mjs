@@ -1,0 +1,162 @@
+import assert from "node:assert/strict";
+import { writeFile } from "node:fs/promises";
+import { setTimeout as sleep } from "node:timers/promises";
+
+export const targets = async () => (await fetch(`${process.env.PANEL_CDP}/json/list`)).json();
+export async function until(check, description = check) {
+  for (let i = 0; i < 300; i++) {
+    const value = await check();
+    if (value) return value;
+    await sleep(100);
+  }
+  throw Error(`Timed out: ${description}`);
+}
+export async function connect(target) {
+  const socket = new WebSocket(target.webSocketDebuggerUrl);
+  await new Promise((resolve, reject) => {
+    socket.onopen = resolve;
+    socket.onerror = reject;
+  });
+  let seq = 0;
+  const pending = new Map();
+  socket.onclose = () => {
+    for (const request of pending.values()) request.reject(Error("Obsidian closed the CDP connection"));
+    pending.clear();
+  };
+  socket.onmessage = ({ data }) => {
+    const reply = JSON.parse(data);
+    const id = reply?.id;
+    if (!Number.isSafeInteger(id) || id <= 0) return;
+    const request = pending.get(id);
+    if (!request) return;
+    pending.delete(id);
+    request.resolve(reply);
+  };
+  async function call(method, params) {
+    const id = ++seq;
+    const request = Promise.withResolvers();
+    pending.set(id, request);
+    socket.send(JSON.stringify({ id, method, params }));
+    const result = await request.promise;
+    if (result.error) throw Error(JSON.stringify(result.error));
+    return result.result;
+  }
+  async function evaluate(expression) {
+    const res = await call("Runtime.evaluate", { expression, awaitPromise: true, returnByValue: true });
+    if (res.exceptionDetails) throw Error(res.exceptionDetails.exception?.description ?? res.exceptionDetails.text);
+    return res.result.value;
+  }
+  return {
+    call,
+    evaluate,
+    key: (name, shift) => key(call, name, shift),
+    requestQuitWithoutWaitingForReply: () => socket.send(JSON.stringify({ id: ++seq, method: "Browser.close" })),
+    close: () => socket.close(),
+  };
+}
+const history = [];
+function trace(step) {
+  history.push(step);
+  if (history.length > 12) history.shift();
+}
+
+async function key(call, name, shift = false) {
+  const codes = { Tab: 9, Enter: 13, Escape: 27, Home: 36, ArrowLeft: 37, ArrowUp: 38, ArrowRight: 39, ArrowDown: 40, F2: 113, F6: 117 };
+  assert.ok(codes[name], name);
+  trace({ key: name, shift });
+  const event = { key: name, code: name, windowsVirtualKeyCode: codes[name], modifiers: shift ? 8 : 0 };
+  await call("Input.dispatchKeyEvent", { type: "keyDown", ...event, text: name === "Enter" ? "\r" : undefined });
+  await call("Input.dispatchKeyEvent", { type: "keyUp", ...event });
+}
+
+let captured = false;
+export async function diagnose(page) {
+  if (captured) return;
+  console.error("Recent inputs", JSON.stringify(history));
+  try {
+    console.error(
+      "UI state",
+      await page.evaluate(`(() => {
+      const describe = el => el && [el.tagName, el.className, el.ariaLabel, el.getBoundingClientRect().toJSON(), getComputedStyle(el).boxShadow];
+      return { focus: describe(document.activeElement), active: describe(document.querySelector(":active:not(:has(:active))")),
+        leaf: window.app?.workspace?.activeLeaf?.view.getViewType(), width: innerWidth, height: innerHeight };
+    })()`),
+    );
+    const image = await page.call("Page.captureScreenshot");
+    await writeFile("/tmp/interaction.png", Buffer.from(image.data, "base64"), { flag: "r+" });
+    captured = true;
+  } catch (error) {
+    console.error("Could not capture interaction", error);
+  }
+}
+
+export async function inspect(source, expression, check) {
+  const marker = "[data-panel-probe]";
+  await until(() => source.evaluate(`Boolean((${expression})?.isConnected)`), "Find " + expression);
+  const local = await source.evaluate(`(() => {
+    const el = ${expression};
+    el.setAttribute("data-panel-probe", "");
+    return el.ownerDocument === document;
+  })()`);
+  async function run(page) {
+    try {
+      return await check(page, `document.querySelector("${marker}")`, marker);
+    } catch (error) {
+      await diagnose(page);
+      throw error;
+    } finally {
+      await page.evaluate(`document.querySelector("${marker}")?.removeAttribute("data-panel-probe")`);
+    }
+  }
+  if (local) return run(source);
+  for (const target of await targets()) {
+    if (target.type !== "page") continue;
+    const page = await connect(target);
+    try {
+      if (await page.evaluate(`!!document.querySelector("${marker}")`)) return await run(page);
+    } finally {
+      page.close();
+    }
+  }
+  throw Error("Cannot find window for " + expression);
+}
+
+export function press(source, expression, held) {
+  return inspect(source, expression, async (page, element) => {
+    const { evaluate, call } = page;
+    await evaluate(`${element}.scrollIntoView({ block: "nearest", inline: "nearest", behavior: "instant" })`);
+    const point = () =>
+      evaluate(`(() => {
+      const el = ${element}, rect = el.getBoundingClientRect();
+      const x = rect.x + rect.width / 2, y = rect.y + rect.height / 2;
+      return el.contains(document.elementFromPoint(x,y)) && { x, y };
+    })()`);
+    const mouse = (type, position, buttons) =>
+      call("Input.dispatchMouseEvent", {
+        type,
+        ...position,
+        buttons,
+        button: type === "mouseMoved" ? "none" : "left",
+        clickCount: type === "mouseMoved" ? 0 : 1,
+      });
+    const start = await until(point, "Hit target " + expression);
+    await mouse("mouseMoved", start, 0);
+    const end = await until(point, "Hit target " + expression);
+    trace({ press: expression, ...end });
+    await mouse("mousePressed", end, 1);
+    try {
+      if (held) {
+        assert.ok(await evaluate(`${element}?.matches(":active")`), "Press missed " + expression);
+        await held(page, element, async (dx) => {
+          end.x += dx;
+          await mouse("mouseMoved", end, 1);
+        });
+      }
+    } catch (error) {
+      await diagnose(page);
+      throw error;
+    } finally {
+      await mouse("mouseReleased", end, 0);
+    }
+  });
+}
