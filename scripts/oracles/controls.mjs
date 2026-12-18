@@ -27,8 +27,6 @@ const options = [
   ".",
   "--config",
   "scripts/oracles/vitest.config.mts",
-  "--seed",
-  process.env.ORACLE_SEED ?? "20261206",
   "--source",
   sources.join(","),
   "--out",

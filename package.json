@@ -38,7 +38,7 @@
     "test:coverage": "bash scripts/smoke/coverage.sh",
     "test:coverage:unit": "vitest run --coverage",
     "typecheck": "tsc -p tsconfig.json --incremental --tsBuildInfoFile node_modules/.cache/typescript/tsconfig.tsbuildinfo",
-    "review:oracle-gaps": "oracle-gaps --package . --config scripts/oracles/vitest.config.mts --seed 20261206",
+    "review:oracle-gaps": "oracle-gaps --package . --config scripts/oracles/vitest.config.mts",
     "test:oracle-controls": "node scripts/oracles/controls.mjs",
     "review:mutation": "mutator --since origin/main --exclude \"src/generated/app-server/**\"",
     "review:duplication": "jscpd src tests --baseline-from-ref origin/main",
