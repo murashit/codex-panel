@@ -1,32 +1,16 @@
 import type { AgentCoordinationUpdate } from "./agent-coordination";
 import type { ThreadStreamItemProvenance } from "./provenance";
 
-type ThreadStreamItemKind =
-  | "dialogue"
-  | "command"
-  | "fileChange"
-  | "tool"
-  | "taskProgress"
-  | "agent"
-  | "hook"
-  | "reasoning"
-  | "wait"
-  | "contextCompaction"
-  | "system"
-  | "goal"
-  | "approvalResult"
-  | "userInputResult"
-  | "reviewResult";
 type ThreadStreamRole = "user" | "assistant" | "system" | "tool";
 export type ExecutionState = "running" | "completed" | "failed" | null;
 export type ThreadStreamExecutionState = Exclude<ExecutionState, null>;
 export const RUNNING_EXECUTION_STATE: ThreadStreamExecutionState = "running";
 type DialogueState = "streaming" | "completed";
 
-interface ThreadStreamBase {
+interface ThreadStreamBase<Kind extends string, Role extends ThreadStreamRole = "tool"> {
   readonly id: string;
-  readonly kind: ThreadStreamItemKind;
-  readonly role: ThreadStreamRole;
+  readonly kind: Kind;
+  readonly role: Role;
   readonly turnId?: string;
   readonly sourceItemId?: string;
   readonly provenance?: ThreadStreamItemProvenance;
@@ -119,25 +103,21 @@ export type CommandThreadStreamTarget =
       readonly commandLine: string;
     };
 
-interface ThreadStreamDialogueBase extends ThreadStreamBase {
-  readonly kind: "dialogue";
-  readonly role: "user" | "assistant";
+interface ThreadStreamDialogueBase<Role extends "user" | "assistant"> extends ThreadStreamBase<"dialogue", Role> {
   readonly text: string;
   readonly clientId?: string;
   readonly referencedFiles?: readonly ThreadStreamFileReference[];
   readonly contextAttachments?: readonly ThreadStreamContextAttachment[];
 }
 
-export interface UserThreadStreamDialogueItem extends ThreadStreamDialogueBase {
+export interface UserThreadStreamDialogueItem extends ThreadStreamDialogueBase<"user"> {
   readonly copyText?: string;
   readonly dialogueKind: "user";
-  readonly role: "user";
   readonly dialogueState?: never;
 }
 
-export interface AssistantThreadStreamDialogueItem extends ThreadStreamDialogueBase {
+export interface AssistantThreadStreamDialogueItem extends ThreadStreamDialogueBase<"assistant"> {
   readonly dialogueKind: "assistantResponse" | "proposedPlan";
-  readonly role: "assistant";
   readonly dialogueState: DialogueState;
   readonly executionState?: never;
 }
@@ -154,54 +134,45 @@ export interface ThreadStreamContextAttachment {
   readonly detail?: string;
 }
 
-export interface SystemThreadStreamItem extends ThreadStreamBase {
-  readonly kind: "system";
-  readonly role: "system";
+export interface SystemThreadStreamItem extends ThreadStreamBase<"system", "system"> {
   readonly text: string;
   readonly noticeSections?: readonly ThreadStreamNoticeSection[];
 }
 
-export interface GoalThreadStreamItem extends ThreadStreamBase {
-  readonly kind: "goal";
-  readonly role: "tool";
+interface TextToolItem<Kind extends string> extends ThreadStreamBase<Kind> {
   readonly text: string;
+}
+
+export interface GoalThreadStreamItem extends TextToolItem<"goal"> {
   readonly action: string;
   readonly objective?: string;
 }
 
-interface UserInputResultThreadStreamItem extends ThreadStreamBase {
-  readonly kind: "userInputResult";
-  readonly role: "tool";
-  readonly text: string;
+interface UserInputResultThreadStreamItem extends TextToolItem<"userInputResult"> {
   readonly questions: readonly ThreadStreamUserInputQuestionResult[];
 }
 
-export interface ApprovalResultThreadStreamItem extends ThreadStreamBase {
-  readonly kind: "approvalResult";
-  readonly role: "tool";
-  readonly text: string;
+export interface ApprovalResultThreadStreamItem extends TextToolItem<"approvalResult"> {
   readonly approval: ThreadStreamApprovalResultDetails;
 }
 
-export interface ReviewResultThreadStreamItem extends ThreadStreamBase {
+export interface ReviewResultThreadStreamItem extends TextToolItem<"reviewResult"> {
   readonly reviewKind: "automaticResult" | "message";
-  readonly kind: "reviewResult";
-  readonly role: "tool";
-  readonly text: string;
   readonly review?: ThreadStreamReviewResultDetails;
 }
 
-export interface CommandThreadStreamItem extends ThreadStreamBase {
-  readonly kind: "command";
-  readonly role: "tool";
+interface ToolOutput<Kind extends string> extends ThreadStreamBase<Kind> {
+  readonly output?: string;
+  readonly resultLabel?: string | null;
+}
+
+export interface CommandThreadStreamItem extends ToolOutput<"command"> {
+  readonly statusLabel: string;
   readonly commandTarget: CommandThreadStreamTarget;
   readonly command: string;
   readonly cwd: string;
-  readonly statusLabel: string;
   readonly exitCode?: number;
   readonly durationMs?: number;
-  readonly output?: string;
-  readonly resultLabel?: string | null;
 }
 
 export interface ThreadStreamFileChange {
@@ -210,51 +181,30 @@ export interface ThreadStreamFileChange {
   readonly diff: string;
 }
 
-export interface FileChangeThreadStreamItem extends ThreadStreamBase {
-  readonly kind: "fileChange";
-  readonly role: "tool";
+export interface FileChangeThreadStreamItem extends ToolOutput<"fileChange"> {
   readonly statusLabel: string;
   readonly changes: readonly ThreadStreamFileChange[];
-  readonly output?: string;
-  readonly resultLabel?: string | null;
 }
 
-interface ToolThreadStreamBase extends ThreadStreamBase {
-  readonly role: "tool";
+interface ToolThreadStreamBase<Kind extends string> extends ToolOutput<Kind> {
+  readonly statusLabel?: string;
   readonly text?: string;
   readonly toolName?: string;
   readonly primaryTarget?: ThreadStreamPrimaryTarget;
   readonly operation?: string;
-  readonly statusLabel?: string;
-  readonly output?: string;
-  readonly resultLabel?: string | null;
 }
 
-export interface ToolCallThreadStreamItem extends ToolThreadStreamBase {
-  readonly kind: "tool";
+export interface ToolCallThreadStreamItem extends ToolThreadStreamBase<"tool"> {
   readonly diagnostics?: readonly ThreadStreamDiagnosticSection[];
   readonly webSearch?: ThreadStreamWebSearchDetails;
   readonly imageGeneration?: ThreadStreamImageGenerationDetails;
 }
 
-export interface HookThreadStreamItem extends ToolThreadStreamBase {
-  readonly kind: "hook";
+export interface HookThreadStreamItem extends ToolThreadStreamBase<"hook"> {
   readonly hookRun?: ThreadStreamHookRunDetails;
 }
 
-export interface ReasoningThreadStreamItem extends ToolThreadStreamBase {
-  readonly kind: "reasoning";
-  readonly text: string;
-}
-
-interface ContextCompactionThreadStreamItem extends ThreadStreamBase {
-  readonly kind: "contextCompaction";
-  readonly role: "tool";
-}
-
-interface WaitThreadStreamItem extends ThreadStreamBase {
-  readonly kind: "wait";
-  readonly role: "tool";
+export interface ReasoningThreadStreamItem extends ToolThreadStreamBase<"reasoning"> {
   readonly text: string;
 }
 
@@ -263,9 +213,7 @@ interface TaskProgressStep {
   readonly status: "pending" | "inProgress" | "completed";
 }
 
-export interface TaskProgressThreadStreamItem extends ThreadStreamBase {
-  readonly kind: "taskProgress";
-  readonly role: "tool";
+export interface TaskProgressThreadStreamItem extends ThreadStreamBase<"taskProgress"> {
   readonly text?: string;
   readonly explanation: string | null;
   readonly steps: readonly TaskProgressStep[];
@@ -283,9 +231,7 @@ interface AgentTargetSummary {
   readonly label?: string;
 }
 
-export interface AgentThreadStreamItem extends ThreadStreamBase {
-  readonly kind: "agent";
-  readonly role: "tool";
+export interface AgentThreadStreamItem extends ThreadStreamBase<"agent"> {
   readonly text?: string;
   readonly action: string;
   readonly coordinationUpdate: AgentCoordinationUpdate;
@@ -308,8 +254,8 @@ export type ThreadStreamItem =
   | ToolCallThreadStreamItem
   | HookThreadStreamItem
   | ReasoningThreadStreamItem
-  | WaitThreadStreamItem
-  | ContextCompactionThreadStreamItem
+  | TextToolItem<"wait">
+  | ThreadStreamBase<"contextCompaction">
   | TaskProgressThreadStreamItem
   | AgentThreadStreamItem
   | ApprovalResultThreadStreamItem

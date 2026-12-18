@@ -118,7 +118,7 @@ export function threadStreamActiveState(
 export function acknowledgeThreadStreamPrompt(segment: ChatThreadStreamActiveSegment | null, anchorItemId: string, turnId: string) {
   const index = segment?.indexById.get(anchorItemId);
   if (!segment || index === undefined) return segment;
-  return replaceActiveSegmentItem(segment, index, (item) => (item.turnId ? item : { ...item, turnId }));
+  return writeSegmentItem(segment, index, (item) => (!item || item.turnId ? item : { ...item, turnId }));
 }
 
 export function mergeHistoryPage(state: ChatThreadStreamState, action: LoadedHistoryPage) {
@@ -150,15 +150,15 @@ export function reduceThreadStreamSlice(state: ChatThreadStreamState, action: Th
   switch (action.type) {
     case "thread-stream.item-added":
     case "thread-stream.system-item-added":
-      return patchObject(state, appendThreadStreamItemPatch(state, action.item));
+      return patchObject(state, threadStreamItemPatch(state, action.item));
     case "thread-stream.deduped-log-added":
       if (state.reportedLogs.has(action.text)) return state;
       return patchObject(state, {
         reportedLogs: new Set([...state.reportedLogs, action.text]),
-        ...appendThreadStreamItemPatch(state, action.item),
+        ...threadStreamItemPatch(state, action.item),
       });
     case "thread-stream.item-upserted":
-      return upsertThreadStreamItem(state, action.item);
+      return patchObject(state, threadStreamItemPatch(state, action.item, "upsert"));
     case "thread-stream.pending-steer-removed":
       return removePendingSteer(state, action.clientId);
     case "thread-stream.user-message-observed":
@@ -244,26 +244,23 @@ function observeUserMessage(state: ChatThreadStreamState, item: UserThreadStream
   }
   if (local && next.activeSegment) {
     const index = next.activeSegment.items.indexOf(local);
-    const segment = replaceActiveSegmentItem(next.activeSegment, index, () => canonical);
+    const segment = writeSegmentItem(next.activeSegment, index, () => canonical);
     return patchObject(next, {
       activeSegment: segment.turnId === null && canonical.turnId ? { ...segment, turnId: canonical.turnId } : segment,
     });
   }
-  return patchObject(next, appendThreadStreamItemPatch(next, canonical));
+  return patchObject(next, threadStreamItemPatch(next, canonical));
 }
 
-function appendThreadStreamItemPatch(state: ChatThreadStreamState, item: ThreadStreamItem): Partial<ChatThreadStreamState> {
-  if (belongsInActiveDisplay(state.activeSegment, item)) {
-    return { activeSegment: appendActiveSegmentItem(state.activeSegment, item) };
-  }
-  return { history: state.history.append(item) };
-}
-
-function upsertThreadStreamItem(state: ChatThreadStreamState, item: ThreadStreamItem): ChatThreadStreamState {
-  if (belongsInActiveDisplay(state.activeSegment, item)) {
-    return patchObject(state, { activeSegment: upsertActiveSegmentItem(state.activeSegment, item) });
-  }
-  return patchObject(state, { history: state.history.upsert(item) });
+function threadStreamItemPatch(
+  state: ChatThreadStreamState,
+  item: ThreadStreamItem,
+  mode: "append" | "upsert" = "append",
+): Partial<ChatThreadStreamState> {
+  const segment = state.activeSegment;
+  if (!segment || (item.turnId && item.turnId !== segment.turnId)) return { history: state.history[mode](item) };
+  const index = mode === "upsert" ? segment.indexById.get(item.id) : undefined;
+  return { activeSegment: writeSegmentItem(segment, index, (previous) => (previous ? mergeThreadStreamItem(previous, item) : item)) };
 }
 
 function updateStreamItemBySourceId(
@@ -272,13 +269,11 @@ function updateStreamItemBySourceId(
   sourceItemId: string,
   update: (item: ThreadStreamItem | null) => ThreadStreamItem,
 ): ChatThreadStreamState {
-  return updateActiveSegment(state, turnId, (segment) => {
-    const index = segment.indexBySourceItemId.get(sourceItemId);
-    if (index !== undefined) {
-      return replaceActiveSegmentItem(segment, index, update);
-    }
-    return appendActiveSegmentItem(segment, update(null));
-  });
+  const active = state.activeSegment;
+  if (active?.turnId && active.turnId !== turnId) return state;
+  const segment = active?.turnId === turnId ? active : activeSegmentFromItems(turnId, active?.items ?? []);
+  const index = segment.indexBySourceItemId.get(sourceItemId);
+  return patchObject(state, { activeSegment: writeSegmentItem(segment, index, update) });
 }
 
 function completeReasoningInThreadStream(state: ChatThreadStreamState, turnId: string): ChatThreadStreamState {
@@ -288,49 +283,20 @@ function completeReasoningInThreadStream(state: ChatThreadStreamState, turnId: s
   return items === segment.items ? state : patchObject(state, { activeSegment: activeSegmentFromItems(turnId, items) });
 }
 
-function updateActiveSegment(
-  state: ChatThreadStreamState,
-  turnId: string,
-  update: (segment: ChatThreadStreamActiveSegment) => ChatThreadStreamActiveSegment,
-): ChatThreadStreamState {
-  const activeSegment = state.activeSegment;
-  if (activeSegment?.turnId && activeSegment.turnId !== turnId) return state;
-  const segment = activeSegment?.turnId === turnId ? activeSegment : activeSegmentFromItems(turnId, activeSegment?.items ?? []);
-  return patchObject(state, { activeSegment: update(segment) });
-}
-
-function belongsInActiveDisplay(
-  segment: ChatThreadStreamActiveSegment | null,
-  item: ThreadStreamItem,
-): segment is ChatThreadStreamActiveSegment {
-  return segment !== null && (!item.turnId || item.turnId === segment.turnId);
-}
-
-function appendActiveSegmentItem(segment: ChatThreadStreamActiveSegment, item: ThreadStreamItem): ChatThreadStreamActiveSegment {
-  return activeSegmentFromItems(segment.turnId, [...segment.items, item]);
-}
-
-function upsertActiveSegmentItem(segment: ChatThreadStreamActiveSegment, item: ThreadStreamItem): ChatThreadStreamActiveSegment {
-  const index = segment.indexById.get(item.id);
-  if (index === undefined) return appendActiveSegmentItem(segment, item);
-  return replaceActiveSegmentItem(segment, index, (previous) => mergeThreadStreamItem(previous, item));
-}
-
-function replaceActiveSegmentItem(
+function writeSegmentItem(
   segment: ChatThreadStreamActiveSegment,
-  index: number,
-  replacement: (item: ThreadStreamItem) => ThreadStreamItem,
+  index: number | undefined,
+  update: (item: ThreadStreamItem | null) => ThreadStreamItem | null,
 ): ChatThreadStreamActiveSegment {
-  const previous = segment.items[index];
-  if (!previous) return segment;
-  const next = replacement(previous);
-  if (next === previous) return segment;
+  const previous = index === undefined ? null : segment.items[index];
+  if (previous === undefined) return segment;
+  const next = update(previous);
+  if (!next || next === previous) return segment;
   const items = [...segment.items];
-  items[index] = next;
-  if (next.id === previous.id && next.sourceItemId === previous.sourceItemId) {
-    return { ...segment, items };
-  }
-  return activeSegmentFromItems(segment.turnId, items);
+  items[index ?? items.length] = next;
+  return previous?.id === next.id && previous.sourceItemId === next.sourceItemId
+    ? { ...segment, items }
+    : activeSegmentFromItems(segment.turnId, items);
 }
 
 function activeSegmentFromItems(turnId: string | null, items: readonly ThreadStreamItem[]): ChatThreadStreamActiveSegment {

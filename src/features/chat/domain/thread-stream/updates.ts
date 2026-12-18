@@ -37,19 +37,12 @@ function mergeChanges(previous: ThreadStreamItem, next: ThreadStreamItem): reado
 }
 
 export function completeReasoningItems(items: readonly ThreadStreamItem[], turnId: string): readonly ThreadStreamItem[] {
-  let changed = false;
-  const nextItems: ThreadStreamItem[] = [];
-  for (const item of items) {
-    if (item.kind !== "reasoning" || item.turnId !== turnId || (item.executionState === "completed" && item.statusLabel === "Completed")) {
-      nextItems.push(item);
-      continue;
-    }
-    changed = true;
-    nextItems.push({
-      ...item,
-      statusLabel: "Completed",
-      executionState: "completed",
-    } satisfies ThreadStreamItem);
-  }
-  return changed ? nextItems : items;
+  let completed: ThreadStreamItem[] | undefined;
+  items.forEach((item, index) => {
+    if (item.kind !== "reasoning" || item.turnId !== turnId) return;
+    if (item.executionState === "completed" && item.statusLabel === "Completed") return;
+    completed ??= [...items];
+    completed[index] = { ...item, statusLabel: "Completed", executionState: "completed" };
+  });
+  return completed ?? items;
 }
