@@ -22,12 +22,7 @@ describe("secret environment variables", () => {
     saveSecretVariables(app, rows);
     expect(app.loadLocalStorage("codex-panel:secret-environment")).toEqual([mapping, { name: "__proto__", secretId: "second" }]);
     const additions = secretEnvironment(app, inherited, "linux");
-    expect(additions).toEqual(
-      Object.fromEntries([
-        ["LOOKUP_KEY", "lookup-dummy"],
-        ["__proto__", "second-dummy"],
-      ]),
-    );
+    expect(additions).toEqual({ LOOKUP_KEY: "lookup-dummy", ["__proto__"]: "second-dummy" });
     expect(app.secretStorage.getSecret.mock.calls).toEqual([["lookup"], ["second"]]);
     expect(inherited).toEqual({ UNRELATED: "existing" });
   });
@@ -47,18 +42,13 @@ describe("secret environment variables", () => {
     expect(secretEnvironment(app, { lookup_key: "host" }, "linux")).toEqual({ LOOKUP_KEY: "lookup-dummy" });
   });
   it.each([null, "", "sensitive\0dummy", new Error("sensitive dummy")])("fails startup with a value-free diagnostic", (value) => {
-    expect(() =>
-      secretEnvironment(
-        vault(
-          [mapping],
-          vi.fn(() => {
-            if (value instanceof Error) throw value;
-            return value;
-          }),
-        ),
-        {},
-        "linux",
-      ),
-    ).toThrow(/^The secret for LOOKUP_KEY is missing or unusable\. Check Codex Panel settings\.$/);
+    const getSecret = vi.fn(() => {
+      if (value instanceof Error) throw value;
+      return value;
+    });
+    const app = vault([mapping], getSecret);
+    expect(() => secretEnvironment(app, {}, "linux")).toThrow(
+      /^The secret for LOOKUP_KEY is missing or unusable\. Check Codex Panel settings\.$/,
+    );
   });
 });

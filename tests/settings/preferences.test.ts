@@ -22,40 +22,27 @@ describe("settings preferences", () => {
   });
 
   it("trims stored paths, templates and tags", () => {
-    expect(
-      normalizeSettings({
-        codexPath: " /opt/codex ",
-        attachmentFolder: " Files/Codex ",
-        archiveExportFolderTemplate: " Exports ",
-        archiveExportFilenameTemplate: " {{title}}.md ",
-        archiveExportTags: ' #codex, "archive" ',
-      }),
-    ).toMatchObject({
+    const expected = {
       codexPath: "/opt/codex",
       attachmentFolder: "Files/Codex",
       archiveExportFolderTemplate: "Exports",
       archiveExportFilenameTemplate: "{{title}}.md",
       archiveExportTags: '#codex, "archive"',
-    });
+    };
+    const padded = Object.fromEntries(Object.entries(expected).map(([key, value]) => [key, ` ${value} `]));
+    expect(normalizeSettings(padded)).toMatchObject(expected);
   });
 
   it.each(["   ", 1])("recovers empty or malformed export and path settings", (invalid) => {
-    expect(
-      normalizeSettings({
-        codexPath: invalid,
-        attachmentFolder: invalid,
-        archiveExportEnabled: "yes",
-        archiveExportFolderTemplate: invalid,
-        archiveExportFilenameTemplate: invalid,
-        archiveExportTags: invalid,
-      }),
-    ).toMatchObject({
+    const expected = {
       codexPath: "codex",
       attachmentFolder: "Codex Attachments",
       archiveExportEnabled: false,
       archiveExportFolderTemplate: "Codex Archives",
       archiveExportFilenameTemplate: "{{date}} {{time}} {{title}} {{shortId}}.md",
       archiveExportTags: "",
-    });
+    };
+    const malformed = Object.fromEntries(Object.keys(expected).map((key) => [key, invalid]));
+    expect(normalizeSettings({ ...malformed, archiveExportEnabled: "yes" })).toMatchObject(expected);
   });
 });
