@@ -1,23 +1,14 @@
-import type { CodexInput } from "../../domain/input/input";
+import type { TurnSteerRequest, TurnSubmission } from "../../domain/input/input";
 import type { ClientResponseByMethod } from "../connection/client";
 import { appServerTurnInputFromCodexInput } from "../protocol/request-input";
 import type { AppServerRequestClient } from "./request-client";
-
-interface AppServerStartTurnOptions {
-  threadId: string;
-  input: CodexInput;
-  clientUserMessageId: string;
-}
 
 export type AppServerSteerDispatch =
   | { readonly kind: "dispatched"; readonly completion: Promise<unknown> }
   | { readonly kind: "not-dispatched"; readonly error: unknown };
 
-export function startTurn(
-  client: AppServerRequestClient,
-  options: AppServerStartTurnOptions,
-): Promise<ClientResponseByMethod["turn/start"]> {
-  const { threadId, input, clientUserMessageId } = options;
+export function startTurn(client: AppServerRequestClient, request: TurnSubmission): Promise<ClientResponseByMethod["turn/start"]> {
+  const { threadId, input, clientUserMessageId } = request;
   return client.request("turn/start", {
     threadId,
     clientUserMessageId,
@@ -25,19 +16,14 @@ export function startTurn(
   });
 }
 
-export function steerTurn(
-  client: AppServerRequestClient,
-  threadId: string,
-  expectedTurnId: string,
-  input: CodexInput,
-  clientUserMessageId: string,
-): AppServerSteerDispatch {
+export function steerTurn(client: AppServerRequestClient, request: TurnSteerRequest): AppServerSteerDispatch {
+  const { threadId, turnId, input, clientUserMessageId } = request;
   try {
     return {
       kind: "dispatched",
       completion: client.request("turn/steer", {
         threadId,
-        expectedTurnId,
+        expectedTurnId: turnId,
         ...appServerTurnInputFromCodexInput(input, clientUserMessageId),
         clientUserMessageId,
       }),

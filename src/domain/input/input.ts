@@ -34,6 +34,16 @@ export type CodexInputItem =
 export type CodexInput = CodexInputItem[];
 type UserInputImageDetail = "auto" | "low" | "high" | "original";
 
+export interface TurnSubmission {
+  readonly threadId: string;
+  readonly input: readonly CodexInputItem[];
+  readonly clientUserMessageId: string;
+}
+
+export interface TurnSteerRequest extends TurnSubmission {
+  readonly turnId: string;
+}
+
 export function codexTextInput(text: string): CodexInput {
   return [{ type: "text", text }];
 }

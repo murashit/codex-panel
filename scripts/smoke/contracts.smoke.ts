@@ -303,7 +303,7 @@ test.for(["new turn", "steer"] as const)(
     try {
       expect(attachedMessages()).toHaveLength(1);
       if (finish) {
-        const steer = steerTurn(client, thread.id, first.turn.id, input, randomUUID());
+        const steer = steerTurn(client, { threadId: thread.id, turnId: first.turn.id, input, clientUserMessageId: randomUUID() });
         if (steer.kind === "not-dispatched") throw steer.error;
         await steer.completion;
       }
@@ -424,7 +424,7 @@ test("history identifies Panel sends without claiming same-text input submitted 
   const finish = await pending;
   try {
     await client.request("turn/steer", { threadId: thread.id, expectedTurnId: turn.id, input });
-    const local = steerTurn(client, thread.id, turn.id, input, "panel-follow-up");
+    const local = steerTurn(client, { threadId: thread.id, turnId: turn.id, input, clientUserMessageId: "panel-follow-up" });
     if (local.kind === "not-dispatched") throw local.error;
     await local.completion;
   } finally {
@@ -444,7 +444,12 @@ test("steers and interrupts an active turn", async ({ profile: { client, cwd, ho
   const finish = await pending;
   try {
     await expect(interruptTurn(client, id, randomUUID())).rejects.toThrow();
-    const steering = steerTurn(client, id, turnId, [{ type: "text", text: "Stop here" }], randomUUID());
+    const steering = steerTurn(client, {
+      threadId: id,
+      turnId,
+      input: [{ type: "text", text: "Stop here" }],
+      clientUserMessageId: randomUUID(),
+    });
     if (steering.kind === "not-dispatched") throw steering.error;
     await expect(steering.completion).resolves.toMatchObject({ turnId });
     await interruptTurn(client, id, turnId);

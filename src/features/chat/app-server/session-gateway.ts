@@ -109,7 +109,7 @@ function createChatTurnAdapter(host: CurrentChatAppServerClientHost): ChatTurnPo
     steerTurn: async (request) => {
       const client = host.currentClient();
       if (!client) return { kind: "not-started" };
-      const dispatch = steerTurn(client, request.threadId, request.turnId, request.input, request.clientUserMessageId);
+      const dispatch = steerTurn(client, request);
       if (dispatch.kind === "not-dispatched") {
         return { kind: "failed", error: dispatch.error };
       }
