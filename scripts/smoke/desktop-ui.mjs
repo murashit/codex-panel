@@ -186,14 +186,7 @@ export async function checkNavigation(page) {
   await until(() => evaluate(`!${query(".prompt")}`));
   await evaluate('app.workspace.revealLeaf(app.workspace.getLeavesOfType("file-explorer")[0])');
   await pressRow(page, '.nav-file-title[data-path="Tag sample.md"]', ".nav-file-title");
-  await until(
-    () =>
-      evaluate(`(() => {
-      const view = app.workspace.activeLeaf?.view;
-      return view?.file?.path === "Tag sample.md" && view.containerEl.contains(document.activeElement);
-    })()`),
-    "File Explorer finishes opening the note before switching to Threads",
-  );
+  await noteFocused(page, "Tag sample.md");
   await command(page, "open-threads-view");
   await until(() => evaluate('app.workspace.activeLeaf.view.getViewType()==="codex-threads-view"'));
   await checkRows(page, sidebar, "Home");
@@ -203,14 +196,16 @@ export async function checkNavigation(page) {
   console.log("Verified pointer, keyboard and editing states across both thread lists.");
 }
 
-export function noteFocused(page, path) {
-  return until(async () => {
-    const current = await page.evaluate(`(() => {
+export async function noteFocused(page, path) {
+  const saved = await readFile(join(process.env.PANEL_VAULT, path), "utf8");
+  await until(async () => {
+    const text = await page.evaluate(`(() => {
       const view = app.workspace.activeLeaf?.view;
-      return view?.containerEl.contains(document.activeElement) && view.file?.path;
+      if (view?.file?.path !== ${JSON.stringify(path)} || !view.containerEl.contains(document.activeElement)) return null;
+      return view.getViewData();
     })()`);
-    return current === path;
-  }, "Opened note has focus: " + path);
+    return text === saved;
+  }, "Opened note has focus and displays its saved text: " + path);
 }
 
 export async function checkRewrite(page) {

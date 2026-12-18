@@ -8,12 +8,12 @@ async function openPanelVault() {
   const source = await connect(page);
   await until(() => source.evaluate("window.app?.workspace?.layoutReady"));
   assert.equal(await source.evaluate("app.vault.adapter.getBasePath()"), process.env.PANEL_VAULT);
-  let accepted = false;
+  let trustClicked = false;
   await until(async () => {
     if (await source.evaluate('Boolean(app.commands.commands["codex-panel:open-panel"])')) return true;
-    if (!accepted || !process.env.PANEL_COVERAGE_FILE) {
-      accepted = await source.evaluate(`(() => {
-        const trust = [...document.querySelectorAll("button")].find(el => el.textContent.trim() === "Trust author and enable plugins");
+    if (!trustClicked) {
+      trustClicked = await source.evaluate(`(() => {
+        const trust = [...document.querySelectorAll("button:enabled")].find(el => el.textContent.trim() === "Trust author and enable plugins");
         trust?.click();
         return Boolean(trust);
       })()`);
