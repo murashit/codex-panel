@@ -9,16 +9,15 @@ import {
 } from "../../../src/app-server/protocol/catalog";
 import { AppServerMetadataQueries } from "../../../src/app-server/query/metadata-queries";
 import type { RuntimePermissionProfileSummary } from "../../../src/domain/runtime/permissions";
-import { deferred, expectPending } from "../../support/async";
+import { expectPending } from "../../support/async";
 import { appServerRateLimit, metadataRequestHandlers } from "./metadata-refresh.fixture";
 import { catalogModel } from "./provider-cache.fixture";
-import { queryScopeWithHandlers } from "./query-scope-fixture";
+import { pendingReply, queryScopeWithHandlers, replies, type QueryHandlers } from "./query-scope-fixture";
 
 describe("metadata queries", () => {
   it.each(["success", "failure"])("releases the models observer before a late %s", async (outcome) => {
-    const pending = deferred<{ data: []; nextCursor: null }>();
-    const scope = queryScopeWithHandlers({ "model/list": () => pending.promise });
-    const queries = new AppServerMetadataQueries(scope);
+    const pending = pendingReply({ data: [], nextCursor: null });
+    const { scope, queries } = metadataFixture({ "model/list": pending });
     const listener = vi.fn();
     const unsubscribe = queries.observeMetadataResource("models", listener);
     const reading = queries.fetchModels();
@@ -31,7 +30,7 @@ describe("metadata queries", () => {
     for (const query of observed) expect(query.getObserversCount()).toBe(0);
     unsubscribe();
     listener.mockClear();
-    if (outcome === "success") pending.resolve({ data: [], nextCursor: null });
+    if (outcome === "success") pending.release();
     else pending.reject(new Error("late"));
     await reading.catch(() => undefined);
     expect(listener).not.toHaveBeenCalled();
@@ -39,8 +38,7 @@ describe("metadata queries", () => {
 
   it("runs local app-server queries independently of browser network state", async () => {
     const listModels = vi.fn().mockResolvedValue({ data: [catalogModel("local")] });
-    const scope = queryScopeWithHandlers({ "model/list": listModels });
-    const queries = new AppServerMetadataQueries(scope);
+    const { queries } = metadataFixture({ "model/list": listModels });
     onlineManager.setOnline(false);
 
     try {
@@ -52,13 +50,8 @@ describe("metadata queries", () => {
   });
 
   it.each([false, true])("publishes cached model snapshots immediately (fetching: %s)", async (fetching) => {
-    const pending = deferred<{ data: CatalogModel[] }>();
-    const listModels = vi
-      .fn()
-      .mockResolvedValueOnce({ data: [catalogModel("cached")] })
-      .mockImplementationOnce(() => pending.promise);
-    const scope = queryScopeWithHandlers({ "model/list": listModels });
-    const queries = new AppServerMetadataQueries(scope);
+    const pending = pendingReply({ data: [catalogModel("refreshed")] });
+    const { scope, queries } = metadataFixture({ "model/list": replies({ data: [catalogModel("cached")] }, pending) });
     const cached = await queries.fetchModels();
     const refresh = fetching ? queries.refreshModels() : null;
     if (fetching) await nextEventLoopTurn();
@@ -73,7 +66,7 @@ describe("metadata queries", () => {
     } finally {
       unsubscribeMetadata();
       models();
-      pending.resolve({ data: [catalogModel("refreshed")] });
+      pending.release();
       await refresh;
       scope.dispose();
     }
@@ -81,8 +74,7 @@ describe("metadata queries", () => {
 
   it("clears snapshots and rejects new reads after disposal", async () => {
     const listModels = vi.fn().mockResolvedValue({ data: [catalogModel("cached")] });
-    const scope = queryScopeWithHandlers({ "model/list": listModels });
-    const queries = new AppServerMetadataQueries(scope);
+    const { scope, queries } = metadataFixture({ "model/list": listModels });
     await queries.fetchModels();
 
     scope.dispose();
@@ -98,14 +90,13 @@ describe("metadata queries", () => {
       supportedReasoningEfforts: [{ reasoningEffort: "high", description: "Thorough reasoning" }],
       serviceTiers: [{ id: "fast", name: "Fast", description: "" }],
     };
-    const scope = queryScopeWithHandlers({
+    const { queries } = metadataFixture({
       "config/read": vi.fn().mockResolvedValue({}),
       "model/list": vi.fn().mockResolvedValue({ data: [model] }),
-      "skills/list": vi.fn().mockResolvedValue({ data: [{ skills: [catalogSkill("writer")] }] }),
+      "skills/list": vi.fn().mockResolvedValue(skillsPage("writer")),
       "permissionProfile/list": vi.fn().mockResolvedValue({ data: [permissionProfile(":workspace")], nextCursor: null }),
-      "account/rateLimits/read": vi.fn().mockResolvedValue({ rateLimits: appServerRateLimit(64), rateLimitsByLimitId: null }),
+      "account/rateLimits/read": vi.fn().mockResolvedValue(rateLimits(64)),
     });
-    const queries = new AppServerMetadataQueries(scope);
 
     await queries.refreshAppServerMetadata();
     expect(queries.metadataSnapshot("skills")?.map((skill) => skill.name)).toEqual(["writer"]);
@@ -127,100 +118,61 @@ describe("metadata queries", () => {
     ]);
   });
 
-  it("publishes the authoritative hook catalog after a mutation", async () => {
-    const hooksList = vi.fn().mockResolvedValue({
-      data: [{ cwd: "/vault", hooks: [catalogHook({ trustStatus: "trusted" })], warnings: [], errors: [] }],
-    });
+  it.each([
+    ["publishes the authoritative hook catalog after a mutation", null, { key: "hook-key", trustStatus: "trusted" }],
+    ["keeps a successful hook write successful when catalog refresh fails", "catalog unavailable", { trustStatus: "untrusted" }],
+  ] as const)("%s", async (_, error, hook) => {
+    const failure = error ? new Error(error) : undefined;
+    const trustStatus = failure ? "untrusted" : "trusted";
+    const page = { data: [{ cwd: "/vault", hooks: [catalogHook({ trustStatus })], warnings: [], errors: [] }] };
+    const hooksList = failure ? vi.fn().mockResolvedValueOnce(page).mockRejectedValue(failure) : vi.fn().mockResolvedValue(page);
     const write = vi.fn().mockResolvedValue({});
-    const scope = queryScopeWithHandlers({ "config/batchWrite": write, "hooks/list": hooksList });
-    const queries = new AppServerMetadataQueries(scope);
-    const listener = vi.fn();
-    const stop = queries.watchHooks(listener);
-
-    const [untrustedHook] = hookItemsFromCatalogHooks([catalogHook({ trustStatus: "untrusted" })]);
-    if (!untrustedHook) throw new Error("Expected hook fixture.");
-    await queries.trustHook(untrustedHook);
-
-    expect(write).toHaveBeenCalledOnce();
-    expect(hooksList).toHaveBeenCalledOnce();
-    expect(listener).toHaveBeenLastCalledWith({
-      value: { hooks: [expect.objectContaining({ key: "hook-key", trustStatus: "trusted" })], warnings: [], errors: [] },
-      error: null,
-      isFetching: false,
-    });
-    stop();
-  });
-
-  it("keeps a successful hook write successful when catalog refresh fails", async () => {
-    const failure = new Error("catalog unavailable");
-    const hooksList = vi
-      .fn()
-      .mockResolvedValueOnce({
-        data: [{ cwd: "/vault", hooks: [catalogHook({ trustStatus: "untrusted" })], warnings: [], errors: [] }],
-      })
-      .mockRejectedValue(failure);
-    const write = vi.fn().mockResolvedValue({});
-    const scope = queryScopeWithHandlers({ "config/batchWrite": write, "hooks/list": hooksList });
-    const queries = new AppServerMetadataQueries(scope);
-    await queries.refreshHooks();
+    const { queries } = metadataFixture({ "config/batchWrite": write, "hooks/list": hooksList });
+    if (failure) await queries.refreshHooks();
     const listener = vi.fn();
     const stop = queries.watchHooks(listener);
     const [untrustedHook] = hookItemsFromCatalogHooks([catalogHook({ trustStatus: "untrusted" })]);
     if (!untrustedHook) throw new Error("Expected hook fixture.");
-
     await expect(queries.trustHook(untrustedHook)).resolves.toBeUndefined();
 
     expect(write).toHaveBeenCalledOnce();
+    expect(hooksList).toHaveBeenCalledTimes(failure ? 2 : 1);
     expect(listener).toHaveBeenLastCalledWith({
-      value: { hooks: [expect.objectContaining({ trustStatus: "untrusted" })], warnings: [], errors: [] },
-      error: failure,
+      value: { hooks: [expect.objectContaining(hook)], warnings: [], errors: [] },
+      error: failure ?? null,
       isFetching: false,
     });
     stop();
   });
 
   it("publishes each metadata resource without waiting for unrelated refreshes", async () => {
-    const skills = deferred<{ data: { skills: CatalogSkillMetadata[] }[] }>();
-    const scope = queryScopeWithHandlers(metadataRequestHandlers({ "skills/list": vi.fn(() => skills.promise) }));
-    const queries = new AppServerMetadataQueries(scope);
-    const runtimeConfigListener = vi.fn();
-    const modelsListener = vi.fn();
-    const skillsListener = vi.fn();
-    const unsubscribers = [
-      queries.observeMetadataResource("runtimeConfig", runtimeConfigListener),
-      queries.observeMetadataResource("models", modelsListener),
-      queries.observeMetadataResource("skills", skillsListener),
-    ];
-    runtimeConfigListener.mockClear();
-    modelsListener.mockClear();
-    skillsListener.mockClear();
+    const skills = pendingReply(skillsPage("writer"));
+    const { queries } = metadataWithDefaults({ "skills/list": skills });
+    const listeners = { runtimeConfig: vi.fn(), models: vi.fn(), skills: vi.fn() };
+    const unsubscribers = (["runtimeConfig", "models", "skills"] as const).map((id) => queries.observeMetadataResource(id, listeners[id]));
+    for (const listener of Object.values(listeners)) listener.mockClear();
 
     const refresh = queries.refreshAppServerMetadata();
     await vi.waitFor(() => {
-      expect(runtimeConfigListener).toHaveBeenCalledWith(expect.objectContaining({ id: "runtimeConfig", value: expect.any(Object) }));
-      expect(modelsListener).toHaveBeenCalledWith(expect.objectContaining({ id: "models", value: [] }));
+      expect(listeners.runtimeConfig).toHaveBeenCalledWith(expect.objectContaining({ id: "runtimeConfig", value: expect.any(Object) }));
+      expect(listeners.models).toHaveBeenCalledWith(expect.objectContaining({ id: "models", value: [] }));
     });
-    expect(skillsListener).not.toHaveBeenCalled();
+    expect(listeners.skills).not.toHaveBeenCalled();
 
-    skills.resolve({ data: [{ skills: [catalogSkill("writer")] }] });
+    skills.release();
     await refresh;
 
-    expect(skillsListener).toHaveBeenCalledWith(
+    expect(listeners.skills).toHaveBeenCalledWith(
       expect.objectContaining({ id: "skills", value: [expect.objectContaining({ name: "writer" })] }),
     );
     for (const unsubscribe of unsubscribers) unsubscribe();
   });
 
   it("publishes completed skill refreshes, retains the last catalog on failure and recovers on the next notification", async () => {
-    const retry = deferred<{ data: { skills: CatalogSkillMetadata[] }[] }>();
-    const listSkills = vi
-      .fn()
-      .mockRejectedValueOnce(new Error("offline at startup"))
-      .mockReturnValueOnce(retry.promise)
-      .mockRejectedValueOnce(new Error("refresh failed"))
-      .mockResolvedValueOnce({ data: [{ skills: [catalogSkill("editor")] }] });
-    const scope = queryScopeWithHandlers(metadataRequestHandlers({ "skills/list": listSkills }));
-    const queries = new AppServerMetadataQueries(scope);
+    const retry = pendingReply(skillsPage("writer"));
+    const { queries } = metadataWithDefaults({
+      "skills/list": replies(new Error("offline at startup"), retry, new Error("refresh failed"), skillsPage("editor")),
+    });
     await queries.ensureAppServerMetadata();
 
     const listener = vi.fn();
@@ -230,7 +182,7 @@ describe("metadata queries", () => {
       queries.handleSkillsChanged();
       await nextEventLoopTurn();
       expect(listener).not.toHaveBeenCalled();
-      retry.resolve({ data: [{ skills: [catalogSkill("writer")] }] });
+      retry.release();
 
       const expectPublication = async (name: string, status: string) => {
         await vi.waitFor(() =>
@@ -253,20 +205,14 @@ describe("metadata queries", () => {
   });
 
   it("deduplicates metadata resource RPCs across concurrent full refreshes and model reads", async () => {
-    const config = deferred<Record<string, never>>();
-    const models = deferred<{ data: CatalogModel[] }>();
-    const skills = deferred<{ data: { skills: CatalogSkillMetadata[] }[] }>();
-    const profiles = deferred<{ data: RuntimePermissionProfileSummary[]; nextCursor: null }>();
-    const limits = deferred<{ rateLimits: ReturnType<typeof appServerRateLimit>; rateLimitsByLimitId: null }>();
     const handlers = {
-      "config/read": vi.fn(() => config.promise),
-      "model/list": vi.fn(() => models.promise),
-      "skills/list": vi.fn(() => skills.promise),
-      "permissionProfile/list": vi.fn(() => profiles.promise),
-      "account/rateLimits/read": vi.fn(() => limits.promise),
+      "config/read": pendingReply({}),
+      "model/list": pendingReply({ data: [catalogModel("gpt-shared")] }),
+      "skills/list": pendingReply(skillsPage()),
+      "permissionProfile/list": pendingReply({ data: [], nextCursor: null }),
+      "account/rateLimits/read": pendingReply(rateLimits(0)),
     };
-    const scope = queryScopeWithHandlers(handlers);
-    const queries = new AppServerMetadataQueries(scope);
+    const { queries } = metadataFixture(handlers);
 
     const first = queries.refreshAppServerMetadata();
     const second = queries.refreshAppServerMetadata();
@@ -275,11 +221,7 @@ describe("metadata queries", () => {
     await nextEventLoopTurn();
 
     for (const handler of Object.values(handlers)) expect(handler).toHaveBeenCalledOnce();
-    config.resolve({});
-    models.resolve({ data: [catalogModel("gpt-shared")] });
-    skills.resolve({ data: [{ skills: [] }] });
-    profiles.resolve({ data: [], nextCursor: null });
-    limits.resolve({ rateLimits: appServerRateLimit(0), rateLimitsByLimitId: null });
+    for (const handler of Object.values(handlers)) handler.release();
     await Promise.all([first, second]);
     await expect(modelsRead).resolves.toMatchObject([{ model: "gpt-shared" }]);
     expect(handlers["model/list"]).toHaveBeenCalledOnce();
@@ -287,14 +229,10 @@ describe("metadata queries", () => {
   });
 
   it("revalidates an in-flight skills read after a context notification", async () => {
-    const stale = deferred<{ data: { skills: CatalogSkillMetadata[] }[] }>();
-    const fresh = deferred<{ data: { skills: CatalogSkillMetadata[] }[] }>();
-    const listSkills = vi
-      .fn()
-      .mockImplementationOnce(() => stale.promise)
-      .mockImplementationOnce(() => fresh.promise);
-    const scope = queryScopeWithHandlers(metadataRequestHandlers({ "skills/list": listSkills }));
-    const queries = new AppServerMetadataQueries(scope);
+    const stale = pendingReply(skillsPage("old"));
+    const fresh = pendingReply(skillsPage("new"));
+    const listSkills = replies(stale, fresh);
+    const { queries } = metadataWithDefaults({ "skills/list": listSkills });
 
     const fullRefresh = queries.ensureAppServerMetadata();
     await nextEventLoopTurn();
@@ -302,19 +240,15 @@ describe("metadata queries", () => {
     await vi.waitFor(() => expect(listSkills).toHaveBeenCalledTimes(2));
     expect(listSkills).toHaveBeenNthCalledWith(2, { cwds: ["/vault"], forceReload: false });
 
-    stale.resolve({ data: [{ skills: [catalogSkill("old")] }] });
-    fresh.resolve({ data: [{ skills: [catalogSkill("new")] }] });
+    stale.release();
+    fresh.release();
     await fullRefresh;
     await vi.waitFor(() => expect(queries.metadataSnapshot("skills")?.map((skill) => skill.name)).toEqual(["new"]));
   });
 
   it("loads explicit reviewer requirements without making their failure a config failure", async () => {
-    const requirements = vi
-      .fn()
-      .mockResolvedValueOnce({ requirements: { allowedApprovalsReviewers: ["user"] } })
-      .mockRejectedValueOnce(new Error("requirements unavailable"));
-    const scope = queryScopeWithHandlers(metadataRequestHandlers({ "configRequirements/read": requirements }));
-    const queries = new AppServerMetadataQueries(scope);
+    const requirements = replies({ requirements: { allowedApprovalsReviewers: ["user"] } }, new Error("requirements unavailable"));
+    const { queries } = metadataWithDefaults({ "configRequirements/read": requirements });
     await queries.refreshAppServerMetadata();
     expect(queries.metadataSnapshot("runtimeConfig")?.allowedApprovalsReviewers).toEqual(["user"]);
     await queries.refreshAppServerMetadata();
@@ -323,30 +257,24 @@ describe("metadata queries", () => {
   });
 
   it("rejects an initial metadata refresh when runtime config fails after optional resources settle", async () => {
-    const skills = deferred<{ data: { skills: CatalogSkillMetadata[] }[] }>();
-    const scope = queryScopeWithHandlers(
-      metadataRequestHandlers({
-        "config/read": vi.fn().mockRejectedValue(new Error("config offline")),
-        "skills/list": vi.fn(() => skills.promise),
-      }),
-    );
-    const queries = new AppServerMetadataQueries(scope);
+    const skills = pendingReply(skillsPage());
+    const { queries } = metadataWithDefaults({
+      "config/read": vi.fn().mockRejectedValue(new Error("config offline")),
+      "skills/list": skills,
+    });
     const refresh = queries.refreshAppServerMetadata();
     await expectPending(refresh);
 
-    skills.resolve({ data: [{ skills: [] }] });
+    skills.release();
     await expect(refresh).rejects.toThrow("config offline");
     expect(queries.metadataSnapshot("runtimeConfig")).toBeNull();
   });
 
   it("rejects runtime config refresh failures while preserving prior config and refreshed optional resources", async () => {
-    const readConfig = vi.fn().mockResolvedValueOnce({}).mockRejectedValueOnce(new Error("config offline"));
-    const listSkills = vi
-      .fn()
-      .mockResolvedValueOnce({ data: [{ skills: [catalogSkill("old")] }] })
-      .mockResolvedValueOnce({ data: [{ skills: [catalogSkill("new")] }] });
-    const scope = queryScopeWithHandlers(metadataRequestHandlers({ "config/read": readConfig, "skills/list": listSkills }));
-    const queries = new AppServerMetadataQueries(scope);
+    const { queries } = metadataWithDefaults({
+      "config/read": replies({}, new Error("config offline")),
+      "skills/list": replies(skillsPage("old"), skillsPage("new")),
+    });
     await queries.refreshAppServerMetadata();
 
     await expect(queries.refreshAppServerMetadata()).rejects.toThrow("config offline");
@@ -356,30 +284,13 @@ describe("metadata queries", () => {
   });
 
   it("keeps every last-known-good resource through the full metadata refresh path", async () => {
-    const listModels = vi
-      .fn()
-      .mockResolvedValueOnce({ data: [catalogModel("gpt-cached")] })
-      .mockRejectedValueOnce(new Error("models offline"));
-    const listSkills = vi
-      .fn()
-      .mockResolvedValueOnce({ data: [{ skills: [catalogSkill("cached-skill")] }] })
-      .mockRejectedValueOnce(new Error("skills offline"));
-    const listProfiles = vi
-      .fn()
-      .mockResolvedValueOnce({ data: [permissionProfile(":cached")], nextCursor: null })
-      .mockRejectedValueOnce(new Error("profiles offline"));
-    const readRateLimits = vi
-      .fn()
-      .mockResolvedValueOnce({ rateLimits: appServerRateLimit(17), rateLimitsByLimitId: null })
-      .mockRejectedValueOnce(new Error("limits offline"));
-    const scope = queryScopeWithHandlers({
+    const { queries } = metadataFixture({
       "config/read": vi.fn().mockResolvedValue({}),
-      "model/list": listModels,
-      "skills/list": listSkills,
-      "permissionProfile/list": listProfiles,
-      "account/rateLimits/read": readRateLimits,
+      "model/list": replies({ data: [catalogModel("gpt-cached")] }, new Error("models offline")),
+      "skills/list": replies(skillsPage("cached-skill"), new Error("skills offline")),
+      "permissionProfile/list": replies({ data: [permissionProfile(":cached")], nextCursor: null }, new Error("profiles offline")),
+      "account/rateLimits/read": replies(rateLimits(17), new Error("limits offline")),
     });
-    const queries = new AppServerMetadataQueries(scope);
     await queries.refreshAppServerMetadata();
 
     await queries.refreshAppServerMetadata();
@@ -396,19 +307,33 @@ describe("metadata queries", () => {
   });
 });
 
+function rateLimits(percent: number) {
+  return { rateLimits: appServerRateLimit(percent), rateLimitsByLimitId: null };
+}
+
 function permissionProfile(id: string): RuntimePermissionProfileSummary {
   return { id, description: null, allowed: true };
 }
 
-function catalogSkill(name: string): CatalogSkillMetadata {
-  return {
+function skillsPage(...names: string[]) {
+  const skills = names.map((name): CatalogSkillMetadata => ({
     name,
     description: "",
     path: `/tmp/${name}`,
     scope: "repo",
     pluginId: null,
     enabled: true,
-  };
+  }));
+  return { data: [{ skills }] };
+}
+
+function metadataFixture(handlers: QueryHandlers) {
+  const scope = queryScopeWithHandlers(handlers);
+  return { scope, queries: new AppServerMetadataQueries(scope) };
+}
+
+function metadataWithDefaults(overrides: Parameters<typeof metadataRequestHandlers>[0]) {
+  return metadataFixture(metadataRequestHandlers(overrides));
 }
 
 function catalogHook(

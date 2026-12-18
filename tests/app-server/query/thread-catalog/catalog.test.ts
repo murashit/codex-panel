@@ -1,13 +1,13 @@
 import { setImmediate as nextEventLoopTurn } from "node:timers/promises";
 import { describe, expect, it, vi } from "vitest";
+import type { ClientRequestParams } from "../../../../src/app-server/connection/rpc-messages";
 import { BUILT_IN_PINNED_THREAD_SECTION_ID } from "../../../../src/app-server/protocol/thread";
 import { ThreadCatalog } from "../../../../src/app-server/query/thread-catalog/thread-catalog";
 import type { Thread } from "../../../../src/domain/threads/model";
-import type { Thread as AppServerThread } from "../../../../src/generated/app-server/v2/Thread";
 import { deferred } from "../../../support/async";
 import { panelThreadFixture } from "../../../support/panel-thread";
 import { type ThreadListReader, threadCatalogFixture, threadListRecord } from "../../../support/thread-catalog";
-import { queryScopeWithHandlers } from "../query-scope-fixture";
+import { pendingReply, queryScopeWithHandlers, replies, type Reply } from "../query-scope-fixture";
 
 describe("thread catalog", () => {
   it("reuses a successful empty active thread query for reads and new observers", async () => {
@@ -34,11 +34,7 @@ describe("thread catalog", () => {
   });
 
   it("preserves the last-known-good active thread list when a refresh fails", async () => {
-    const fetchThreads = vi
-      .fn<ThreadListReader>()
-      .mockResolvedValueOnce([{ ...threadListRecord({ id: "target" }), name: "cached" }])
-      .mockRejectedValueOnce(new Error("offline"))
-      .mockResolvedValueOnce([threadListRecord({ id: "target", name: "refreshed" })]);
+    const fetchThreads = replies<ThreadListReply>(listed("target", "cached"), new Error("offline"), listed("target", "refreshed"));
     const { catalog } = threadCatalogFixture(fetchThreads);
     await catalog.refreshActiveThreads();
 
@@ -49,8 +45,7 @@ describe("thread catalog", () => {
   });
 
   it("shares concurrent active thread refreshes within one resource identity", async () => {
-    const pending = deferred<readonly AppServerThread[]>();
-    const fetchThreads = vi.fn(() => pending.promise);
+    const fetchThreads = pendingReply(listed("shared"));
     const { catalog } = threadCatalogFixture(fetchThreads);
 
     const first = catalog.refreshActiveThreads();
@@ -58,7 +53,7 @@ describe("thread catalog", () => {
     await nextEventLoopTurn();
 
     expect(fetchThreads).toHaveBeenCalledOnce();
-    pending.resolve([threadListRecord({ id: "shared" })]);
+    fetchThreads.release();
     await Promise.all([first, second]);
     expect(catalog.activeThreadsSnapshot()).toMatchObject([thread("shared")]);
   });
@@ -67,11 +62,7 @@ describe("thread catalog", () => {
     const source = thread("source");
     const child = thread("child");
     const older = thread("older");
-    const listThreads = vi
-      .fn()
-      .mockResolvedValueOnce({ data: [source], nextCursor: "older" })
-      .mockResolvedValueOnce({ data: [child, older], nextCursor: null });
-    const catalog = catalogWithListHandler(listThreads);
+    const { catalog, listThreads } = activePages(page([source], "older"), page([child, older]));
     await catalog.fetchActiveThreads();
     const pending = catalog.beginReplacement(source.id);
     const loadMore = catalog.loadMoreActiveThreads();
@@ -88,13 +79,10 @@ describe("thread catalog", () => {
   });
 
   it.each(["thread-archived", "thread-deleted"] as const)("keeps %s authoritative over an earlier resume read", async (type) => {
-    const { catalog } = threadCatalogFixture(async () => [threadListRecord({ id: "target" })]);
+    const { catalog } = threadCatalogFixture(async () => listed("target"));
     await catalog.fetchActiveThreads();
     const finish = deferred();
-    const read = catalog.withResumePublication("target", async (publish) => {
-      await finish.promise;
-      return publish(thread("target"));
-    });
+    const read = pendingResume(catalog, "target", finish.promise);
     catalog.acceptFacts({ type, threadId: "target" });
     finish.resolve();
     await expect(read).resolves.toBeNull();
@@ -103,15 +91,11 @@ describe("thread catalog", () => {
   });
 
   it("orders resume publication against archive facts held for fork replacement", async () => {
-    const { catalog } = threadCatalogFixture(async () => [threadListRecord({ id: "source" })]);
+    const { catalog } = threadCatalogFixture(async () => listed("source"));
     await catalog.fetchActiveThreads();
     const replacement = catalog.beginReplacement("source", "retry");
     const release = deferred();
-    const resume = () =>
-      catalog.withResumePublication("source", async (publish) => {
-        await release.promise;
-        return publish(thread("source"));
-      });
+    const resume = () => pendingResume(catalog, "source", release.promise);
     const beforeArchive = resume();
     catalog.acceptFacts({ type: "thread-archived", threadId: "source" }, { type: "thread-unarchived", threadId: "source" });
     const afterRestore = resume();
@@ -143,7 +127,7 @@ describe("thread catalog", () => {
   });
 
   it("keeps the last observed value when another listener closes the observation during publication", async () => {
-    const { catalog } = threadCatalogFixture(async () => [threadListRecord({ id: "archived" })]);
+    const { catalog } = threadCatalogFixture(async () => listed("archived"));
     await catalog.refreshArchivedThreads();
     const archived = vi.fn();
     let stopSecond: (() => void) | undefined;
@@ -170,58 +154,29 @@ describe("thread catalog", () => {
     expect(catalog.activeThreadsSnapshot()).toEqual([{ ...thread("first"), name: "renamed" }, thread("second")]);
     expect(catalog.hasMoreActiveThreads()).toBe(false);
     expect(catalog.recentActiveThreadsSnapshot()).toEqual([{ ...thread("first"), name: "renamed" }]);
-    expect(listThreads).toHaveBeenNthCalledWith(2, {
-      cwd: "/vault",
-      cursor: "page-2",
-      archived: false,
-      sortKey: "recency_at",
-      sortDirection: "desc",
-    });
+    expect(listThreads).toHaveBeenNthCalledWith(2, activeListRequest("page-2"));
   });
 
   it("loads every pinned thread before paginating unpinned history", async () => {
-    const listThreads = vi.fn((params: unknown) => {
-      const request = params as { sectionId?: string; cursor?: string };
-      if (request.sectionId === BUILT_IN_PINNED_THREAD_SECTION_ID) {
-        return request.cursor === "pinned-page-2"
-          ? Promise.resolve({
-              data: [{ ...thread("older-pinned"), section: { id: BUILT_IN_PINNED_THREAD_SECTION_ID, name: "Pinned" } }],
-              nextCursor: null,
-            })
-          : Promise.resolve({
-              data: [{ ...thread("pinned"), section: { id: BUILT_IN_PINNED_THREAD_SECTION_ID, name: "Pinned" } }],
-              nextCursor: "pinned-page-2",
-            });
+    const section = { id: BUILT_IN_PINNED_THREAD_SECTION_ID, name: "Pinned" };
+    const pinned = (id: string) => ({ ...thread(id), section: { ...section } });
+    const listThreads = vi.fn(async ({ sectionId, cursor }: ListParams) => {
+      if (sectionId === section.id) {
+        return cursor === "pinned-page-2" ? page([pinned("older-pinned")]) : page([pinned("pinned")], "pinned-page-2");
       }
-      if (request.cursor === "page-2") return Promise.resolve({ data: [thread("older")], nextCursor: null });
-      return Promise.resolve({
-        data: [
-          { ...thread("pinned"), section: { id: BUILT_IN_PINNED_THREAD_SECTION_ID, name: "Pinned" } },
-          { ...thread("recent"), recencyAt: 10 },
-        ],
-        nextCursor: "page-2",
-      });
+      if (cursor === "page-2") return page([thread("older")]);
+      return page([pinned("pinned"), { ...thread("recent"), recencyAt: 10 }], "page-2");
     });
     const catalog = new ThreadCatalog(queryScopeWithHandlers({ "thread/list": listThreads }));
 
     await catalog.refreshActiveThreads();
-    expect(catalog.activeThreadsSnapshot()).toMatchObject([
-      { id: "pinned", isPinned: true },
-      { id: "older-pinned", isPinned: true },
-      { id: "recent" },
-    ]);
+    const recent = [{ id: "pinned", isPinned: true }, { id: "older-pinned", isPinned: true }, { id: "recent" }];
+    expect(catalog.activeThreadsSnapshot()).toMatchObject(recent);
     await catalog.loadMoreActiveThreads();
-    expect(catalog.activeThreadsSnapshot()).toMatchObject([
-      { id: "pinned", isPinned: true },
-      { id: "older-pinned", isPinned: true },
-      { id: "recent" },
-      { id: "older" },
-    ]);
+    expect(catalog.activeThreadsSnapshot()).toMatchObject([...recent, { id: "older" }]);
     expect(catalog.recentActiveThreadsSnapshot()?.map((thread) => thread.id)).toEqual(["pinned", "older-pinned", "recent"]);
-    expect(listThreads).toHaveBeenCalledWith(expect.objectContaining({ sectionId: BUILT_IN_PINNED_THREAD_SECTION_ID }));
-    expect(listThreads).toHaveBeenCalledWith(
-      expect.objectContaining({ sectionId: BUILT_IN_PINNED_THREAD_SECTION_ID, cursor: "pinned-page-2" }),
-    );
+    expect(listThreads).toHaveBeenCalledWith(expect.objectContaining({ sectionId: section.id }));
+    expect(listThreads).toHaveBeenCalledWith(expect.objectContaining({ sectionId: section.id, cursor: "pinned-page-2" }));
     expect(listThreads).toHaveBeenCalledWith(expect.not.objectContaining({ sectionId: expect.anything() }));
     expect(listThreads).toHaveBeenCalledWith(expect.objectContaining({ cursor: "page-2" }));
   });
@@ -229,11 +184,7 @@ describe("thread catalog", () => {
   it("moves an opened older thread to the front without discarding loaded history", async () => {
     const recent = { ...thread("recent"), recencyAt: 20 };
     const older = { ...thread("older"), recencyAt: 10 };
-    const listThreads = vi
-      .fn()
-      .mockResolvedValueOnce({ data: [recent], nextCursor: "page-2" })
-      .mockResolvedValueOnce({ data: [older], nextCursor: null });
-    const catalog = catalogWithListHandler(listThreads);
+    const { catalog, listThreads } = activePages(page([recent], "page-2"), page([older]));
     await catalog.refreshActiveThreads();
     await catalog.loadMoreActiveThreads();
 
@@ -257,12 +208,8 @@ describe("thread catalog", () => {
   });
 
   it("shares concurrent Load more requests through the InfiniteQuery", async () => {
-    const nextPage = deferred<{ data: ReturnType<typeof thread>[]; nextCursor: null }>();
-    const listThreads = vi
-      .fn()
-      .mockResolvedValueOnce({ data: [thread("first")], nextCursor: "page-2" })
-      .mockImplementationOnce(() => nextPage.promise);
-    const catalog = catalogWithListHandler(listThreads);
+    const nextPage = pendingReply(page([thread("second")]));
+    const { catalog, listThreads } = activePages(page([thread("first")], "page-2"), nextPage);
     await catalog.refreshActiveThreads();
 
     const first = catalog.loadMoreActiveThreads();
@@ -270,14 +217,14 @@ describe("thread catalog", () => {
     await nextEventLoopTurn();
 
     expect(listThreads).toHaveBeenCalledTimes(2);
-    nextPage.resolve({ data: [thread("second")], nextCursor: null });
+    nextPage.release();
     await Promise.all([first, second]);
     expect(catalog.activeThreadsSnapshot()).toEqual([thread("first"), thread("second")]);
   });
 
   it("can open the Threads view before an earlier archived inventory request has returned", async () => {
-    const archived = deferred<AppServerThread[]>();
-    const { catalog } = threadCatalogFixture(async (isArchived) => (isArchived ? archived.promise : [threadListRecord({ id: "current" })]));
+    const archived = pendingReply(listed("filed"));
+    const { catalog } = threadCatalogFixture(async (isArchived) => (isArchived ? archived() : listed("current")));
     const settings = catalog.refreshArchivedThreads();
     await nextEventLoopTurn();
     let active: string[] | undefined;
@@ -286,19 +233,19 @@ describe("thread catalog", () => {
     });
     await nextEventLoopTurn();
     const availableBeforeArchiveReply = active;
-    archived.resolve([threadListRecord({ id: "filed" })]);
+    archived.release();
     await Promise.all([settings, opening]);
     expect(availableBeforeArchiveReply).toEqual(["current"]);
   });
 
   it("refreshes the active list without cancelling or waiting for a pending archived list", async () => {
-    const archived = deferred<AppServerThread[]>();
-    const older = deferred<AppServerThread[]>();
+    const archived = pendingReply(listed("filed"));
+    const older = pendingReply(listed("stale"));
     let first = "old";
     const { catalog } = threadCatalogFixture(async (isArchived, cursor) => {
-      if (isArchived) return archived.promise;
-      if (cursor) return older.promise;
-      return { data: [threadListRecord({ id: first })], nextCursor: "more" };
+      if (isArchived) return archived();
+      if (cursor) return older();
+      return page(listed(first), "more");
     });
     await catalog.fetchActiveThreads();
     const settings = catalog.refreshArchivedThreads();
@@ -312,8 +259,8 @@ describe("thread catalog", () => {
     });
     await nextEventLoopTurn();
     const refreshedIndependently = refreshed;
-    archived.resolve([threadListRecord({ id: "filed" })]);
-    older.resolve([threadListRecord({ id: "stale" })]);
+    archived.release();
+    older.release();
     await Promise.all([expansion, refresh]);
     expect(refreshedIndependently).toBe(true);
     expect(catalog.activeThreadsSnapshot()?.map((row) => row.id)).toEqual(["current"]);
@@ -321,19 +268,14 @@ describe("thread catalog", () => {
   });
 
   it("does not append a stale load-more page after a newer first-page refresh", async () => {
-    const oldPage = deferred<{ data: ReturnType<typeof thread>[]; nextCursor: string | null }>();
-    const listThreads = vi
-      .fn()
-      .mockResolvedValueOnce({ data: [thread("old-first")], nextCursor: "old-page-2" })
-      .mockImplementationOnce(() => oldPage.promise)
-      .mockResolvedValueOnce({ data: [thread("new-first")], nextCursor: "new-page-2" });
-    const catalog = catalogWithListHandler(listThreads);
+    const oldPage = pendingReply(page([thread("old-second")]));
+    const { catalog } = activePages(page([thread("old-first")], "old-page-2"), oldPage, page([thread("new-first")], "new-page-2"));
     await catalog.refreshActiveThreads();
 
     const loadMore = catalog.loadMoreActiveThreads();
     await nextEventLoopTurn();
     await catalog.refreshActiveThreads();
-    oldPage.resolve({ data: [thread("old-second")], nextCursor: null });
+    oldPage.release();
 
     await loadMore;
     expect(catalog.activeThreadsSnapshot()).toEqual([thread("new-first")]);
@@ -344,27 +286,26 @@ describe("thread catalog", () => {
     const source = thread("source");
     const child = thread("child");
     const older = thread("older");
-    const stale = deferred<{ data: Thread[]; nextCursor: null }>();
-    const currentPage = deferred<{ data: Thread[]; nextCursor: null }>();
-    let firstPage = { data: [source], nextCursor: "before" };
-    const catalog = catalogWithListHandler(async (params) => {
-      const { cursor, archived } = params as { cursor?: string; archived?: boolean };
-      if (archived) return { data: [], nextCursor: null };
-      if (cursor === "before") return stale.promise;
-      return cursor === "after" ? currentPage.promise : firstPage;
+    const stale = pendingReply(page([source]));
+    const currentPage = pendingReply(page([older]));
+    let firstPage: Page = page([source], "before");
+    const catalog = catalogWithListHandler(async ({ cursor, archived }) => {
+      if (archived) return page([]);
+      if (cursor === "before") return stale();
+      return cursor === "after" ? currentPage() : firstPage;
     });
     await catalog.fetchActiveThreads();
     const replacement = action === "fork replacement" ? catalog.beginReplacement(source.id) : null;
     replacement?.attach(child);
     const loadMore = catalog.loadMoreActiveThreads();
     await nextEventLoopTurn();
-    firstPage = { data: [child], nextCursor: "after" };
+    firstPage = page([child], "after");
     if (replacement) replacement.finish(true);
     else catalog.acceptFacts({ type: "thread-deleted", threadId: source.id });
-    stale.resolve({ data: [source], nextCursor: null });
+    stale.release();
     await nextEventLoopTurn();
     catalog.acceptFacts({ type: replacement ? "thread-archived" : "thread-deleted", threadId: source.id });
-    currentPage.resolve({ data: [older], nextCursor: null });
+    currentPage.release();
     await loadMore;
 
     expect(catalog.activeThreadsSnapshot()).toEqual([child, older]);
@@ -372,11 +313,10 @@ describe("thread catalog", () => {
   });
 
   it("projects an exact event without preserving a synthetic page boundary", async () => {
-    const listThreads = vi
-      .fn()
-      .mockResolvedValueOnce({ data: [thread("old-first"), thread("old-second")], nextCursor: "page-2" })
-      .mockResolvedValueOnce({ data: [thread("new-first"), thread("old-first")], nextCursor: "page-2" });
-    const catalog = catalogWithListHandler(listThreads);
+    const { catalog, listThreads } = activePages(
+      page([thread("old-first"), thread("old-second")], "page-2"),
+      page([thread("new-first"), thread("old-first")], "page-2"),
+    );
     await catalog.refreshActiveThreads();
 
     catalog.acceptFacts({ type: "thread-upserted", thread: thread("new-first") });
@@ -390,24 +330,17 @@ describe("thread catalog", () => {
   });
 
   it("refreshes a structurally invalidated cursor chain before loading more", async () => {
-    const listThreads = vi
-      .fn()
-      .mockResolvedValueOnce({ data: [thread("old-first")], nextCursor: "old-page-2" })
-      .mockResolvedValueOnce({ data: [thread("event-thread")], nextCursor: "new-page-2" })
-      .mockResolvedValueOnce({ data: [thread("new-second")], nextCursor: null });
-    const catalog = catalogWithListHandler(listThreads);
+    const { catalog, listThreads } = activePages(
+      page([thread("old-first")], "old-page-2"),
+      page([thread("event-thread")], "new-page-2"),
+      page([thread("new-second")]),
+    );
     await catalog.refreshActiveThreads();
     catalog.acceptFacts({ type: "thread-upserted", thread: thread("event-thread") });
 
     await catalog.loadMoreActiveThreads();
     expect(catalog.activeThreadsSnapshot()).toEqual([thread("event-thread"), thread("new-second")]);
-    expect(listThreads).toHaveBeenNthCalledWith(3, {
-      cwd: "/vault",
-      cursor: "new-page-2",
-      archived: false,
-      sortKey: "recency_at",
-      sortDirection: "desc",
-    });
+    expect(listThreads).toHaveBeenNthCalledWith(3, activeListRequest("new-page-2"));
   });
 
   it("updates a loaded thread in place instead of inventing a new rank", async () => {
@@ -422,13 +355,9 @@ describe("thread catalog", () => {
   });
 
   it("reports a failed replacement read to observers without losing a confirmed rename", async () => {
-    const stale = deferred<readonly AppServerThread[]>();
+    const stale = pendingReply(listed("target", "stale"));
     const offline = new Error("offline");
-    const read = vi
-      .fn<ThreadListReader>()
-      .mockResolvedValueOnce([threadListRecord({ id: "target", name: "original" })])
-      .mockReturnValueOnce(stale.promise)
-      .mockRejectedValueOnce(offline);
+    const read = replies(listed("target", "original"), stale, offline);
     const { catalog } = threadCatalogFixture(read);
     await catalog.fetchActiveThreads();
     const listener = vi.fn();
@@ -437,7 +366,7 @@ describe("thread catalog", () => {
       const refresh = catalog.refreshActiveThreads();
       await nextEventLoopTurn();
       catalog.acceptFacts({ type: "thread-renamed", threadId: "target", name: "confirmed" });
-      stale.resolve([threadListRecord({ id: "target", name: "stale" })]);
+      stale.release();
       await expect(refresh).rejects.toThrow("offline");
       expect(listener).toHaveBeenLastCalledWith(
         expect.objectContaining({
@@ -451,14 +380,11 @@ describe("thread catalog", () => {
     }
   });
 
+  const target = (name: string) => ({ ...thread("target"), name });
+
   it("preserves an in-flight refresh after applying an exact event", async () => {
-    const staleRead = deferred<{ data: ReturnType<typeof thread>[]; nextCursor: null }>();
-    const listThreads = vi
-      .fn()
-      .mockResolvedValueOnce({ data: [{ ...thread("target"), name: "initial" }], nextCursor: null })
-      .mockImplementationOnce(() => staleRead.promise)
-      .mockResolvedValueOnce({ data: [{ ...thread("target"), name: "authoritative" }], nextCursor: null });
-    const catalog = catalogWithListHandler(listThreads);
+    const staleRead = pendingReply(page([target("stale")]));
+    const { catalog, listThreads } = activePages(page([target("initial")]), staleRead, page([target("authoritative")]));
     await catalog.refreshActiveThreads();
 
     const refresh = catalog.refreshActiveThreads();
@@ -466,36 +392,31 @@ describe("thread catalog", () => {
     catalog.acceptFacts({ type: "thread-renamed", threadId: "target", name: "from-event" });
 
     expect(catalog.activeThreadsSnapshot()?.[0]?.name).toBe("from-event");
-    staleRead.resolve({ data: [{ ...thread("target"), name: "stale" }], nextCursor: null });
+    staleRead.release();
     await refresh;
     await vi.waitFor(() => expect(catalog.activeThreadsSnapshot()?.[0]?.name).toBe("authoritative"));
     expect(listThreads).toHaveBeenCalledTimes(3);
   });
 
   it("returns the refreshed rows to an initial reader interrupted by an exact event", async () => {
-    const staleRead = deferred<{ data: ReturnType<typeof thread>[]; nextCursor: null }>();
-    const currentRead = deferred<{ data: Thread[]; nextCursor: null }>();
-    const listThreads = vi.fn().mockReturnValueOnce(staleRead.promise).mockReturnValueOnce(currentRead.promise);
-    const catalog = catalogWithListHandler(listThreads);
+    const staleRead = pendingReply(page([target("stale")]));
+    const current = [target("authoritative")];
+    const currentRead = pendingReply(page([target("authoritative")]));
+    const { catalog, listThreads } = activePages(staleRead, currentRead);
 
     const initial = catalog.fetchActiveThreads();
     await nextEventLoopTurn();
     catalog.acceptFacts({ type: "thread-renamed", threadId: "target", name: "from-event" });
-    staleRead.resolve({ data: [{ ...thread("target"), name: "stale" }], nextCursor: null });
+    staleRead.release();
 
     await vi.waitFor(() => expect(listThreads).toHaveBeenCalledTimes(2));
-    const current = [{ ...thread("target"), name: "authoritative" }];
-    currentRead.resolve({ data: current, nextCursor: null });
+    currentRead.release();
     await expect(initial).resolves.toEqual(current);
     expect(catalog.activeThreadsSnapshot()).toEqual(current);
   });
 
   it("refetches after an exact lifecycle fact arrives following an initial thread read failure", async () => {
-    const listThreads = vi
-      .fn()
-      .mockRejectedValueOnce(new Error("threads offline"))
-      .mockResolvedValueOnce({ data: [thread("created")], nextCursor: null });
-    const catalog = catalogWithListHandler(listThreads);
+    const { catalog, listThreads } = activePages(new Error("threads offline"), page([thread("created")]));
 
     await expect(catalog.refreshActiveThreads()).rejects.toThrow("threads offline");
     catalog.acceptFacts({ type: "thread-upserted", thread: thread("created") });
@@ -505,11 +426,7 @@ describe("thread catalog", () => {
   });
 
   it("shares an open picker's full scan without paging the recent list", async () => {
-    const listThreads = vi.fn(async (params: unknown) =>
-      (params as { cursor?: string }).cursor
-        ? { data: [thread("older")], nextCursor: null }
-        : { data: [thread("recent")], nextCursor: "older" },
-    );
+    const listThreads = vi.fn(async ({ cursor }: ListParams) => (cursor ? page([thread("older")]) : page([thread("recent")], "older")));
     const catalog = catalogWithListHandler(listThreads);
     await catalog.fetchActiveThreads();
     const published = vi.fn();
@@ -528,12 +445,8 @@ describe("thread catalog", () => {
   it("publishes a search-only source's archive even when the reopened picker receives a stale reply", async () => {
     const source = thread("source");
     const child = thread("child");
-    const stale = deferred<readonly AppServerThread[]>();
-    const fetchThreads = vi
-      .fn<ThreadListReader>()
-      .mockResolvedValueOnce([threadListRecord({ id: source.id })])
-      .mockReturnValueOnce(stale.promise)
-      .mockResolvedValue([threadListRecord({ id: child.id })]);
+    const stale = pendingReply(listed(source.id));
+    const fetchThreads = replies(listed(source.id), stale).mockResolvedValue(listed(child.id));
     const { catalog } = threadCatalogFixture((archived) => (archived ? Promise.resolve([]) : fetchThreads(false)));
     await catalog.refreshArchivedThreads();
     const originalSearch = catalog.watchActiveThreadSearch(vi.fn());
@@ -549,7 +462,7 @@ describe("thread catalog", () => {
     expect(published.mock.lastCall?.[0].isFetching).toBe(true);
     publication.finish(true);
     expect(catalog.archivedThreadsSnapshot()).toMatchObject([{ ...source, archived: true }]);
-    stale.resolve([threadListRecord({ id: source.id })]);
+    stale.release();
     await reading;
     await vi.waitFor(() => expect(published.mock.lastCall?.[0].value).toMatchObject([child]));
     reopened();
@@ -578,10 +491,7 @@ describe("thread catalog", () => {
   });
 
   it("retries an interrupted search after reconnecting the same picker", async () => {
-    const fetchThreads = vi
-      .fn<ThreadListReader>()
-      .mockResolvedValueOnce([threadListRecord({ id: "child" })])
-      .mockResolvedValue([threadListRecord({ id: "fresh" })]);
+    const fetchThreads = vi.fn<ThreadListReader>().mockResolvedValueOnce(listed("child")).mockResolvedValue(listed("fresh"));
     const { catalog, scope } = threadCatalogFixture(fetchThreads);
     const fork = catalog.beginReplacement("source");
     const published = vi.fn();
@@ -599,40 +509,54 @@ describe("thread catalog", () => {
   });
 });
 
+function listed(id: string, name: string | null = null) {
+  return [threadListRecord({ id, name })];
+}
+
+function pendingResume(catalog: ThreadCatalog, id: string, release: Promise<void>) {
+  return catalog.withResumePublication(id, async (publish) => {
+    await release;
+    return publish(thread(id));
+  });
+}
+
 function thread(id: string, archived = false): Thread {
   return panelThreadFixture({ id, archived });
 }
 
-function paginatedCatalogFixture() {
-  const listThreads = vi
-    .fn()
-    .mockResolvedValueOnce({ data: [thread("first")], nextCursor: "page-2" })
-    .mockResolvedValueOnce({ data: [thread("second")], nextCursor: null });
+type ThreadListReply = Awaited<ReturnType<ThreadListReader>>;
+type ListParams = ClientRequestParams<"thread/list">;
+type Page = { data: Thread[]; nextCursor: string | null };
+
+function page<T>(data: T[], nextCursor: string | null = null) {
+  return { data, nextCursor };
+}
+
+function activeListRequest(cursor: string) {
+  return { cwd: "/vault", cursor, archived: false, sortKey: "recency_at", sortDirection: "desc" };
+}
+
+function activePages(...pages: Reply<Page>[]) {
+  const listThreads = replies<Page>(...pages);
   return { catalog: catalogWithListHandler(listThreads), listThreads };
 }
 
-function catalogWithListHandler(list: (params: unknown) => Promise<unknown>) {
-  return new ThreadCatalog(
-    queryScopeWithHandlers({
-      "thread/list": (params) =>
-        (params as { sectionId?: string }).sectionId === BUILT_IN_PINNED_THREAD_SECTION_ID
-          ? Promise.resolve({ data: [], nextCursor: null })
-          : list(params),
-    }),
-  );
+function paginatedCatalogFixture() {
+  return activePages(page([thread("first")], "page-2"), page([thread("second")]));
+}
+
+function catalogWithListHandler(list: (params: ListParams) => Promise<unknown>) {
+  const scope = queryScopeWithHandlers({
+    "thread/list": (params) => (params.sectionId === BUILT_IN_PINNED_THREAD_SECTION_ID ? Promise.resolve(page([])) : list(params)),
+  });
+  return new ThreadCatalog(scope);
 }
 
 it.each([true, false])(
   "rechecks conflicting titles when archiving and retains the active title on failure (online: %s)",
   async (online) => {
-    const row = (name: string) => threadListRecord({ id: "target", name });
-    const read = vi
-      .fn<ThreadListReader>()
-      .mockResolvedValueOnce([])
-      .mockResolvedValueOnce([row("active")])
-      .mockResolvedValueOnce([row("search")]);
-    if (online) read.mockResolvedValueOnce([row("confirmed")]);
-    else read.mockRejectedValueOnce(new Error("offline"));
+    const rows = (name: string) => listed("target", name);
+    const read = replies<ThreadListReply>([], rows("active"), rows("search"), online ? rows("confirmed") : new Error("offline"));
     const { catalog } = threadCatalogFixture(read);
     await catalog.refreshArchivedThreads();
     await catalog.fetchActiveThreads();
