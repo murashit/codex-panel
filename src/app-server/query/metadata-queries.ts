@@ -17,7 +17,6 @@ import {
 } from "../../domain/runtime/metadata";
 import type { ResultListener } from "../../shared/async/observed-result";
 import { runtimeConfigSnapshotFromAppServerConfig } from "../protocol/runtime-config";
-import { accountRateLimitsSummaryFromResponse, rateLimitSnapshotFromAccountRateLimitsResponse } from "../protocol/runtime-metrics";
 import {
   listHookCatalog,
   listModelMetadata,
@@ -32,10 +31,6 @@ import type { AppServerQueryOptions, AppServerQueryScope } from "./query-scope";
 
 const METADATA_QUERY_KEY = ["metadata"] as const;
 const MODELS_QUERY_KEY = [...METADATA_QUERY_KEY, "models"] as const;
-const RUNTIME_CONFIG_QUERY_KEY = [...METADATA_QUERY_KEY, "runtime-config"] as const;
-const SKILLS_QUERY_KEY = [...METADATA_QUERY_KEY, "skills"] as const;
-const PERMISSION_PROFILES_QUERY_KEY = [...METADATA_QUERY_KEY, "permission-profiles"] as const;
-const RATE_LIMITS_QUERY_KEY = [...METADATA_QUERY_KEY, "rate-limits"] as const;
 const HOOKS_QUERY_KEY = [...METADATA_QUERY_KEY, "hooks"] as const;
 
 interface MetadataResourceData<T> {
@@ -56,10 +51,26 @@ export class AppServerMetadataQueries {
   private readonly hooksQueryOptions: AppServerQueryOptions<HookCatalog>;
 
   constructor(private readonly scope: AppServerQueryScope) {
-    this.queries = this.createMetadataQueries();
+    this.queries = {
+      runtimeConfig: {
+        queryKey: [...METADATA_QUERY_KEY, "runtime-config"],
+        queryFn: () => scope.runWithClient((client) => readRuntimeConfig(client, this.scope.context.vaultPath)),
+        resource: (value) => ({ id: "runtimeConfig", value }),
+      },
+      skills: this.diagnosticQuery("skills", [...METADATA_QUERY_KEY, "skills"], async (client) => {
+        const { skills, totalCount } = await listSkillCatalog(client, this.scope.context.vaultPath);
+        return { value: skills, summary: `${String(totalCount)} skills` };
+      }),
+      permissionProfiles: this.diagnosticQuery("permissionProfiles", [...METADATA_QUERY_KEY, "permission-profiles"], async (client) => {
+        const value = await listPermissionProfiles(client, this.scope.context.vaultPath);
+        return { value, summary: `${String(value.length)} profiles` };
+      }),
+      rateLimits: this.diagnosticQuery("rateLimits", [...METADATA_QUERY_KEY, "rate-limits"], readAccountRateLimits),
+      models: this.modelsQuery(),
+    };
     this.hooksQueryOptions = {
       queryKey: HOOKS_QUERY_KEY,
-      queryFn: () => this.scope.runWithClient((client) => listHookCatalog(client, this.scope.context.vaultPath)),
+      queryFn: () => scope.runWithClient((client) => listHookCatalog(client, this.scope.context.vaultPath)),
     };
   }
 
@@ -180,71 +191,22 @@ export class AppServerMetadataQueries {
     return this.mutateHook(hook, (client, item) => setHookItemEnabled(client, item, enabled));
   }
 
-  private createMetadataQueries(): MetadataQueries {
-    return {
-      runtimeConfig: {
-        queryKey: RUNTIME_CONFIG_QUERY_KEY,
-        queryFn: () =>
-          this.scope.runWithClient(async (client) => {
-            const [config, allowedApprovalsReviewers] = await Promise.all([
-              readEffectiveConfig(client, this.scope.context.vaultPath),
-              readAllowedApprovalsReviewers(client),
-            ]);
-            return {
-              value: {
-                ...runtimeConfigSnapshotFromAppServerConfig(config),
-                ...(allowedApprovalsReviewers === undefined ? {} : { allowedApprovalsReviewers }),
-              },
-            };
-          }),
-        resource: (value) => ({ id: "runtimeConfig", value }),
-      },
-      skills: this.diagnosticQuery("skills", {
-        queryKey: SKILLS_QUERY_KEY,
-        queryFn: () =>
-          this.scope.runWithClient(async (client) => {
-            const catalog = await listSkillCatalog(client, this.scope.context.vaultPath);
-            return { value: catalog.skills, summary: `${String(catalog.totalCount)} skills` };
-          }),
-      }),
-      permissionProfiles: this.diagnosticQuery("permissionProfiles", {
-        queryKey: PERMISSION_PROFILES_QUERY_KEY,
-        queryFn: () =>
-          this.scope.runWithClient(async (client) => {
-            const profiles = await listPermissionProfiles(client, this.scope.context.vaultPath);
-            return { value: profiles, summary: `${String(profiles.length)} profiles` };
-          }),
-      }),
-      rateLimits: this.diagnosticQuery("rateLimits", {
-        queryKey: RATE_LIMITS_QUERY_KEY,
-        queryFn: () =>
-          this.scope.runWithClient(async (client) => {
-            const response = await readAccountRateLimits(client);
-            return {
-              value: rateLimitSnapshotFromAccountRateLimitsResponse(response),
-              summary: accountRateLimitsSummaryFromResponse(response),
-            };
-          }),
-      }),
-      models: this.modelsQuery(),
-    };
-  }
-
   private modelsQuery(modelProvider?: string) {
-    return this.diagnosticQuery("models", {
-      queryKey: modelQueryKey(modelProvider),
-      queryFn: () =>
-        this.scope.runWithClient(async (client) => {
-          const models = await listModelMetadata(client, modelProvider);
-          return { value: models, summary: `${String(models.length)} models` };
-        }),
+    return this.diagnosticQuery("models", modelQueryKey(modelProvider), async (client) => {
+      const value = await listModelMetadata(client, modelProvider);
+      return { value, summary: `${String(value.length)} models` };
     });
   }
 
-  private diagnosticQuery<Id extends DiagnosticProbeId>(id: Id, options: AppServerQueryOptions<MetadataResourceData<MetadataValues[Id]>>) {
+  private diagnosticQuery<Id extends DiagnosticProbeId>(
+    id: Id,
+    queryKey: readonly string[],
+    read: (client: AppServerRequestClient) => Promise<MetadataResourceData<MetadataValues[Id]>>,
+  ) {
     return {
-      ...options,
-      resource: (value: MetadataValues[Id] | undefined) => ({ id, value, probe: this.metadataProbe(id, options.queryKey) }),
+      queryKey,
+      queryFn: () => this.scope.runWithClient((client) => read(client)),
+      resource: (value: MetadataValues[Id] | undefined) => ({ id, value, probe: this.metadataProbe(id, queryKey) }),
     };
   }
 
@@ -280,6 +242,12 @@ export class AppServerMetadataQueries {
         .catch(() => undefined);
     });
   }
+}
+
+async function readRuntimeConfig(client: AppServerRequestClient, cwd: string) {
+  const [config, allowedApprovalsReviewers] = await Promise.all([readEffectiveConfig(client, cwd), readAllowedApprovalsReviewers(client)]);
+  const value = runtimeConfigSnapshotFromAppServerConfig(config);
+  return { value: allowedApprovalsReviewers === undefined ? value : { ...value, allowedApprovalsReviewers } };
 }
 
 function modelQueryKey(provider?: string): readonly string[] {
