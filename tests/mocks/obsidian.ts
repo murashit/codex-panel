@@ -229,6 +229,18 @@ export class Component {
   }
 }
 
+export class Scope {
+  private readonly handlers = new Map<string, (event: KeyboardEvent) => boolean | undefined>();
+  register(_modifiers: string[], key: string, handler: (event: KeyboardEvent) => boolean | undefined) {
+    this.handlers.set(key, handler);
+  }
+  static press(scope: unknown, key: string) {
+    if (!(scope instanceof Scope)) throw new Error("Missing view scope");
+    const event = new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true });
+    if (scope.handlers.get(key)?.(event) !== false) document.activeElement?.dispatchEvent(event);
+  }
+}
+
 export class View extends Component {}
 
 export class ItemView extends View {
