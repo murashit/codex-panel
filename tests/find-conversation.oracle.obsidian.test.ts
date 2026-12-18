@@ -6,6 +6,7 @@ import type { ClientRequestParams } from "../src/app-server/connection/rpc-messa
 import type { Thread } from "../src/domain/threads/model";
 import { CodexThreadsView } from "../src/features/threads/view/view.obsidian";
 import { composerElement, connectedClient, resumedThread, submitComposerByEnter } from "./features/chat/host/view-connection-harness";
+import { Scope } from "./mocks/obsidian";
 import { definition } from "./find-conversation.model";
 import { attachTestPanel, connectServer, setupPluginRuntimeIntegration } from "./plugin-runtime.integration.fixture";
 import { flushPromises } from "./settings/test-support";
@@ -20,7 +21,13 @@ oracleProperty({
   ...definition,
   check: definition.check,
   owns: [
-    "src/features/threads/view/shell.dom.tsx#ThreadRow",
+    "src/features/threads/view/view.obsidian.ts#navigateThreads",
+    "src/features/threads/view/shell.dom.tsx#ThreadsViewShell",
+    "src/features/threads/ui/thread-rows.dom.tsx#ThreadRow",
+    "src/features/chat/host/shell/render.dom.tsx#ChatPanelToolbarRegion",
+    "src/features/chat/ui/header/header.tsx#ConversationHeader",
+    "src/features/chat/host/toolbar/actions.ts#createToolbarUiActions",
+    "src/shared/ui/roving-actions.dom.tsx#RovingActions.move",
     "src/shared/ui/nav-row.dom.tsx#NavRow",
     "src/features/chat/host/toolbar/view-projection.ts#selectChatPanelToolbar",
     "src/features/chat/host/toolbar/view-projection.ts#projectChatPanelToolbar",
@@ -120,10 +127,15 @@ oracleProperty({
         await flushPromises();
         observe(route === "retry next page" ? "retried page" : "loaded page", titles());
         if (route === "toolbar list") {
-          panel.containerEl.querySelector<HTMLButtonElement>('[aria-label="Show thread list"]')?.click();
+          Scope.press(panel.scope, "F6");
+          if (document.activeElement instanceof HTMLElement) document.activeElement.click();
           await flushPromises();
-          const choices = panel.containerEl.querySelectorAll<HTMLElement>(".codex-panel__thread-row .codex-panel-ui__nav-item");
-          [...choices].find((row) => row.textContent.includes("Older research"))?.click();
+          for (const key of ["ArrowDown", "ArrowDown", "Enter"]) Scope.press(panel.scope, key);
+        } else if (route === "load next page") {
+          if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
+          Scope.press(threads.scope, "Home");
+          Scope.press(threads.scope, "ArrowDown");
+          Scope.press(threads.scope, "Enter");
         } else {
           buttons()
             .find((button) => button.textContent === "Older research")
