@@ -6,6 +6,14 @@ import { type CodexInput, codexTextInputWithAttachments, codexTextInputWithRefer
 const ADDITIONAL_CONTEXT_MAX_PARTS = 8;
 const PANEL_SUBMISSION_ID = "local-user-1-seed-1-1";
 
+function context(key: string, value: string) {
+  return { type: "additionalContext", key, kind: "untrusted", value } as const satisfies CodexInput[number];
+}
+
+function sources(length: number) {
+  return Array.from({ length }, (_, index) => context(`source-${String(index)}`, `value-${String(index)}`));
+}
+
 describe("app-server request input", () => {
   it("replaces text input while preserving non-text attachments", () => {
     const input: CodexInput = [
@@ -36,6 +44,7 @@ describe("app-server request input", () => {
         value: "Codex Panel context part 1/1.\nSource: context\n\nreference",
       },
     });
+    expect(prepared.input.at(-1)).not.toHaveProperty("detail");
     expect(prepared.input).toEqual([
       { type: "text", text: "Use [[Note]]", text_elements: [] },
       { type: "skill", name: "Review", path: ".codex/skills/review/SKILL.md" },
@@ -52,12 +61,7 @@ describe("app-server request input", () => {
     const notice = "\n\n[Context truncated by Codex Panel: remaining content omitted.]";
     fc.assert(
       fc.property(fc.array(source, { minLength: 1, maxLength: ADDITIONAL_CONTEXT_MAX_PARTS }), (inputs) => {
-        const contexts = inputs.map((value, index) => ({
-          type: "additionalContext" as const,
-          key: `source-${index}`,
-          kind: "untrusted" as const,
-          value,
-        }));
+        const contexts = inputs.map((value, index) => context(`source-${String(index)}`, value));
         const prepared = appServerTurnInputFromCodexInput([{ type: "text", text: "compare" }, ...contexts], PANEL_SUBMISSION_ID);
         expect(prepared.input).toEqual([{ type: "text", text: "compare", text_elements: [] }]);
         const entries = Object.entries(prepared.additionalContext);
@@ -98,10 +102,7 @@ describe("app-server request input", () => {
   });
 
   it("namespaces identical explicit context by submission", () => {
-    const input: CodexInput = [
-      { type: "text", text: "read it" },
-      { type: "additionalContext", key: "same", kind: "untrusted", value: "same" },
-    ];
+    const input: CodexInput = [{ type: "text", text: "read it" }, context("same", "same")];
     const first = Object.keys(appServerTurnInputFromCodexInput(input, "first").additionalContext);
     const second = Object.keys(appServerTurnInputFromCodexInput(input, "second").additionalContext);
     expect(first).toHaveLength(1);
@@ -110,23 +111,9 @@ describe("app-server request input", () => {
   });
 
   it("accepts eight explicit context sources and ignores empty sources without spending the budget", () => {
-    const contexts = Array.from(
-      { length: ADDITIONAL_CONTEXT_MAX_PARTS },
-      (_, index) =>
-        ({
-          type: "additionalContext",
-          key: `source-${String(index)}`,
-          kind: "untrusted",
-          value: `value-${String(index)}`,
-        }) satisfies CodexInput[number],
-    );
+    const contexts = sources(ADDITIONAL_CONTEXT_MAX_PARTS);
     const prepared = appServerTurnInputFromCodexInput(
-      [
-        { type: "text", text: "compare them" },
-        { type: "additionalContext", key: "", kind: "untrusted", value: "ignored empty key" },
-        { type: "additionalContext", key: "empty-value", kind: "untrusted", value: "" },
-        ...contexts,
-      ],
+      [{ type: "text", text: "compare them" }, context("", "ignored empty key"), context("empty-value", ""), ...contexts],
       "local-user",
     );
     const entries = Object.entries(prepared.additionalContext);
@@ -138,13 +125,7 @@ describe("app-server request input", () => {
   });
 
   it("rejects nine explicit context sources", () => {
-    const contexts: CodexInput = Array.from({ length: ADDITIONAL_CONTEXT_MAX_PARTS + 1 }, (_, index) => ({
-      type: "additionalContext",
-      key: `source-${String(index)}`,
-      kind: "untrusted",
-      value: `value-${String(index)}`,
-    }));
-
+    const contexts = sources(ADDITIONAL_CONTEXT_MAX_PARTS + 1);
     expect(() => appServerTurnInputFromCodexInput(contexts, "local-user")).toThrowError(
       `Too many additional context sources (${String(ADDITIONAL_CONTEXT_MAX_PARTS + 1)}).`,
     );

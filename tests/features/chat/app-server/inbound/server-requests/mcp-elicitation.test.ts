@@ -1,119 +1,90 @@
-import { describe, expect, it } from "vitest";
 import type { ServerRequest } from "../../../../../../src/app-server/connection/rpc-messages";
+import { describe, expect, it } from "vitest";
 import {
   appServerMcpElicitationResponse as mcpElicitationResponse,
   appServerMcpElicitationRequest as toPendingMcpElicitation,
 } from "../../../../../../src/features/chat/app-server/inbound/server-request-adapter";
+import type { PendingMcpElicitationField } from "../../../../../../src/features/chat/domain/pending-requests/model";
 import type { JsonValue } from "../../../../../../src/generated/app-server/serde_json/JsonValue";
 import { expectPresent } from "../../../../../support/expect-present";
 import { mcpFormRequestFixture, mcpUrlRequestFixture } from "../../../../../support/server-requests";
 
-type McpRequest = Extract<ServerRequest, { method: "mcpServer/elicitation/request" }>;
+const githubForm = { mode: "form", serverName: "github" };
+const priorities = [
+  { value: "low", label: "Low" },
+  { value: "high", label: "High" },
+];
+const labels = [
+  { value: "bug", label: "Bug" },
+  { value: "docs", label: "Docs" },
+];
+const single = (...choices: string[]) => ({ type: "string", enum: choices });
+const multiple = (...choices: string[]) => ({ type: "array", items: single(...choices) });
+
+function formFields(input: NonNullable<ReturnType<typeof toPendingMcpElicitation>>) {
+  if (input.params.mode !== "form") throw new Error("Expected form mode");
+  return input.params.fields;
+}
 
 describe("MCP elicitation request model", () => {
   it("maps form schema fields and adapts accepted content", () => {
     const input = expectPresent(toPendingMcpElicitation(formRequest()));
 
-    expect(input).toMatchObject({
-      requestId: 42,
-      params: {
-        mode: "form",
-        turnId: null,
-        serverName: "github",
-      },
-    });
-    if (input.params.mode !== "form") throw new Error("Expected form mode");
-    expect(input.params.fields).toEqual(
-      expect.arrayContaining([
-        expect.objectContaining({
-          id: "title",
-          type: "string",
-          title: "Title",
-          required: true,
-          value: "Issue",
-          minLength: 1,
-          maxLength: 30,
-        }),
-        expect.objectContaining({ id: "notify", type: "boolean", value: true }),
-        expect.objectContaining({ id: "count", type: "integer", value: "2", minimum: 0, maximum: 10 }),
-        expect.objectContaining({ id: "ratio", type: "number", value: "" }),
-        expect.objectContaining({
-          id: "priority",
-          type: "single-select",
-          value: "high",
-          options: [
-            { value: "low", label: "Low" },
-            { value: "high", label: "High" },
-          ],
-        }),
-        expect.objectContaining({
-          id: "labels",
-          type: "multi-select",
-          value: ["bug"],
-          minItems: 1n,
-          maxItems: 2n,
-          options: [
-            { value: "bug", label: "Bug" },
-            { value: "docs", label: "Docs" },
-          ],
-        }),
-      ]),
-    );
+    expect(input).toMatchObject({ requestId: 42, params: { ...githubForm, turnId: null } });
+    const fields = [
+      { id: "title", type: "string", title: "Title", required: true, value: "Issue", minLength: 1, maxLength: 30 },
+      { id: "notify", type: "boolean", value: true },
+      { id: "count", type: "integer", value: "2", minimum: 0, maximum: 10 },
+      { id: "ratio", type: "number", value: "" },
+      { id: "priority", type: "single-select", value: "high", options: priorities },
+      { id: "labels", type: "multi-select", value: ["bug"], minItems: 1n, maxItems: 2n, options: labels },
+    ] satisfies Partial<PendingMcpElicitationField>[];
+    expect(formFields(input)).toEqual(expect.arrayContaining(fields.map((field) => expect.objectContaining(field))));
 
     const content = { title: "Fix bug", priority: "high", labels: ["bug", "docs"], notify: false, count: 3 };
 
-    expect(mcpElicitationResponse("accept", content)).toEqual({
-      action: "accept",
-      content,
-      _meta: null,
-    });
+    expect(mcpElicitationResponse("accept", content)).toEqual({ action: "accept", content, _meta: null });
     expect(mcpElicitationResponse("decline", content)).toEqual({ action: "decline", content: null, _meta: null });
   });
 
   it.each([
     [
-      { type: "array", items: { type: "string", enum: ["a"] }, minItems: 0, maxItems: 1 },
+      { ...multiple("a"), minItems: 0, maxItems: 1 },
       { type: "multi-select", minItems: 0n, maxItems: 1n },
     ],
     [
-      { type: "string", enum: ["a"], minLength: 1, maxLength: 3 },
+      { ...single("a"), minLength: 1, maxLength: 3 },
       { type: "single-select", minLength: 1, maxLength: 3 },
     ],
   ])("retains finite constraints from opaque OpenAI fields", (schema, expected) => {
     const input = expectPresent(toPendingMcpElicitation(fieldRequest(schema)));
-    if (input.params.mode !== "form") throw new Error("Expected form mode");
-    expect(input.params.fields).toEqual([expect.objectContaining(expected)]);
+    expect(formFields(input)).toEqual([expect.objectContaining(expected)]);
   });
 
   it.each([
-    { schema: { type: "string", enum: ["a", "b"], default: "unknown" }, required: true, value: null },
-    {
-      schema: { type: "array", items: { type: "string", enum: ["a", "b"] }, default: ["unknown", "b", "b"] },
-      required: true,
-      value: ["b"],
-    },
-    { schema: { type: "array", items: { type: "string", enum: ["a"] }, minItems: 1, default: ["unknown"] }, required: true, value: [] },
-    { schema: { type: "string", enum: [], default: "unknown" }, required: false, value: null },
-    { schema: { type: "array", items: { type: "string", enum: [] }, default: ["unknown"] }, required: true, value: [] },
-    { schema: { type: "array", items: { type: "string", enum: [] }, minItems: 1 }, required: false, value: [] },
-    { schema: { type: "string", enum: [""], default: "" }, required: true, value: "" },
+    { schema: { ...single("a", "b"), default: "unknown" }, required: true, value: null },
+    { schema: { ...multiple("a", "b"), default: ["unknown", "b", "b"] }, required: true, value: ["b"] },
+    { schema: { ...multiple("a"), minItems: 1, default: ["unknown"] }, required: true, value: [] },
+    { schema: { ...single(), default: "unknown" }, required: false, value: null },
+    { schema: { ...multiple(), default: ["unknown"] }, required: true, value: [] },
+    { schema: { ...multiple(), minItems: 1 }, required: false, value: [] },
+    { schema: { ...single(""), default: "" }, required: true, value: "" },
   ])("initializes selections only from offered defaults: %j", ({ schema, required, value }) => {
     const input = expectPresent(toPendingMcpElicitation(fieldRequest(schema, required)));
-    if (input.params.mode !== "form") throw new Error("Expected form mode");
-    expect(input.params.fields).toEqual([expect.objectContaining({ value })]);
+    expect(formFields(input)).toEqual([expect.objectContaining({ value })]);
   });
 
   it.each([
     { schema: { type: "string", oneOf: { const: "low", title: "Low" } }, required: false },
     { schema: { type: "string", minLength: -1 }, required: false },
-    { schema: { type: "array", items: { type: "string", enum: ["a"] }, minItems: 1.5 }, required: false },
+    { schema: { ...multiple("a"), minItems: 1.5 }, required: false },
     { schema: { type: "string", oneOf: [] }, required: false },
     { schema: { type: "string", enum: ["a", 1] }, required: false },
     { schema: { type: "string", oneOf: [{ const: "a" }, {}] }, required: false },
     { schema: { type: "array", items: {} }, required: false },
     { schema: { type: "array", items: { anyOf: [] } }, required: false },
-    { schema: { type: "string", enum: [] }, required: true },
-    { schema: { type: "array", items: { type: "string", enum: [] }, minItems: 1 }, required: true },
+    { schema: single(), required: true },
+    { schema: { ...multiple(), minItems: 1 }, required: true },
   ])("does not turn an unusable field into an unconstrained control", ({ schema, required }) => {
     expect(toPendingMcpElicitation(fieldRequest(schema, required))).toBeNull();
   });
@@ -123,25 +94,16 @@ describe("MCP elicitation request model", () => {
 
     expect(input).toMatchObject({
       requestId: 43,
-      params: {
-        mode: "url",
-        url: "https://example.com/confirm",
-      },
+      params: { mode: "url", url: "https://example.com/confirm" },
     });
   });
 
   it.each(["openai/form", "openaiForm"] as const)("maps OpenAI %s mode through the normal form model", (mode) => {
-    const input = expectPresent(toPendingMcpElicitation(openAiFormRequest(mode)));
+    const schema = { type: "object", properties: { title: { type: "string", title: "Title" } } };
+    const input = expectPresent(toPendingMcpElicitation(openAiForm(schema, mode)));
 
-    expect(input).toMatchObject({
-      requestId: 45,
-      params: {
-        mode: "form",
-        serverName: "github",
-      },
-    });
-    if (input.params.mode !== "form") throw new Error("Expected form mode");
-    expect(input.params.fields).toEqual([expect.objectContaining({ id: "title", type: "string" })]);
+    expect(input).toMatchObject({ requestId: 45, params: githubForm });
+    expect(formFields(input)).toEqual([expect.objectContaining({ id: "title", type: "string" })]);
   });
 
   it("rejects a form whose required property cannot be presented", () => {
@@ -152,46 +114,28 @@ describe("MCP elicitation request model", () => {
   });
 });
 
-function formRequest(): McpRequest {
-  return mcpFormRequestFixture(
-    42,
-    {
-      type: "object",
-      required: ["title"],
-      properties: {
-        title: { type: "string", title: "Title", description: "Issue title", default: "Issue", minLength: 1, maxLength: 30 },
-        priority: {
-          type: "string",
-          title: "Priority",
-          default: "high",
-          oneOf: [
-            { const: "low", title: "Low" },
-            { const: "high", title: "High" },
-          ],
-        },
-        labels: {
-          type: "array",
-          title: "Labels",
-          minItems: 1n,
-          maxItems: 2n,
-          items: {
-            anyOf: [
-              { const: "bug", title: "Bug" },
-              { const: "docs", title: "Docs" },
-            ],
-          },
-          default: ["bug"],
-        },
-        notify: { type: "boolean", title: "Notify", default: true },
-        count: { type: "integer", title: "Count", default: 2, minimum: 0, maximum: 10 },
-        ratio: { type: "number", title: "Ratio" },
-      },
-    },
-    { turnId: null },
-  );
+function formRequest() {
+  const oneOf = priorities.map(({ value, label }) => ({ const: value, title: label }));
+  const anyOf = labels.map(({ value, label }) => ({ const: value, title: label }));
+  const properties = {
+    title: { type: "string", title: "Title", description: "Issue title", default: "Issue", minLength: 1, maxLength: 30 },
+    priority: { type: "string", title: "Priority", default: "high", oneOf },
+    labels: { type: "array", title: "Labels", minItems: 1n, maxItems: 2n, items: { anyOf }, default: ["bug"] },
+    notify: { type: "boolean", title: "Notify", default: true },
+    count: { type: "integer", title: "Count", default: 2, minimum: 0, maximum: 10 },
+    ratio: { type: "number", title: "Ratio" },
+  } satisfies Parameters<typeof mcpFormRequestFixture>[1]["properties"];
+  return mcpFormRequestFixture(42, { type: "object", required: ["title"], properties }, { turnId: null });
 }
 
-function openAiFormRequest(mode: "openai/form" | "openaiForm"): McpRequest {
+function fieldRequest(schema: JsonValue, required = false) {
+  return openAiForm({ type: "object", properties: { value: schema }, required: required ? ["value"] : [] });
+}
+
+type McpRequest = Extract<ServerRequest, { method: "mcpServer/elicitation/request" }>;
+type OpenAIForm = Extract<McpRequest["params"], { mode: "openai/form" | "openaiForm" }>;
+
+function openAiForm(requestedSchema: OpenAIForm["requestedSchema"], mode: OpenAIForm["mode"] = "openai/form"): McpRequest {
   return {
     id: 45,
     method: "mcpServer/elicitation/request",
@@ -200,32 +144,10 @@ function openAiFormRequest(mode: "openai/form" | "openaiForm"): McpRequest {
       turnId: null,
       serverName: "github",
       environmentId: null,
+      _meta: null,
+      message: "Provide issue details",
       mode,
-      _meta: null,
-      message: "Provide issue details",
-      requestedSchema: {
-        type: "object",
-        properties: {
-          title: { type: "string", title: "Title" },
-        },
-      },
-    },
-  };
-}
-
-function fieldRequest(schema: JsonValue, required = false): McpRequest {
-  return {
-    id: 45,
-    method: "mcpServer/elicitation/request",
-    params: {
-      threadId: "thread",
-      turnId: null,
-      serverName: "github",
-      environmentId: null,
-      mode: "openai/form",
-      _meta: null,
-      message: "Provide issue details",
-      requestedSchema: { type: "object", properties: { value: schema }, required: required ? ["value"] : [] },
+      requestedSchema,
     },
   };
 }
