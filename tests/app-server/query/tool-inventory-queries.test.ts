@@ -1,23 +1,14 @@
 import { describe, expect, it, vi } from "vitest";
 import { AppServerToolInventoryQueries } from "../../../src/app-server/query/tool-inventory-queries";
-import { deferred, expectPending } from "../../support/async";
-import { queryScopeWithHandlers } from "./query-scope-fixture";
+import { expectPending } from "../../support/async";
+import { pendingReply, queryScopeWithHandlers, replies } from "./query-scope-fixture";
 
 describe("tool inventory queries", () => {
   it("keeps last-known-good tool inventory when independent refreshes fail", async () => {
-    const plugins = vi
-      .fn()
-      .mockResolvedValueOnce({ marketplaces: [], marketplaceLoadErrors: [] })
-      .mockRejectedValueOnce(new Error("plugins offline"));
-    const mcpServers = vi
-      .fn()
-      .mockResolvedValueOnce({ data: [{ name: "github", tools: {}, resources: [], resourceTemplates: [] }], nextCursor: null })
-      .mockRejectedValueOnce(new Error("MCP offline"));
-    const scope = queryScopeWithHandlers({
-      "plugin/installed": plugins,
-      "mcpServerStatus/list": mcpServers,
+    const { queries } = inventoryFixture({
+      mcpServers: replies({ data: [serverStatus("github")], nextCursor: null }, new Error("MCP offline")),
+      plugins: replies(emptyPlugins(), new Error("plugins offline")),
     });
-    const queries = new AppServerToolInventoryQueries(scope);
     await queries.ensure("thread");
 
     const refreshed = await queries.refresh("thread");
@@ -33,38 +24,9 @@ describe("tool inventory queries", () => {
       marketplaces: [],
       marketplaceLoadErrors: [{ marketplacePath: "/marketplace.json", message: "permission denied" }],
     };
-    const complete = {
-      marketplaces: [
-        {
-          name: "local",
-          path: "/marketplace.json",
-          plugins: [
-            {
-              id: "notes@local",
-              name: "notes",
-              interface: null,
-              localVersion: "1.0",
-              installed: true,
-              enabled: true,
-              availability: "AVAILABLE",
-              source: { type: "local", path: "/plugins/notes" },
-            },
-          ],
-        },
-      ],
-      marketplaceLoadErrors: [],
-    };
-    const plugins = vi
-      .fn()
-      .mockResolvedValueOnce(partial)
-      .mockResolvedValueOnce(complete)
-      .mockResolvedValueOnce(partial)
-      .mockResolvedValueOnce({ marketplaces: [], marketplaceLoadErrors: [] });
-    const scope = queryScopeWithHandlers({
-      "plugin/installed": plugins,
-      "mcpServerStatus/list": vi.fn().mockResolvedValue({ data: [], nextCursor: null }),
-    });
-    const queries = new AppServerToolInventoryQueries(scope);
+    const complete = { marketplaces: [localMarketplace()], marketplaceLoadErrors: [] };
+    const plugins = replies<typeof partial | typeof complete>(partial, complete, partial, emptyPlugins());
+    const { scope, queries } = inventoryFixture({ plugins });
 
     const cold = await queries.ensure("thread");
     expect(cold.plugins).toBeNull();
@@ -82,12 +44,7 @@ describe("tool inventory queries", () => {
   });
 
   it("revalidates only the observed thread-scoped MCP resource named by OAuth", async () => {
-    const mcpServers = vi.fn().mockResolvedValue({ data: [], nextCursor: null });
-    const scope = queryScopeWithHandlers({
-      "plugin/installed": vi.fn().mockResolvedValue({ marketplaces: [], marketplaceLoadErrors: [] }),
-      "mcpServerStatus/list": mcpServers,
-    });
-    const queries = new AppServerToolInventoryQueries(scope);
+    const { queries, mcpServers } = inventoryFixture();
     const unsubscribe = queries.observe("thread-a", () => undefined);
     await queries.ensure("thread-a");
     expect(mcpServers).toHaveBeenCalledOnce();
@@ -102,39 +59,29 @@ describe("tool inventory queries", () => {
   });
 
   it("settles consecutive notification revalidations before publishing tool inventory", async () => {
-    const stale = deferred<{ data: ReturnType<typeof mcpStatus>[]; nextCursor: null }>();
-    const intermediate = deferred<{ data: ReturnType<typeof mcpStatus>[]; nextCursor: null }>();
-    const finalRefresh = deferred<{ data: ReturnType<typeof mcpStatus>[]; nextCursor: null }>();
-    const mcpServers = vi
-      .fn()
-      .mockReturnValueOnce(stale.promise)
-      .mockReturnValueOnce(intermediate.promise)
-      .mockReturnValueOnce(finalRefresh.promise);
-    const scope = queryScopeWithHandlers({
-      "plugin/installed": vi.fn().mockResolvedValue({ marketplaces: [], marketplaceLoadErrors: [] }),
-      "mcpServerStatus/list": mcpServers,
-    });
-    const queries = new AppServerToolInventoryQueries(scope);
+    const stale = pendingReply(mcpPage("stale"));
+    const intermediate = pendingReply(mcpPage("intermediate"));
+    const finalRefresh = pendingReply(mcpPage("final"));
+    const { queries, mcpServers } = inventoryFixture({ mcpServers: replies(stale, intermediate, finalRefresh) });
     const ensuring = queries.ensure("thread");
     await vi.waitFor(() => expect(mcpServers).toHaveBeenCalledOnce());
 
     queries.handleMcpOauthLoginCompleted("thread");
-    stale.resolve({ data: [mcpStatus("stale")], nextCursor: null });
+    stale.release();
     await vi.waitFor(() => expect(mcpServers).toHaveBeenCalledTimes(2));
     queries.handleMcpOauthLoginCompleted("thread");
-    intermediate.resolve({ data: [mcpStatus("intermediate")], nextCursor: null });
+    intermediate.release();
     await vi.waitFor(() => expect(mcpServers).toHaveBeenCalledTimes(3));
     await expectPending(ensuring);
 
-    finalRefresh.resolve({ data: [mcpStatus("final")], nextCursor: null });
+    finalRefresh.release();
     await expect(ensuring).resolves.toMatchObject({ mcpServers: [{ name: "final" }] });
     expect(queries.snapshot("thread")?.mcpServers?.map((server) => server.name)).toEqual(["final"]);
   });
 
   it("withholds cached registrations during revalidation and after a failed refresh", async () => {
-    const oldPage = { data: [mcpStatus("old")], nextCursor: null };
-    const nextPage = deferred<typeof oldPage>();
-    const list = vi.fn().mockResolvedValueOnce(oldPage).mockReturnValueOnce(nextPage.promise).mockRejectedValueOnce(new Error("offline"));
+    const nextPage = pendingReply(mcpPage("current"));
+    const list = replies(mcpPage("old"), nextPage, new Error("offline"));
     const scope = queryScopeWithHandlers({ "mcpServerStatus/list": list });
     const queries = new AppServerToolInventoryQueries(scope);
     const listener = vi.fn();
@@ -144,7 +91,7 @@ describe("tool inventory queries", () => {
     listener.mockClear();
     const stop = queries.observeMcpRegistrations("thread", listener);
     expect(listener.mock.calls.every(([value]) => value === null)).toBe(true);
-    nextPage.resolve({ data: [mcpStatus("current")], nextCursor: null });
+    nextPage.release();
     await vi.waitFor(() => expect(listener).toHaveBeenLastCalledWith([expect.objectContaining({ name: "current" })]));
     await queries.refresh("thread");
     expect(listener).toHaveBeenLastCalledWith(null);
@@ -152,16 +99,8 @@ describe("tool inventory queries", () => {
   });
 
   it("keeps an identical startup failure received during refresh until a later refresh succeeds", async () => {
-    const initial = deferred<{ data: ReturnType<typeof mcpStatus>[]; nextCursor: null }>();
-    const mcpServers = vi
-      .fn()
-      .mockReturnValueOnce(initial.promise)
-      .mockResolvedValue({ data: [mcpStatus("github", "connected")], nextCursor: null });
-    const scope = queryScopeWithHandlers({
-      "plugin/installed": vi.fn().mockResolvedValue({ marketplaces: [], marketplaceLoadErrors: [] }),
-      "mcpServerStatus/list": mcpServers,
-    });
-    const queries = new AppServerToolInventoryQueries(scope);
+    const initial = pendingReply(mcpPage("github"));
+    const { queries, mcpServers } = inventoryFixture({ mcpServers: replies(initial).mockResolvedValue(mcpPage("github")) });
     const failure = {
       environmentId: null,
       threadId: "thread-a",
@@ -175,7 +114,7 @@ describe("tool inventory queries", () => {
     await vi.waitFor(() => expect(mcpServers).toHaveBeenCalledOnce());
 
     queries.handleMcpStartupStatusUpdated(failure);
-    initial.resolve({ data: [mcpStatus("github", "connected")], nextCursor: null });
+    initial.release();
     await expect(ensuring).resolves.toMatchObject({
       mcpServers: [{ name: "github", connectionStatus: "connected" }],
       mcpDiagnostics: [{ name: "github", connectionStatus: "failed", message: "missing token" }],
@@ -194,10 +133,7 @@ describe("tool inventory queries", () => {
   });
 
   it("refreshes only live MCP subscriptions after an app-list update", async () => {
-    const plugins = vi.fn().mockResolvedValue({ marketplaces: [], marketplaceLoadErrors: [] });
-    const list = vi.fn().mockResolvedValue({ data: [], nextCursor: null });
-    const scope = queryScopeWithHandlers({ "plugin/installed": plugins, "mcpServerStatus/list": list });
-    const queries = new AppServerToolInventoryQueries(scope);
+    const { scope, queries, plugins, mcpServers: list } = inventoryFixture();
     const closed = vi.fn();
     const live = vi.fn();
     const closeInventory = queries.observe("closed-panel", closed);
@@ -209,7 +145,7 @@ describe("tool inventory queries", () => {
     closeRegistrations();
     closed.mockClear();
     plugins.mockClear();
-    list.mockClear().mockResolvedValue({ data: [mcpStatus("updated")], nextCursor: null });
+    list.mockClear().mockResolvedValue(mcpPage("updated"));
     queries.handleAppListUpdated();
     await vi.waitFor(() =>
       expect(live).toHaveBeenLastCalledWith(expect.objectContaining({ mcpServers: [expect.objectContaining({ name: "updated" })] })),
@@ -222,11 +158,7 @@ describe("tool inventory queries", () => {
   });
 
   it("projects global startup diagnostics into existing and future thread snapshots", async () => {
-    const scope = queryScopeWithHandlers({
-      "plugin/installed": vi.fn().mockResolvedValue({ marketplaces: [], marketplaceLoadErrors: [] }),
-      "mcpServerStatus/list": vi.fn().mockResolvedValue({ data: [], nextCursor: null }),
-    });
-    const queries = new AppServerToolInventoryQueries(scope);
+    const { scope, queries } = inventoryFixture();
     const observeDiagnostics = (thread: string, listener: (ids: (string | null)[] | undefined) => void) =>
       queries.observe(thread, (value) => listener(value?.mcpDiagnostics.map((item) => item.environmentId)));
     const first = vi.fn();
@@ -269,13 +201,36 @@ describe("tool inventory queries", () => {
   });
 });
 
-function mcpStatus(name: string, runtimeStatus: "connected" | "failed" = "connected") {
-  return {
-    name,
-    tools: {},
-    resources: [],
-    resourceTemplates: [],
-    authStatus: "oAuth" as const,
-    runtimeStatus,
+function mcpPage(name: string) {
+  return { data: [{ ...serverStatus(name), authStatus: "oAuth", runtimeStatus: "connected" }], nextCursor: null };
+}
+
+function emptyPlugins() {
+  return { marketplaces: [], marketplaceLoadErrors: [] };
+}
+
+function inventoryFixture({
+  mcpServers = vi.fn().mockResolvedValue({ data: [], nextCursor: null }),
+  plugins = vi.fn().mockResolvedValue(emptyPlugins()),
+} = {}) {
+  const scope = queryScopeWithHandlers({ "plugin/installed": plugins, "mcpServerStatus/list": mcpServers });
+  return { scope, queries: new AppServerToolInventoryQueries(scope), plugins, mcpServers };
+}
+
+function localMarketplace() {
+  const plugin = {
+    id: "notes@local",
+    name: "notes",
+    interface: null,
+    localVersion: "1.0",
+    installed: true,
+    enabled: true,
+    availability: "AVAILABLE",
+    source: { type: "local", path: "/plugins/notes" },
   };
+  return { name: "local", path: "/marketplace.json", plugins: [plugin] };
+}
+
+function serverStatus(name: string) {
+  return { name, tools: {}, resources: [], resourceTemplates: [] };
 }
