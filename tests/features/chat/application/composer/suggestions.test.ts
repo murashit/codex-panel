@@ -287,20 +287,32 @@ describe("composer suggestions", () => {
     });
   });
 
+  function enabledSkills() {
+    return [
+      {
+        name: "obsidian-dataview-read",
+        description: "Read Dataview results",
+        path: "/vault/___/skills/obsidian-dataview-read/SKILL.md",
+        scope: "repo",
+        pluginId: null,
+        enabled: true,
+      },
+    ] as const;
+  }
+
+  it.each([
+    { input: "/plan $obs", available: true, expected: ["$obsidian-dataview-read"] },
+    { input: "/goal set $obs", available: true, expected: ["$obsidian-dataview-read"] },
+    { input: "/plan $obs", available: false, expected: [] },
+    { input: "/model $obs", available: true, expected: [] },
+  ])("offers skills only in available command messages ($input, available: $available)", ({ input, available, expected }) => {
+    const suggestions = activeComposerSuggestions(input, notes, enabledSkills(), { slashCommandAvailable: () => available });
+    expect(suggestionReplacements(suggestions)).toEqual(expected);
+  });
+
   it("adds a trailing space for slash command and skill insertions only", () => {
     const slash = expectPresent(activeComposerSuggestions("/sta", notes, [])[0]);
-    const skill = expectPresent(
-      activeComposerSuggestions("$obs", notes, [
-        {
-          name: "obsidian-dataview-read",
-          description: "Read Dataview results",
-          path: "/vault/___/skills/obsidian-dataview-read/SKILL.md",
-          scope: "repo",
-          pluginId: null,
-          enabled: true,
-        },
-      ])[0],
-    );
+    const skill = expectPresent(activeComposerSuggestions("$obs", notes, enabledSkills())[0]);
     const wikilink = expectPresent(activeComposerSuggestions("[[bet", notes, [])[0]);
 
     expect(slash.detail).toContain("/status");
@@ -315,18 +327,7 @@ describe("composer suggestions", () => {
       value: "[[Beta Note]]",
       cursor: 11,
     });
-    expect(
-      activeComposerSuggestions("$obsidian-dataview-read", notes, [
-        {
-          name: "obsidian-dataview-read",
-          description: "Read Dataview results",
-          path: "/vault/___/skills/obsidian-dataview-read/SKILL.md",
-          scope: "repo",
-          pluginId: null,
-          enabled: true,
-        },
-      ]),
-    ).toEqual([]);
+    expect(activeComposerSuggestions("$obsidian-dataview-read", notes, enabledSkills())).toEqual([]);
   });
 });
 
