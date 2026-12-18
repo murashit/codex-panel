@@ -1,10 +1,14 @@
 import { vi } from "vitest";
+import type { ComposerInputOptions } from "../../../../../src/features/chat/application/composer/input";
 import { createLocalIdSource } from "../../../../../src/features/chat/application/local-id-source";
 import { createChatSessionActor } from "../../../../../src/features/chat/application/state/actor";
 import type { SubmissionHost } from "../../../../../src/features/chat/application/submission/submission-workflow";
 import { createSessionThread } from "../../support/activation-event";
+import { createInput } from "../../support/composer-input-fixture";
 
-export function submissionFixture(overrides: Partial<SubmissionHost> = {}) {
+type InputOptions = Partial<Omit<ComposerInputOptions, "view" | "sessionActor">>;
+
+export function submissionFixture(overrides: Partial<SubmissionHost> = {}, options: InputOptions = {}) {
   const sessionActor = overrides.sessionActor ?? createChatSessionActor();
   const startTurn = vi.fn().mockResolvedValue({ kind: "completed", value: { turnId: "turn" } });
   const steerTurn = vi.fn().mockResolvedValue({ kind: "completed", value: undefined });
@@ -34,5 +38,6 @@ export function submissionFixture(overrides: Partial<SubmissionHost> = {}) {
     ...overrides,
     localItemIds: overrides.localItemIds ?? createLocalIdSource(),
   };
-  return { host, startTurn, sessionActor, steerTurn, interruptTurn };
+  const composer = createInput({ ...options, sessionActor });
+  return { ...composer, host: { ...host, composer: composer.input }, startTurn, steerTurn, interruptTurn };
 }

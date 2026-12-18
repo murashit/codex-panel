@@ -4,7 +4,6 @@ import type { EffectOutcome } from "../../../../../src/features/chat/application
 import { submitComposer } from "../../../../../src/features/chat/application/submission/composer-submit-command";
 import type { SubmissionHost } from "../../../../../src/features/chat/application/submission/submission-workflow";
 import { ThreadTranscript } from "../../../../../src/features/chat/domain/thread-stream/transcript";
-import { createInput } from "../../support/composer-input-fixture";
 import { threadActivationFixture } from "../../support/thread-activation";
 import { threadStartFixture } from "../../support/thread-start";
 import { panelSlashHost } from "../slash-commands/panel-host.test-support";
@@ -14,18 +13,15 @@ export const completed = <T>(value: T): EffectOutcome<T> => ({ kind: "completed"
 
 export const notStarted = <T>(): EffectOutcome<T> => ({ kind: "not-started" });
 
-export function createHost(overrides: Partial<SubmissionHost> = {}) {
-  const fixture = submissionFixture(overrides);
-  const { input, dispose } = createInput({ sessionActor: fixture.sessionActor });
+export function createHost(overrides: Partial<SubmissionHost> = {}, options: Parameters<typeof submissionFixture>[1] = {}) {
+  const fixture = submissionFixture(overrides, options);
   return {
     ...fixture,
-    dispose,
     host: {
       ...panelSlashHost(fixture.sessionActor),
       connectionAvailable: () => true,
       ...fixture.host,
-      composer: input,
-      resolveFileReference: () => null,
+      resolveFileReference: options.noteCandidateProvider?.resolveFileReference ?? (() => null),
       showLatest: vi.fn(),
     },
   };
@@ -65,15 +61,12 @@ export function setup(archiveSourceOnSend = true) {
   const latestTurnId = vi.fn().mockResolvedValue("source-last");
   const notify = vi.fn();
   const forkThread = vi.fn().mockResolvedValue(completed(threadActivationFixture("forked", { canAcceptDirectInput: true })));
-  const recordStartedThread = vi.fn();
-  const startThread = vi.fn();
-  const hydrateCreatedFork = vi.fn().mockResolvedValue(undefined);
-  const onThreadActivated = vi.fn();
-  host.startThread = threadStartFixture(
-    sessionActor,
-    { startThread, forkThread },
-    { recordStartedThread, hydrateCreatedFork, onThreadActivated },
-  );
+  const activation = {
+    recordStartedThread: vi.fn(),
+    hydrateCreatedFork: vi.fn().mockResolvedValue(undefined),
+    onThreadActivated: vi.fn(),
+  };
+  host.startThread = threadStartFixture(sessionActor, { forkThread }, activation);
   host.forkReplacement = { beginPublication: () => publication, latestTurnId, archiveSource, notify };
   sessionActor.send({
     type: "panel.fork-draft-applied",
@@ -91,18 +84,5 @@ export function setup(archiveSourceOnSend = true) {
       display: { history: new ThreadTranscript() },
     },
   });
-  return {
-    hydrateCreatedFork,
-    onThreadActivated,
-    recordStartedThread,
-    host,
-    sessionActor,
-    startTurn,
-    forkThread,
-    startThread,
-    archiveSource,
-    latestTurnId,
-    publication,
-    notify,
-  };
+  return { ...activation, host, sessionActor, startTurn, forkThread, archiveSource, latestTurnId, publication, notify };
 }
