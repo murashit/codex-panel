@@ -101,14 +101,16 @@ export class ThreadSubscriptions {
   reconcile(): void {
     const client = this.currentClient();
     if (!client) return;
-    const required = new Map<string, boolean>();
-    for (const interest of this.requiredThreads()) {
-      required.set(interest.threadId, interest.canResume || required.get(interest.threadId) === true);
+    const interests = this.requiredThreads();
+    const actions = new Map<string, "release" | "observe" | "require">();
+    for (const threadId of this.tracked.keys()) actions.set(threadId, "release");
+    for (const { threadId, canResume } of interests) {
+      if (canResume) actions.set(threadId, "require");
+      else if (actions.get(threadId) !== "require") actions.set(threadId, "observe");
     }
-    for (const threadId of new Set([...this.tracked.keys(), ...required.keys()])) {
-      const subscribe = required.has(threadId);
-      if (this.activations.has(threadId) || (!subscribe && this.activations.has(null))) continue;
-      this.tracker(threadId, client).send({ type: subscribe ? (required.get(threadId) ? "require" : "observe") : "release" });
+    for (const [threadId, type] of actions) {
+      if (this.activations.has(threadId) || (type === "release" && this.activations.has(null))) continue;
+      this.tracker(threadId, client).send({ type });
     }
   }
 
