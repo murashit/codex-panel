@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { TurnItem, TurnRecord } from "../../../../../src/app-server/protocol/turn";
+import type { HistoryTurnRecord, TurnItem } from "../../../../../src/app-server/protocol/turn";
 import { agentThreadStreamItem } from "../../../../../src/features/chat/app-server/mappers/thread-stream/agent-items";
 import { hookRunThreadStreamItem } from "../../../../../src/features/chat/app-server/mappers/thread-stream/hook-run-items";
 import {
@@ -9,49 +9,43 @@ import {
 import { taskProgressThreadStreamItem } from "../../../../../src/features/chat/app-server/mappers/thread-stream/task-progress";
 import {
   chatThreadHistoryPageFromNewestFirstTurnsPage,
-  threadStreamItemFromTurnItem,
+  threadStreamItemFromTurnItem as mapItem,
   threadStreamItemsFromTurn,
 } from "../../../../../src/features/chat/app-server/mappers/thread-stream/turn-items";
-import type { ThreadStreamItem } from "../../../../../src/features/chat/domain/thread-stream/items";
-import { appServerAgentMessageFixture, appServerCompletedTurnFixture as completedTurn } from "../../../../support/app-server-records";
+import type { CommandThreadStreamTarget, ExecutionState } from "../../../../../src/features/chat/domain/thread-stream/items";
+import {
+  appServerAgentMessageFixture as assistant,
+  appServerCompletedTurnFixture as completedTurn,
+  appServerUserMessageFixture as user,
+} from "../../../../support/app-server-records";
+import { auditFacts, permissionProfile } from "../protocol-fixtures";
+
+const assistantDialogue = { kind: "dialogue", role: "assistant" } as const;
+const scoutSettings = { model: "gpt-5.5", reasoningEffort: "high" } as const;
 
 describe("turn item conversion preserves app-server semantics", () => {
   it.each(["commentary", "partial_answer", "final_answer", null] as const)("preserves %s assistant text in restored turns", (phase) => {
-    const item: TurnItem = appServerAgentMessageFixture("answer", "Answer text", { phase });
-    const expected = {
-      id: "answer",
-      turnId: "t1",
-      kind: "dialogue",
-      role: "assistant",
-      text: "Answer text",
-      dialogueState: "completed",
-    };
-    expect(threadStreamItemsFromTurn(completedTurn([item], { id: "t1" }))).toMatchObject([expected]);
+    const answer = { id: "answer", text: "Answer text" };
+    const expected = { ...answer, turnId: "t1", ...assistantDialogue, dialogueState: "completed" };
+    expect(restored(assistant(answer.id, answer.text, { phase }))).toMatchObject([expected]);
   });
 
   it("restores deferred images without treating the reference as an image URL", () => {
     const imageRef = { turnId: "t1", itemId: "u1", index: 0, width: null, height: null, sourceKey: null };
-    const page = chatThreadHistoryPageFromNewestFirstTurnsPage({
-      nextCursor: null,
-      data: [
+    const turn = {
+      ...completedTurn([], { id: "t1" }),
+      items: [
+        { type: "userMessage", id: "u1", clientId: null, content: [{ type: "image", imageRef, detail: null }] },
         {
-          ...completedTurn([], { id: "t1" }),
-          items: [
-            { type: "userMessage", id: "u1", clientId: null, content: [{ type: "image", imageRef, detail: null }] },
-            {
-              type: "imageGeneration",
-              id: "image-1",
-              status: "completed",
-              revisedPrompt: null,
-              generationId: null,
-              failure: null,
-              imageRef: { ...imageRef, itemId: "image-1" },
-              transparentBackground: null,
-            },
-          ],
+          ...imageGeneration,
+          id: "image-1",
+          revisedPrompt: null,
+          imageRef: { ...imageRef, itemId: "image-1" },
+          transparentBackground: null,
         },
       ],
-    });
+    } satisfies HistoryTurnRecord;
+    const page = chatThreadHistoryPageFromNewestFirstTurnsPage({ nextCursor: null, data: [turn] });
 
     expect(page.turns[0]?.items).toMatchObject([
       { id: "u1", kind: "dialogue", text: "[image]", copyText: "[image]" },
@@ -60,19 +54,8 @@ describe("turn item conversion preserves app-server semantics", () => {
   });
 
   it.each(["failed", "interrupted"] as const)("restores a %s turn's error reason from history", (status) => {
-    const turn: TurnRecord = completedTurn([], {
-      id: "error-turn",
-      startedAt: 1,
-      completedAt: 2,
-      durationMs: 1,
-      status,
-      error: {
-        message: "The provider stopped responding.",
-        codexErrorInfo: "serverOverloaded",
-        additionalDetails: "Try again later.",
-        misalignment: null,
-      },
-    });
+    const error = providerError("Try again later.");
+    const turn = completedTurn([], { id: "error-turn", ...elapsed, status, error });
 
     expect(threadStreamItemsFromTurn(turn)).toMatchObject([
       {
@@ -86,150 +69,83 @@ describe("turn item conversion preserves app-server semantics", () => {
   });
 
   it("renders resolved skill references as inline code without changing copy text", () => {
-    const item: TurnItem = {
-      type: "userMessage",
-      id: "u1",
-      clientId: null,
-      content: [
-        { type: "text", text: "Use $obsidian-codex-panel-maintain and $missing.", text_elements: [] },
-        { type: "skill", name: "obsidian-codex-panel-maintain", path: "/skills/obsidian-codex-panel-maintain/SKILL.md" },
-      ],
-    };
-
-    expect(threadStreamItemFromTurnItem(item)).toMatchObject({
-      text: "Use `$obsidian-codex-panel-maintain` and $missing.",
-      copyText: "Use $obsidian-codex-panel-maintain and $missing.",
-    });
+    const copyText = "Use $obsidian-codex-panel-maintain and $missing.";
+    expect(mapItem(userWithSkill(copyText))).toMatchObject({ text: "Use `$obsidian-codex-panel-maintain` and $missing.", copyText });
   });
 
   it("does not rewrite skill references that are already in markdown code", () => {
-    const item: TurnItem = {
-      type: "userMessage",
-      id: "u1",
-      clientId: null,
-      content: [
-        {
-          type: "text",
-          text: [
-            "Use `$obsidian-codex-panel-maintain`.",
-            "",
-            "```text",
-            "$obsidian-codex-panel-maintain",
-            "```not-a-closing-fence",
-            "$obsidian-codex-panel-maintain",
-            "```",
-            "",
-            "    $obsidian-codex-panel-maintain",
-            "",
-            "Then $obsidian-codex-panel-maintain.",
-          ].join("\n"),
-          text_elements: [],
-        },
-        { type: "skill", name: "obsidian-codex-panel-maintain", path: "/skills/obsidian-codex-panel-maintain/SKILL.md" },
-      ],
-    };
-
-    expect(threadStreamItemFromTurnItem(item)).toMatchObject({
-      text: [
-        "Use `$obsidian-codex-panel-maintain`.",
-        "",
-        "```text",
-        "$obsidian-codex-panel-maintain",
-        "```not-a-closing-fence",
-        "$obsidian-codex-panel-maintain",
-        "```",
-        "",
-        "    $obsidian-codex-panel-maintain",
-        "",
-        "Then `$obsidian-codex-panel-maintain`.",
-      ].join("\n"),
-    });
+    const code = [
+      "Use `$obsidian-codex-panel-maintain`.",
+      "",
+      "```text",
+      "$obsidian-codex-panel-maintain",
+      "```not-a-closing-fence",
+      "$obsidian-codex-panel-maintain",
+      "```",
+      "",
+      "    $obsidian-codex-panel-maintain",
+    ].join("\n");
+    const item = userWithSkill(`${code}\n\nThen $obsidian-codex-panel-maintain.`);
+    expect(mapItem(item)).toMatchObject({ text: `${code}\n\nThen \`$obsidian-codex-panel-maintain\`.` });
   });
 
-  it("preserves reasoning text", () => {
-    const item: TurnItem = { type: "reasoning", id: "r1", summary: ["summary"], content: ["detail"] };
-    expect(threadStreamItemFromTurnItem(item)).toMatchObject({ kind: "reasoning", text: "summary\n\ndetail" });
-  });
-
-  it("keeps empty reasoning text empty so completed placeholders can be hidden", () => {
-    const item: TurnItem = { type: "reasoning", id: "r1", summary: [], content: [] };
-    expect(threadStreamItemFromTurnItem(item)).toMatchObject({ kind: "reasoning", text: "" });
+  it.each([
+    ["preserves reasoning text", ["summary"], ["detail"], "summary\n\ndetail"],
+    ["keeps empty reasoning text empty so completed placeholders can be hidden", [], [], ""],
+  ] satisfies [string, string[], string[], string][])("%s", (_, summary, content, text) => {
+    expect(mapItem({ type: "reasoning", id: "r1", summary, content })).toMatchObject({ kind: "reasoning", text });
   });
 
   it("renders completed proposed plans as copyable assistant markdown", () => {
-    const item: TurnItem = { type: "plan", id: "p1", text: "<proposed_plan>\n# Plan\n</proposed_plan>" };
-    expect(threadStreamItemFromTurnItem(item, "t1")).toMatchObject({
+    const item = mapItem({ type: "plan", id: "p1", text: "<proposed_plan>\n# Plan\n</proposed_plan>" }, "t1");
+    const expected = {
       id: "p1",
-      kind: "dialogue",
-      role: "assistant",
+      ...assistantDialogue,
       text: "# Plan",
       dialogueKind: "proposedPlan",
       dialogueState: "completed",
       turnId: "t1",
-    });
+    };
+    expect(item).toMatchObject(expected);
   });
 
   it("preserves hook prompt fragments as hook stream text", () => {
-    const item: TurnItem = {
-      type: "hookPrompt",
-      id: "hook-prompt-1",
-      fragments: [
-        { text: "First hook prompt", hookRunId: "hook-run-1" },
-        { text: "Second hook prompt", hookRunId: "hook-run-2" },
-      ],
-    };
-
-    expect(threadStreamItemFromTurnItem(item, "t1")).toMatchObject({
-      id: "hook-prompt-1",
+    const id = "hook-prompt-1";
+    const fragments = [
+      { text: "First hook prompt", hookRunId: "hook-run-1" },
+      { text: "Second hook prompt", hookRunId: "hook-run-2" },
+    ];
+    expect(mapItem({ type: "hookPrompt", id, fragments }, "t1")).toMatchObject({
+      id,
       kind: "hook",
       role: "tool",
       text: "First hook prompt\n\nSecond hook prompt",
       turnId: "t1",
-      sourceItemId: "hook-prompt-1",
-      provenance: {
-        source: "appServer",
-        channel: "turnItem",
-        itemType: "hookPrompt",
-        itemId: "hook-prompt-1",
-      },
+      sourceItemId: id,
+      provenance: { source: "appServer", channel: "turnItem", itemType: "hookPrompt", itemId: id },
     });
   });
 
   it("formats structured plan progress as task progress", () => {
-    expect(
-      taskProgressThreadStreamItem("t1", "Working plan", [
-        { step: "Inspect code", status: "completed" },
-        { step: "Patch UI", status: "inProgress" },
-        { step: "Run tests", status: "pending" },
-      ]),
-    ).toMatchObject({
-      id: "plan-progress-t1",
-      explanation: "Working plan",
-      steps: [
-        { step: "Inspect code", status: "completed" },
-        { step: "Patch UI", status: "inProgress" },
-        { step: "Run tests", status: "pending" },
-      ],
-      executionState: "running",
-    });
+    const steps = [
+      { step: "Inspect code", status: "completed" },
+      { step: "Patch UI", status: "inProgress" },
+      { step: "Run tests", status: "pending" },
+    ] as const;
+    const progress = taskProgressThreadStreamItem("t1", "Working plan", structuredClone(steps));
+    expect(progress).toMatchObject({ id: "plan-progress-t1", explanation: "Working plan", steps, executionState: "running" });
   });
 
   it("formats collab agent tool calls as agent activity", () => {
-    const item: TurnItem = {
-      type: "collabAgentToolCall",
-      id: "agent-1",
-      tool: "spawnAgent",
-      status: "completed",
-      senderThreadId: "parent-thread",
-      receiverThreadIds: ["child-thread"],
-      prompt: "Inspect the renderer.",
-      model: "gpt-5.5",
-      reasoningEffort: "high",
+    const item = spawnAgent({
+      ...scoutSettings,
       agentsStates: { "child-thread": { status: "completed", message: "Done" } },
-    };
+    });
 
-    expect(threadStreamItemFromTurnItem(item, "t1")).toMatchObject({
+    expect(mapItem(item, "t1")).toMatchObject({
       id: "agent-1",
+      sourceItemId: "agent-1",
+      provenance: { source: "appServer", channel: "turnItem", itemType: "collabAgentToolCall", itemId: "agent-1" },
       kind: "agent",
       role: "tool",
       action: "spawn",
@@ -245,164 +161,84 @@ describe("turn item conversion preserves app-server semantics", () => {
     });
   });
 
-  it.each(["started", "interacted", "interrupted", "completed"] as const)(
-    "preserves v2 %s activity and canonical agent identity in restored turns",
-    (kind) => {
-      const item: TurnItem = {
-        model: kind === "started" ? "gpt-5.5" : null,
-        reasoningEffort: kind === "started" ? "high" : null,
-        type: "subAgentActivity",
-        id: `activity-${kind}`,
-        kind,
-        agentThreadId: "child-thread",
-        agentPath: "/root/scout",
-      };
-      const expected = {
-        id: `subagent-activity:activity-${kind}`,
-        kind: "agent",
-        role: "tool",
-        action: kind === "started" ? "spawn" : kind === "interacted" ? "interact" : kind === "interrupted" ? "interrupt" : "complete",
-        coordinationUpdate: kind,
-        status: kind,
-        senderThreadId: null,
-        targets: [{ threadId: "child-thread", label: "/root/scout" }],
-        prompt: null,
-        model: kind === "started" ? "gpt-5.5" : null,
-        reasoningEffort: kind === "started" ? "high" : null,
-        agents: [],
-        turnId: "t1",
-      };
+  it.each([
+    ["started", "spawn"],
+    ["interacted", "interact"],
+    ["interrupted", "interrupt"],
+    ["completed", "complete"],
+  ] as const)("preserves v2 %s activity and canonical agent identity in restored turns", (kind, action) => {
+    const settings = kind === "started" ? scoutSettings : { model: null, reasoningEffort: null };
+    const item = subagentActivity(`activity-${kind}`, kind, settings);
+    const expected = {
+      id: `subagent-activity:activity-${kind}`,
+      sourceItemId: `subagent-activity:activity-${kind}`,
+      provenance: { source: "appServer", channel: "turnItem", itemType: "subAgentActivity", itemId: `activity-${kind}` },
+      kind: "agent",
+      role: "tool",
+      action,
+      coordinationUpdate: kind,
+      status: kind,
+      senderThreadId: null,
+      targets: [{ threadId: "child-thread", label: "/root/scout" }],
+      prompt: null,
+      model: kind === "started" ? "gpt-5.5" : null,
+      reasoningEffort: kind === "started" ? "high" : null,
+      agents: [],
+      turnId: "t1",
+    };
 
-      const restored = threadStreamItemsFromTurn(completedTurn([item], { id: "t1" }));
-      expect(restored).toMatchObject([expected]);
-      expect(restored[0]).not.toHaveProperty("executionState");
-    },
-  );
+    const items = restored(item);
+    expect(items).toMatchObject([expected]);
+    expect(items[0]).not.toHaveProperty("executionState");
+  });
 
   it("keeps a v2 activity distinct from its dynamic tool call with the same protocol id", () => {
-    const dynamic: TurnItem = {
-      type: "dynamicToolCall",
+    const dynamic = dynamicCall({
       id: "spawn-call",
       namespace: "collaboration",
       tool: "spawn_agent",
       arguments: { task_name: "scout" },
-      status: "completed",
-      contentItems: null,
-      success: true,
       durationMs: 1,
-    };
-    const activity: TurnItem = {
-      model: null,
-      reasoningEffort: null,
-      type: "subAgentActivity",
-      id: "spawn-call",
-      kind: "started",
-      agentThreadId: "child-thread",
-      agentPath: "/root/scout",
-    };
+    });
+    const activity = subagentActivity("spawn-call", "started");
 
-    expect(threadStreamItemsFromTurn(completedTurn([dynamic, activity], { id: "t1" })).map((item) => [item.id, item.sourceItemId])).toEqual(
-      [
-        ["spawn-call", "spawn-call"],
-        ["subagent-activity:spawn-call", "subagent-activity:spawn-call"],
-      ],
-    );
+    expect(restored(dynamic, activity).map((item) => [item.id, item.sourceItemId])).toEqual([
+      ["spawn-call", "spawn-call"],
+      ["subagent-activity:spawn-call", "subagent-activity:spawn-call"],
+    ]);
   });
 
   it("marks completed spawn calls complete even before child state arrives", () => {
-    const item: TurnItem = {
-      type: "collabAgentToolCall",
-      id: "agent-1",
-      tool: "spawnAgent",
-      status: "completed",
-      senderThreadId: "parent-thread",
-      receiverThreadIds: ["child-thread"],
-      prompt: "Inspect the renderer.",
-      model: null,
-      reasoningEffort: null,
-      agentsStates: {},
-    };
-
-    expect(threadStreamItemFromTurnItem(item, "t1")).toMatchObject({
-      kind: "agent",
-      status: "completed",
-      executionState: "completed",
-    });
+    expect(mapItem(spawnAgent(), "t1")).toMatchObject({ kind: "agent", status: "completed", executionState: "completed" });
   });
 
   it.each([
-    {
-      name: "failed agent over running and completed agents",
-      status: "completed",
-      receiverThreadIds: ["failed", "running", "completed"],
-      agentsStates: {
-        completed: { status: "completed", message: null },
-        running: { status: "running", message: null },
-        failed: { status: "errored", message: null },
-      },
-      executionState: "failed",
-    },
-    {
-      name: "running agent over completed agents",
-      status: "completed",
-      receiverThreadIds: ["running", "completed"],
-      agentsStates: {
-        completed: { status: "completed", message: null },
-        running: { status: "running", message: null },
-      },
-      executionState: "running",
-    },
-    {
-      name: "all completed agents",
-      status: "inProgress",
-      receiverThreadIds: ["first", "second"],
-      agentsStates: {
-        first: { status: "completed", message: null },
-        second: { status: "shutdown", message: null },
-      },
-      executionState: "completed",
-    },
-    {
-      name: "completed agent with another agent whose state is unknown",
-      status: "completed",
-      receiverThreadIds: ["completed", "unknown"],
-      agentsStates: {
-        completed: { status: "completed", message: null },
-        unknown: { status: "futureStatus", message: null },
-      },
-      executionState: "running",
-    },
-    {
-      name: "receiver awaiting its first state",
-      status: "completed",
-      receiverThreadIds: ["waiting"],
-      agentsStates: {},
-      executionState: "running",
-    },
-    {
-      name: "unknown status when neither source supplies a known state",
-      status: "futureStatus",
-      receiverThreadIds: [],
-      agentsStates: {},
-      executionState: null,
-    },
-  ] as const)("derives follow-up agent activity from $name", ({ status, receiverThreadIds, agentsStates, executionState }) => {
-    expect(
-      agentThreadStreamItem(
-        {
-          id: "agent-follow-up",
-          tool: "sendInput",
-          senderThreadId: "parent-thread",
-          prompt: null,
-          model: null,
-          reasoningEffort: null,
-          status,
-          receiverThreadIds: [...receiverThreadIds],
-          agentsStates,
-        },
-        "t1",
-      ),
-    ).toMatchObject({ kind: "agent", executionState });
+    followUp(
+      "failed agent over running and completed agents",
+      "completed",
+      ["failed", "running", "completed"],
+      { completed: "completed", running: "running", failed: "errored" },
+      "failed",
+    ),
+    followUp(
+      "running agent over completed agents",
+      "completed",
+      ["running", "completed"],
+      { completed: "completed", running: "running" },
+      "running",
+    ),
+    followUp("all completed agents", "inProgress", ["first", "second"], { first: "completed", second: "shutdown" }, "completed"),
+    followUp(
+      "completed agent with another agent whose state is unknown",
+      "completed",
+      ["completed", "unknown"],
+      { completed: "completed", unknown: "futureStatus" },
+      "running",
+    ),
+    followUp("receiver awaiting its first state", "completed", ["waiting"], {}, "running"),
+    followUp("unknown status when neither source supplies a known state", "futureStatus", [], {}, null),
+  ])("derives follow-up agent activity from $name", ({ call, executionState }) => {
+    expect(agentThreadStreamItem(call, "t1")).toMatchObject({ kind: "agent", executionState });
   });
 
   it.each([
@@ -410,23 +246,17 @@ describe("turn item conversion preserves app-server semantics", () => {
     ["wait", "inProgress", "running"],
     ["sendInput", "interrupted", "failed"],
   ] as const)("falls back to the %s tool-call status without agent states", (tool, status, executionState) => {
-    expect(threadStreamItemFromTurnItem(collabAgentToolCall({ tool, status }), "t1")).toMatchObject({
-      kind: "agent",
-      executionState,
-    });
+    const call = collabAgentToolCall({ tool, status });
+    expect(mapItem(call, "t1")).toMatchObject({ kind: "agent", executionState });
   });
 
   it("orders agent summaries by thread id independently of protocol object insertion order", () => {
-    const converted = threadStreamItemFromTurnItem(
-      collabAgentToolCall({
-        agentsStates: {
-          "thread-z": { status: "completed", message: "Last" },
-          "thread-a": { status: "running", message: "First" },
-          "thread-m": undefined,
-        },
-      }),
-      "t1",
-    );
+    const agentsStates = {
+      "thread-z": { status: "completed", message: "Last" },
+      "thread-a": { status: "running", message: "First" },
+      "thread-m": undefined,
+    } as const;
+    const converted = mapItem(collabAgentToolCall({ agentsStates }), "t1");
 
     expect(converted).toMatchObject({
       kind: "agent",
@@ -438,53 +268,34 @@ describe("turn item conversion preserves app-server semantics", () => {
     });
   });
 
+  const shellTarget = (commandLine: string) => ({ kind: "command", commandLine }) as const;
   it("keeps command output in details instead of inline summaries", () => {
-    expect(
-      commandExecutionItem({
-        command: "npm run check",
-        status: "failed",
-        commandActions: [{ type: "unknown", command: "npm" }],
-        aggregatedOutput: "stderr with many details",
-        exitCode: 1,
-        durationMs: 42,
-      }),
-    ).toMatchObject({
-      kind: "command",
-      commandTarget: { kind: "command", commandLine: "npm run check" },
-      output: "stderr with many details",
-      executionState: "failed",
-    });
+    const output = "stderr with many details";
+    const item = shellCommand("npm run check", "npm", { status: "failed", aggregatedOutput: output, exitCode: 1, durationMs: 42 });
+    expect(item).toMatchObject({ kind: "command", commandTarget: shellTarget("npm run check"), output, executionState: "failed" });
   });
 
   it.each([
-    {
-      command: "sed -n '1,20p' src/main.ts",
-      actions: [{ type: "read", command: "sed", name: "main.ts", path: "/vault/src/main.ts" }],
-      target: { kind: "read", path: "/vault/src/main.ts", name: "main.ts" },
-    },
-    {
-      command: "/bin/zsh -lc 'npm run check'",
-      actions: [{ type: "unknown", command: "zsh" }],
-      target: { kind: "command", commandLine: "npm run check" },
-    },
-    {
-      command: "cd src && rg target",
-      actions: [
+    [
+      "sed -n '1,20p' src/main.ts",
+      [{ type: "read", command: "sed", name: "main.ts", path: "/vault/src/main.ts" }],
+      { kind: "read", path: "/vault/src/main.ts", name: "main.ts" },
+    ],
+    ["/bin/zsh -lc 'npm run check'", [{ type: "unknown", command: "zsh" }], shellTarget("npm run check")],
+    [
+      "cd src && rg target",
+      [
         { type: "unknown", command: "cd" },
         { type: "search", command: "rg", query: "target", path: "src" },
       ],
-      target: { kind: "search", query: "target", path: "src" },
-    },
-    {
-      command: "rg --files src/display",
-      actions: [{ type: "listFiles", command: "rg", path: "src/display" }],
-      target: { kind: "listFiles", path: "src/display" },
-    },
-    { command: "rg --files", actions: [{ type: "listFiles", command: "rg", path: null }], target: { kind: "listFiles" } },
-  ] satisfies { command: string; actions: NonNullable<CommandExecutionOverrides["commandActions"]>; target: object }[])(
-    "summarizes $command while retaining the original command for details",
-    ({ command, actions, target }) => {
-      const item = commandExecutionItem({ command, commandActions: actions });
+      { kind: "search", query: "target", path: "src" },
+    ],
+    ["rg --files src/display", [{ type: "listFiles", command: "rg", path: "src/display" }], { kind: "listFiles", path: "src/display" }],
+    ["rg --files", [{ type: "listFiles", command: "rg", path: null }], { kind: "listFiles" }],
+  ] satisfies [string, Item<"commandExecution">["commandActions"], CommandThreadStreamTarget][])(
+    "summarizes %s while retaining the original command for details",
+    (command, commandActions, target) => {
+      const item = commandExecutionItem({ command, commandActions });
       if (item?.kind !== "command") throw new Error("Expected a command activity");
       expect(item.commandTarget).toEqual(target);
       expect(item.command).toBe(command);
@@ -493,212 +304,114 @@ describe("turn item conversion preserves app-server semantics", () => {
   );
 
   it("uses structured command status instead of command or output text", () => {
-    expect(
-      commandExecutionItem({
-        command: "echo failed",
-        commandActions: [{ type: "unknown", command: "echo" }],
-        aggregatedOutput: "error appears as search result text",
-        exitCode: 0,
-        durationMs: null,
-      }),
-    ).toMatchObject({
-      kind: "command",
-      commandTarget: { kind: "command", commandLine: "echo failed" },
-      executionState: "completed",
-    });
+    const item = shellCommand("echo failed", "echo", { aggregatedOutput: "error appears as search result text", exitCode: 0 });
+    expect(item).toMatchObject({ kind: "command", commandTarget: shellTarget("echo failed"), executionState: "completed" });
   });
 
+  const pullRequest = { primaryTarget: { kind: "value", value: "123" }, toolName: "github.pull_request_read" };
   it("omits running qualifiers from command, file change, and tool summaries", () => {
-    expect(
-      commandExecutionItem({
-        command: "echo completed",
-        status: "inProgress",
-        commandActions: [{ type: "unknown", command: "echo" }],
-      }),
-    ).toMatchObject({
-      commandTarget: { kind: "command", commandLine: "echo completed" },
-      executionState: "running",
-    });
-    expect(fileChangeStreamItem({ status: "inProgress" })).toMatchObject({
-      changes: [{ path: "src/main.ts" }],
-      executionState: "running",
-    });
-    expect(mcpToolCallItem({ status: "inProgress" })).toMatchObject({
-      primaryTarget: { kind: "value", value: "123" },
-      toolName: "github.pull_request_read",
-      executionState: "running",
-    });
+    const running = { status: "inProgress" };
+    const command = shellCommand("echo completed", "echo", running);
+    expect(command).toMatchObject({ commandTarget: shellTarget("echo completed"), executionState: "running" });
+    expect(fileChangeStreamItem(running)).toMatchObject({ changes: [{ path: "src/main.ts" }], executionState: "running" });
+    expect(mcpToolCallItem(running)).toMatchObject({ ...pullRequest, executionState: "running" });
   });
 
   it("summarizes MCP tool calls from structured arguments and errors", () => {
-    expect(
-      mcpToolCallItem({
-        status: "failed",
-        arguments: { owner: "org", repo: "project", id: 123 },
-        error: { message: "Not found" },
-        durationMs: 10,
-      }),
-    ).toMatchObject({
+    const call = mcpToolCallItem({
+      status: "failed",
+      arguments: { owner: "org", repo: "project", id: 123 },
+      error: { message: "Not found" },
+      durationMs: 10,
+    });
+    expect(call).toMatchObject({
       kind: "tool",
-      primaryTarget: { kind: "value", value: "123" },
+      ...pullRequest,
       resultLabel: "Not found",
-      toolName: "github.pull_request_read",
-      diagnostics: expect.arrayContaining([
-        { title: "Arguments JSON", body: expect.stringContaining('"id": 123') },
-        { title: "Error JSON", body: expect.stringContaining("Not found") },
-      ]),
+      diagnostics: diagnostics({ "Arguments JSON": '"id": 123', "Error JSON": "Not found" }),
       executionState: "failed",
     });
   });
 
+  it("falls back to the first readable MCP argument when no preferred key is present", () => {
+    const call = mcpToolCallItem({ arguments: { ignored: null, owner: [{ name: "org" }], repo: "project" } });
+    expect(call).toMatchObject({ primaryTarget: { kind: "value", value: "org" } });
+    expect(mcpToolCallItem({ arguments: { ignored: null, empty: [] } })).not.toHaveProperty("primaryTarget");
+  });
+
   it("summarizes dynamic tool calls by their qualified identity", () => {
-    expect(
-      dynamicToolCallItem({
-        contentItems: [{ type: "inputText", text: "ok" }],
-        durationMs: 10,
-      }),
-    ).toMatchObject({
+    const call = dynamicToolCallItem({ contentItems: [{ type: "inputText", text: "ok" }], durationMs: 10 });
+    expect(call).toMatchObject({
       kind: "tool",
       primaryTarget: { kind: "value", value: "web.open" },
       toolName: "dynamic tool",
-      diagnostics: expect.arrayContaining([
-        { title: "Arguments JSON", body: expect.stringContaining("https://example.com") },
-        { title: "Result JSON", body: expect.stringContaining("inputText") },
-      ]),
+      diagnostics: diagnostics({ "Arguments JSON": "https://example.com", "Result JSON": "inputText" }),
       executionState: "completed",
     });
   });
 
   it("marks image view summaries as path summaries", () => {
-    const item: TurnItem = {
-      type: "imageView",
-      id: "image-1",
-      path: "/vault/project/assets/image.png",
-    };
-
-    expect(threadStreamItemFromTurnItem(item, "t1")).toMatchObject({
-      kind: "tool",
-      toolName: "imageView",
-      primaryTarget: { kind: "path", path: "/vault/project/assets/image.png" },
-    });
+    const path = "/vault/project/assets/image.png";
+    const item = mapItem({ type: "imageView", id: "image-1", path }, "t1");
+    expect(item).toMatchObject({ kind: "tool", toolName: "imageView", primaryTarget: { kind: "path", path } });
   });
 
   it("preserves sleep items as completed wait status summaries", () => {
-    const item: TurnItem = {
-      type: "sleep",
-      id: "sleep-1",
-      durationMs: 2500,
-    };
-
-    expect(threadStreamItemFromTurnItem(item, "t1")).toMatchObject({
-      kind: "wait",
-      text: "Waited 2.5s",
-      executionState: "completed",
-    });
+    const item = mapItem({ type: "sleep", id: "sleep-1", durationMs: 2500 }, "t1");
+    expect(item).toMatchObject({ kind: "wait", text: "Waited 2.5s", executionState: "completed" });
   });
 
-  it.each([
-    { image: { result: "image result" }, expectedResult: "image result" },
-    { image: { fileId: "file_123" }, expectedResult: "" },
-  ])("preserves image generation status, details, and state for $image", ({ image, expectedResult }) => {
-    const item: TurnItem = {
-      type: "imageGeneration",
-      id: "image-gen-1",
-      status: "completed",
-      revisedPrompt: "A precise UI mockup.",
-      generationId: null,
-      ...image,
-      savedPath: "/vault/project/assets/generated.png",
-      failure: null,
-    };
-
-    expect(threadStreamItemFromTurnItem(item, "t1")).toMatchObject({
-      kind: "tool",
-      toolName: "imageGeneration",
-      primaryTarget: { kind: "path", path: "/vault/project/assets/generated.png" },
-      statusLabel: "Completed",
-      imageGeneration: {
-        savedPath: "/vault/project/assets/generated.png",
-        revisedPrompt: "A precise UI mockup.",
-        result: expectedResult,
-      },
-      executionState: "completed",
-    });
-  });
-
-  it.each([
+  const images = [
     { image: { result: "image result" }, expectedResult: "image result", expectedTarget: { kind: "value", value: "image result" } },
     { image: { fileId: "file_123" }, expectedResult: "", expectedTarget: undefined },
-  ])("maps image generation without a saved path for $image", ({ image, expectedResult, expectedTarget }) => {
-    const item: TurnItem = {
-      type: "imageGeneration",
-      id: "image-gen-1",
-      status: "completed",
-      revisedPrompt: "A precise UI mockup.",
-      generationId: null,
-      ...image,
-      failure: null,
-    };
+  ];
 
-    const mapped = threadStreamItemFromTurnItem(item, "t1");
+  const imageTool = { kind: "tool", toolName: "imageGeneration" };
+
+  it.each(images)("preserves image generation status, details, and state for $image", ({ image, expectedResult }) => {
+    const savedPath = "/vault/project/assets/generated.png";
+    expect(mapItem(generatedImage(image, savedPath), "t1")).toMatchObject({
+      ...imageTool,
+      primaryTarget: { kind: "path", path: savedPath },
+      statusLabel: "Completed",
+      imageGeneration: { savedPath, revisedPrompt: "A precise UI mockup.", result: expectedResult },
+      executionState: "completed",
+    });
+  });
+
+  it.each(images)("maps image generation without a saved path for $image", ({ image, expectedResult, expectedTarget }) => {
+    const mapped = mapItem(generatedImage(image), "t1");
     expect(mapped).toMatchObject({
-      kind: "tool",
-      toolName: "imageGeneration",
-      imageGeneration: {
-        revisedPrompt: "A precise UI mockup.",
-        result: expectedResult,
-      },
+      ...imageTool,
+      imageGeneration: { revisedPrompt: "A precise UI mockup.", result: expectedResult },
     });
     expect(mapped?.kind === "tool" ? mapped.primaryTarget : undefined).toEqual(expectedTarget);
   });
 
   it("shows distinct nonblank queries in source order in the search summary and details", () => {
-    const item: TurnItem = {
-      type: "webSearch",
-      id: "search-1",
-      query: "fallback query",
-      action: { type: "search", query: "  codex app-server", queries: [" ", "obsidian codex panel ", "codex app-server"] },
-      results: null,
-    };
+    const item = webSearch("search-1", "fallback query", {
+      type: "search",
+      query: "  codex app-server",
+      queries: [" ", "obsidian codex panel ", "codex app-server"],
+    });
 
-    expect(threadStreamItemFromTurnItem(item, "t1")).toMatchObject({
+    const query = "codex app-server; obsidian codex panel; fallback query";
+    expect(mapItem(item, "t1")).toMatchObject({
       kind: "tool",
       toolName: "web search",
       operation: "search",
-      primaryTarget: { kind: "value", value: "codex app-server; obsidian codex panel; fallback query" },
-      webSearch: {
-        action: "search",
-        query: "codex app-server; obsidian codex panel; fallback query",
-      },
+      primaryTarget: { kind: "value", value: query },
+      webSearch: { action: "search", query },
     });
   });
 
+  const url = "https://example.com";
   it.each([
-    {
-      action: { type: "openPage", url: "https://example.com" },
-      details: { action: "open page", url: "https://example.com" },
-      target: "https://example.com",
-    },
-    {
-      action: { type: "findInPage", url: "https://example.com", pattern: "Codex" },
-      details: { action: "find in page", url: "https://example.com", pattern: "Codex" },
-      target: "Codex",
-    },
-    {
-      action: { type: "findInPage", url: "https://example.com", pattern: null },
-      details: { action: "find in page", url: "https://example.com" },
-      target: "https://example.com",
-    },
+    { action: { type: "openPage", url }, details: { action: "open page", url }, target: url },
+    { action: { type: "findInPage", url, pattern: "Codex" }, details: { action: "find in page", url, pattern: "Codex" }, target: "Codex" },
+    { action: { type: "findInPage", url, pattern: null }, details: { action: "find in page", url }, target: url },
   ] as const)("shows the target and page details for $action", ({ action, details, target }) => {
-    const item: TurnItem = {
-      type: "webSearch",
-      id: "web-action",
-      query: "",
-      action,
-      results: null,
-    };
-
-    expect(threadStreamItemFromTurnItem(item, "t1")).toMatchObject({
+    expect(mapItem(webSearch("web-action", "", action), "t1")).toMatchObject({
       operation: details.action,
       primaryTarget: { kind: "value", value: target },
       webSearch: details,
@@ -708,8 +421,7 @@ describe("turn item conversion preserves app-server semantics", () => {
   it.each([null, { type: "search", query: null, queries: null }] as const)(
     "shows the item query when the action supplies no search terms (%j)",
     (action) => {
-      const item: TurnItem = { type: "webSearch", id: "search", query: "fallback", action, results: null };
-      expect(threadStreamItemFromTurnItem(item)).toMatchObject({
+      expect(mapItem(webSearch("search", "fallback", action))).toMatchObject({
         operation: "search",
         primaryTarget: { kind: "value", value: "fallback" },
         webSearch: { query: "fallback" },
@@ -718,267 +430,144 @@ describe("turn item conversion preserves app-server semantics", () => {
   );
 
   it("keeps a web search recognizable when its target and action are unavailable", () => {
-    const item: TurnItem = { type: "webSearch", id: "search-empty", query: "", action: null, results: null };
-
-    expect(threadStreamItemFromTurnItem(item, "t1")).toMatchObject({
-      kind: "tool",
-      toolName: "web search",
-      operation: "web search",
-    });
+    const item = mapItem(webSearch("search-empty", "", null), "t1");
+    expect(item).toMatchObject({ kind: "tool", toolName: "web search", operation: "web search" });
   });
 
   it("preserves review mode items with their review output", () => {
-    const entered: TurnItem = { type: "enteredReviewMode", id: "review-entered", review: "Review started" };
-    const exited: TurnItem = { type: "exitedReviewMode", id: "review-exited", review: "Review finished" };
-
-    expect(threadStreamItemFromTurnItem(entered, "t1")).toMatchObject({
-      kind: "tool",
-      toolName: "enteredReviewMode",
-      primaryTarget: { kind: "value", value: "Entered review mode" },
-      output: "Review started",
-    });
-    expect(threadStreamItemFromTurnItem(exited, "t1")).toMatchObject({
-      kind: "tool",
-      toolName: "exitedReviewMode",
-      primaryTarget: { kind: "value", value: "Exited review mode" },
-      output: "Review finished",
-    });
+    for (const [type, id, review, value] of [
+      ["enteredReviewMode", "review-entered", "Review started", "Entered review mode"],
+      ["exitedReviewMode", "review-exited", "Review finished", "Exited review mode"],
+    ] as const) {
+      const item = mapItem({ type, id, review }, "t1");
+      expect(item).toMatchObject({ kind: "tool", toolName: type, primaryTarget: { kind: "value", value }, output: review });
+    }
   });
 
   it("preserves context compaction items as short status items", () => {
-    const item: TurnItem = { type: "contextCompaction", id: "compact-1" };
-
-    expect(threadStreamItemFromTurnItem(item, "t1")).toMatchObject({
-      kind: "contextCompaction",
-      turnId: "t1",
-      sourceItemId: "compact-1",
-    });
+    const id = "compact-1";
+    expect(mapItem({ type: "contextCompaction", id }, "t1")).toMatchObject({ kind: "contextCompaction", turnId: "t1", sourceItemId: id });
   });
 
   it("does not render standalone function-call outputs from durable history", () => {
-    const item: TurnItem = {
-      type: "functionCallOutput",
-      id: "function-output-1",
-      name: "resolve_wikilink",
-      namespace: "codex_panel",
-      output: "resolved",
-    };
-
-    expect(threadStreamItemFromTurnItem(item, "t1")).toBeNull();
+    const item = { id: "function-output-1", name: "resolve_wikilink", namespace: "codex_panel", output: "resolved" };
+    expect(mapItem({ type: "functionCallOutput", ...item }, "t1")).toBeNull();
   });
 
   it("structures automatic approval review summary messages", () => {
-    expect(
-      createReviewResultItem(
-        "review-1",
-        "Automatic approval review approved (risk: low, authorization: unknown): Auto-review returned a low-risk allow decision.",
-      ),
-    ).toMatchObject({
+    const message = "Auto-review returned a low-risk allow decision.";
+    const summary = `Automatic approval review approved (risk: low, authorization: unknown): ${message}`;
+    expect(createReviewResultItem("review-1", summary)).toMatchObject({
       kind: "reviewResult",
-      text: "Auto-review approved: Auto-review returned a low-risk allow decision.",
+      text: `Auto-review approved: ${message}`,
       executionState: "completed",
-      review: {
-        auditFacts: [
-          { key: "status", value: "approved" },
-          { key: "risk", value: "low" },
-          { key: "authorization", value: "unknown" },
-          { key: "message", value: "Auto-review returned a low-risk allow decision." },
-        ],
-      },
+      review: { auditFacts: auditFacts({ status: "approved", risk: "low", authorization: "unknown", message }) },
     });
   });
 
   it("structures automatic approval review actions as metadata rows", () => {
-    expect(
-      createAutoReviewResultItem({
-        threadId: "thread",
-        turnId: "turn",
-        startedAtMs: 1,
-        completedAtMs: 2,
-        reviewId: "review-1",
-        targetItemId: "patch-1",
-        decisionSource: "agent",
-        review: { status: "approved", riskLevel: "low", userAuthorization: "medium", rationale: "Allowed by policy." },
-        action: { type: "applyPatch", cwd: "/vault", files: ["/vault/src/display/thread-items.ts", "/vault/tests/display-model.test.ts"] },
-      }),
-    ).toMatchObject({
+    const files = ["/vault/src/display/thread-items.ts", "/vault/tests/display-model.test.ts"];
+    const action = { type: "applyPatch", cwd: "/vault", files } as const;
+    const completed = createAutoReviewResultItem({ ...approvalReview("approved"), reviewId: "review-1", targetItemId: "patch-1", action });
+    const facts = auditFacts({ action: "apply patch", cwd: "/vault", files: "src/display/thread-items.ts\ntests/display-model.test.ts" });
+    expect(completed).toMatchObject({
       kind: "reviewResult",
       text: "Auto-review approved: apply patch (2 files)",
-      review: {
-        auditFacts: expect.arrayContaining([
-          { key: "action", value: "apply patch" },
-          { key: "cwd", value: "/vault" },
-          { key: "files", value: "src/display/thread-items.ts\ntests/display-model.test.ts" },
-        ]),
-      },
+      review: { auditFacts: expect.arrayContaining(facts) },
     });
   });
 
+  const cwd = "/vault";
+  const host = "api.example.com";
+  const target = "api.example.com:443";
+  const reason = "Read project notes and contact the API.";
+  const connector = { connectorId: "connector-1", connectorName: "Work Calendar", toolTitle: "Create event" };
   it.each([
-    {
-      name: "shell command",
-      action: { type: "command", command: "pwd", cwd: "/vault", source: "shell" },
-      summary: "pwd",
-      auditFacts: [
-        { key: "action", value: "command" },
-        { key: "command", value: "pwd" },
-        { key: "cwd", value: "/vault" },
-        { key: "action source", value: "shell" },
-      ],
-    },
-    {
-      name: "executable without arguments",
-      action: { type: "execve", program: "pwd", argv: [], cwd: "/vault", source: "unifiedExec" },
-      summary: "pwd",
-      auditFacts: [
-        { key: "action", value: "execve" },
-        { key: "program", value: "pwd" },
-        { key: "argv", value: "" },
-        { key: "cwd", value: "/vault" },
-        { key: "action source", value: "unifiedExec" },
-      ],
-    },
-    {
-      name: "terminal input",
-      action: {
-        type: "writeStdin",
-        approvalId: "approval-1",
-        processId: "process-1",
-        stdin: "yes\n",
-        cwd: "/vault",
-      },
-      summary: "write stdin to process-1",
-      auditFacts: [
-        { key: "action", value: "terminal input" },
-        { key: "process", value: "process-1" },
-        { key: "input", value: "yes\n" },
-        { key: "cwd", value: "/vault" },
-      ],
-    },
-    {
-      name: "network access",
-      action: {
-        type: "networkAccess",
-        target: "api.example.com:443",
-        host: "api.example.com",
-        protocol: "https",
-        port: 443,
-      },
-      summary: "https://api.example.com:443",
-      auditFacts: [
-        { key: "action", value: "network access" },
-        { key: "target", value: "api.example.com:443" },
-        { key: "protocol", value: "https" },
-        { key: "host", value: "api.example.com" },
-        { key: "port", value: "443" },
-      ],
-    },
-    {
-      name: "MCP tool call with connector metadata",
-      action: {
-        type: "mcpToolCall",
+    [
+      "shell command",
+      { type: "command", command: "pwd", cwd, source: "shell" },
+      "pwd",
+      { action: "command", command: "pwd", cwd, "action source": "shell" },
+    ],
+    [
+      "executable without arguments",
+      { type: "execve", program: "pwd", argv: [], cwd, source: "unifiedExec" },
+      "pwd",
+      { action: "execve", program: "pwd", argv: "", cwd, "action source": "unifiedExec" },
+    ],
+    [
+      "terminal input",
+      { type: "writeStdin", approvalId: "approval-1", processId: "process-1", stdin: "yes\n", cwd },
+      "write stdin to process-1",
+      { action: "terminal input", process: "process-1", input: "yes\n", cwd },
+    ],
+    [
+      "network access",
+      { type: "networkAccess", target, host, protocol: "https", port: 443 },
+      "https://api.example.com:443",
+      { action: "network access", target, protocol: "https", host, port: "443" },
+    ],
+    [
+      "MCP tool call with connector metadata",
+      { type: "mcpToolCall", server: "calendar", toolName: "create_event", ...connector },
+      "calendar.create_event",
+      {
+        action: "MCP tool call",
         server: "calendar",
-        toolName: "create_event",
-        connectorId: "connector-1",
-        connectorName: "Work Calendar",
-        toolTitle: "Create event",
+        tool: "create_event",
+        title: "Create event",
+        connector: "Work Calendar",
+        "connector id": "connector-1",
       },
-      summary: "calendar.create_event",
-      auditFacts: [
-        { key: "action", value: "MCP tool call" },
-        { key: "server", value: "calendar" },
-        { key: "tool", value: "create_event" },
-        { key: "title", value: "Create event" },
-        { key: "connector", value: "Work Calendar" },
-        { key: "connector id", value: "connector-1" },
-      ],
-    },
-    {
-      name: "MCP tool call without connector metadata",
-      action: {
-        type: "mcpToolCall",
-        server: "filesystem",
-        toolName: "read_file",
-        connectorId: null,
-        connectorName: null,
-        toolTitle: null,
-      },
-      summary: "filesystem.read_file",
-      auditFacts: [
-        { key: "action", value: "MCP tool call" },
-        { key: "server", value: "filesystem" },
-        { key: "tool", value: "read_file" },
-      ],
-    },
-    {
-      name: "permission request with a reason",
-      action: {
+    ],
+    [
+      "MCP tool call without connector metadata",
+      { type: "mcpToolCall", server: "filesystem", toolName: "read_file", connectorId: null, connectorName: null, toolTitle: null },
+      "filesystem.read_file",
+      { action: "MCP tool call", server: "filesystem", tool: "read_file" },
+    ],
+    [
+      "permission request with a reason",
+      {
         type: "requestPermissions",
-        reason: "Read project notes and contact the API.",
-        permissions: {
-          network: { enabled: true },
-          fileSystem: {
-            read: null,
-            write: null,
-            entries: [
-              { path: { type: "path", path: "/vault/notes.md" }, access: "read" },
-              { path: { type: "glob_pattern", pattern: "/vault/**/*.md" }, access: "write" },
-            ],
-          },
-        },
+        reason,
+        permissions: permissionProfile({ enabled: true }, [
+          { path: { type: "path", path: "/vault/notes.md" }, access: "read" },
+          { path: { type: "glob_pattern", pattern: "/vault/**/*.md" }, access: "write" },
+        ]),
       },
-      summary: "Read project notes and contact the API.",
-      auditFacts: [
-        { key: "action", value: "request permissions" },
-        { key: "reason", value: "Read project notes and contact the API." },
-        { key: "network", value: "enabled" },
-        { key: "filesystem", value: "/vault/notes.md (read)\n/vault/**/*.md (write)" },
-      ],
-    },
-    {
-      name: "permission request without a reason",
-      action: {
+      reason,
+      { action: "request permissions", reason, network: "enabled", filesystem: "/vault/notes.md (read)\n/vault/**/*.md (write)" },
+    ],
+    [
+      "permission request without a reason",
+      {
         type: "requestPermissions",
         reason: null,
-        permissions: {
-          network: { enabled: false },
-          fileSystem: {
-            read: null,
-            write: null,
-            entries: [{ path: { type: "special", value: { kind: "project_roots", subpath: "src" } }, access: "read" }],
-          },
-        },
+        permissions: permissionProfile({ enabled: false }, [
+          { path: { type: "special", value: { kind: "project_roots", subpath: "src" } }, access: "read" },
+        ]),
       },
-      summary: "permission request",
-      auditFacts: [
-        { key: "action", value: "request permissions" },
-        { key: "network", value: "disabled" },
-        { key: "filesystem", value: "project_roots/src (read)" },
-      ],
+      "permission request",
+      { action: "request permissions", network: "disabled", filesystem: "project_roots/src (read)" },
+    ],
+  ] satisfies [string, AutoReview["action"], string, Record<string, string>][])(
+    "preserves %s metadata in completed audit history",
+    (_, action, summary, facts) => {
+      const completed = createAutoReviewResultItem({
+        ...approvalReview("approved"),
+        reviewId: "review-1",
+        targetItemId: null,
+        action,
+        review: { status: "approved", riskLevel: null, userAuthorization: null, rationale: null },
+      });
+      expect(completed).toMatchObject({
+        text: `Auto-review approved: ${summary}`,
+        executionState: "completed",
+      });
+      expect(completed.review?.auditFacts).toEqual(auditFacts({ status: "approved", source: "agent", ...facts }));
     },
-  ] satisfies {
-    name: string;
-    action: Parameters<typeof createAutoReviewResultItem>[0]["action"];
-    summary: string;
-    auditFacts: { key: string; value: string }[];
-  }[])("preserves $name metadata in completed audit history", ({ action, summary, auditFacts }) => {
-    const completed = createAutoReviewResultItem({
-      threadId: "thread",
-      turnId: "turn",
-      startedAtMs: 1,
-      reviewId: "review-1",
-      targetItemId: null,
-      action,
-      completedAtMs: 2,
-      decisionSource: "agent",
-      review: { status: "approved", riskLevel: null, userAuthorization: null, rationale: null },
-    });
-    expect(completed).toMatchObject({
-      text: `Auto-review approved: ${summary}`,
-      executionState: "completed",
-    });
-    expect(completed.review?.auditFacts).toEqual([{ key: "status", value: "approved" }, { key: "source", value: "agent" }, ...auditFacts]);
-  });
+  );
 });
 
 describe("execution state uses typed status adapters before rendered text", () => {
@@ -988,24 +577,17 @@ describe("execution state uses typed status adapters before rendered text", () =
   });
 
   it("maps app-server status strings into Panel execution states", () => {
-    expect(fileChangeStreamItem({ status: "declined" })).toMatchObject({
-      executionState: "failed",
-      statusLabel: "Declined",
-      resultLabel: "declined",
-    });
+    const declined = fileChangeStreamItem({ status: "declined" });
+    expect(declined).toMatchObject({ executionState: "failed", statusLabel: "Declined", resultLabel: "declined" });
     expect(mcpToolCallItem({ status: "completed" })).toMatchObject({ executionState: "completed" });
-    expect(
-      taskProgressThreadStreamItem("turn", "Planning", [
-        { step: "Read context", status: "pending" },
-        { step: "Patch code", status: "completed" },
-      ]),
-    ).toMatchObject({ executionState: "running" });
-    expect(autoReviewItem("timedOut")).toMatchObject({ executionState: "failed" });
-    expect(hookRunThreadStreamItem(hookRun(), "turn", "stopped")).toMatchObject({
-      executionState: "failed",
-      statusLabel: "Stopped",
-      resultLabel: "stopped",
-    });
+    const progress = taskProgressThreadStreamItem("turn", "Planning", [
+      { step: "Read context", status: "pending" },
+      { step: "Patch code", status: "completed" },
+    ]);
+    expect(progress).toMatchObject({ executionState: "running" });
+    expect(createAutoReviewResultItem(approvalReview("timedOut"))).toMatchObject({ executionState: "failed" });
+    const stopped = hookRunThreadStreamItem(postToolHook(), "turn", "stopped");
+    expect(stopped).toMatchObject({ executionState: "failed", statusLabel: "Stopped", resultLabel: "stopped" });
   });
 
   it("uses dynamic tool success as a display fallback", () => {
@@ -1014,110 +596,129 @@ describe("execution state uses typed status adapters before rendered text", () =
   });
 
   it("does not infer unknown status strings with broad matching", () => {
-    expect(fileChangeStreamItem({ status: "done_with_errors" })).toMatchObject({
-      executionState: null,
-      statusLabel: "Unknown",
-      resultLabel: null,
-    });
+    const unknown = fileChangeStreamItem({ status: "done_with_errors" });
+    expect(unknown).toMatchObject({ executionState: null, statusLabel: "Unknown", resultLabel: null });
     expect(commandExecutionItem({ status: "done_with_errors", exitCode: null })).toMatchObject({ executionState: null });
   });
 });
 
-type CommandExecutionOverrides = Omit<Partial<Extract<TurnItem, { type: "commandExecution" }>>, "status"> & { status?: string };
-type FileChangeOverrides = Omit<Partial<Extract<TurnItem, { type: "fileChange" }>>, "status"> & { status?: string };
-type McpToolCallOverrides = Omit<Partial<Extract<TurnItem, { type: "mcpToolCall" }>>, "status"> & { status?: string };
-type DynamicToolCallOverrides = Omit<Partial<Extract<TurnItem, { type: "dynamicToolCall" }>>, "status"> & { status?: string };
-type CollabAgentToolCallOverrides = Omit<Partial<Extract<TurnItem, { type: "collabAgentToolCall" }>>, "status"> & { status?: string };
+function diagnostics(sections: Record<string, string>) {
+  return expect.arrayContaining(Object.entries(sections).map(([title, text]) => ({ title, body: expect.stringContaining(text) })));
+}
 
-function collabAgentToolCall(overrides: CollabAgentToolCallOverrides = {}): TurnItem {
+type Item<T extends TurnItem["type"]> = Extract<TurnItem, { type: T }>;
+type Overrides<T extends TurnItem["type"]> = Omit<Partial<Item<T>>, "status"> & { status?: string };
+
+function restored(...items: TurnItem[]) {
+  return threadStreamItemsFromTurn(completedTurn(items, { id: "t1" }));
+}
+
+function webSearch(id: string, query: string, action: Item<"webSearch">["action"]): TurnItem {
+  return { type: "webSearch", id, query, action, results: null };
+}
+
+const imageGeneration = { type: "imageGeneration", status: "completed", generationId: null, failure: null } as const;
+
+function generatedImage(image: { result: string } | { fileId: string }, savedPath?: string): TurnItem {
+  const generated = { ...imageGeneration, id: "image-gen-1", revisedPrompt: "A precise UI mockup.", ...image };
+  return savedPath ? { ...generated, savedPath } : generated;
+}
+
+function userWithSkill(text: string) {
+  const message = user("u1", text);
+  message.content.push({ type: "skill", name: "obsidian-codex-panel-maintain", path: "/skills/obsidian-codex-panel-maintain/SKILL.md" });
+  return message;
+}
+
+const agentDefaults = {
+  type: "collabAgentToolCall",
+  id: "agent-follow-up",
+  tool: "sendInput",
+  senderThreadId: "parent-thread",
+  model: null,
+  reasoningEffort: null,
+} as const;
+
+function followUp(
+  name: string,
+  status: string,
+  receiverThreadIds: string[],
+  states: Record<string, string>,
+  executionState: ExecutionState,
+) {
+  const agentsStates = Object.fromEntries(Object.entries(states).map(([id, status]) => [id, { status, message: null }]));
+  return { name, call: { ...agentDefaults, prompt: null, status, receiverThreadIds, agentsStates }, executionState };
+}
+
+function spawnAgent(fields: Partial<Item<"collabAgentToolCall">> = {}) {
+  return collabAgentToolCall({
+    id: "agent-1",
+    tool: "spawnAgent",
+    status: "completed",
+    receiverThreadIds: ["child-thread"],
+    prompt: "Inspect the renderer.",
+    ...fields,
+  });
+}
+
+function collabAgentToolCall(overrides: Partial<Item<"collabAgentToolCall">>): TurnItem {
   return {
-    type: "collabAgentToolCall",
-    id: "agent-follow-up",
-    tool: "sendInput",
+    ...agentDefaults,
     status: "inProgress",
-    senderThreadId: "parent-thread",
     receiverThreadIds: [],
     prompt: "Continue.",
-    model: null,
-    reasoningEffort: null,
     agentsStates: {},
     ...overrides,
-  } as Extract<TurnItem, { type: "collabAgentToolCall" }>;
+  };
 }
 
-function commandExecutionItem(overrides: CommandExecutionOverrides = {}): ThreadStreamItem | null {
-  return threadStreamItemFromTurnItem(
-    {
-      type: "commandExecution",
-      id: "command-1",
-      command: "npm test",
-      cwd: "/vault",
-      processId: null,
-      source: "agent",
-      status: "completed",
-      commandActions: [{ type: "unknown", command: "npm test" }],
-      aggregatedOutput: null,
-      exitCode: null,
-      durationMs: null,
-      ...overrides,
-    } as Extract<TurnItem, { type: "commandExecution" }>,
-    "turn",
-  );
+type WireActivity =
+  | Omit<Item<"commandExecution">, "pluginId" | "scriptPath">
+  | Omit<Item<"mcpToolCall">, "environmentId" | "mcpAppUi" | "readOnlyHint">
+  | Item<"fileChange" | "dynamicToolCall">;
+
+function activityFixture<T extends WireActivity>(defaults: () => T) {
+  return (fields: Overrides<T["type"]>) => mapItem({ ...defaults(), ...fields } as Item<T["type"]>, "turn");
 }
 
-function fileChangeStreamItem(overrides: FileChangeOverrides = {}): ThreadStreamItem | null {
-  return threadStreamItemFromTurnItem(
-    {
-      type: "fileChange",
-      id: "patch-1",
-      status: "completed",
-      changes: [{ path: "src/main.ts", kind: { type: "update", move_path: null }, diff: "@@\n-old\n+new" }],
-      ...overrides,
-    } as Extract<TurnItem, { type: "fileChange" }>,
-    "turn",
-  );
+const commandExecutionItem = activityFixture(() => commandExecution("command-1", "completed", [{ type: "unknown", command: "npm test" }]));
+
+function shellCommand(command: string, program: string, fields: Overrides<"commandExecution">) {
+  return commandExecutionItem({ command, commandActions: [{ type: "unknown", command: program }], ...fields });
 }
 
-function mcpToolCallItem(overrides: McpToolCallOverrides = {}): ThreadStreamItem | null {
-  return threadStreamItemFromTurnItem(
-    {
-      type: "mcpToolCall",
-      id: "mcp-1",
-      server: "github",
-      tool: "pull_request_read",
-      status: "completed",
-      arguments: { id: 123 },
-      appContext: null,
-      pluginId: null,
-      result: null,
-      error: null,
-      durationMs: null,
-      ...overrides,
-    } as Extract<TurnItem, { type: "mcpToolCall" }>,
-    "turn",
-  );
+const fileChangeStreamItem = activityFixture(() => ({
+  type: "fileChange",
+  id: "patch-1",
+  status: "completed",
+  changes: [{ path: "src/main.ts", kind: { type: "update", move_path: null }, diff: "@@\n-old\n+new" }],
+}));
+
+const mcpToolCallItem = activityFixture(() =>
+  mcpCall({ id: "mcp-1", server: "github", tool: "pull_request_read", status: "completed", arguments: { id: 123 } }),
+);
+
+const dynamicToolCallItem = activityFixture(dynamicCall);
+
+function dynamicCall(fields: Partial<Item<"dynamicToolCall">> = {}): Item<"dynamicToolCall"> {
+  return {
+    type: "dynamicToolCall",
+    id: "dynamic-1",
+    namespace: "web",
+    tool: "open",
+    arguments: { url: "https://example.com" },
+    status: "completed",
+    contentItems: null,
+    success: true,
+    durationMs: null,
+    ...fields,
+  };
 }
 
-function dynamicToolCallItem(overrides: DynamicToolCallOverrides = {}): ThreadStreamItem | null {
-  return threadStreamItemFromTurnItem(
-    {
-      type: "dynamicToolCall",
-      id: "dynamic-1",
-      namespace: "web",
-      tool: "open",
-      arguments: { url: "https://example.com" },
-      status: "completed",
-      contentItems: null,
-      success: true,
-      durationMs: null,
-      ...overrides,
-    } as Extract<TurnItem, { type: "dynamicToolCall" }>,
-    "turn",
-  );
-}
+type AutoReview = Parameters<typeof createAutoReviewResultItem>[0];
 
-function autoReviewItem(status: Parameters<typeof createAutoReviewResultItem>[0]["review"]["status"]): ThreadStreamItem {
-  return createAutoReviewResultItem({
+function approvalReview(status: AutoReview["review"]["status"]) {
+  return {
     threadId: "thread",
     turnId: "turn",
     startedAtMs: 1,
@@ -1127,16 +728,65 @@ function autoReviewItem(status: Parameters<typeof createAutoReviewResultItem>[0]
     decisionSource: "agent",
     review: { status, riskLevel: "low", userAuthorization: "medium", rationale: "Allowed by policy." },
     action: { type: "applyPatch", cwd: "/vault", files: ["/vault/src/main.ts"] },
-  });
+  } satisfies AutoReview;
 }
 
-function hookRun() {
+const elapsed = { startedAt: 1, completedAt: 2, durationMs: 1 } as const;
+type SubagentActivity = Extract<TurnItem, { type: "subAgentActivity" }>;
+
+function subagentActivity(id: string, kind: SubagentActivity["kind"], fields: Partial<SubagentActivity> = {}): SubagentActivity {
+  return {
+    type: "subAgentActivity",
+    id,
+    kind,
+    model: null,
+    reasoningEffort: null,
+    agentThreadId: "child-thread",
+    agentPath: "/root/scout",
+    ...fields,
+  };
+}
+
+function providerError(additionalDetails: string) {
+  return {
+    message: "The provider stopped responding.",
+    codexErrorInfo: "serverOverloaded",
+    additionalDetails,
+    misalignment: null,
+  } as const;
+}
+
+function postToolHook() {
   return {
     id: "hook-1",
-    eventName: "postToolUse",
+    eventName: "postToolUse" as const,
     statusMessage: "Formatted 1 file.",
     startedAt: 1n,
     durationMs: 1n,
-    entries: [{ kind: "feedback", text: "ok" }],
+    entries: [{ kind: "feedback" as const, text: "ok" }],
   };
+}
+
+type McpCall = Extract<TurnItem, { type: "mcpToolCall" }>;
+
+function mcpCall(fields: Pick<McpCall, "id" | "server" | "tool" | "status" | "arguments">) {
+  return { type: "mcpToolCall" as const, ...fields, appContext: null, pluginId: null, result: null, error: null, durationMs: null };
+}
+
+type Command = Extract<TurnItem, { type: "commandExecution" }>;
+
+function commandExecution(id: string, status: Command["status"], commandActions: Command["commandActions"]) {
+  return {
+    type: "commandExecution",
+    id,
+    command: "npm test",
+    cwd: "/vault",
+    processId: null,
+    source: "agent",
+    status,
+    commandActions,
+    aggregatedOutput: null,
+    exitCode: null,
+    durationMs: null,
+  } satisfies Omit<Command, "pluginId" | "scriptPath">;
 }
