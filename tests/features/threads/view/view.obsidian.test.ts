@@ -10,7 +10,7 @@ import type { ThreadTitleContext } from "../../../../src/domain/threads/title";
 import type { ThreadsViewHost } from "../../../../src/features/threads/view/session";
 import type { CodexThreadsView } from "../../../../src/features/threads/view/view.obsidian";
 import type { ArchiveThreadResult } from "../../../../src/features/threads/workflows/thread-mutation-commands";
-import { notices } from "../../../mocks/obsidian";
+import { notices, Scope } from "../../../mocks/obsidian";
 import { deferred, waitForAsyncWork } from "../../../support/async";
 import { mountAuthoredStyles } from "../../../support/authored-styles";
 import { changeInputValue, installObsidianDomShims } from "../../../support/dom";
@@ -23,6 +23,75 @@ installObsidianDomShims();
 
 describe("CodexThreadsView", () => {
   setupView();
+  it("navigates the sidebar from its view scope without adding Tab stops", async () => {
+    mountAuthoredStyles();
+    const theme = document.createElement("style");
+    theme.textContent = "body { --interactive-accent: blue; --background-modifier-border-focus: green; }";
+    document.head.append(theme);
+    onTestFinished(() => theme.remove());
+    const host = threadsHost({
+      threadCatalog: threadCatalogFixture(async () => [threadListRecord({ id: "one" }), threadListRecord({ id: "two" })]).catalog,
+    });
+    const view = await threadsView(host);
+    const root = view.containerEl;
+    document.body.append(root);
+    await vi.waitFor(() => expect(root.querySelectorAll(".codex-panel-threads__row-main")).toHaveLength(2));
+    const [first, second] = root.querySelectorAll(".codex-panel-threads__row-main");
+    expect([...root.querySelectorAll("*")].filter((el) => el instanceof HTMLElement && el.tabIndex >= 0)).toEqual([]);
+    expect(first?.tagName).toBe("DIV");
+    const press = (key: string) => Scope.press(view.scope, key);
+    press("ArrowDown");
+    expect(document.activeElement).toBe(first);
+    press("ArrowDown");
+    expect(document.activeElement).toBe(second);
+    const row = expectPresent(second?.parentElement);
+    expect(getComputedStyle(row).boxShadow).toContain("rgb(0, 128, 0)");
+    expect(getComputedStyle(expectPresent(second)).outlineStyle).toBe("none");
+    press("Enter");
+    expect(host.openThreadInAvailableView).toHaveBeenCalledExactlyOnceWith("two");
+    press("ArrowRight");
+    expect(document.activeElement?.getAttribute("aria-label")).toBe("Rename thread");
+    press("ArrowLeft");
+    expect(document.activeElement).toBe(second);
+    press("F2");
+    const input = root.querySelector("input");
+    expect(input).not.toBeNull();
+    expect(getComputedStyle(row).boxShadow).toContain("rgb(0, 0, 255)");
+    press("ArrowUp");
+    expect(document.activeElement).toBe(input);
+    press("Escape");
+    expect(document.activeElement).toBe(second);
+    press("F2");
+    press("Enter");
+    await vi.waitFor(() => expect(root.querySelector("input")).toBeNull());
+    expect(getComputedStyle(row).boxShadow).toContain("rgb(0, 128, 0)");
+    expect(document.activeElement).toBe(second);
+    press("ArrowRight");
+    press("ArrowRight");
+    expect(document.activeElement?.getAttribute("aria-label")).toBe("Archive thread");
+    (document.activeElement as HTMLElement).click();
+    expect(root.querySelector(".codex-panel__archive-confirm")).not.toBeNull();
+    press("Escape");
+    expect(root.querySelector(".codex-panel__archive-confirm")).toBeNull();
+    expect(document.activeElement).toBe(second);
+    expect(host.openThreadInAvailableView).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([false, true])("enters the sidebar from the workspace with threads available: %s", async (available) => {
+    const host = threadsHost({
+      threadCatalog: threadCatalogFixture(async () => (available ? [threadListRecord({ id: "first" })] : [])).catalog,
+    });
+    const view = await threadsView(host);
+    document.body.append(view.containerEl);
+    await view.refresh();
+    Scope.press(view.scope, "Enter");
+    expect(vi.mocked(host.openThreadInAvailableView).mock.calls).toEqual(available ? [["first"]] : []);
+    Scope.press(view.scope, "Home");
+    expect(document.activeElement).toBe(
+      expectPresent(view.containerEl.querySelector(available ? ".codex-panel-threads__row-main" : '[aria-label="Open new panel"]')),
+    );
+  });
+
   it.each(["thread", "new-panel"])("reports %s navigation failure only while the view is open", async (target) => {
     const pending = deferred();
     const navigate = vi.fn().mockRejectedValueOnce(new Error("Could not open panel")).mockReturnValueOnce(pending.promise);
@@ -227,7 +296,7 @@ describe("CodexThreadsView", () => {
     await vi.waitFor(() => expect(loadMore()?.textContent).toBe("Load more threads"));
     expect(view.containerEl.textContent).not.toContain("No threads");
     document.body.append(view.containerEl);
-    loadMore()?.focus();
+    Scope.press(view.scope, "End");
     expect(document.activeElement).toBe(loadMore());
     loadMore()?.click();
     await vi.waitFor(() => expect(loadMore()?.disabled).toBe(true));

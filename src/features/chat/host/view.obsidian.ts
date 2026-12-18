@@ -1,8 +1,9 @@
-import type { ViewStateResult, WorkspaceLeaf } from "obsidian";
+import { Scope, type ViewStateResult, type WorkspaceLeaf } from "obsidian";
 import { VIEW_TYPE_CODEX_PANEL } from "../../../constants";
 import { isObjectValue } from "../../../domain/objects/object-value";
 import { RuntimeItemView } from "../../../shared/obsidian/runtime-item-view.obsidian";
 import { registerViewPointerDown } from "../../../shared/obsidian/view-pointer.obsidian";
+import { renameAt } from "../../threads/ui/thread-rows.dom";
 import { createLocalIdSource } from "../application/local-id-source";
 import type { ChatPanelHandle, ChatViewRuntimeOwner, CodexChatHost } from "./contracts";
 import { ChatPanelSession } from "./session/session";
@@ -17,6 +18,27 @@ export class CodexChatView extends RuntimeItemView<ChatPanelSession> {
     private readonly runtimeOwner: ChatViewRuntimeOwner,
   ) {
     super(leaf);
+    this.scope = new Scope(this.app.scope);
+    this.scope.register([], "F2", (event) => {
+      const root = this.contentEl;
+      const active = root.ownerDocument.activeElement;
+      if (!this.session || event.isComposing || event.defaultPrevented || !active || !root.contains(active)) return;
+      if (renameAt(active, event.repeat)) return false;
+      return;
+    });
+    this.scope.register([], "F6", (event) => {
+      if (!this.session || event.isComposing || event.defaultPrevented) return;
+      const root = this.contentEl;
+      const active = root.ownerDocument.activeElement;
+      const toolbar = root.querySelector<HTMLElement>(".codex-panel__toolbar");
+      const header = root.querySelector<HTMLElement>(".codex-panel__conversation-header");
+      const toggle = toolbar?.querySelector<HTMLElement>('[aria-expanded="true"]') ?? toolbar?.querySelector<HTMLElement>("button:enabled");
+      const action = header?.querySelector<HTMLElement>("button:enabled:not([data-thread-rename-control])");
+      if (toggle && !toolbar?.contains(active) && !header?.contains(active)) toggle.focus();
+      else if (action && !header?.contains(active)) action.focus();
+      else this.session.focusComposer({ force: true });
+      return false;
+    });
     this.runtimeOwner.attachChatView(this);
   }
 
