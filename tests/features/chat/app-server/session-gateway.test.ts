@@ -58,9 +58,10 @@ describe("steering through the app-server client", () => {
       ],
     });
     const sent = transport.lastRequest("turn/steer");
-    expect(sent.params).toMatchObject({ threadId: "thread", expectedTurnId: "turn", clientUserMessageId: "local-steer" });
-
-    expect(sent.params).toMatchObject({
+    expect(sent.params).toStrictEqual({
+      threadId: "thread",
+      expectedTurnId: "turn",
+      clientUserMessageId: "local-steer",
       input: [{ type: "text", text: "follow up", text_elements: [] }],
       additionalContext: {
         "codex_panel.local-steer.00.codex_panel_web_context.part_01_of_01": {
