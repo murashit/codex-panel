@@ -44,6 +44,8 @@ Assign ownership to a law that can detect a fault in the affected behavior. Modu
 
 For automated host checks, export `PANEL_CODEX_BINARY` as the absolute path to the [tested CLI patch](../src/app-server/compatibility.json). On Linux with Docker, gh, curl and jq, run `bash scripts/smoke/desktop.sh` for desktop smoke or `npm run test:coverage` for combined coverage. Interpret host hits against the executable lines measured by Vitest.
 
+Run `bash scripts/smoke/desktop.sh --help` for scenario and appearance options. For new UI, use the [desktop driver](../scripts/smoke/desktop-driver.mjs) to send real input and reuse the [UI checks](../scripts/smoke/desktop-ui.mjs) to verify intermediate and final states.
+
 For a live check, confirm the Obsidian CLI targets the intended vault. Run `npm run build`, install and enable Panel there, and set `PLUGIN_DIR` to the absolute directory Obsidian loads. Verify the installed files before reloading from the checkout root.
 
 ```sh

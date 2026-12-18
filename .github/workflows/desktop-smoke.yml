@@ -6,6 +6,10 @@ permissions:
   contents: read
 jobs:
   connect:
+    strategy:
+      fail-fast: false
+      matrix:
+        profile: [default-dark, default-light, minimal-dark, minimal-light, minimum]
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
@@ -18,9 +22,13 @@ jobs:
           cache: npm
       - run: bash scripts/smoke/desktop.sh --with-dependencies
         env:
+          PANEL_THEME: ${{ startsWith(matrix.profile, 'minimal-') && 'Minimal' || 'default' }}
+          PANEL_MODE: ${{ endsWith(matrix.profile, '-light') && 'light' || 'dark' }}
+          PANEL_OBSIDIAN: ${{ matrix.profile == 'minimum' && 'minimum' || 'latest' }}
           GH_TOKEN: ${{ github.token }}
       - uses: actions/upload-artifact@v7.0.2
-        if: failure()
+        if: always()
         with:
-          name: desktop-diagnostics
+          name: desktop-diagnostics-${{ matrix.profile }}
+          retention-days: 7
           path: reports/desktop/
