@@ -1,9 +1,49 @@
+import { setImmediate as nextTask } from "node:timers/promises";
 import { describe, expect, it, vi } from "vitest";
 import type { AppServerClient } from "../../../src/app-server/connection/client";
 import { ThreadSubscriptions } from "../../../src/app-server/connection/thread-subscriptions";
 import { deferred, waitForAsyncWork } from "../../support/async";
 
 describe("shared presentation subscriptions", () => {
+  it.each([true, false])("keeps a shared child attached for the passive panel (resumable panel first: %s)", async (resumableFirst) => {
+    const request = vi.fn().mockResolvedValue({});
+    const { subscriptions, required, secondPanel } = subscriptionFixture(request);
+    const [resumable, passive] = resumableFirst ? [required, secondPanel] : [secondPanel, required];
+    resumable.set("child", true);
+    passive.set("child", false);
+    subscriptions.reconcile();
+    expect(request).toHaveBeenCalledExactlyOnceWith("thread/resume", { threadId: "child", excludeTurns: true });
+
+    resumable.clear();
+    subscriptions.reconcile();
+    await nextTask();
+    expect(request).toHaveBeenCalledOnce();
+
+    passive.clear();
+    subscriptions.reconcile();
+    expect(request).toHaveBeenCalledTimes(2);
+    expect(request).toHaveBeenLastCalledWith("thread/unsubscribe", { threadId: "child" }, { timeoutMs: 5000 });
+  });
+
+  it("resumes a passive child when a panel requests it during a failed release notification", async () => {
+    const request = vi.fn().mockRejectedValueOnce(new Error("offline")).mockResolvedValue({});
+    const { subscriptions, required, failure } = subscriptionFixture(request);
+    required.set("child", false);
+    subscriptions.reconcile();
+    failure.mockImplementationOnce(() => {
+      required.set("child", true);
+      subscriptions.reconcile();
+    });
+    required.clear();
+    subscriptions.reconcile();
+    await nextTask();
+    expect(failure).toHaveBeenCalledExactlyOnceWith("Could not update thread subscription child: offline");
+    expect(request.mock.calls).toEqual([
+      ["thread/unsubscribe", { threadId: "child" }, { timeoutMs: 5000 }],
+      ["thread/resume", { threadId: "child", excludeTurns: true }],
+    ]);
+  });
+
   it("waits for the same thread while unrelated activations, restores and releases proceed", async () => {
     const restored = deferred<unknown>();
     const request = vi.fn((_method: string, params: { threadId: string }) =>
@@ -26,6 +66,23 @@ describe("shared presentation subscriptions", () => {
     restored.resolve({});
     await openingA;
     expect(activateA).toHaveBeenCalledOnce();
+  });
+
+  it("keeps a recorded thread until its last overlapping activation finishes", async () => {
+    const request = vi.fn().mockResolvedValue({});
+    const { subscriptions, client } = subscriptionFixture(request);
+    subscriptions.record("shared", client);
+    const first = deferred();
+    const opening = subscriptions.activate("shared", () => first.promise);
+
+    subscriptions.reconcile();
+    expect(request).not.toHaveBeenCalled();
+    await subscriptions.activate("shared", async () => undefined);
+    expect(request).not.toHaveBeenCalled();
+
+    first.resolve();
+    await opening;
+    expect(request).toHaveBeenCalledExactlyOnceWith("thread/unsubscribe", { threadId: "shared" }, { timeoutMs: 5000 });
   });
 
   it("protects a successful creation until the thread is no longer required", async () => {
@@ -147,16 +204,18 @@ describe("shared presentation subscriptions", () => {
 function subscriptionFixture(request: ReturnType<typeof vi.fn>) {
   let client = { request } as unknown as AppServerClient;
   const required = new Map<string, boolean>();
+  const secondPanel = new Map<string, boolean>();
   const failure = vi.fn();
   const subscriptions = new ThreadSubscriptions(
     () => client,
-    () => [...required].map(([threadId, canResume]) => ({ threadId, canResume })),
+    () => [...required, ...secondPanel].map(([threadId, canResume]) => ({ threadId, canResume })),
     failure,
   );
   return {
     subscriptions,
     client,
     required,
+    secondPanel,
     failure,
     replaceClient: (next: AppServerClient) => {
       client = next;
