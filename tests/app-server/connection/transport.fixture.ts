@@ -1,21 +1,15 @@
 import { EventEmitter } from "node:events";
 import { PassThrough } from "node:stream";
-import { beforeEach, vi } from "vitest";
+import { vi } from "vitest";
 import {
   type AppServerLaunchOptions,
   type AppServerTransportHandlers,
   StdioAppServerTransport,
 } from "../../../src/app-server/connection/transport";
 
-export const spawnMock = vi.fn();
-
-export function setupTransport() {
-  beforeEach(() => {
-    spawnMock.mockReset();
-  });
-}
-
 export function transportInstance(codexPath = "codex", readLaunchVariables?: AppServerLaunchOptions["readLaunchVariables"]) {
+  const child = fakeChildProcess();
+  const spawnMock = vi.fn().mockReturnValue(child);
   const handlers: AppServerTransportHandlers = {
     onLine: vi.fn(),
     onLog: vi.fn(),
@@ -23,6 +17,8 @@ export function transportInstance(codexPath = "codex", readLaunchVariables?: App
     onError: vi.fn(),
   };
   return {
+    child,
+    spawnMock,
     handlers,
     instance: new StdioAppServerTransport({ codexPath, cwd: "/vault", readLaunchVariables }, handlers, spawnMock),
   };
