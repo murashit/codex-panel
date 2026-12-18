@@ -27,7 +27,7 @@ describe("settings tab", () => {
   it("publishes searchable native preferences through their declared control keys without loading dynamic data", async () => {
     const saveSettings = vi.fn().mockResolvedValue(undefined);
     const client = settingsClient();
-    const tab = newSettingsTab({ saveSettings, client });
+    const { tab } = settingsPage({ saveSettings, client });
     const definitions = tab.getSettingDefinitions();
 
     const changes = [
@@ -58,7 +58,7 @@ describe("settings tab", () => {
 
   it("keeps the selected automatic naming model when saving its reasoning effort", async () => {
     const saveSettings = vi.fn().mockResolvedValue(undefined);
-    const tab = newSettingsTab({
+    const { tab } = settingsPage({
       saveSettings,
       client: settingsClient({ models: [model("gpt-5.5", ["extreme"])] }),
     });
@@ -109,7 +109,7 @@ describe("settings tab", () => {
     },
   ])("normalizes and publishes the declarative $name field", async ({ name, key, inputValue, value }) => {
     const saveSettings = vi.fn().mockResolvedValue(undefined);
-    const tab = newSettingsTab({ saveSettings });
+    const { tab } = settingsPage({ saveSettings });
     const definition = declarativeDefinitionByName(tab.getSettingDefinitions(), name);
     const container = renderDeclarativeDefinition(definition, name);
     const input = container.querySelector("input");
@@ -134,7 +134,7 @@ describe("settings tab", () => {
     const sameRow = appServerThread("thread-archived", "Release notes");
     const description = async (year: number) => {
       const client = settingsClient({ threads: [{ ...sameRow, updatedAt: Date.UTC(year, 5, 15, 12) / 1000 }] });
-      const tab = newSettingsTab({ client });
+      const { tab } = settingsPage({ client });
       try {
         tab.display();
         await flushPromises();
@@ -150,7 +150,7 @@ describe("settings tab", () => {
 
   it("restores a thread through the declarative archived threads callback", async () => {
     const client = settingsClient();
-    const tab = newSettingsTab({ client });
+    const { tab } = settingsPage({ client });
     const archived = declarativeDefinitionByName(tab.getSettingDefinitions(), "Archived threads content");
     const container = renderDeclarativeDefinition(archived, "Archived threads content");
     await flushPromises();
@@ -167,10 +167,8 @@ describe("settings tab", () => {
   it("finishes a pending settings save without remounting a hidden tab", async () => {
     const save = deferred();
     const saveSettings = vi.fn(() => save.promise);
-    const tab = newSettingsTab({ saveSettings });
-
-    tab.display();
-    const toggle = toolbarVisibilityToggle(tab);
+    const { tab } = displayTab({ saveSettings });
+    const toggle = inputForSetting(tab, "Show chat toolbar");
     setToggle(toggle, false);
     await Promise.resolve();
 
@@ -187,16 +185,11 @@ describe("settings tab", () => {
   it("binds the replacement executable data source when a hidden tab is shown again", async () => {
     const save = deferred();
     const client = settingsClient({ models: [model("replacement")] });
-    const host = settingsTabHost({
+    const { host, tab } = displayTab({
       saveSettings: vi.fn(() => save.promise),
       replacementResources: settingsResources(client),
     });
-    const tab = new CodexPanelSettingTab({} as never, {} as never, host);
-    onTestFinished(() => tab.hide());
-
-    tab.display();
     const codexInput = inputForSetting(tab, "Codex executable");
-    if (!codexInput) throw new Error("Missing Codex executable input");
     codexInput.value = "/opt/codex-next";
     codexInput.dispatchEvent(new FocusEvent("blur"));
     await Promise.resolve();
@@ -215,10 +208,8 @@ describe("settings tab", () => {
   it("keeps the latest native control value while an earlier save is pending", async () => {
     const firstSave = deferred();
     const saveSettings = vi.fn().mockReturnValueOnce(firstSave.promise).mockResolvedValueOnce(undefined);
-    const tab = newSettingsTab({ saveSettings });
-
-    tab.display();
-    const toggle = toolbarVisibilityToggle(tab);
+    const { tab } = displayTab({ saveSettings });
+    const toggle = inputForSetting(tab, "Show chat toolbar");
 
     setToggle(toggle, false);
     setToggle(toggle, true);
@@ -230,26 +221,23 @@ describe("settings tab", () => {
     firstSave.resolve(undefined);
     await flushPromises();
 
-    expect(inputForSetting(tab, "Show chat toolbar")?.checked).toBe(true);
+    expect(inputForSetting(tab, "Show chat toolbar").checked).toBe(true);
     expect(saveSettings.mock.calls.map(([settings]) => settings.showToolbar)).toEqual([false, true]);
   });
 
   it("rolls back only the failed mutation after an earlier queued save succeeds", async () => {
     const saveSettings = vi.fn().mockResolvedValueOnce(undefined).mockRejectedValueOnce(new Error("disk full"));
-    const tab = newSettingsTab({ saveSettings });
-
-    tab.display();
+    const { tab } = displayTab({ saveSettings });
     const shortcut = selectForSetting(tab, "Send shortcut");
     const toggle = inputForSetting(tab, "Reference active file on send");
-    if (!shortcut || !toggle) throw new Error("Missing settings controls");
 
     shortcut.value = "mod-enter";
     shortcut.dispatchEvent(new Event("change"));
     setToggle(toggle, true);
     await flushPromises();
 
-    expect(selectForSetting(tab, "Send shortcut")?.value).toBe("mod-enter");
-    expect(inputForSetting(tab, "Reference active file on send")?.checked).toBe(false);
+    expect(selectForSetting(tab, "Send shortcut").value).toBe("mod-enter");
+    expect(inputForSetting(tab, "Reference active file on send").checked).toBe(false);
     expect(notices).toContain("Could not apply Codex Panel settings: disk full");
   });
 
@@ -261,7 +249,7 @@ describe("settings tab", () => {
     { name: "Codex executable", index: 0, original: DEFAULT_SETTINGS.codexPath, edited: "/retry/codex" },
   ])("restores $name control $index after a failed save and allows retry", async ({ name, index, original, edited }) => {
     const saveSettings = vi.fn().mockRejectedValueOnce(new Error("disk full")).mockResolvedValueOnce(undefined);
-    const tab = newSettingsTab({
+    const { tab } = settingsPage({
       saveSettings,
       client: settingsClient({ models: [model("gpt-5.4", ["medium", "high"]), model("gpt-5.5")] }),
       settings: {
@@ -312,25 +300,24 @@ describe("settings tab", () => {
     const client = settingsClient();
     client.requestHandlers["model/list"].mockReturnValueOnce(models.promise);
     const saveSettings = vi.fn(() => save.promise);
-    const tab = newSettingsTab({ client, saveSettings });
-    tab.display();
+    const { tab } = displayTab({ client, saveSettings });
     try {
       await flushPromises();
       expect(client.requestHandlers["model/list"]).toHaveBeenCalledOnce();
-      setToggle(toolbarVisibilityToggle(tab), false);
+      setToggle(inputForSetting(tab, "Show chat toolbar"), false);
       await flushPromises();
       expect(saveSettings).toHaveBeenCalledOnce();
 
       models.resolve({ data: [model("gpt-5.5")] });
       await flushPromises();
 
-      expect(toolbarVisibilityToggle(tab).checked).toBe(false);
+      expect(inputForSetting(tab, "Show chat toolbar").checked).toBe(false);
       expect(tab.getControlValue("showToolbar")).toBe(true);
 
       save.resolve(undefined);
       await flushPromises();
 
-      expect(toolbarVisibilityToggle(tab).checked).toBe(false);
+      expect(inputForSetting(tab, "Show chat toolbar").checked).toBe(false);
       expect(tab.getControlValue("showToolbar")).toBe(false);
     } finally {
       save.resolve(undefined);
@@ -345,8 +332,7 @@ describe("settings tab", () => {
     const threads = [appServerThread("old", "Old archive")];
     const models = [model("gpt-5.4")];
     const client = settingsClient({ hooks, threads, models });
-    const tab = newSettingsTab({ client });
-    tab.display();
+    const { tab } = displayTab({ client });
     await flushPromises();
     tab.display();
     await flushPromises();
@@ -384,16 +370,13 @@ describe("settings tab", () => {
     });
     const replacementModels = deferred<{ data: ReturnType<typeof model>[] }>();
     newClient.requestHandlers["model/list"].mockReturnValueOnce(replacementModels.promise);
-    const tab = newSettingsTab({ saveSettings, client: oldClient, replacementResources: settingsResources(newClient) });
-
-    tab.display();
+    const { tab } = displayTab({ saveSettings, client: oldClient, replacementResources: settingsResources(newClient) });
     await flushPromises();
 
     expect(tab.containerEl.textContent).toContain("gpt-old");
     expect(tab.containerEl.textContent).toContain("Old archived");
 
     const codexInput = inputForSetting(tab, "Codex executable");
-    if (!codexInput) throw new Error("Missing Codex executable input");
     codexInput.value = "  /opt/codex  ";
     codexInput.dispatchEvent(new InputEvent("input", { bubbles: true }));
     await flushPromises();
@@ -421,14 +404,10 @@ describe("settings tab", () => {
     const save = deferred();
     const models = [model("custom")];
     const client = settingsClient({ models });
-    const host = settingsTabHost({ client, saveSettings: () => save.promise, settings: { threadNamingEffort: "extreme" } });
-    const tab = new CodexPanelSettingTab({} as never, {} as never, host);
-    onTestFinished(() => tab.hide());
-    tab.display();
+    const { host, tab } = displayTab({ client, saveSettings: () => save.promise, settings: { threadNamingEffort: "extreme" } });
     await flushPromises();
     const first = tab.setControlValue("showToolbar", false);
     const select = selectForSetting(tab, "Automatic thread naming");
-    if (!select) throw new Error("Missing model control");
     select.value = "custom";
     select.dispatchEvent(new Event("change"));
     models[0] = model("custom", ["extreme"]);
@@ -447,7 +426,7 @@ describe("settings tab", () => {
   });
 
   it("uses model-provided reasoning efforts in helper settings while preserving saved unknown values", async () => {
-    const tab = newSettingsTab({
+    const { tab } = displayTab({
       client: settingsClient({ models: [model("gpt-5.5", ["extreme"])] }),
       settings: {
         threadNamingModel: "gpt-5.5",
@@ -456,8 +435,6 @@ describe("settings tab", () => {
         rewriteSelectionEffort: "extreme",
       },
     });
-
-    tab.display();
     await flushPromises();
 
     expect(selectOptions(tab, "Automatic thread naming", 1)).toEqual(["Codex default", "saved-custom-effort (saved)", "extreme"]);
@@ -469,9 +446,7 @@ describe("settings tab", () => {
       models: [model("gpt-5.4")],
       hooksError: new Error("hooks unavailable"),
     });
-    const tab = newSettingsTab({ client });
-
-    tab.display();
+    const { tab } = displayTab({ client });
     await flushPromises();
 
     expect(tab.containerEl.textContent).toContain("Could not load hooks: hooks unavailable");
@@ -482,27 +457,24 @@ describe("settings tab", () => {
   it("preserves an in-progress Codex executable edit while dynamic sections update", async () => {
     const saveSettings = vi.fn().mockResolvedValue(undefined);
     const client = settingsClient();
-    const tab = newSettingsTab({
+    const { tab } = displayTab({
       saveSettings,
       client,
     });
-
-    tab.display();
     document.body.appendChild(tab.containerEl);
     await flushPromises();
 
     const codexInput = inputForSetting(tab, "Codex executable");
     const archiveToggle = inputForSetting(tab, "Save note by default");
-    if (!codexInput || !archiveToggle) throw new Error("Missing settings controls");
 
     codexInput.focus();
     codexInput.value = "/opt/codex-draft";
     codexInput.setSelectionRange(5, 10);
     const expectExecutableDraftPreserved = () => {
       const currentInput = inputForSetting(tab, "Codex executable");
-      expect(currentInput?.value).toBe("/opt/codex-draft");
+      expect(currentInput.value).toBe("/opt/codex-draft");
       expect(document.activeElement).toBe(currentInput);
-      expect([currentInput?.selectionStart, currentInput?.selectionEnd]).toEqual([5, 10]);
+      expect([currentInput.selectionStart, currentInput.selectionEnd]).toEqual([5, 10]);
     };
 
     setToggle(archiveToggle, true);
@@ -535,7 +507,6 @@ describe("settings tab", () => {
     document.body.appendChild(tab.containerEl);
     const executable = inputForSetting(tab, "Codex executable");
     const folder = inputForSetting(tab, "Attachment folder");
-    if (!executable || !folder) throw new Error("Missing settings controls");
     executable.focus();
     executable.value = "/opt/codex";
     await tab.reloadSettings();
@@ -543,18 +514,17 @@ describe("settings tab", () => {
     await flushPromises();
     expect(host.settings.peek().codexPath).toBe("/opt/codex");
     expect(document.activeElement).toBe(folder);
-    expect(inputForSetting(tab, "Show chat toolbar")?.checked).toBe(true);
+    expect(inputForSetting(tab, "Show chat toolbar").checked).toBe(true);
     folder.blur();
     await flushPromises();
-    expect(inputForSetting(tab, "Show chat toolbar")?.checked).toBe(false);
-    expect(inputForSetting(tab, "Codex executable")?.value).toBe("/opt/codex");
+    expect(inputForSetting(tab, "Show chat toolbar").checked).toBe(false);
+    expect(inputForSetting(tab, "Codex executable").value).toBe("/opt/codex");
   });
 
   it("retries a rejected hook toggle and refreshes its controls after enabling and disabling", async () => {
     const hooks = [hook({ enabled: false })];
     const client = settingsClient({ hooks });
-    const tab = newSettingsTab({ client });
-    tab.display();
+    const { tab } = displayTab({ client });
     await flushPromises();
     const write = client.requestHandlers["config/batchWrite"];
     const hookButton = () => {
@@ -571,21 +541,18 @@ describe("settings tab", () => {
     expect(hookButton().textContent).toBe("Enable");
     expect(hookButton().disabled).toBe(false);
 
-    hooks[0] = hook({ enabled: true });
-    hookButton().click();
-    await flushPromises();
+    for (const [enabled, call, action, status] of [
+      [true, 1, "Disable", "trusted · enabled"],
+      [false, 2, "Enable", "trusted · disabled"],
+    ] as const) {
+      hooks[0] = hook({ enabled });
+      hookButton().click();
+      await flushPromises();
 
-    expect(write.mock.calls[1]?.[0]).toMatchObject({ edits: [{ value: { "hook-key": { enabled: true } } }] });
-    expect(hookButton().textContent).toBe("Disable");
-    expect(tab.containerEl.querySelector(".codex-panel-settings__hook-row")?.textContent).toContain("trusted · enabled");
-
-    hooks[0] = hook({ enabled: false });
-    hookButton().click();
-    await flushPromises();
-
-    expect(write.mock.calls[2]?.[0]).toMatchObject({ edits: [{ value: { "hook-key": { enabled: false } } }] });
-    expect(hookButton().textContent).toBe("Enable");
-    expect(tab.containerEl.querySelector(".codex-panel-settings__hook-row")?.textContent).toContain("trusted · disabled");
+      expect(write.mock.calls[call]?.[0]).toMatchObject({ edits: [{ value: { "hook-key": { enabled } } }] });
+      expect(hookButton().textContent).toBe(action);
+      expect(tab.containerEl.querySelector(".codex-panel-settings__hook-row")?.textContent).toContain(status);
+    }
     tab.hide();
   });
 
@@ -606,8 +573,7 @@ describe("settings tab", () => {
         },
       ],
     });
-    const tab = newSettingsTab({ client });
-    tab.display();
+    const { tab } = displayTab({ client });
     await flushPromises();
     const row = tab.containerEl.querySelector(".codex-panel-settings__hook-row");
     expect(row?.querySelector(".setting-item-name")?.textContent).toBe("apply_patch");
@@ -632,10 +598,7 @@ describe("settings tab", () => {
     const deletion = client.requestHandlers["thread/delete"]
       .mockRejectedValueOnce(new Error("cannot delete thread thread-archived: forked history still references it"))
       .mockReturnValueOnce(retry.promise);
-    const host = settingsTabHost({ client });
-    const tab = new CodexPanelSettingTab({} as never, {} as never, host);
-    onTestFinished(() => tab.hide());
-    tab.display();
+    const { host, tab } = displayTab({ client });
     await flushPromises();
 
     clickButtonByLabel(tab, "Delete thread");
@@ -670,10 +633,17 @@ describe("settings tab", () => {
   });
 });
 
-function newSettingsTab(options: SettingsTabHostOptions = {}): CodexPanelSettingTab {
-  const tab = new CodexPanelSettingTab({} as never, {} as never, settingsTabHost(options));
+function settingsPage(options: SettingsTabHostOptions) {
+  const host = settingsTabHost(options);
+  const tab = new CodexPanelSettingTab({} as never, {} as never, host);
   onTestFinished(() => tab.hide());
-  return tab;
+  return { host, tab };
+}
+
+function displayTab(options: SettingsTabHostOptions) {
+  const page = settingsPage(options);
+  page.tab.display();
+  return page;
 }
 
 function clickButtonByLabel(tab: CodexPanelSettingTab, label: string): void {
@@ -692,8 +662,10 @@ function buttonByLabel(tab: CodexPanelSettingTab, label: string): HTMLElement {
   return button;
 }
 
-function inputForSetting(tab: CodexPanelSettingTab, name: string): HTMLInputElement | null {
-  return settingElement(tab, name)?.querySelector("input") ?? null;
+function inputForSetting(tab: CodexPanelSettingTab, name: string): HTMLInputElement {
+  const input = settingElement(tab, name)?.querySelector("input");
+  if (!input) throw new Error(`Missing input: ${name}`);
+  return input;
 }
 
 function settingElement(tab: CodexPanelSettingTab, name: string): Element | null {
@@ -704,23 +676,17 @@ function settingElement(tab: CodexPanelSettingTab, name: string): Element | null
   );
 }
 
-function selectForSetting(tab: CodexPanelSettingTab, name: string, index = 0): HTMLSelectElement | null {
-  return settingElement(tab, name)?.querySelectorAll<HTMLSelectElement>("select")[index] ?? null;
+function selectForSetting(tab: CodexPanelSettingTab, name: string, index = 0): HTMLSelectElement {
+  const select = settingElement(tab, name)?.querySelectorAll("select")[index];
+  if (!select) throw new Error(`Missing select: ${name}`);
+  return select;
 }
 
 function selectOptions(tab: CodexPanelSettingTab, name: string, index = 0): string[] {
-  const select = settingElement(tab, name)?.querySelectorAll<HTMLSelectElement>("select")[index] ?? null;
-  if (!select) throw new Error(`Missing select: ${name}`);
-  return Array.from(select.options).map((option) => option.textContent);
+  return Array.from(selectForSetting(tab, name, index).options, (option) => option.textContent);
 }
 
 function setToggle(toggle: HTMLInputElement, checked: boolean) {
   toggle.checked = checked;
   toggle.dispatchEvent(new Event("change"));
-}
-
-function toolbarVisibilityToggle(tab: CodexPanelSettingTab): HTMLInputElement {
-  const input = inputForSetting(tab, "Show chat toolbar");
-  if (!input) throw new Error("Missing toolbar visibility toggle");
-  return input;
 }

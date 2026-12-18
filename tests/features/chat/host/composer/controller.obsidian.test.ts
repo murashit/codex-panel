@@ -2,7 +2,7 @@
 
 import { h } from "preact";
 import { act } from "preact/test-utils";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { describe, expect, it, onTestFinished, vi } from "vitest";
 import type { SkillMetadata } from "../../../../../src/domain/runtime/catalog";
 import type {
   ComposerAttachment,
@@ -10,9 +10,7 @@ import type {
   ComposerAttachmentSaveResult,
 } from "../../../../../src/features/chat/application/composer/attachments";
 import type { SelectionContextReference } from "../../../../../src/features/chat/application/composer/context-references";
-import type { ComposerInputSnapshot } from "../../../../../src/features/chat/application/composer/input-snapshot";
 import { prepareComposerInput } from "../../../../../src/features/chat/application/composer/prepared-input";
-import type { ChatSessionActor } from "../../../../../src/features/chat/application/state/actor";
 import { createChatSessionActor } from "../../../../../src/features/chat/application/state/actor";
 import { ChatComposerController } from "../../../../../src/features/chat/host/composer/controller";
 import { selectChatPanelComposer } from "../../../../../src/features/chat/host/composer/view-projection";
@@ -42,120 +40,79 @@ installObsidianDomShims();
 
 const emptySharedResources = chatComposerSharedValuesFixture();
 
-type ChatComposerRenderActions = Parameters<ChatComposerController["renderState"]>[1];
-
-const controllers = new Set<ChatComposerController>();
-const renderedComposerParents = new Set<HTMLElement>();
-const composerControllerTestCleanups: (() => void)[] = [];
-
-afterEach(() => {
-  while (composerControllerTestCleanups.length > 0) composerControllerTestCleanups.pop()?.();
-  for (const parent of renderedComposerParents) unmountUiRoot(parent);
-  renderedComposerParents.clear();
-  for (const controller of controllers) disposeComposerController(controller);
-});
-
-function createComposerController(options: ComposerControllerOptions): ChatComposerController {
-  const controller = new ChatComposerController(options);
-  controllers.add(controller);
-  return controller;
-}
-
-function disposeComposerController(controller: ChatComposerController): void {
-  controllers.delete(controller);
-  controller.dispose();
-}
-
-function renderComposerController(
-  parent: HTMLElement,
-  controller: ChatComposerController,
-  sessionActor: ChatSessionActor,
-  actions: ChatComposerRenderActions = { submit: vi.fn() },
-): void {
-  renderedComposerParents.add(parent);
-  renderUiRoot(
-    parent,
-    h(ComposerShell, controller.renderState(selectChatPanelComposer(sessionActor.getSnapshot(), emptySharedResources), actions)),
-  );
-}
-
-function trackComposerControllerTestCleanup(cleanup: () => void): void {
-  composerControllerTestCleanups.push(cleanup);
-}
-
 type ComposerControllerOptions = ConstructorParameters<typeof ChatComposerController>[0];
 
-function composerControllerOptions(
-  sessionActor: ChatSessionActor,
-  overrides: Partial<ComposerControllerOptions> = {},
-): ComposerControllerOptions {
-  return {
+function composerControllerFixture({
+  sessionActor = createChatSessionActor(),
+  subscribe = true,
+  ...overrides
+}: Partial<ComposerControllerOptions> & { subscribe?: boolean } = {}) {
+  const parent = document.createElement("div");
+  const options: ComposerControllerOptions = {
     ...composerInputOptions(sessionActor),
     viewId: "view",
-    referenceActiveNoteOnSend: () => false,
     sendShortcut: () => "enter",
     scrollThreadFromComposerEdges: () => false,
     threadScrollFromComposer: vi.fn(),
-    runtimeActions: composerRuntimeActions(),
+    runtimeActions: { requestModel: vi.fn(), requestReasoningEffort: vi.fn() },
     togglePlan: vi.fn(),
     toggleAutoReview: vi.fn(),
     toggleFast: vi.fn(),
     canFocus: () => true,
     ...overrides,
-    sessionActor,
   };
-}
-
-function composerControllerFixture(
-  options: {
-    sessionActor?: ChatSessionActor;
-    controller?: Partial<ComposerControllerOptions>;
-    renderActions?: ChatComposerRenderActions;
-  } = {},
-): {
-  controller: ChatComposerController;
-  parent: HTMLElement;
-  renderShell: () => void;
-  sessionActor: ChatSessionActor;
-  prepareInput: (text: string, snapshot?: ComposerInputSnapshot) => ReturnType<typeof prepareComposerInput>;
-} {
-  const sessionActor = options.sessionActor ?? createChatSessionActor();
-  const parent = document.createElement("div");
-  const controllerOptions = composerControllerOptions(sessionActor, options.controller);
-  const controller = createComposerController(controllerOptions);
-  const renderShell = vi.fn(() => renderComposerController(parent, controller, sessionActor, options.renderActions));
-  const subscription = sessionActor.subscribe(renderShell);
-  trackComposerControllerTestCleanup(() => subscription.unsubscribe());
+  const controller = new ChatComposerController(options);
+  const submit = vi.fn();
+  const renderShell = vi.fn(() => {
+    const model = selectChatPanelComposer(sessionActor.getSnapshot(), emptySharedResources);
+    renderUiRoot(parent, h(ComposerShell, controller.renderState(model, { submit })));
+  });
+  const subscription = subscribe ? sessionActor.subscribe(renderShell) : undefined;
+  const lifetime = new DisposableStack();
+  lifetime.defer(() => controller.dispose());
+  onTestFinished(() => {
+    parent.remove();
+    subscription?.unsubscribe();
+    unmountUiRoot(parent);
+    lifetime.dispose();
+  });
   return {
     controller,
     parent,
     renderShell,
     sessionActor,
-    prepareInput: (text, snapshot = controller.input.captureInputSnapshot()) =>
-      prepareComposerInput(text, snapshot, (target) => controllerOptions.noteCandidateProvider.resolveFileReference(target)),
+    submit,
+    dispose: () => lifetime.dispose(),
+    prepareInput: (text: string, snapshot = controller.input.captureInputSnapshot()) =>
+      prepareComposerInput(text, snapshot, (target) => options.noteCandidateProvider.resolveFileReference(target)),
   };
 }
 
-function ObservedComposer({
-  controller,
-  selection,
-  actions,
-}: {
-  controller: ChatComposerController;
-  selection: { readonly value: ReturnType<typeof selectChatPanelComposer> };
-  actions: ChatComposerRenderActions;
-}) {
-  return h(ComposerShell, controller.renderState(selection.value, actions));
+function mountComposer(options?: Parameters<typeof composerControllerFixture>[0], draft?: string) {
+  const fixture = composerControllerFixture(options);
+  if (draft !== undefined) fixture.controller.input.setDraft(draft);
+  fixture.renderShell();
+  return fixture;
+}
+
+function expectButtonAndKeyboardSubmit(parent: HTMLElement, submit: ReturnType<typeof vi.fn>, label: string) {
+  const send = parent.querySelector<HTMLButtonElement>(".codex-panel__send");
+  expect(send?.getAttribute("aria-label")).toBe(label);
+  expect(send?.disabled).toBe(false);
+  send?.click();
+  expect(submit).toHaveBeenCalledOnce();
+  submit.mockClear();
+  parent.querySelector("textarea")?.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+  expect(submit).toHaveBeenCalledOnce();
 }
 
 describe("ChatComposerController", () => {
   it("rejects stale input callbacks during fork return and accepts input again afterwards", () => {
     const saveFiles = vi.fn(async () => attachmentSaveResult([]));
-    const { controller, sessionActor, renderShell } = composerControllerFixture({ controller: { attachmentHandler: { saveFiles } } });
+    const { controller, sessionActor, renderShell, submit } = composerControllerFixture({ attachmentHandler: { saveFiles } });
     applyPersistentForkFixture(sessionActor);
     controller.input.setDraft("/mo");
     renderShell();
-    const submit = vi.fn();
     const { callbacks } = controller.renderState(selectChatPanelComposer(sessionActor.getSnapshot(), emptySharedResources), { submit });
     const revision = sessionActor.getSnapshot().context.panelTargetRevision;
     sessionActor.send({ type: "panel.cancellation-started", revision });
@@ -173,7 +130,6 @@ describe("ChatComposerController", () => {
     sessionActor.send({ type: "panel.cancellation-finished", revision });
     callbacks.onInput("changed");
     expect(sessionActor.getSnapshot().context.composer.draft).toBe("changed");
-    disposeComposerController(controller);
   });
 
   it.each([
@@ -185,21 +141,10 @@ describe("ChatComposerController", () => {
     ({ canAcceptDirectInput, draft, action, placeholder }) => {
       const sessionActor = createChatSessionActor(sessionFixture({ activeThread: { id: "thread", canAcceptDirectInput } }));
       sessionActor.send({ type: "turn.started", threadId: "thread", turnId: "turn" });
-      const submit = vi.fn();
-      const { controller, parent, renderShell } = composerControllerFixture({ sessionActor, renderActions: { submit } });
-      controller.input.setDraft(draft);
-      renderShell();
-      const sendButton = parent.querySelector<HTMLButtonElement>(".codex-panel__send");
+      const { parent, submit } = mountComposer({ sessionActor }, draft);
       expect(composer(parent).readOnly).toBe(!canAcceptDirectInput);
       expect(composer(parent).getAttribute("placeholder")).toBe(placeholder);
-      expect(sendButton?.getAttribute("aria-label")).toBe(action);
-      expect(sendButton?.disabled).toBe(false);
-      sendButton?.click();
-      expect(submit).toHaveBeenCalledOnce();
-      submit.mockClear();
-      parent.querySelector("textarea")?.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
-      expect(submit).toHaveBeenCalledOnce();
-      disposeComposerController(controller);
+      expectButtonAndKeyboardSubmit(parent, submit, action);
     },
   );
 
@@ -215,29 +160,19 @@ describe("ChatComposerController", () => {
     { name: "plain Enter in modifier mode", shortcut: "mod-enter", key: "Enter", sends: false },
     { name: "Shift+Meta+Enter", shortcut: "mod-enter", key: "Enter", shiftKey: true, metaKey: true, sends: false },
   ] as const)("submits from the textarea for $name only when configured", ({ name: _name, shortcut, sends, ...event }) => {
-    const submit = vi.fn();
-    const { controller, parent, renderShell } = composerControllerFixture({
-      controller: { sendShortcut: () => shortcut },
-      renderActions: { submit },
-    });
-    controller.input.setDraft("Message");
-    renderShell();
+    const { parent, submit } = mountComposer({ sendShortcut: () => shortcut }, "Message");
 
     const keydown = new KeyboardEvent("keydown", { bubbles: true, cancelable: true, ...event });
     parent.querySelector("textarea")?.dispatchEvent(keydown);
 
     expect(submit).toHaveBeenCalledTimes(sends ? 1 : 0);
     expect(keydown.defaultPrevented).toBe(sends);
-    disposeComposerController(controller);
   });
 
   it("focuses only while its panel is foreground unless workspace publication forces it", () => {
     let foreground = false;
-    const { controller, parent, renderShell } = composerControllerFixture({
-      controller: { canFocus: () => foreground },
-    });
+    const { controller, parent, renderShell } = composerControllerFixture({ canFocus: () => foreground });
     document.body.append(parent);
-    trackComposerControllerTestCleanup(() => parent.remove());
     renderShell();
     const composer = parent.querySelector("textarea");
     if (!(composer instanceof HTMLTextAreaElement)) throw new Error("Expected composer textarea.");
@@ -256,26 +191,16 @@ describe("ChatComposerController", () => {
   });
 
   it("locks composer input while keeping button and keyboard cancellation of a web import available", () => {
-    const submit = vi.fn();
-    const { controller, sessionActor, parent, renderShell } = composerControllerFixture({ renderActions: { submit } });
+    const { sessionActor, parent, renderShell, submit } = composerControllerFixture();
     sessionActor.send({ type: "web-submission.pending", submission: pendingWebSubmissionFixture(null) });
 
     renderShell();
-    const sendButton = parent.querySelector<HTMLButtonElement>(".codex-panel__send");
     expect(composer(parent).readOnly).toBe(true);
-    expect(sendButton?.getAttribute("aria-label")).toBe("Cancel web import");
-    expect(sendButton?.disabled).toBe(false);
-    sendButton?.click();
-    expect(submit).toHaveBeenCalledOnce();
-    submit.mockClear();
-    parent.querySelector("textarea")?.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
-    expect(submit).toHaveBeenCalledOnce();
-    disposeComposerController(controller);
+    expectButtonAndKeyboardSubmit(parent, submit, "Cancel web import");
   });
 
   it("locks composer input without offering cancel after a web submission commits", () => {
-    const submit = vi.fn();
-    const { sessionActor, parent, renderShell } = composerControllerFixture({ renderActions: { submit } });
+    const { sessionActor, parent, renderShell, submit } = composerControllerFixture();
     sessionActor.send({ type: "web-submission.pending", submission: pendingWebSubmissionFixture(null) });
     sessionActor.send({ type: "web-submission.committed", submissionId: "local-web" });
 
@@ -290,24 +215,11 @@ describe("ChatComposerController", () => {
   });
 
   it("keeps a disconnected subagent composer read-only without slash suggestions", () => {
-    const sessionActor = createChatSessionActor(
-      sessionFixture({
-        activeThread: {
-          id: "child-thread",
-          provenance: {
-            kind: "subagent",
-            parentThreadId: "parent-thread",
-          },
-        },
-      }),
-    );
+    const child = { id: "child-thread", provenance: { kind: "subagent", parentThreadId: "parent-thread" } } as const;
+    const sessionActor = createChatSessionActor(sessionFixture({ activeThread: child }));
     sessionActor.send({ type: "connection.scoped-cleared" });
-    const { controller, parent } = composerControllerFixture({ sessionActor });
-
-    renderComposerController(parent, controller, sessionActor);
-    composer(parent).value = "/";
-    composer(parent).setSelectionRange(1, 1);
-    composer(parent).dispatchEvent(new Event("input", { bubbles: true }));
+    const { parent } = mountComposer({ sessionActor });
+    typeText(composer(parent), "/");
 
     expect(composer(parent).readOnly).toBe(true);
     expect(sessionActor.getSnapshot().context.composer.suggestions).toEqual([]);
@@ -315,13 +227,7 @@ describe("ChatComposerController", () => {
 
   it("skips the vault tag lookup while typing plain text", () => {
     const tags = vi.fn(() => ["project/codex"]);
-    const { controller, parent, sessionActor } = composerControllerFixture({
-      controller: {
-        noteCandidateProvider: noteProvider({ tags }),
-      },
-    });
-
-    renderComposerController(parent, controller, sessionActor);
+    const { parent, sessionActor } = mountComposer({ noteCandidateProvider: noteProvider({ tags }) });
     changeInputValue(composer(parent), "plain text");
     expect(tags).not.toHaveBeenCalled();
     expect(sessionActor.getSnapshot().context.composer.suggestions).toEqual([]);
@@ -343,24 +249,19 @@ describe("ChatComposerController", () => {
         recentIndex: null,
       },
     ];
-    const parent = document.createElement("div");
-    const controller = createComposerController(
-      composerControllerOptions(sessionActor, { noteCandidateProvider: noteProvider({ candidates: () => notes }) }),
-    );
-    const selector = (state: ReturnType<ChatSessionActor["getSnapshot"]>) => selectChatPanelComposer(state, emptySharedResources);
-    const session = observeSelection(sessionActor.select((state) => state));
-    const selection = displaySelection(() => selector(session.value));
-    const actions = { submit: vi.fn() };
-    document.body.append(parent);
-    renderedComposerParents.add(parent);
-    trackComposerControllerTestCleanup(() => parent.remove());
-
-    await act(() => renderUiRoot(parent, h(ObservedComposer, { controller, selection, actions })));
-    await act(() => {
-      composer(parent).value = "[[bet";
-      composer(parent).setSelectionRange(5, 5);
-      composer(parent).dispatchEvent(new Event("input", { bubbles: true }));
+    const { parent, controller } = composerControllerFixture({
+      sessionActor,
+      subscribe: false,
+      noteCandidateProvider: noteProvider({ candidates: () => notes }),
     });
+    const session = observeSelection(sessionActor.select((state) => state));
+    const selection = displaySelection(() => selectChatPanelComposer(session.value, emptySharedResources));
+    const actions = { submit: vi.fn() };
+    const ObservedComposer = () => h(ComposerShell, controller.renderState(selection.value, actions));
+    document.body.append(parent);
+
+    await act(() => renderUiRoot(parent, h(ObservedComposer, {})));
+    await act(() => typeText(composer(parent), "[[bet"));
     await act(() => {
       composer(parent).dispatchEvent(new KeyboardEvent("keydown", { bubbles: true, key: "Enter", isComposing: true }));
     });
@@ -382,19 +283,16 @@ describe("ChatComposerController", () => {
   });
 
   it("accepts protected file dragovers before dropped files are readable", () => {
-    const sessionActor = createChatSessionActor();
-    const parent = document.createElement("div");
-    const controller = createComposerController(composerControllerOptions(sessionActor, {}));
+    const { parent, renderShell } = composerControllerFixture({ subscribe: false });
     const dataTransfer = {
       files: [],
       items: [{ kind: "file", getAsFile: vi.fn(() => null) }],
       types: ["Files"],
       dropEffect: "none",
     };
-    const event = new Event("dragover", { bubbles: true, cancelable: true });
-    Object.defineProperty(event, "dataTransfer", { value: dataTransfer });
+    const event = transferEvent("dragover", dataTransfer);
 
-    renderComposerController(parent, controller, sessionActor);
+    renderShell();
     composer(parent).dispatchEvent(event);
 
     expect(event.defaultPrevented).toBe(true);
@@ -407,31 +305,24 @@ describe("ChatComposerController", () => {
   ])("keeps input editable and requires a new Send after an attachment is $outcome", async ({ outcome, draft, expected }) => {
     const saved = deferred<ComposerAttachmentSaveResult>();
     const saveFiles = vi.fn(() => saved.promise);
-    const submit = vi.fn();
     const onAttachmentError = vi.fn();
-    const { controller, parent, renderShell, sessionActor } = composerControllerFixture({
-      controller: { attachmentHandler: { saveFiles }, onAttachmentError },
-      renderActions: { submit },
-    });
-    controller.input.setDraft(draft);
-    renderShell();
-    composer(parent).dispatchEvent(transferEvent("paste", "clipboardData", [new File(["image"], "diagram.png", { type: "image/png" })]));
+    const { parent, sessionActor, submit } = mountComposer({ attachmentHandler: { saveFiles }, onAttachmentError }, draft);
+    pasteDiagram(parent);
     expect(parent.querySelector<HTMLButtonElement>(".codex-panel__send")?.disabled).toBe(true);
     expect(composer(parent).readOnly).toBe(false);
     expect(composer(parent).value).toContain("Saving attachment…");
-    composer(parent).dispatchEvent(new KeyboardEvent("keydown", { bubbles: true, cancelable: true, key: "Enter" }));
+    keydown(composer(parent), "Enter");
     expect(saveFiles).toHaveBeenCalledOnce();
     expect(submit).not.toHaveBeenCalled();
 
-    if (outcome === "saved") saved.resolve(attachmentSaveResult([attachmentFixture("diagram")]));
-    else saved.reject(new Error("Attachment save failed."));
-    await vi.waitFor(() => expect(sessionActor.getSnapshot().context.composer.attachmentSavePending).toBe(false));
+    settleAttachment(saved, outcome);
+    await waitForAttachmentSave(sessionActor);
     expect(composer(parent).value).toBe(expected);
     expect(onAttachmentError.mock.calls).toEqual(outcome === "failed" ? [["Attachment save failed."]] : []);
     expect(parent.querySelector<HTMLButtonElement>(".codex-panel__send")?.disabled).toBe(false);
     expect(submit).not.toHaveBeenCalled();
 
-    composer(parent).dispatchEvent(new KeyboardEvent("keydown", { bubbles: true, cancelable: true, key: "Enter" }));
+    keydown(composer(parent), "Enter");
     expect(submit).toHaveBeenCalledOnce();
   });
 
@@ -448,18 +339,15 @@ describe("ChatComposerController", () => {
       },
     };
     const onAttachmentError = vi.fn();
-    const { controller, parent, renderShell, sessionActor } = composerControllerFixture({
-      controller: {
-        attachmentHandler: createVaultComposerAttachmentHandler({ app: { vault } as never, attachmentFolder: () => "Files" }),
-        onAttachmentError,
-      },
+    const { controller, parent, sessionActor } = mountComposer({
+      attachmentHandler: createVaultComposerAttachmentHandler({ app: { vault } as never, attachmentFolder: () => "Files" }),
+      onAttachmentError,
     });
-    renderShell();
     controller.input.setDraft("Read these");
     composer(parent).dispatchEvent(
-      transferEvent("drop", "dataTransfer", [new File(["first"], "first.txt"), new File(["broken"], "broken.txt")]),
+      transferEvent("drop", { files: [new File(["first"], "first.txt"), new File(["broken"], "broken.txt")] }),
     );
-    await vi.waitFor(() => expect(sessionActor.getSnapshot().context.composer.attachmentSavePending).toBe(false));
+    await waitForAttachmentSave(sessionActor);
     expect(composer(parent).value).toBe("Read these\n[[Files/first.txt]]");
     expect(controller.input.captureInputSnapshot().attachments.map((attachment) => attachment.path)).toEqual(["Files/first.txt"]);
     expect(onAttachmentError).toHaveBeenCalledWith("Could not save attachments:\nbroken.txt: Write failed");
@@ -472,19 +360,15 @@ describe("ChatComposerController", () => {
     { outcome: "saved", editLabel: true, expected: "keep \n![[Codex Attachments/diagram.png]]\n text" },
   ])("preserves the moved caret after an attachment is $outcome (edited label: $editLabel)", async ({ outcome, editLabel, expected }) => {
     const saved = deferred<ComposerAttachmentSaveResult>();
-    const { controller, parent, renderShell, sessionActor } = composerControllerFixture({
-      controller: { attachmentHandler: { saveFiles: () => saved.promise } },
-    });
-    controller.input.setDraft("keep selected text");
-    renderShell();
+    const attachmentHandler = { saveFiles: () => saved.promise };
+    const { controller, parent, sessionActor } = mountComposer({ attachmentHandler }, "keep selected text");
     composer(parent).setSelectionRange(5, 13);
-    composer(parent).dispatchEvent(transferEvent("paste", "clipboardData", [new File(["image"], "diagram.png", { type: "image/png" })]));
+    pasteDiagram(parent);
     if (editLabel) controller.input.setDraft(composer(parent).value.replace("Saving attachment…", "Uploading…"));
     composer(parent).setSelectionRange(0, 0);
 
-    if (outcome === "saved") saved.resolve(attachmentSaveResult([attachmentFixture("diagram")]));
-    else saved.reject(new Error("Attachment save failed."));
-    await vi.waitFor(() => expect(sessionActor.getSnapshot().context.composer.attachmentSavePending).toBe(false));
+    settleAttachment(saved, outcome);
+    await waitForAttachmentSave(sessionActor);
     expect(composer(parent).value).toBe(expected);
     expect(composer(parent).selectionStart).toBe(0);
     expect(composer(parent).selectionEnd).toBe(0);
@@ -492,19 +376,12 @@ describe("ChatComposerController", () => {
 
   it("blocks steering while an attachment saves and allows interrupt once its placeholder is removed", () => {
     const saved = deferred<ComposerAttachment[]>();
-    const submit = vi.fn();
     const sessionActor = createChatSessionActor();
     resumeComposerThread(sessionActor, "thread");
     sessionActor.send({ type: "turn.started", threadId: "thread", turnId: "turn" });
-    const { controller, parent, renderShell } = composerControllerFixture({
-      sessionActor,
-      controller: {
-        attachmentHandler: { saveFiles: vi.fn(() => saved.promise.then(attachmentSaveResult)) },
-      },
-      renderActions: { submit },
-    });
-    renderShell();
-    composer(parent).dispatchEvent(transferEvent("paste", "clipboardData", [new File(["image"], "diagram.png", { type: "image/png" })]));
+    const attachmentHandler = { saveFiles: vi.fn(() => saved.promise.then(attachmentSaveResult)) };
+    const { controller, parent, submit } = mountComposer({ sessionActor, attachmentHandler });
+    pasteDiagram(parent);
     const steer = parent.querySelector<HTMLButtonElement>('button[aria-label="Steer"]');
     expect(steer?.disabled).toBe(true);
     steer?.click();
@@ -525,23 +402,13 @@ describe("ChatComposerController", () => {
   });
 
   it("does not submit or apply saved attachments after disposal", async () => {
-    const sessionActor = createChatSessionActor();
-    const parent = document.createElement("div");
     const saved = deferred<ComposerAttachmentSaveResult>();
-    const attachmentHandler: ComposerAttachmentHandler = {
-      saveFiles: vi.fn(() => saved.promise),
-    };
-    const submit = vi.fn();
-    const controller = createComposerController(
-      composerControllerOptions(sessionActor, {
-        attachmentHandler,
-      }),
-    );
+    const attachmentHandler: ComposerAttachmentHandler = { saveFiles: vi.fn(() => saved.promise) };
+    const { controller, parent, sessionActor, submit, dispose } = mountComposer({ attachmentHandler, subscribe: false });
 
-    renderComposerController(parent, controller, sessionActor, { submit });
-    composer(parent).dispatchEvent(transferEvent("paste", "clipboardData", [new File(["image"], "diagram.png", { type: "image/png" })]));
-    composer(parent).dispatchEvent(new KeyboardEvent("keydown", { bubbles: true, cancelable: true, key: "Enter" }));
-    disposeComposerController(controller);
+    pasteDiagram(parent);
+    keydown(composer(parent), "Enter");
+    dispose();
     saved.resolve(attachmentSaveResult([attachmentFixture("diagram")]));
     await saved.promise;
 
@@ -553,18 +420,15 @@ describe("ChatComposerController", () => {
   it("saves a pasted attachment supplied only through DataTransfer.items", async () => {
     const file = new File(["image"], "diagram.png", { type: "image/png" });
     const saveFiles = vi.fn().mockResolvedValue(attachmentSaveResult([attachmentFixture("diagram")]));
-    const { parent, sessionActor, renderShell } = composerControllerFixture({ controller: { attachmentHandler: { saveFiles } } });
-    const event = new Event("paste", { bubbles: true, cancelable: true });
-    Object.defineProperty(event, "clipboardData", {
-      value: {
-        files: [],
-        items: [
-          { kind: "string" },
-          { kind: "file", getAsFile: () => null },
-          { kind: "file", getAsFile: () => new File([], "empty.txt") },
-          { kind: "file", getAsFile: () => file },
-        ],
-      },
+    const { parent, sessionActor, renderShell } = composerControllerFixture({ attachmentHandler: { saveFiles } });
+    const event = transferEvent("paste", {
+      files: [],
+      items: [
+        { kind: "string" },
+        { kind: "file", getAsFile: () => null },
+        { kind: "file", getAsFile: () => new File([], "empty.txt") },
+        { kind: "file", getAsFile: () => file },
+      ],
     });
 
     renderShell();
@@ -572,42 +436,29 @@ describe("ChatComposerController", () => {
 
     expect(event.defaultPrevented).toBe(true);
     expect(saveFiles).toHaveBeenCalledWith([file]);
-    await vi.waitFor(() => expect(sessionActor.getSnapshot().context.composer.attachmentSavePending).toBe(false));
+    await waitForAttachmentSave(sessionActor);
     expect(composer(parent).value).toBe("![[Codex Attachments/diagram.png]]");
   });
 
   it("saves dropped files, restores focus immediately, and preserves later focus on completion", async () => {
     const sessionActor = createChatSessionActor();
-    const attachmentHandler: ComposerAttachmentHandler = {
-      saveFiles: vi.fn().mockResolvedValue(
-        attachmentSaveResult([
-          {
-            kind: "file",
-            name: "paper",
-            path: "Codex Attachments/paper.pdf",
-            marker: "[[Codex Attachments/paper.pdf]]",
-          },
-        ]),
-      ),
+    const paper: ComposerAttachment = {
+      kind: "file",
+      name: "paper",
+      path: "Codex Attachments/paper.pdf",
+      marker: "[[Codex Attachments/paper.pdf]]",
     };
-    const { prepareInput, parent, renderShell } = composerControllerFixture({
-      sessionActor,
-      controller: {
-        attachmentHandler,
-      },
-    });
+    const attachmentHandler: ComposerAttachmentHandler = { saveFiles: vi.fn().mockResolvedValue(attachmentSaveResult([paper])) };
+    const { prepareInput, parent, renderShell } = composerControllerFixture({ sessionActor, attachmentHandler });
 
     const otherControl = document.createElement("button");
     document.body.append(parent, otherControl);
-    trackComposerControllerTestCleanup(() => {
-      parent.remove();
-      otherControl.remove();
-    });
+    onTestFinished(() => otherControl.remove());
     renderShell();
-    composer(parent).dispatchEvent(transferEvent("drop", "dataTransfer", [new File(["pdf"], "paper.pdf", { type: "application/pdf" })]));
+    composer(parent).dispatchEvent(transferEvent("drop", { files: [new File(["pdf"], "paper.pdf", { type: "application/pdf" })] }));
     expect(document.activeElement).toBe(composer(parent));
     otherControl.focus();
-    await vi.waitFor(() => expect(sessionActor.getSnapshot().context.composer.attachmentSavePending).toBe(false));
+    await waitForAttachmentSave(sessionActor);
 
     expect(document.activeElement).toBe(otherControl);
     expect(attachmentHandler.saveFiles).toHaveBeenCalledOnce();
@@ -625,13 +476,9 @@ describe("ChatComposerController", () => {
     ["click", "replaced"],
   ])("rejects a stale Reading suggestion on %s when %s", (activation, change) => {
     let selection: SelectionContextReference | null = readingReference("old", "old excerpt");
-    const { controller, parent, renderShell } = composerControllerFixture({
-      controller: { contextReferenceProvider: contextProvider(() => ({ activeNote: null, selection })) },
-    });
-    renderShell();
-    composer(parent).value = "@sel";
-    composer(parent).setSelectionRange(4, 4);
-    composer(parent).dispatchEvent(new Event("input", { bubbles: true }));
+    const contextReferenceProvider = contextProvider(() => ({ activeNote: null, selection }));
+    const { controller, parent } = mountComposer({ contextReferenceProvider });
+    typeText(composer(parent), "@sel");
     const staleOption = selectedSuggestion(parent);
     selection = change === "expired" ? null : readingReference("new", "new excerpt");
     if (activation === "click") staleOption.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, cancelable: true }));
@@ -641,19 +488,13 @@ describe("ChatComposerController", () => {
   });
 
   it("navigates suggestions and keeps them dismissed until the input changes", () => {
-    const { parent, renderShell } = composerControllerFixture();
-    renderShell();
+    const { parent } = mountComposer();
     const textarea = composer(parent);
-    const type = (value: string) => {
-      textarea.value = value;
-      textarea.setSelectionRange(value.length, value.length);
-      textarea.dispatchEvent(new Event("input", { bubbles: true }));
-    };
     const press = (key: string, ctrlKey = false) => {
       textarea.dispatchEvent(new KeyboardEvent("keydown", { bubbles: true, key, ctrlKey }));
     };
     const options = () => [...parent.querySelectorAll('[role="option"]')];
-    type("/");
+    typeText(textarea, "/");
     const choices = options().map((option) => option.textContent);
     expect(choices[0]).toContain("/clear");
     expect(choices.length).toBeGreaterThan(1);
@@ -669,9 +510,9 @@ describe("ChatComposerController", () => {
     press("Escape");
     textarea.dispatchEvent(new KeyboardEvent("keyup", { bubbles: true, key: "Escape" }));
     expect(options()).toHaveLength(0);
-    type("/");
+    typeText(textarea, "/");
     expect(options()).toHaveLength(0);
-    type("/st");
+    typeText(textarea, "/st");
     expect(selectedSuggestion(parent).textContent).toContain("/status");
     press("Escape");
     textarea.setSelectionRange(1, 1);
@@ -682,14 +523,9 @@ describe("ChatComposerController", () => {
   it("keeps suggestions closed after inserting at a cursor before later trigger text", () => {
     const sessionActor = createChatSessionActor();
     sessionActor.send({ type: "composer.draft-set", draft: "/pla then $ob" });
-    const { parent, renderShell } = composerControllerFixture({
-      sessionActor,
-      controller: {
-        sharedResources: sharedResourcesFixture({ skills: [skill("obsidian-search")] }),
-      },
-    });
-
-    renderShell();
+    const search = skill("obsidian-search");
+    const sharedResources = sharedResourcesFixture({ skills: [search] });
+    const { parent } = mountComposer({ sessionActor, sharedResources });
     composer(parent).setSelectionRange(4, 4);
     composer(parent).dispatchEvent(new KeyboardEvent("keyup", { bubbles: true, key: "a" }));
 
@@ -707,15 +543,8 @@ describe("ChatComposerController", () => {
 
   it("routes Home/End only for empty input and keeps page scrolling with a draft", () => {
     const threadScrollFromComposer = vi.fn();
-    const { controller, parent, sessionActor } = composerControllerFixture({ controller: { threadScrollFromComposer } });
-
-    renderComposerController(parent, controller, sessionActor);
+    const { parent } = mountComposer({ threadScrollFromComposer });
     const textarea = composer(parent);
-    const keydown = (key: string) => {
-      const event = new KeyboardEvent("keydown", { bubbles: true, cancelable: true, key });
-      textarea.dispatchEvent(event);
-      return event;
-    };
     for (const [draft, start, end] of [
       ["", 0, 0],
       ["first\nsecond", 9, 9],
@@ -727,8 +556,8 @@ describe("ChatComposerController", () => {
       textarea.setSelectionRange(start, end);
       threadScrollFromComposer.mockClear();
 
-      expect(keydown("Home").defaultPrevented).toBe(draft === "");
-      expect(keydown("End").defaultPrevented).toBe(draft === "");
+      expect(keydown(textarea, "Home").defaultPrevented).toBe(draft === "");
+      expect(keydown(textarea, "End").defaultPrevented).toBe(draft === "");
       expect(threadScrollFromComposer.mock.calls).toEqual(
         draft === "" ? [[{ kind: "scroll-to", edge: "start" }], [{ kind: "scroll-to", edge: "end" }]] : [],
       );
@@ -736,8 +565,8 @@ describe("ChatComposerController", () => {
 
     changeInputValue(textarea, "first\nsecond");
     threadScrollFromComposer.mockClear();
-    expect(keydown("PageUp").defaultPrevented).toBe(true);
-    expect(keydown("PageDown").defaultPrevented).toBe(true);
+    expect(keydown(textarea, "PageUp").defaultPrevented).toBe(true);
+    expect(keydown(textarea, "PageDown").defaultPrevented).toBe(true);
     expect(threadScrollFromComposer.mock.calls).toEqual([
       [{ kind: "scroll-by", direction: -1, amount: "page" }],
       [{ kind: "scroll-by", direction: 1, amount: "page" }],
@@ -747,9 +576,7 @@ describe("ChatComposerController", () => {
   it("clears the Preact-owned textarea ref when the composer unmounts", () => {
     const sessionActor = createChatSessionActor();
     sessionActor.send({ type: "composer.draft-set", draft: "state draft" });
-    const { controller, parent } = composerControllerFixture({ sessionActor });
-
-    renderComposerController(parent, controller, sessionActor);
+    const { controller, parent } = mountComposer({ sessionActor });
     const mountedComposer = composer(parent);
     mountedComposer.value = "stale dom draft";
     const focus = vi.spyOn(mountedComposer, "focus");
@@ -762,22 +589,29 @@ describe("ChatComposerController", () => {
   });
 });
 
-function skill(name: string): SkillMetadata {
-  return {
-    name,
-    description: `${name} description`,
-    path: `/vault/skills/${name}/SKILL.md`,
-    scope: "repo",
-    pluginId: null,
-    enabled: true,
-  };
+function keydown(textarea: HTMLTextAreaElement, key: string) {
+  const event = new KeyboardEvent("keydown", { bubbles: true, cancelable: true, key });
+  textarea.dispatchEvent(event);
+  return event;
 }
 
-function composerRuntimeActions() {
-  return {
-    requestModel: vi.fn(),
-    requestReasoningEffort: vi.fn(),
-  };
+function typeText(textarea: HTMLTextAreaElement, value: string) {
+  textarea.value = value;
+  textarea.setSelectionRange(value.length, value.length);
+  textarea.dispatchEvent(new Event("input", { bubbles: true }));
+}
+
+function pasteDiagram(parent: HTMLElement) {
+  composer(parent).dispatchEvent(transferEvent("paste", { files: [new File(["image"], "diagram.png", { type: "image/png" })] }));
+}
+
+function settleAttachment(saved: ReturnType<typeof deferred<ComposerAttachmentSaveResult>>, outcome: string) {
+  if (outcome === "saved") saved.resolve(attachmentSaveResult([attachmentFixture("diagram")]));
+  else saved.reject(new Error("Attachment save failed."));
+}
+
+function waitForAttachmentSave(sessionActor: ReturnType<typeof createChatSessionActor>) {
+  return vi.waitFor(() => expect(sessionActor.getSnapshot().context.composer.attachmentSavePending).toBe(false));
 }
 
 function composer(parent: HTMLElement): HTMLTextAreaElement {
@@ -788,10 +622,18 @@ function selectedSuggestion(parent: HTMLElement): HTMLElement {
   return expectPresent(parent.querySelector<HTMLElement>(".codex-panel__composer-suggestion.is-selected"));
 }
 
-function transferEvent(type: "paste" | "drop", key: "clipboardData" | "dataTransfer", files: readonly File[]): Event {
+function transferEvent<T extends { files: readonly File[] }>(type: "paste" | "drop" | "dragover", value: T) {
   const event = new Event(type, { bubbles: true, cancelable: true });
-  Object.defineProperty(event, key, {
-    value: { files },
-  });
+  Object.defineProperty(event, type === "paste" ? "clipboardData" : "dataTransfer", { value });
   return event;
+}
+function skill(name: string): SkillMetadata {
+  return {
+    name,
+    description: `${name} description`,
+    path: `/vault/skills/${name}/SKILL.md`,
+    scope: "repo",
+    pluginId: null,
+    enabled: true,
+  };
 }

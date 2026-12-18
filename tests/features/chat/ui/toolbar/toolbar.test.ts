@@ -3,7 +3,7 @@
 import { h } from "preact";
 import { beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import type { ToolbarThreadRow, ToolbarViewModel } from "../../../../../src/features/chat/ui/toolbar/model";
-import { Toolbar, type ToolbarActions } from "../../../../../src/features/chat/ui/toolbar/toolbar";
+import { Toolbar } from "../../../../../src/features/chat/ui/toolbar/toolbar";
 import { renderUiRoot, unmountUiRoot } from "../../../../../src/shared/ui/preact-root.dom";
 import { mountAuthoredStyles } from "../../../../support/authored-styles";
 import { changeInputValue, installObsidianDomShims } from "../../../../support/dom";
@@ -15,13 +15,23 @@ beforeEach(() => {
   mountAuthoredStyles();
 });
 
-function mountToolbar(parent: HTMLElement, model: ToolbarViewModel, actions: ToolbarActions): void {
+function mountToolbar(initial: Partial<ToolbarViewModel>) {
+  const parent = document.createElement("div");
+  const actions = toolbarActionsFixture();
   onTestFinished(() => {
     unmountUiRoot(parent);
     parent.remove();
   });
   document.body.append(parent);
-  renderUiRoot(parent, h(Toolbar, { model, actions }));
+  function render(overrides: Partial<ToolbarViewModel>) {
+    renderUiRoot(parent, h(Toolbar, { model: toolbarModel(overrides), actions }));
+  }
+  render(initial);
+  return { parent, actions, render };
+}
+
+function mountHistory(...threads: Partial<ToolbarThreadRow>[]) {
+  return mountToolbar({ openPanel: "history", threads: threads.map(toolbarThreadRowFixture) });
 }
 
 function toolbarItem(parent: HTMLElement, label: string): HTMLElement {
@@ -30,12 +40,10 @@ function toolbarItem(parent: HTMLElement, label: string): HTMLElement {
 
 describe("Toolbar decisions", () => {
   it("keeps panel navigation out of Tab order and preserves keyboard focus when the list reorders", () => {
-    const parent = document.createElement("div");
-    const actions = toolbarActionsFixture();
     const first = toolbarThreadRowFixture({ threadId: "a", title: "Alpha", selected: false, renameDisabled: true });
     const second = toolbarThreadRowFixture({ threadId: "b", title: "Bravo" });
     const history = toolbarModel({ openPanel: "history", threads: [first, second] });
-    mountToolbar(parent, history, actions);
+    const { parent, actions, render } = mountToolbar(history);
     const stops = () => [...parent.querySelectorAll<HTMLElement>("button:enabled,[role=button]")].filter((el) => el.tabIndex === 0);
     const press = (key: string) =>
       document.activeElement?.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true }));
@@ -61,20 +69,18 @@ describe("Toolbar decisions", () => {
     press("ArrowRight");
     const pin = expectPresent(parent.querySelector<HTMLButtonElement>('[aria-label="Pin thread"]'));
     expect(stops()).toEqual([]);
-    renderUiRoot(parent, h(Toolbar, { model: { ...history, threads: [second, first] }, actions }));
+    render({ ...history, threads: [second, first] });
     expect(document.activeElement).toBe(pin);
     pin.click();
     expect(actions.threads.setPinned).toHaveBeenCalledWith("a", true);
   });
   it("keeps keyboard rename on its own row while saving and respects focus moved out of the list", () => {
-    const parent = document.createElement("div");
-    const actions = toolbarActionsFixture();
     const first = toolbarThreadRowFixture({ threadId: "a", title: "Alpha", selected: false });
     const second = toolbarThreadRowFixture({ threadId: "b", title: "Bravo" });
     const model = (rename: ToolbarThreadRow["rename"]) => toolbarModel({ openPanel: "history", threads: [first, { ...second, rename }] });
     const editing = { kind: "editing", draft: "Bravo", canAutoName: false } as const;
-    const render = (rename: ToolbarThreadRow["rename"]) => renderUiRoot(parent, h(Toolbar, { model: model(rename), actions }));
-    mountToolbar(parent, model(editing), actions);
+    const { parent, render: update } = mountToolbar(model(editing));
+    const render = (rename: ToolbarThreadRow["rename"]) => update(model(rename));
     const input = expectPresent(parent.querySelector("input"));
     expect(document.activeElement).toBe(input);
     render({ ...editing, kind: "saving" });
@@ -91,10 +97,7 @@ describe("Toolbar decisions", () => {
   });
 
   it("renders chat actions in the new chat toolbar menu", () => {
-    const parent = document.createElement("div");
-    const actions = toolbarActionsFixture();
-
-    mountToolbar(parent, toolbarModel({ openPanel: "chat-actions" }), actions);
+    const { parent, actions, render } = mountToolbar({ openPanel: "chat-actions" });
 
     for (const [label, expectedAction] of [
       ["Start new chat", actions.chat.startNewThread],
@@ -109,81 +112,69 @@ describe("Toolbar decisions", () => {
       }
     }
 
-    mountToolbar(parent, toolbarModel({ openPanel: "chat-actions", newChatDisabled: true }), actions);
+    render({ openPanel: "chat-actions", newChatDisabled: true });
     toolbarItem(parent, "Start new chat").click();
     expect(actions.chat.startNewThread).not.toHaveBeenCalled();
   });
 
   it("shows usage limits and reset times with accessible meters in the status menu", () => {
-    const parent = document.createElement("div");
+    const { parent } = mountToolbar({
+      openPanel: "status",
+      rateLimit: {
+        rows: [
+          {
+            label: "5h",
+            value: "42%",
+            resetLabel: "reset in 2h",
+            percent: 42,
+            meterDivisions: 5,
+            level: "ok",
+          },
+          {
+            label: "1w",
+            value: "21%",
+            resetLabel: "reset in 3d 4h",
+            percent: 21,
+            meterDivisions: 7,
+            level: "ok",
+          },
+        ],
+      },
+    });
 
-    mountToolbar(
-      parent,
-      toolbarModel({
-        openPanel: "status",
-        rateLimit: {
-          rows: [
-            {
-              label: "5h",
-              value: "42%",
-              resetLabel: "reset in 2h",
-              percent: 42,
-              meterDivisions: 5,
-              level: "ok",
-            },
-            {
-              label: "1w",
-              value: "21%",
-              resetLabel: "reset in 3d 4h",
-              percent: 21,
-              meterDivisions: 7,
-              level: "ok",
-            },
-          ],
-        },
-      }),
-      toolbarActionsFixture(),
-    );
-
-    expect(parent.querySelector(".codex-panel__limit-panel")?.textContent).toContain("5h");
-    expect(parent.querySelector(".codex-panel__limit-panel")?.textContent).toContain("42%");
-    expect(parent.querySelector(".codex-panel__limit-panel")?.textContent).toContain("reset in 2h");
-    expect(parent.querySelector(".codex-panel__limit-panel")?.textContent).toContain("1w");
-    expect(parent.querySelector(".codex-panel__limit-panel")?.textContent).toContain("21%");
-    expect(parent.querySelector(".codex-panel__limit-panel")?.textContent).toContain("reset in 3d 4h");
+    for (const text of ["5h", "42%", "reset in 2h", "1w", "21%", "reset in 3d 4h"]) {
+      expect(parent.querySelector(".codex-panel__limit-panel")?.textContent).toContain(text);
+    }
     const meters = [...parent.querySelectorAll<HTMLElement>(".codex-panel__limit-panel-meter")];
     expect(meters.map((meter) => meter.getAttribute("role"))).toEqual(["progressbar", "progressbar"]);
     expect(meters.map((meter) => meter.getAttribute("aria-valuenow"))).toEqual(["42", "21"]);
   });
 
   it("renders connection diagnostics in the status menu", () => {
-    const parent = document.createElement("div");
-    const actions = toolbarActionsFixture();
-
-    mountToolbar(
-      parent,
-      toolbarModel({
-        openPanel: "status",
-        diagnostics: [
-          { title: "Process", rows: [{ label: "Codex App Server", value: "codex-cli/1.2.3" }] },
-          { title: "Runtime Checks", rows: [{ label: "diagnostics", value: "model/list failed", level: "error" }] },
-        ],
-      }),
-      actions,
-    );
+    const { parent, actions } = mountToolbar({
+      openPanel: "status",
+      diagnostics: [
+        { title: "Process", rows: [{ label: "Codex App Server", value: "codex-cli/1.2.3" }] },
+        { title: "Runtime Checks", rows: [{ label: "diagnostics", value: "model/list failed", level: "error" }] },
+      ],
+    });
 
     expect([...parent.querySelectorAll(".codex-panel__status-diagnostics-title")].map((title) => title.textContent)).toEqual([
       "Connection diagnostics",
       "Permissions & Approvals",
       "Codex capabilities",
     ]);
-    expect(parent.textContent).toContain("Codex capabilities");
-    expect(parent.textContent).toContain("Tool providers");
-    expect(parent.textContent).toContain("Process");
-    expect(parent.textContent).toContain("Runtime Checks");
-    expect(parent.textContent).toContain("Copy debug details");
-    expect(parent.textContent).toContain("Refresh");
-    expect(parent.textContent).toContain("codex-cli/1.2.3");
+    for (const text of [
+      "Codex capabilities",
+      "Tool providers",
+      "Process",
+      "Runtime Checks",
+      "Copy debug details",
+      "Refresh",
+      "codex-cli/1.2.3",
+    ]) {
+      expect(parent.textContent).toContain(text);
+    }
     expect(parent.querySelector(".codex-panel__status-diagnostics-row--error")?.textContent).toContain("model/list failed");
     const statusItems = [...parent.querySelectorAll<HTMLElement>(".codex-panel__status-panel-item")];
     statusItems.find((item) => item.textContent.includes("Refresh"))?.click();
@@ -191,7 +182,6 @@ describe("Toolbar decisions", () => {
   });
 
   it("renders runtime permissions in the status menu without severity styling", () => {
-    const parent = document.createElement("div");
     const permissionsAndApprovals = [
       {
         title: "Permissions",
@@ -211,15 +201,11 @@ describe("Toolbar decisions", () => {
       },
     ];
 
-    mountToolbar(
-      parent,
-      toolbarModel({
-        openPanel: "status",
-        permissionsAndApprovals,
-        toolInventory: [{ title: "Tool providers", rows: [{ label: "Tool providers", value: "loaded" }] }],
-      }),
-      toolbarActionsFixture(),
-    );
+    const { parent } = mountToolbar({
+      openPanel: "status",
+      permissionsAndApprovals,
+      toolInventory: [{ title: "Tool providers", rows: [{ label: "Tool providers", value: "loaded" }] }],
+    });
 
     const panel = expectPresent(
       [...parent.querySelectorAll(".codex-panel__status-diagnostics")].find(
@@ -236,34 +222,15 @@ describe("Toolbar decisions", () => {
   });
 
   it("adapts thread row controls and the inline editor to toolbar actions", () => {
-    const parent = document.createElement("div");
-    const actions = toolbarActionsFixture();
-
-    mountToolbar(
-      parent,
-      toolbarModel({
-        openPanel: "history",
-        threads: [
-          toolbarThreadRowFixture({
-            title: "Thread",
-            threadId: "thread",
-            selected: true,
-          }),
-          toolbarThreadRowFixture({
-            title: "Editing",
-            threadId: "editing",
-            selected: false,
-            rename: { draft: "Draft title", kind: "editing", canAutoName: true },
-          }),
-          toolbarThreadRowFixture({
-            title: "Generating",
-            threadId: "generating",
-            selected: false,
-            rename: { draft: "Generated title", kind: "generating", canAutoName: true },
-          }),
-        ],
-      }),
-      actions,
+    const { parent, actions } = mountHistory(
+      {},
+      { title: "Editing", threadId: "editing", selected: false, rename: { draft: "Draft title", kind: "editing", canAutoName: true } },
+      {
+        title: "Generating",
+        threadId: "generating",
+        selected: false,
+        rename: { draft: "Generated title", kind: "generating", canAutoName: true },
+      },
     );
 
     const renameButton = expectPresent(parent.querySelector<HTMLButtonElement>('[aria-label="Rename thread"]'));
@@ -306,28 +273,9 @@ describe("Toolbar decisions", () => {
   });
 
   it("groups mixed pinned threads and routes the rightmost star action", () => {
-    const parent = document.createElement("div");
-    const actions = toolbarActionsFixture();
-
-    mountToolbar(
-      parent,
-      toolbarModel({
-        openPanel: "history",
-        threads: [
-          toolbarThreadRowFixture({
-            title: "Pinned",
-            threadId: "pinned",
-            selected: false,
-            isPinned: true,
-          }),
-          toolbarThreadRowFixture({
-            title: "Recent",
-            threadId: "recent",
-            selected: false,
-          }),
-        ],
-      }),
-      actions,
+    const { parent, actions } = mountHistory(
+      { title: "Pinned", threadId: "pinned", selected: false, isPinned: true },
+      { title: "Recent", threadId: "recent", selected: false },
     );
 
     expect(parent.querySelector(".codex-panel-threads__group-divider")).not.toBeNull();
@@ -340,24 +288,7 @@ describe("Toolbar decisions", () => {
   });
 
   it("keeps chat navigation active while adapting archive confirmation", () => {
-    const parent = document.createElement("div");
-    const actions = toolbarActionsFixture();
-
-    mountToolbar(
-      parent,
-      toolbarModel({
-        openPanel: "history",
-        threads: [
-          toolbarThreadRowFixture({
-            title: "Thread",
-            threadId: "thread",
-            selected: true,
-            archiveConfirm: { active: true, defaultSaveMarkdown: true },
-          }),
-        ],
-      }),
-      actions,
-    );
+    const { parent, actions, render } = mountHistory({ archiveConfirm: { active: true, defaultSaveMarkdown: true } });
 
     const confirm = expectPresent(parent.querySelector<HTMLElement>(".codex-panel__archive-confirm"));
     const archiveActions = expectPresent(confirm.querySelector<HTMLElement>(".codex-panel-ui__nav-row-actions"));
@@ -374,14 +305,10 @@ describe("Toolbar decisions", () => {
     alternateArchiveButton.click();
     expect(actions.threads.archive.confirm).toHaveBeenCalledWith("thread", false);
 
-    mountToolbar(
-      parent,
-      toolbarModel({
-        openPanel: "history",
-        threads: [toolbarThreadRowFixture({ archiveDisabled: true, archiveConfirm: { active: true, defaultSaveMarkdown: true } })],
-      }),
-      actions,
-    );
+    render({
+      openPanel: "history",
+      threads: [toolbarThreadRowFixture({ archiveDisabled: true, archiveConfirm: { active: true, defaultSaveMarkdown: true } })],
+    });
     expect(getComputedStyle(archiveActions).overflow).toBe("visible");
     expect(defaultArchiveButton.disabled).toBe(true);
     defaultArchiveButton.click();
@@ -389,24 +316,21 @@ describe("Toolbar decisions", () => {
   });
 
   it("renders shared history expansion as a nav-list item", () => {
-    const parent = document.createElement("div");
-    const actions = toolbarActionsFixture();
-
-    mountToolbar(parent, toolbarModel({ openPanel: "history", hasMoreThreads: true }), actions);
+    const { parent, actions, render } = mountToolbar({ openPanel: "history", hasMoreThreads: true });
 
     const loadMore = expectPresent(parent.querySelector<HTMLElement>(".codex-panel__thread--load-more"));
     expect(loadMore.textContent).toBe("Load more threads");
     loadMore.click();
     expect(actions.threads.loadMore).toHaveBeenCalledOnce();
 
-    mountToolbar(parent, toolbarModel({ openPanel: "history", hasMoreThreads: true, loadingMoreThreads: true }), actions);
+    render({ openPanel: "history", hasMoreThreads: true, loadingMoreThreads: true });
     const loading = expectPresent(parent.querySelector<HTMLElement>(".codex-panel__thread--load-more"));
     expect(loading.textContent).toBe("Loading more threads…");
     expect(loading.classList.contains("is-disabled")).toBe(true);
     loading.click();
     expect(actions.threads.loadMore).toHaveBeenCalledOnce();
 
-    mountToolbar(parent, toolbarModel({ openPanel: "history", hasMoreThreads: true, threadListFetching: true }), actions);
+    render({ openPanel: "history", hasMoreThreads: true, threadListFetching: true });
     const refreshing = expectPresent(parent.querySelector<HTMLElement>(".codex-panel__thread--load-more"));
     expect(refreshing.textContent).toBe("Load more threads");
     expect(refreshing.classList.contains("is-disabled")).toBe(true);
@@ -415,22 +339,14 @@ describe("Toolbar decisions", () => {
   });
 
   it("does not report an empty history while its first page is loading", () => {
-    const parent = document.createElement("div");
-
-    mountToolbar(parent, toolbarModel({ openPanel: "history", threads: [], threadListLoading: true }), toolbarActionsFixture());
+    const { parent } = mountToolbar({ openPanel: "history", threads: [], threadListLoading: true });
 
     expect(parent.textContent).toContain("Loading threads…");
     expect(parent.textContent).not.toContain("No threads");
   });
 
   it("renders thread list failures as non-navigation status", () => {
-    const parent = document.createElement("div");
-
-    mountToolbar(
-      parent,
-      toolbarModel({ openPanel: "history", threads: [], threadListError: "Could not load threads." }),
-      toolbarActionsFixture(),
-    );
+    const { parent } = mountToolbar({ openPanel: "history", threads: [], threadListError: "Could not load threads." });
 
     const status = expectPresent(parent.querySelector<HTMLElement>(".codex-panel__thread-list-status"));
     expect(status.textContent).toBe("Could not load threads.");
