@@ -51,22 +51,22 @@ describe("runEphemeralStructuredTurn", () => {
     },
   );
 
-  it("does not create a thread when a config read returns after cancellation", async () => {
+  it("does not send the prompt when isolation is confirmed after cancellation", async () => {
     const entered = deferred();
-    const config = deferred<{ config: Record<string, unknown> }>();
+    const thread = deferred<{ thread: { id: string }; isolatedDynamicTools: boolean }>();
     const abort = new AbortController();
     const fake = structuredTurnServer();
-    fake.rpc["config/read"].mockImplementation(() => {
+    fake.rpc["thread/start"].mockImplementation(() => {
       entered.resolve();
-      return config.promise;
+      return thread.promise;
     });
     const running = fake.run({ signal: abort.signal });
     await entered.promise;
     abort.abort();
     await expect(running).rejects.toThrow("Ephemeral structured turn cancelled.");
-    config.resolve({ config: {} });
+    thread.resolve({ thread: { id: "thread" }, isolatedDynamicTools: true });
     await new Promise<void>((resolve) => setImmediate(resolve));
-    expect(fake.rpc["thread/start"]).not.toHaveBeenCalled();
+    expect(fake.rpc["turn/start"]).not.toHaveBeenCalled();
     expect(fake.disconnect).toHaveBeenCalledOnce();
   });
 
@@ -199,62 +199,36 @@ describe("runEphemeralStructuredTurn", () => {
     expect(reject).toHaveBeenCalledWith(-32601, "Structured test does not handle server requests.");
   });
 
-  it("requests an ephemeral thread with configured tools and capabilities disabled", async () => {
+  it("requests a tool-free ephemeral thread with explicit instructions", async () => {
     const fake = structuredTurnServer();
-    fake.rpc["config/read"].mockResolvedValue({
-      config: {
-        mcp_servers: {
-          docs: { url: "https://example.com/mcp" },
-          required: { command: "required-mcp", required: true },
-        },
-      },
-    });
     fake.rpc["turn/start"].mockResolvedValue({ turn: turn([agentMessage("answer", '{"ok":true}')]) });
 
     await fake.run();
 
+    expect(fake.request.mock.calls.map(([method]) => method)).toEqual(["thread/start", "turn/start"]);
     expect(fake.request.mock.calls.find(([method]) => method === "turn/start")?.[1]).not.toHaveProperty("cwd");
-    expect(fake.request).toHaveBeenCalledWith("config/read", { cwd: "/vault", includeLayers: false });
-    expect(fake.request).toHaveBeenCalledWith(
-      "thread/start",
-      expect.objectContaining({
-        cwd: "/vault",
-        serviceName: "structured-test",
-        developerInstructions: "Return JSON.",
-        ephemeral: true,
-        sandbox: "read-only",
-        approvalPolicy: "never",
-        environments: [],
-        runtimeWorkspaceRoots: [],
-        dynamicTools: [],
-        selectedCapabilityRoots: [],
-        config: expect.objectContaining({
-          "features.apps": false,
-          "features.memories": false,
-          "features.multi_agent": false,
-          "features.plugins": false,
-          "features.shell_tool": false,
-          "orchestrator.skills.enabled": false,
-          "skills.include_instructions": false,
-          web_search: "disabled",
-          mcp_servers: {
-            docs: { enabled: false },
-            required: { enabled: false },
-          },
-        }),
-      }),
-    );
+    expect(fake.request).toHaveBeenCalledWith("thread/start", {
+      cwd: "/vault",
+      serviceName: "structured-test",
+      baseInstructions: "",
+      developerInstructions: "Return JSON.",
+      ephemeral: true,
+      isolatedDynamicTools: true,
+      sandbox: "read-only",
+      approvalPolicy: "never",
+      environments: [],
+      dynamicTools: [],
+    });
   });
 
-  it("does not start an ephemeral thread when its effective configuration cannot be isolated", async () => {
+  it.each([{}, { isolatedDynamicTools: false }])("does not send the prompt without isolation confirmation (%j)", async (acknowledgment) => {
     const fake = structuredTurnServer();
-    fake.rpc["config/read"].mockImplementation(async () => {
-      throw new Error("config unavailable");
-    });
+    fake.rpc["thread/start"].mockResolvedValue({ thread: { id: "thread" }, ...acknowledgment });
+    fake.rpc["turn/start"].mockResolvedValue({ turn: turn([agentMessage("answer", '{"ok":true}')]) });
 
-    await expect(fake.run()).rejects.toThrow("config unavailable");
+    await expect(fake.run()).rejects.toThrow("Update the Codex CLI");
 
-    expect(fake.rpc["thread/start"]).not.toHaveBeenCalled();
+    expect(fake.rpc["turn/start"]).not.toHaveBeenCalled();
     expect(fake.disconnect).toHaveBeenCalledOnce();
   });
 
@@ -294,7 +268,7 @@ describe("runEphemeralStructuredTurn", () => {
     );
   });
 
-  it.each(["connect", "model/list", "config/read", "thread/start", "turn/start", "completion"] as const)(
+  it.each(["connect", "model/list", "thread/start", "turn/start", "completion"] as const)(
     "times out during %s and disconnects the client",
     async (stage) => {
       vi.useFakeTimers();
