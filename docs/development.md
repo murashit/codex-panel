@@ -46,6 +46,8 @@ For automated host checks, export `PANEL_CODEX_BINARY` as the absolute path to t
 
 Run `bash scripts/smoke/desktop.sh --help` for scenario and appearance options. For new UI, use the [desktop driver](../scripts/smoke/desktop-driver.mjs) to send real input and reuse the [UI checks](../scripts/smoke/desktop-ui.mjs) to verify intermediate and final states.
 
+Use `PANEL_SCENARIO=archive` to check Save and archive, Restore, and a follow-up in the same conversation. The `composer` scenario also checks Reading mode selection and applies a rewrite. Both use the pinned Codex CLI and a loopback fixture in the isolated container.
+
 For a live check, confirm the Obsidian CLI targets the intended vault. Run `npm run build`, install and enable Panel there, and set `PLUGIN_DIR` to the absolute directory Obsidian loads. Verify the installed files before reloading from the checkout root.
 
 ```sh

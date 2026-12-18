@@ -9,7 +9,7 @@ Run Obsidian in an isolated vault on Linux with Docker, gh, curl and jq.
 Set PANEL_CODEX_BINARY to the absolute path of the tested Codex CLI, or use
 --with-dependencies to install the CLI and run npm ci.
 
-  PANEL_SCENARIO  all (default), composer, navigation, popout or settings
+  PANEL_SCENARIO  all (default), composer, navigation, popout, archive or settings
   PANEL_OBSIDIAN  latest (default) or minimum
   PANEL_THEME     default or Minimal
   PANEL_MODE      dark (default) or light
@@ -58,7 +58,7 @@ curl -fLsS --retry 3 "$(jq -r .browser_download_url <<< "$asset")" -o "$stage/im
 )
 mkdir -p "$stage/opt"/{panel,bin}
 mv "$stage/squashfs-root" "$stage/opt/obsidian"
-cp scripts/smoke/{desktop*,run-desktop}.mjs "$stage/opt/"
+cp scripts/smoke/{desktop*,run-desktop}.mjs scripts/smoke/model-fixture.mts "$stage/opt/"
 if [[ "${PANEL_THEME:-default}" == Minimal ]]; then bash scripts/smoke/minimal.sh "$stage/opt/Minimal"; fi
 cp manifest.json "$stage/opt/panel/"
 coverage_mount=()
