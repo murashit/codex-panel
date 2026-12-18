@@ -24,7 +24,7 @@
     "jsx": "react-jsx",
     "jsxImportSource": "preact",
     "types": ["node", "vitest"],
-    "lib": ["ES2022", "DOM"]
+    "lib": ["ES2022", "DOM", "DOM.Iterable"]
   },
   "include": ["src/**/*.ts", "src/**/*.tsx", "tests/**/*.ts", "tests/**/*.tsx", "*.config.mts", "scripts/**/*.mts", "scripts/**/*.ts"]
 }
