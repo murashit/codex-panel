@@ -1,17 +1,12 @@
 import { describe, expect, it, vi } from "vitest";
-import { fakeChildProcess, setupTransport, spawnMock, transportInstance } from "./transport.fixture";
+import { fakeChildProcess, transportInstance } from "./transport.fixture";
 
 describe("StdioAppServerTransport", () => {
-  setupTransport();
-
   const stderr = Buffer.from("日本語\nsecond line\npartial");
   it.each(Array.from({ length: stderr.length + 1 }, (_, offset) => offset))(
     "preserves diagnostic lines split at byte %i and flushes the final line once",
     (offset) => {
-      const child = fakeChildProcess();
-      spawnMock.mockReturnValue(child);
-      const { instance, handlers } = transportInstance();
-      instance.start();
+      const { child, instance, handlers } = runningTransport();
       child.stderr.write(stderr.subarray(0, offset));
       child.stderr.write(stderr.subarray(offset));
       expect(vi.mocked(handlers.onLog).mock.calls).toEqual([["日本語"], ["second line"]]);
@@ -22,11 +17,7 @@ describe("StdioAppServerTransport", () => {
   );
 
   it("starts once, forwards stdout lines, and reports its running state", () => {
-    const child = fakeChildProcess();
-    spawnMock.mockReturnValue(child);
-    const { handlers, instance } = transportInstance();
-
-    instance.start();
+    const { child, handlers, instance, spawnMock } = runningTransport();
     child.stdout.write("one line\n");
 
     expect(instance.isRunning()).toBe(true);
@@ -39,11 +30,8 @@ describe("StdioAppServerTransport", () => {
     vi.spyOn(process, "platform", "get").mockReturnValue(platform);
     vi.stubEnv("PATH", "/usr/bin:/bin");
     vi.stubEnv("CODEX_PANEL_TEST_ENV", "preserved");
-    const child = fakeChildProcess();
     const codexPath = "/opt/homebrew/bin/codex";
-    spawnMock.mockReturnValue(child);
-
-    transportInstance(codexPath).instance.start();
+    const { spawnMock } = runningTransport(codexPath);
 
     expect(spawnMock).toHaveBeenCalledWith(
       codexPath,
@@ -60,7 +48,7 @@ describe("StdioAppServerTransport", () => {
 
   it("resolves the environment at each launch and leaves the running child unchanged", () => {
     let value = "first";
-    const { instance } = transportInstance("codex", () => ({ PANEL_TEST_SECRET: value }));
+    const { instance, spawnMock } = transportInstance("codex", () => ({ PANEL_TEST_SECRET: value }));
     spawnMock.mockImplementation(fakeChildProcess);
     instance.start();
     value = "second";
@@ -74,10 +62,7 @@ describe("StdioAppServerTransport", () => {
   });
 
   it("serializes outbound messages and reports asynchronous write failures", () => {
-    const child = fakeChildProcess();
-    spawnMock.mockReturnValue(child);
-    const { handlers, instance } = transportInstance();
-    instance.start();
+    const { child, handlers, instance } = runningTransport();
 
     instance.send({ method: "initialized" });
     const [line, callback] = child.stdin.write.mock.calls[0] ?? [];
@@ -94,9 +79,7 @@ describe("StdioAppServerTransport", () => {
     ["with destroyed stdin", (child: FakeChildProcess) => Object.assign(child.stdin, { destroyed: true })],
     ["with non-writable stdin", (child: FakeChildProcess) => Object.assign(child.stdin, { writable: false })],
   ])("rejects sends %s", (_label, arrange) => {
-    const child = fakeChildProcess();
-    spawnMock.mockReturnValue(child);
-    const { instance } = transportInstance();
+    const { child, instance } = transportInstance();
     if (arrange) {
       instance.start();
       arrange(child);
@@ -109,10 +92,7 @@ describe("StdioAppServerTransport", () => {
     { event: "error", handler: "onError", args: [new Error("spawn failed")] },
     { event: "exit", handler: "onExit", args: [7, "SIGTERM"] },
   ] as const)("flushes pending stderr and ignores later stdout after process $event", ({ event, handler, args }) => {
-    const child = fakeChildProcess();
-    spawnMock.mockReturnValue(child);
-    const { handlers, instance } = transportInstance();
-    instance.start();
+    const { child, handlers, instance } = runningTransport();
     child.stderr.write("partial log");
     child.emit(event, ...args);
     expect(handlers[handler]).toHaveBeenCalledWith(...args);
@@ -123,10 +103,7 @@ describe("StdioAppServerTransport", () => {
   });
 
   it("reports stdin stream errors", () => {
-    const child = fakeChildProcess();
-    spawnMock.mockReturnValue(child);
-    const { handlers, instance } = transportInstance();
-    instance.start();
+    const { child, handlers } = runningTransport();
 
     const error = new Error("stdin failed");
     child.stdin.emit("error", error);
@@ -135,10 +112,7 @@ describe("StdioAppServerTransport", () => {
   });
 
   it("ignores stdout arriving after an explicit stop", () => {
-    const child = fakeChildProcess();
-    spawnMock.mockReturnValue(child);
-    const { handlers, instance } = transportInstance();
-    instance.start();
+    const { child, handlers, instance } = runningTransport();
 
     instance.stop();
     child.stdout.write("after stop\n");
@@ -147,10 +121,7 @@ describe("StdioAppServerTransport", () => {
   });
 
   it("does not kill a process already marked as killed", () => {
-    const child = fakeChildProcess();
-    spawnMock.mockReturnValue(child);
-    const { instance } = transportInstance();
-    instance.start();
+    const { child, instance } = runningTransport();
     child.killed = true;
 
     instance.stop();
@@ -160,10 +131,7 @@ describe("StdioAppServerTransport", () => {
   });
 
   it("ignores whitespace-only stderr fragments when flushing", () => {
-    const child = fakeChildProcess();
-    spawnMock.mockReturnValue(child);
-    const { handlers, instance } = transportInstance();
-    instance.start();
+    const { child, handlers } = runningTransport();
 
     child.stderr.write("   ");
     child.emit("exit", 0, null);
@@ -173,3 +141,9 @@ describe("StdioAppServerTransport", () => {
 });
 
 type FakeChildProcess = ReturnType<typeof fakeChildProcess>;
+
+function runningTransport(codexPath?: string) {
+  const fixture = transportInstance(codexPath);
+  fixture.instance.start();
+  return fixture;
+}
