@@ -1,9 +1,10 @@
 import type { ServerNotification } from "../../../../app-server/connection/rpc-messages";
 import { threadFromAppServerRecord } from "../../../../app-server/services/threads";
+import { normalizeReasoningEffort } from "../../../../domain/runtime/catalog";
+import { parseServiceTier } from "../../../../domain/runtime/settings";
 import type { ThreadTokenUsage, TokenUsageBreakdown } from "../../../../domain/runtime/usage";
 import type { ThreadTokenUsage as AppServerThreadTokenUsage } from "../../../../generated/app-server/v2/ThreadTokenUsage";
 import type { ChatSessionEvent } from "../../application/state/events";
-import { activeThreadSettingsAppliedAction } from "../../application/state/events";
 import { activeThreadId, activeThreadState, type ChatSessionSnapshot } from "../../application/state/model";
 import type { SubagentActivityAction } from "../../application/state/subagent-activity";
 import { projectTurnRuntimeFact } from "../../application/turns/runtime-fact-projection";
@@ -122,9 +123,25 @@ function planThreadLifecycle(state: ChatSessionSnapshot, notification: ThreadLif
   switch (notification.method) {
     case "thread/started":
       return threadStartedPlan(state, notification);
-    case "thread/settings/updated":
+    case "thread/settings/updated": {
       if (activeThreadId(state) !== notification.params.threadId) return EMPTY_PLAN;
-      return actionPlan(activeThreadSettingsAppliedAction(notification.params.threadSettings));
+      const settings = notification.params.threadSettings;
+      return actionPlan({
+        type: "active-thread.settings-applied",
+        model: settings.model,
+        modelProvider: settings.modelProvider,
+        reasoningEffort: normalizeReasoningEffort(settings.effort),
+        collaborationMode: settings.collaborationMode.mode,
+        serviceTier: parseServiceTier(settings.serviceTier),
+        approvalsReviewer: settings.approvalsReviewer,
+        approvalPolicyKnown: true,
+        sandboxPolicyKnown: true,
+        permissionProfileKnown: true,
+        approvalPolicy: settings.approvalPolicy,
+        sandboxPolicy: settings.sandboxPolicy,
+        activePermissionProfile: settings.activePermissionProfile,
+      });
+    }
   }
 }
 

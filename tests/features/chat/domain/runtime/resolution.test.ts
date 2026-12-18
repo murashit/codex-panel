@@ -114,6 +114,8 @@ describe("runtime control resolution", () => {
         effective: configuredProfile === ":workspace" ? configuredPolicy : null,
         source: "pending",
       });
+      expect(resolution.sandboxPolicy.effective).not.toBe(config.startupPermissions.sandboxPolicy);
+      expect(resolution.sandboxPolicy.effective).not.toBe(resolution.sandboxPolicy.configured);
     },
   );
 
@@ -268,6 +270,22 @@ describe("runtime control resolution", () => {
     });
   });
 
+  it("shows the configured model during a reset while retaining the last confirmed thread model", () => {
+    const snapshot = runtimeSnapshot({
+      activeThreadId: "thread",
+      active: { model: "thread-model" },
+      pending: { model: resetRuntimeIntentToConfig() },
+      runtimeConfig: runtimeConfigFromAppServerFixture({ model: "configured-model" }),
+    });
+
+    expect(resolveRuntimeControls(snapshot, snapshotConfig(snapshot)).model).toMatchObject({
+      effective: "configured-model",
+      source: "config",
+      confirmed: "thread-model",
+      confirmedSource: "active-thread",
+    });
+  });
+
   it("uses the explicit config when finding supported reasoning efforts", () => {
     const snapshot = runtimeSnapshot({
       pending: { model: resetRuntimeIntentToConfig() },
@@ -288,8 +306,27 @@ describe("runtime control resolution", () => {
     expect(resolveRuntimeControls(snapshot, explicitConfig).supportedReasoningEfforts).toEqual(["high"]);
   });
 
+  it("uses an unconfirmed thread tier only while Fast is unchanged", () => {
+    const snapshot = runtimeSnapshot({
+      active: { serviceTier: "priority", serviceTierKnown: false },
+      runtimeConfig: runtimeConfigFromAppServerFixture({ service_tier: "flex" }),
+    });
+    const config = snapshotConfig(snapshot);
+    expect(resolveRuntimeControls(snapshot, config).serviceTier).toMatchObject({ effective: "priority", source: "active-thread" });
+
+    const pending = runtimeSnapshot({ ...snapshot, pending: { fastMode: setRuntimeIntentValue("disabled") } });
+    expect(resolveRuntimeControls(pending, config).serviceTier).toMatchObject({
+      pending: { kind: "unchanged" },
+      confirmed: "flex",
+      confirmedSource: "config",
+      effective: null,
+      source: "pending",
+    });
+  });
+
   it.each([
     { name: "Fast", id: "catalog-fast", received: "catalog-fast", fast: true },
+    { name: "Fast", id: "priority", received: "fast", fast: true },
     { name: "Fast", id: "priority", received: "default", fast: false },
     { name: "Priority", id: "priority", received: "priority", fast: false },
     { name: "Flex", id: "flex", received: "flex", fast: false },

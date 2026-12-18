@@ -44,6 +44,38 @@ function turnNotification(
   return { method, params: { threadId, turn } };
 }
 
+type SettingsUpdated = Extract<ServerNotification, { method: "thread/settings/updated" }>;
+
+function settingsUpdated(threadId: string, overrides: Partial<SettingsUpdated["params"]["threadSettings"]>): SettingsUpdated {
+  return {
+    method: "thread/settings/updated",
+    params: {
+      threadId,
+      threadSettings: {
+        disabledPluginIds: [],
+        environments: null,
+        cwd: "/workspace/active",
+        approvalsReviewer: "auto_review",
+        sandboxPolicy: { type: "readOnly", networkAccess: false },
+        model: "gpt-5.5",
+        modelProvider: "team-provider",
+        serviceTier: "fast",
+        approvalPolicy: "on-request",
+        effort: "high",
+        summary: null,
+        collaborationMode: {
+          mode: "default",
+          settings: { model: "gpt-5.5", reasoning_effort: "high", developer_instructions: null },
+        },
+        activePermissionProfile: null,
+        multiAgentMode: "explicitRequestOnly",
+        personality: null,
+        ...overrides,
+      },
+    },
+  };
+}
+
 function projectedTextViews(handler: TestChatInboundHandler) {
   return projectThreadStream(handler.currentState(), threadStreamDependenciesFixture()).blocks.flatMap((block) =>
     block.kind === "text" ? [block.view] : [],
@@ -1087,90 +1119,124 @@ describe("ChatInboundHandler", () => {
     );
 
     it.each(["fast", null])("syncs active runtime state including service tier %s from settings notifications", (serviceTier) => {
-      let state = sessionFixture({ activeThread: { id: "thread-active" } });
-      state = withSessionPatch(state, { runtime: { active: { serviceTier: "flex" } } });
+      const state = sessionFixture({ activeThread: { id: activeScope.threadId }, runtime: { active: { serviceTier: "flex" } } });
       const handler = handlerForState(state);
 
-      handler.handleNotification({
-        method: "thread/settings/updated",
-        params: {
-          threadId: "thread-active",
-          threadSettings: {
-            disabledPluginIds: [],
-            environments: null,
-            cwd: "/workspace/active",
-            approvalsReviewer: "auto_review",
-            sandboxPolicy: { type: "readOnly", networkAccess: false },
-            model: "gpt-5.5",
-            modelProvider: "team-provider",
-            serviceTier,
-            approvalPolicy: "on-request",
-            effort: "high",
-            summary: null,
-            collaborationMode: {
-              mode: "default",
-              settings: { model: "gpt-5.5", reasoning_effort: "high", developer_instructions: null },
-            },
-            activePermissionProfile: null,
-            multiAgentMode: "explicitRequestOnly",
-            personality: null,
-          },
-        },
-      } satisfies Extract<ServerNotification, { method: "thread/settings/updated" }>);
+      handler.handleNotification(settingsUpdated(activeScope.threadId, { serviceTier }));
 
-      expect(handler.currentState().context.runtime.active.model).toBe("gpt-5.5");
-      expect(handler.currentState().context.runtime.active.modelProvider).toBe("team-provider");
-      expect(handler.currentState().context.runtime.active.serviceTier).toBe(serviceTier);
-      expect(handler.currentState().context.runtime.active.approvalsReviewer).toBe("auto_review");
-      expect(handler.currentState().context.runtime.active.approvalPolicy).toBe("on-request");
-      expect(handler.currentState().context.runtime.active.sandboxPolicy).toEqual({ type: "readOnly", networkAccess: false });
-      expect(handler.currentState().context.runtime.active.activePermissionProfile).toBeNull();
+      expect(handler.currentState().context.runtime.active).toStrictEqual({
+        model: "gpt-5.5",
+        modelProvider: "team-provider",
+        reasoningEffort: "high",
+        collaborationMode: "default",
+        serviceTier,
+        serviceTierKnown: true,
+        approvalsReviewer: "auto_review",
+        approvalPolicy: "on-request",
+        approvalPolicyKnown: true,
+        sandboxPolicy: { type: "readOnly", networkAccess: false },
+        sandboxPolicyKnown: true,
+        activePermissionProfile: null,
+        permissionProfileKnown: true,
+      });
       expect(sessionStreamItems(handler.currentState())).toEqual([]);
     });
 
-    it("ignores settings notifications for inactive threads", () => {
-      let state = sessionFixture({ activeThread: { id: "thread-active" } });
-      state = withSessionPatch(state, { runtime: { active: { model: "gpt-active" } } });
-      state = withSessionPatch(state, { runtime: { active: { serviceTier: "flex" } } });
-      state = withSessionPatch(state, { runtime: { active: { approvalsReviewer: "user" } } });
-      state = withSessionPatch(state, { runtime: { active: { approvalPolicy: "on-request" } } });
-      state = withSessionPatch(state, { runtime: { active: { sandboxPolicy: { type: "readOnly", networkAccess: false } } } });
-      state = withSessionPatch(state, { runtime: { active: { activePermissionProfile: null } } });
-      const handler = handlerForState(state);
+    it.each([
+      { effort: "  future  ", serviceTier: "", expectedEffort: "future", expectedTier: null },
+      { effort: null, serviceTier: "new-tier", expectedEffort: null, expectedTier: "new-tier" },
+      { effort: "  ", serviceTier: "priority", expectedEffort: null, expectedTier: "priority" },
+    ])(
+      "uses top-level model and effort ($effort) alongside the selected collaboration mode",
+      ({ effort, serviceTier, expectedEffort, expectedTier }) => {
+        const state = sessionFixture({
+          activeThread: { id: activeScope.threadId },
+          runtime: { active: { reasoningEffort: "high", serviceTier: "flex" } },
+        });
+        const handler = handlerForState(state);
+        handler.handleNotification(
+          settingsUpdated(activeScope.threadId, {
+            model: "active-model",
+            effort,
+            serviceTier,
+            collaborationMode: {
+              mode: "plan",
+              settings: { model: "nested-model", reasoning_effort: "low", developer_instructions: null },
+            },
+          }),
+        );
+        expect(handler.currentState().context.runtime.active).toMatchObject({
+          model: "active-model",
+          reasoningEffort: expectedEffort,
+          serviceTier: expectedTier,
+          collaborationMode: "plan",
+        });
+      },
+    );
 
-      handler.handleNotification({
-        method: "thread/settings/updated",
-        params: {
-          threadId: "thread-other",
-          threadSettings: {
-            disabledPluginIds: [],
-            environments: null,
+    it("keeps the accepted permission snapshot isolated from the incoming notification", () => {
+      const handler = handlerForState(activeRunningState());
+      const permissions = {
+        approvalPolicy: {
+          granular: { sandbox_approval: true, rules: false, skill_approval: true, request_permissions: false, mcp_elicitations: true },
+        },
+        sandboxPolicy: {
+          type: "workspaceWrite" as const,
+          writableRoots: ["/workspace/active"],
+          networkAccess: false,
+          excludeTmpdirEnvVar: true,
+          excludeSlashTmp: false,
+        },
+        activePermissionProfile: { id: "custom", extends: ":workspace" },
+      };
+      const expected = structuredClone(permissions);
+
+      handler.handleNotification(settingsUpdated(activeScope.threadId, permissions));
+      permissions.approvalPolicy.granular.rules = true;
+      permissions.sandboxPolicy.writableRoots.push("/other");
+      permissions.activePermissionProfile.id = "other";
+
+      expect(handler.currentState().context.runtime.active).toMatchObject(expected);
+    });
+
+    it("ignores settings notifications for inactive threads", () => {
+      const active = {
+        model: "gpt-active",
+        modelProvider: null,
+        reasoningEffort: null,
+        collaborationMode: null,
+        serviceTier: "flex",
+        serviceTierKnown: true,
+        approvalsReviewer: "user",
+        approvalPolicy: "on-request",
+        approvalPolicyKnown: true,
+        sandboxPolicy: { type: "readOnly", networkAccess: false },
+        sandboxPolicyKnown: true,
+        activePermissionProfile: null,
+        permissionProfileKnown: true,
+      } as const;
+      const state = sessionFixture({
+        activeThread: { id: activeScope.threadId },
+        runtime: { active: structuredClone(active) },
+      });
+      const handler = handlerForState(state);
+      for (const threadId of ["thread-other", ""]) {
+        handler.handleNotification(
+          settingsUpdated(threadId, {
             cwd: "/workspace/other",
-            approvalsReviewer: "auto_review",
-            sandboxPolicy: { type: "readOnly", networkAccess: false },
             model: "gpt-other",
+            sandboxPolicy: threadId ? { type: "readOnly", networkAccess: false } : { type: "dangerFullAccess" },
             modelProvider: "openai",
-            serviceTier: "fast",
             approvalPolicy: "never",
-            effort: "high",
-            summary: null,
             collaborationMode: {
               mode: "plan",
               settings: { model: "gpt-other", reasoning_effort: "high", developer_instructions: null },
             },
             activePermissionProfile: { id: ":read-only", extends: null },
-            multiAgentMode: "explicitRequestOnly",
-            personality: null,
-          },
-        },
-      } satisfies Extract<ServerNotification, { method: "thread/settings/updated" }>);
-
-      expect(handler.currentState().context.runtime.active.model).toBe("gpt-active");
-      expect(handler.currentState().context.runtime.active.serviceTier).toBe("flex");
-      expect(handler.currentState().context.runtime.active.approvalsReviewer).toBe("user");
-      expect(handler.currentState().context.runtime.active.approvalPolicy).toBe("on-request");
-      expect(handler.currentState().context.runtime.active.sandboxPolicy).toEqual({ type: "readOnly", networkAccess: false });
-      expect(handler.currentState().context.runtime.active.activePermissionProfile).toBeNull();
+          }),
+        );
+        expect(handler.currentState().context.runtime.active).toStrictEqual(active);
+      }
     });
   });
 

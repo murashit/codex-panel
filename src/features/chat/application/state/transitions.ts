@@ -1,4 +1,5 @@
 import { runtimePermissionStateOrDefault } from "../../../../domain/runtime/permissions";
+import type { ThreadRuntimeSnapshot } from "../../../../domain/threads/model";
 import { threadMeaningfulTitle } from "../../../../domain/threads/title";
 import { type ActiveThreadRuntimeState, initialChatRuntimeState } from "../../domain/runtime/state";
 import { turnOutcomeLabel } from "../../domain/runtime/turn-outcome";
@@ -277,9 +278,7 @@ export function prepareFork(state: SessionContext, action: EventOf<"panel.fork-d
   };
 }
 
-function activeRuntimeFromAction(
-  action: ActiveThreadResumedAction | ActiveThreadCreatedAction | ActiveThreadSettingsAppliedAction,
-): ActiveThreadRuntimeState {
+function activeRuntimeFromAction(action: ThreadRuntimeSnapshot): ActiveThreadRuntimeState {
   return {
     serviceTierKnown: true,
     model: action.model,
