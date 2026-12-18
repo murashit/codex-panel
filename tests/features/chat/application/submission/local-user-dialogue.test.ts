@@ -5,17 +5,11 @@ import { prepareComposerInput } from "../../../../../src/features/chat/applicati
 import { captureSelectionContext } from "../../../../../src/features/chat/application/composer/selection-context";
 import { localUserDialogueItemFromInput } from "../../../../../src/features/chat/application/submission/local-user-dialogue";
 import { emptyComposerInputSnapshot } from "../../support/composer-input";
+import { reading } from "../composer/selection-context.fixture";
 
 describe("optimistic user messages", () => {
   it("keeps readable quotation previews consistent in optimistic items and server history", () => {
-    const reference = {
-      name: "Note",
-      path: "Note.md",
-      linktext: "Note",
-      text: "Use $real and `tick`\nthen\tcontinue",
-      range: null,
-      selectionId: "quote",
-    } as const;
+    const reference = reading("Use $real and `tick`\nthen\tcontinue", "quote");
     const snapshot = captureSelectionContext(reference, []);
     const draft = `Review ${snapshot.marker} and $real and $missing.`;
     const prepared = prepareComposerInput(

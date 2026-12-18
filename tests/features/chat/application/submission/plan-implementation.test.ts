@@ -4,7 +4,6 @@ import { implementPlan, type PlanImplementationHost } from "../../../../../src/f
 import type { ThreadStreamItem } from "../../../../../src/features/chat/domain/thread-stream/items";
 import { deferred, waitForAsyncWork } from "../../../../support/async";
 import { openSideChatFixture, resumeSession } from "../../support/activation-event";
-import { createInput } from "../../support/composer-input-fixture";
 import { planDialogueFixture } from "../../support/dialogue";
 import { transcriptFromItems } from "../../support/transcript";
 import { submissionFixture } from "./submission.test-support";
@@ -24,15 +23,11 @@ function resumeThread(sessionActor: ChatSessionActor, items: readonly ThreadStre
 }
 
 function createPlanImplementationHost() {
-  const ensureConnected = vi.fn().mockResolvedValue(true);
-  const { host, sessionActor, startTurn } = submissionFixture({ ensureConnected });
-  const { input } = createInput({ sessionActor });
+  const { host, input, startTurn } = submissionFixture();
   return {
     ...host,
     input,
-    composer: input,
-    sessionActor,
-    ensureConnected,
+    ensureConnected: vi.mocked(host.ensureConnected),
     startTurn,
     requestDefaultCollaborationModeForNextTurn: vi.fn(),
   } satisfies PlanImplementationHost & { input: typeof input; startTurn: typeof startTurn };
