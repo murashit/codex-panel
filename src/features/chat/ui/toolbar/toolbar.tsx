@@ -1,8 +1,7 @@
-import { Fragment, type ComponentChild as UiNode } from "preact";
+import type { ComponentChild as UiNode } from "preact";
 import { ToolbarIconButton } from "../../../../shared/ui/icon.dom";
 import { RovingActions } from "../../../../shared/ui/roving-actions.dom";
-import { NavRow } from "../../../../shared/ui/nav-row.dom";
-import { ThreadActionControls, type ThreadRenameControlActions, threadRenameControls } from "../../../threads/ui/thread-controls.dom";
+import { ThreadRows, type ThreadListActions } from "../../../threads/ui/thread-rows.dom";
 import type { RateLimitSummary, ToolbarStatusRow, ToolbarStatusSection, ToolbarThreadRow, ToolbarViewModel } from "./model";
 
 interface ToolbarPrimaryActions {
@@ -24,22 +23,11 @@ interface ToolbarStatusActions {
   copyDebugDetails: () => void;
 }
 
-export interface ToolbarThreadActions {
-  loadMore: () => void;
-  resume: (threadId: string) => void;
-  setPinned: (threadId: string, isPinned: boolean) => void;
-  archive: {
-    start: (threadId: string) => void;
-    confirm: (threadId: string, saveMarkdown: boolean) => void;
-  };
-  rename: ThreadRenameControlActions & { start: (threadId: string) => boolean };
-}
-
 export interface ToolbarActions {
   primary: ToolbarPrimaryActions;
   chat: ToolbarChatActions;
   status: ToolbarStatusActions;
-  threads: ToolbarThreadActions;
+  threads: ThreadListActions;
 }
 
 export function Toolbar({ model, actions }: { model: ToolbarViewModel; actions: ToolbarActions }): UiNode {
@@ -67,9 +55,19 @@ export function Toolbar({ model, actions }: { model: ToolbarViewModel; actions: 
     },
   ];
   return (
-    <>
+    <RovingActions
+      className="codex-panel__toolbar"
+      layout="panel"
+      onEscape={(event) => {
+        if (!model.openPanel) return;
+        event.preventDefault();
+        const toggle = event.currentTarget.querySelector<HTMLButtonElement>('.codex-panel__toolbar-buttons [aria-expanded="true"]');
+        toggle?.focus();
+        toggle?.click();
+      }}
+    >
       <div className="nav-header codex-panel__toolbar-primary">
-        <RovingActions className="nav-buttons-container codex-panel__toolbar-buttons">
+        <div role="toolbar" data-panel-action-row="" className="nav-buttons-container codex-panel__toolbar-buttons">
           {toggles.map(({ panel, icon, name, className, onClick }) => {
             const open = model.openPanel === panel;
             return (
@@ -83,10 +81,10 @@ export function Toolbar({ model, actions }: { model: ToolbarViewModel; actions: 
               />
             );
           })}
-        </RovingActions>
+        </div>
       </div>
       <ToolbarPanel model={model} actions={actions} />
-    </>
+    </RovingActions>
   );
 }
 
@@ -276,7 +274,7 @@ function ThreadList({
   hasMore: boolean;
   loadingMore: boolean;
   error: string | null;
-  actions: ToolbarThreadActions;
+  actions: ThreadListActions;
 }): UiNode {
   if (threads.length === 0 && !hasMore && !error) {
     return (
@@ -290,13 +288,8 @@ function ThreadList({
     );
   }
   return (
-    <RovingActions className="codex-panel__threads" rowSelector=".codex-panel-ui__nav-row">
-      {threads.map((thread, index) => (
-        <Fragment key={thread.threadId}>
-          {!thread.isPinned && threads[index - 1]?.isPinned ? <hr className="codex-panel__thread-group-divider" /> : null}
-          <ThreadListRow thread={thread} actions={actions} />
-        </Fragment>
-      ))}
+    <div className="codex-panel__threads">
+      <ThreadRows rows={threads} actions={actions} />
       {error ? (
         <div className="codex-panel__thread-list-status" role="status">
           {error}
@@ -310,103 +303,26 @@ function ThreadList({
           onClick={actions.loadMore}
         />
       ) : null}
-    </RovingActions>
-  );
-}
-
-function ThreadListRow({ thread, actions }: { thread: ToolbarThreadRow; actions: ToolbarThreadActions }): UiNode {
-  const archiveConfirm = thread.archiveConfirm;
-  const rename = thread.rename
-    ? threadRenameControls({
-        state: thread.rename,
-        classNames: { input: "codex-panel__thread-rename-input", action: "codex-panel__thread-action" },
-        threadId: thread.threadId,
-        actions: actions.rename,
-      })
-    : null;
-  return (
-    <NavRow
-      onFocusOut={rename?.onFocusOut}
-      onKeyDown={rename?.onKeyDown}
-      className={[
-        "codex-panel__thread-row",
-        thread.selected ? "codex-panel__thread-row--selected" : "",
-        thread.selected ? "is-selected" : "",
-        archiveConfirm.active ? "codex-panel__archive-confirm" : "",
-      ]
-        .filter(Boolean)
-        .join(" ")}
-      persistentActions={thread.rename?.kind === "generating" || archiveConfirm.active}
-      main={
-        rename ? (
-          <ToolbarPanelItem
-            label={<div className="codex-panel__thread-rename-field">{rename.input}</div>}
-            className="codex-panel__thread codex-panel__thread-rename"
-          />
-        ) : (
-          <ToolbarPanelItem
-            label={thread.title}
-            selected={thread.selected}
-            className="codex-panel__thread"
-            onClick={() => {
-              actions.resume(thread.threadId);
-            }}
-          />
-        )
-      }
-      actions={
-        rename ? (
-          rename.action
-        ) : (
-          <ThreadActionControls
-            isPinned={thread.isPinned}
-            renameDisabled={thread.renameDisabled}
-            archiveDisabled={thread.archiveDisabled}
-            archiveConfirm={archiveConfirm}
-            classNames={{
-              action: "codex-panel__thread-action",
-              pin: "codex-panel__thread-action codex-panel__thread-pin",
-              pinned: "codex-panel__thread-pin--pinned",
-              archivePrimary: "codex-panel__thread-action codex-panel__archive-default",
-              archiveAlternate: "codex-panel__thread-action codex-panel__archive-alternate",
-            }}
-            onRename={() => {
-              actions.rename.start(thread.threadId);
-            }}
-            onPinChange={(isPinned) => {
-              actions.setPinned(thread.threadId, isPinned);
-            }}
-            onArchiveStart={() => {
-              actions.archive.start(thread.threadId);
-            }}
-            onArchiveConfirm={(saveMarkdown) => {
-              actions.archive.confirm(thread.threadId, saveMarkdown);
-            }}
-          />
-        )
-      }
-    />
+    </div>
   );
 }
 
 function ToolbarPanelItem({
   label,
-  selected,
   disabled,
   className,
   onClick,
 }: {
-  label: UiNode;
-  selected?: boolean;
+  label: string;
   disabled?: boolean;
   className: string;
   onClick?: () => void;
 }): UiNode {
   const itemClassName = `codex-panel-ui__nav-item codex-panel__toolbar-panel-item ${className}${disabled ? " is-disabled" : ""}`;
-  const content = typeof label === "string" ? <span className="codex-panel__toolbar-panel-label">{label}</span> : label;
+  const content = <span className="codex-panel__toolbar-panel-label">{label}</span>;
   if (!onClick) return <div className={itemClassName}>{content}</div>;
   return (
-    <button type="button" className={itemClassName} disabled={disabled} aria-current={selected || undefined} onClick={onClick}>
+    <button type="button" tabIndex={-1} className={itemClassName} data-panel-action-row="" disabled={disabled} onClick={onClick}>
       {content}
     </button>
   );

@@ -109,7 +109,7 @@ describe("chat panel projection integration", () => {
       new Set(["replacement", "other"]),
     );
 
-    expect(parent.querySelector(".codex-panel__thread-row--selected")?.textContent).toContain("Source");
+    expect(parent.querySelector(".codex-panel-threads__row.is-selected")?.textContent).toContain("Source");
     const archive = [...parent.querySelectorAll<HTMLButtonElement>('[aria-label="Archive thread"]')];
     const rename = [...parent.querySelectorAll<HTMLButtonElement>('[aria-label="Rename thread"]')];
     expect(archive.map((button) => button.disabled)).toEqual([false, true]);

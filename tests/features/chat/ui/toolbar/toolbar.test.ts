@@ -25,38 +25,42 @@ function mountToolbar(parent: HTMLElement, model: ToolbarViewModel, actions: Too
 }
 
 function toolbarItem(parent: HTMLElement, label: string): HTMLElement {
-  return expectPresent(
-    [...parent.querySelectorAll<HTMLElement>(".codex-panel__toolbar-panel-item")].find((item) => item.textContent === label),
-  );
+  return expectPresent([...parent.querySelectorAll<HTMLElement>(".codex-panel-ui__nav-item")].find((item) => item.textContent === label));
 }
 
 describe("Toolbar decisions", () => {
-  it("leaves one Tab stop per group and preserves keyboard focus when the list reorders", () => {
+  it("keeps panel navigation out of Tab order and preserves keyboard focus when the list reorders", () => {
     const parent = document.createElement("div");
     const actions = toolbarActionsFixture();
     const first = toolbarThreadRowFixture({ threadId: "a", title: "Alpha", selected: false, renameDisabled: true });
     const second = toolbarThreadRowFixture({ threadId: "b", title: "Bravo" });
     const history = toolbarModel({ openPanel: "history", threads: [first, second] });
     mountToolbar(parent, history, actions);
-    const stops = () => [...parent.querySelectorAll<HTMLButtonElement>("button:enabled")].filter((el) => el.tabIndex === 0);
+    const stops = () => [...parent.querySelectorAll<HTMLElement>("button:enabled,[role=button]")].filter((el) => el.tabIndex === 0);
     const press = (key: string) =>
       document.activeElement?.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true }));
     const historyButton = expectPresent(parent.querySelector<HTMLButtonElement>('[aria-label="Hide thread list"]'));
     const bravo = toolbarItem(parent, "Bravo");
-    expect(stops()).toEqual([historyButton, bravo]);
+    expect(stops()).toEqual([]);
     historyButton.focus();
     press("End");
     const status = expectPresent(parent.querySelector<HTMLButtonElement>('[aria-label="Show status"]'));
     expect(document.activeElement).toBe(status);
     expect(status.getAttribute("aria-expanded")).toBe("false");
-    bravo.focus();
+    historyButton.focus();
+    press("ArrowDown");
+    expect(document.activeElement).toBe(bravo);
+    press("Home");
+    expect(document.activeElement).toBe(toolbarItem(parent, "Alpha"));
+    press("End");
+    expect(document.activeElement).toBe(bravo);
     press("ArrowUp");
     expect(document.activeElement).toBe(toolbarItem(parent, "Alpha"));
     press("ArrowRight");
     expect(document.activeElement?.getAttribute("aria-label")).toBe("Archive thread");
     press("ArrowRight");
     const pin = expectPresent(parent.querySelector<HTMLButtonElement>('[aria-label="Pin thread"]'));
-    expect(stops()).toEqual([status, pin]);
+    expect(stops()).toEqual([]);
     renderUiRoot(parent, h(Toolbar, { model: { ...history, threads: [second, first] }, actions }));
     expect(document.activeElement).toBe(pin);
     pin.click();
@@ -74,9 +78,10 @@ describe("Toolbar decisions", () => {
     const input = expectPresent(parent.querySelector("input"));
     expect(document.activeElement).toBe(input);
     render({ ...editing, kind: "saving" });
-    expect(document.activeElement).toBe(input.closest(".codex-panel__thread-row"));
+    expect(document.activeElement).toBe(input.closest(".codex-panel-threads__row"));
     render(null);
     expect(document.activeElement).toBe(toolbarItem(parent, "Bravo"));
+    expect(toolbarItem(parent, "Bravo").tabIndex).toBe(-1);
     render(editing);
     render({ ...editing, kind: "saving" });
     const status = expectPresent(parent.querySelector<HTMLButtonElement>('[aria-label="Show status"]'));
@@ -264,10 +269,10 @@ describe("Toolbar decisions", () => {
     const renameButton = expectPresent(parent.querySelector<HTMLButtonElement>('[aria-label="Rename thread"]'));
     renameButton.click();
     expect(actions.threads.rename.start).toHaveBeenCalledWith("thread");
-    const threadRow = parent.querySelector(".codex-panel__thread-row");
+    const threadRow = parent.querySelector(".codex-panel-threads__row");
     expect(threadRow?.classList.contains("is-selected")).toBe(true);
 
-    const input = parent.querySelector<HTMLInputElement>(".codex-panel__thread-rename-input");
+    const input = parent.querySelector<HTMLInputElement>(".codex-panel-threads__rename-input");
     if (!input) throw new Error("Missing thread rename input");
     expect(input.value).toBe("Draft title");
     const autoName = expectPresent(parent.querySelector<HTMLButtonElement>('[aria-label="Auto-name thread"]'));
@@ -287,13 +292,17 @@ describe("Toolbar decisions", () => {
     expect(actions.threads.rename.autoName).toHaveBeenCalledWith("editing");
     const cancelAutoNameButton = expectPresent(parent.querySelector<HTMLButtonElement>('[aria-label="Cancel auto-name"]'));
     input.blur();
-    const generatingRow = expectPresent(cancelAutoNameButton.closest(".codex-panel__thread-row"));
+    const generatingRow = expectPresent(cancelAutoNameButton.closest(".codex-panel-threads__row"));
     expect(generatingRow.contains(document.activeElement)).toBe(false);
     expect(getComputedStyle(expectPresent(cancelAutoNameButton.parentElement)).overflow).toBe("visible");
     expect(getComputedStyle(cancelAutoNameButton).width).not.toBe("0px");
     expect(getComputedStyle(cancelAutoNameButton).opacity).not.toBe("0");
+    cancelAutoNameButton.focus();
+    cancelAutoNameButton.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
+    expect(actions.threads.rename.cancelAutoName).not.toHaveBeenCalled();
+    expect(actions.primary.toggleHistory).not.toHaveBeenCalled();
     cancelAutoNameButton.click();
-    expect(actions.threads.rename.cancelAutoName).toHaveBeenCalledWith("generating");
+    expect(actions.threads.rename.cancelAutoName).toHaveBeenCalledExactlyOnceWith("generating");
   });
 
   it("groups mixed pinned threads and routes the rightmost star action", () => {
@@ -321,9 +330,9 @@ describe("Toolbar decisions", () => {
       actions,
     );
 
-    expect(parent.querySelector(".codex-panel__thread-group-divider")).not.toBeNull();
-    const firstRow = expectPresent(parent.querySelector(".codex-panel__thread-row"));
-    const rowActions = [...firstRow.querySelectorAll<HTMLButtonElement>(".codex-panel__thread-action")];
+    expect(parent.querySelector(".codex-panel-threads__group-divider")).not.toBeNull();
+    const firstRow = expectPresent(parent.querySelector(".codex-panel-threads__row"));
+    const rowActions = [...firstRow.querySelectorAll<HTMLButtonElement>(".codex-panel-ui__nav-row-action")];
     expect(rowActions.at(-1)?.getAttribute("aria-label")).toBe("Unpin thread");
     expect(rowActions.at(-1)?.getAttribute("aria-pressed")).toBe("true");
     rowActions.at(-1)?.click();
@@ -354,9 +363,11 @@ describe("Toolbar decisions", () => {
     const archiveActions = expectPresent(confirm.querySelector<HTMLElement>(".codex-panel-ui__nav-row-actions"));
     expect(confirm.contains(document.activeElement)).toBe(false);
     expect(getComputedStyle(archiveActions).overflow).toBe("visible");
-    const defaultArchiveButton = expectPresent(archiveActions.querySelector<HTMLButtonElement>(".codex-panel__archive-default"));
-    const alternateArchiveButton = expectPresent(archiveActions.querySelector<HTMLButtonElement>(".codex-panel__archive-alternate"));
-    expectPresent(confirm.querySelector<HTMLElement>(".codex-panel__thread")).click();
+    const defaultArchiveButton = expectPresent(archiveActions.querySelector<HTMLButtonElement>(".codex-panel-threads__archive-default"));
+    const alternateArchiveButton = expectPresent(
+      archiveActions.querySelector<HTMLButtonElement>(".codex-panel-threads__archive-alternate"),
+    );
+    expectPresent(confirm.querySelector<HTMLElement>(".codex-panel-threads__row-main")).click();
     expect(actions.threads.resume).toHaveBeenCalledWith("thread");
     defaultArchiveButton.click();
     expect(actions.threads.archive.confirm).toHaveBeenCalledWith("thread", true);

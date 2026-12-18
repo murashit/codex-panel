@@ -92,8 +92,7 @@ export class ThreadStreamFlowFrame<Block extends ThreadStreamFlowBlockIdentity> 
         RovingActions,
         {
           className: "codex-panel__thread-stream-flow",
-          rowSelector: "[data-message-actions]:not(details:not([open]) *)",
-          startAtEnd: true,
+          layout: "messages",
         },
         blocks.map((block) =>
           h(

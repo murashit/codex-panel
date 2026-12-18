@@ -59,7 +59,7 @@ describe("chat toolbar", () => {
     const rename = () => requiredButton(containerEl, '[aria-label="Rename thread"]');
     await vi.waitFor(() => expect(rename().disabled).toBe(false));
     rename().click();
-    const editor = () => containerEl.querySelector(".codex-panel__thread-rename-input");
+    const editor = () => containerEl.querySelector(".codex-panel-threads__rename-input");
     await waitForAsyncWork(() => expect(editor()).not.toBeNull());
     await pointerDown(document.body);
     expect(editor()).not.toBeNull();

@@ -1,4 +1,3 @@
-.codex-panel__thread-group-divider,
 .codex-panel-threads__group-divider {
   height: var(--border-width);
   margin: var(--codex-panel-panel-gap) var(--codex-panel-item-gap);
@@ -151,7 +150,7 @@
 .codex-panel-ui__toolbar-action:focus-visible,
 .codex-panel-ui__nav-row-action:focus-visible,
 .codex-panel-ui__nav-item:focus-visible {
-  outline: 2px solid var(--interactive-accent);
+  outline: 2px solid var(--background-modifier-border-focus);
   outline-offset: -2px;
 }
 
@@ -200,8 +199,20 @@
   overflow: visible;
 }
 
-.codex-panel-ui__nav-row:is(:hover, :focus-within) {
+.codex-panel-ui__nav-row:hover {
   background: var(--background-modifier-hover);
+}
+
+.codex-panel-ui__nav-row:focus-within {
+  box-shadow: 0 0 0 2px var(--background-modifier-border-focus);
+}
+
+.codex-panel-ui__nav-row--editing:focus-within {
+  box-shadow: 0 0 0 2px var(--interactive-accent);
+}
+
+.codex-panel-ui__nav-row > .codex-panel-ui__nav-item:focus-visible {
+  outline: none;
 }
 
 .codex-panel-ui__nav-row:is(:hover, :focus-within) .codex-panel-ui__nav-item {

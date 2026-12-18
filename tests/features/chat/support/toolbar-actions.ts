@@ -24,7 +24,7 @@ export function toolbarActionsFixture(): ToolbarActions {
       resume: vi.fn(),
       setPinned: vi.fn(),
       archive: {
-        start: vi.fn(),
+        setConfirmation: vi.fn(),
         confirm: vi.fn(),
       },
       rename: {

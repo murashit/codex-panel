@@ -54,6 +54,7 @@ export function IconButton({ icon, label, buttonRef, ...props }: IconButtonProps
 export function ToolbarIconButton({ className, ...props }: Omit<IconButtonProps, "className"> & { className?: string }): UiNode {
   return (
     <IconButton
+      tabIndex={-1}
       {...props}
       className={["clickable-icon nav-action-button codex-panel-ui__toolbar-action", className].filter(Boolean).join(" ")}
     />

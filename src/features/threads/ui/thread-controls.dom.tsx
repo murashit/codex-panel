@@ -1,73 +1,55 @@
-import type { Ref, TargetedFocusEvent, TargetedKeyboardEvent, TargetedMouseEvent, ComponentChild as UiNode } from "preact";
+import type { TargetedFocusEvent, TargetedKeyboardEvent, ComponentChild as UiNode } from "preact";
 import { useLayoutEffect, useRef } from "preact/hooks";
 import { IconButton, type IconButtonProps } from "../../../shared/ui/icon.dom";
 import type { ThreadRowCoreProjection } from "./row-projection";
-
-import type { ThreadRenameActiveState, ThreadRenameEditor } from "./thread-rename-editor";
+import type { ThreadRenameEditor } from "./thread-rename-editor";
 
 let nextRenameLabelId = 0;
 
-export interface ThreadActionControlsProps {
-  isPinned?: boolean | undefined;
-  renameDisabled?: boolean | undefined;
-  archiveDisabled?: boolean | undefined;
-  archiveConfirm: ThreadRowCoreProjection["archiveConfirm"];
-  classNames: {
-    action: string;
-    pin?: string | undefined;
-    pinned?: string | undefined;
-    archivePrimary: string;
-    archiveAlternate: string;
+export interface ThreadActions {
+  rename: Pick<ThreadRenameEditor, "start" | "updateDraft" | "save" | "cancel" | "autoName" | "cancelAutoName">;
+  archive: {
+    setConfirmation: (threadId: string | null) => void;
+    confirm: (threadId: string, saveMarkdown: boolean) => void;
   };
-  onRename: () => void;
-  onPinChange?: ((isPinned: boolean) => void) | undefined;
-  onArchiveStart: () => void;
-  onArchiveConfirm: (saveMarkdown: boolean) => void;
 }
 
-export function ThreadActionControls({
-  isPinned,
-  renameDisabled,
-  archiveDisabled,
-  archiveConfirm,
-  classNames,
-  onRename,
-  onPinChange,
-  onArchiveStart,
-  onArchiveConfirm,
-}: ThreadActionControlsProps): UiNode {
-  const focusTarget = useRef<HTMLButtonElement | null>(null);
-  const focusOnTransition = useRef(false);
-  useLayoutEffect(() => {
-    if (focusOnTransition.current) {
-      focusOnTransition.current = false;
-      focusTarget.current?.focus();
-    }
-  }, [archiveConfirm.active]);
-  const rememberFocus = (event: TargetedMouseEvent<HTMLButtonElement>): void => {
-    focusOnTransition.current = event.currentTarget === event.currentTarget.ownerDocument.activeElement;
-  };
-  const confirmArchive = (saveMarkdown: boolean, event: TargetedMouseEvent<HTMLButtonElement>): void => {
-    rememberFocus(event);
-    onArchiveConfirm(saveMarkdown);
-  };
+export type ThreadControlModel = Pick<ThreadRowCoreProjection, "threadId" | "archiveDisabled" | "archiveConfirm" | "rename"> & {
+  readonly renameDisabled?: boolean;
+  readonly isPinned?: boolean;
+};
 
+function ThreadActionControls({
+  thread,
+  actions,
+  onPinChange,
+}: {
+  thread: ThreadControlModel;
+  actions: ThreadActions;
+  onPinChange?: (() => void) | undefined;
+}): UiNode {
+  const { threadId, isPinned, renameDisabled, archiveDisabled, archiveConfirm } = thread;
   if (archiveConfirm.active) {
+    const choice = (saveMarkdown: boolean, primary: boolean) => (
+      <ThreadControlButton
+        icon={saveMarkdown ? "save" : "trash"}
+        label={saveMarkdown ? "Save and archive thread" : "Archive thread without saving"}
+        className={primary ? "codex-panel-threads__archive-default" : "codex-panel-threads__archive-alternate"}
+        key={saveMarkdown ? "save" : "discard"}
+        data-focus-group="archive"
+        disabled={archiveDisabled}
+        onKeyDown={(event) => {
+          if (event.key === "Enter" && event.repeat) event.preventDefault();
+        }}
+        onAction={() => {
+          actions.archive.confirm(threadId, saveMarkdown);
+        }}
+      />
+    );
     return (
       <>
-        <ArchiveModeButton
-          saveMarkdown={archiveConfirm.defaultSaveMarkdown}
-          buttonRef={focusTarget}
-          className={classNames.archivePrimary}
-          disabled={archiveDisabled}
-          onConfirm={confirmArchive}
-        />
-        <ArchiveModeButton
-          saveMarkdown={!archiveConfirm.defaultSaveMarkdown}
-          className={classNames.archiveAlternate}
-          disabled={archiveDisabled}
-          onConfirm={confirmArchive}
-        />
+        {choice(archiveConfirm.defaultSaveMarkdown, true)}
+        {choice(!archiveConfirm.defaultSaveMarkdown, false)}
       </>
     );
   }
@@ -75,71 +57,66 @@ export function ThreadActionControls({
   return (
     <>
       <ThreadControlButton
+        data-thread-rename=""
         icon="pencil"
         label="Rename thread"
-        className={classNames.action}
         disabled={renameDisabled}
         onAction={() => {
-          onRename();
+          actions.rename.start(threadId);
         }}
       />
       <ThreadControlButton
         icon="archive"
         label="Archive thread"
-        className={classNames.action}
-        buttonRef={focusTarget}
+        key="archive"
+        data-focus-group="archive"
         disabled={archiveDisabled}
-        onAction={(event) => {
-          rememberFocus(event);
-          onArchiveStart();
+        onAction={() => {
+          actions.archive.setConfirmation(threadId);
         }}
       />
       {onPinChange ? (
         <ThreadControlButton
           icon="star"
           label={isPinned ? "Unpin thread" : "Pin thread"}
-          className={[classNames.pin, isPinned ? classNames.pinned : ""].filter(Boolean).join(" ")}
+          className={isPinned ? "codex-panel-threads__pin-button--pinned" : ""}
           aria-pressed={isPinned === true}
-          onAction={() => {
-            onPinChange(!isPinned);
-          }}
+          onAction={onPinChange}
         />
       ) : null}
     </>
   );
 }
 
-export type ThreadRenameControlActions = Pick<ThreadRenameEditor, "updateDraft" | "save" | "cancel" | "autoName" | "cancelAutoName">;
-
-export function threadRenameControls({
-  threadId,
-  state,
-  classNames,
-  actions,
-}: {
-  threadId: string;
-  state: ThreadRenameActiveState;
-  classNames: { input: string; action: string };
-  actions: ThreadRenameControlActions;
-}): {
-  input: UiNode;
-  action: UiNode;
-  onFocusOut: (event: TargetedFocusEvent<HTMLElement>) => void;
-  onKeyDown: (event: TargetedKeyboardEvent<HTMLElement>) => void;
-} {
+export function threadControls(thread: ThreadControlModel, actions: ThreadActions, onPinChange?: () => void) {
+  const { threadId, rename: state } = thread;
+  if (!state)
+    return {
+      input: null,
+      action: <ThreadActionControls thread={thread} actions={actions} onPinChange={onPinChange} />,
+      onEscape: (event: TargetedKeyboardEvent<HTMLElement>) => {
+        if (event.key !== "Escape" || event.isComposing) return;
+        const title = event.currentTarget.querySelector<HTMLElement>("[aria-current]");
+        if (!thread.archiveConfirm.active && (!title || event.target === title)) return;
+        event.preventDefault();
+        event.stopPropagation();
+        if (thread.archiveConfirm.active) actions.archive.setConfirmation(null);
+        title?.focus();
+      },
+    };
+  const { rename } = actions;
   const busy = state.kind !== "editing";
   const generating = state.kind === "generating";
   const save = (value: string) => {
-    actions.save(threadId, value);
+    rename.save(threadId, value);
   };
   return {
     input: (
       <ThreadRenameInput
-        className={classNames.input}
         value={state.draft}
         busy={busy}
         onUpdate={(value) => {
-          actions.updateDraft(threadId, value);
+          rename.updateDraft(threadId, value);
         }}
         onSave={save}
       />
@@ -149,41 +126,40 @@ export function threadRenameControls({
         icon={generating ? "x" : "sparkles"}
         label={generating ? "Cancel auto-name" : "Auto-name thread"}
         data-thread-rename-control=""
-        className={classNames.action}
+        tabIndex={0}
         disabled={state.kind === "saving" || (!generating && !state.canAutoName)}
         onPointerDown={(event) => {
           event.preventDefault();
           event.stopPropagation();
         }}
         onAction={() => {
-          if (generating) actions.cancelAutoName(threadId);
-          else actions.autoName(threadId);
+          if (generating) rename.cancelAutoName(threadId);
+          else rename.autoName(threadId);
         }}
       />
     ),
-    onFocusOut: (event) => {
+    onFocusOut: (event: TargetedFocusEvent<HTMLElement>) => {
       const controls = [...event.currentTarget.querySelectorAll("[data-thread-rename-control]")];
       if (!controls.some((control) => control === event.target)) return;
       if (busy || controls.some((control) => control === event.relatedTarget)) return;
       const input = event.currentTarget.querySelector<HTMLInputElement>("input[data-thread-rename-control]");
       if (input) save(input.value);
     },
-    onKeyDown: (event) => {
-      if (event.key !== "Escape" || busy) return;
+    onEscape: (event: TargetedKeyboardEvent<HTMLElement>) => {
+      if (event.key !== "Escape" || event.isComposing) return;
       event.preventDefault();
-      actions.cancel(threadId);
+      event.stopPropagation();
+      if (!busy) rename.cancel(threadId);
     },
   };
 }
 
 function ThreadRenameInput({
-  className,
   value,
   busy,
   onUpdate,
   onSave,
 }: {
-  className: string;
   value: string;
   busy: boolean;
   onUpdate: (value: string) => void;
@@ -203,7 +179,7 @@ function ThreadRenameInput({
       </span>
       <input
         ref={inputRef}
-        className={`codex-panel-ui__nav-inline-input ${className}`}
+        className="codex-panel-ui__nav-inline-input codex-panel-threads__rename-input"
         type="text"
         data-thread-rename-control=""
         aria-labelledby={labelId.current}
@@ -224,57 +200,22 @@ function ThreadRenameInput({
   );
 }
 
-function ArchiveModeButton({
-  saveMarkdown,
-  className,
-  buttonRef,
-  disabled,
-  onConfirm,
-}: {
-  saveMarkdown: boolean;
-  className: string;
-  buttonRef?: Ref<HTMLButtonElement> | undefined;
-  disabled?: boolean | undefined;
-  onConfirm: (saveMarkdown: boolean, event: TargetedMouseEvent<HTMLButtonElement>) => void;
-}): UiNode {
-  return (
-    <ThreadControlButton
-      icon={saveMarkdown ? "save" : "trash"}
-      onKeyDown={(event) => {
-        if (event.key === "Enter" && event.repeat) event.preventDefault();
-      }}
-      label={saveMarkdown ? "Save and archive thread" : "Archive thread without saving"}
-      className={className}
-      buttonRef={buttonRef}
-      disabled={disabled}
-      onAction={(event) => {
-        onConfirm(saveMarkdown, event);
-      }}
-    />
-  );
-}
-
 function ThreadControlButton({
-  icon,
-  label,
-  className,
-  buttonRef,
+  className = "",
   onAction,
   ...props
 }: {
-  className: string;
-  onAction: (event: TargetedMouseEvent<HTMLButtonElement>) => void;
+  className?: string;
+  onAction: () => void;
 } & Omit<IconButtonProps, "className" | "onClick" | "type">): UiNode {
   return (
     <IconButton
+      tabIndex={-1}
       {...props}
-      icon={icon}
-      label={label}
-      buttonRef={buttonRef}
       className={`clickable-icon codex-panel-ui__nav-row-action ${className}`}
       onClick={(event) => {
         event.stopPropagation();
-        onAction(event);
+        onAction();
       }}
     />
   );
