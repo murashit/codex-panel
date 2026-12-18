@@ -1,6 +1,6 @@
 # Development
 
-Use the Node version in `.node-version` and run `npm ci`.
+Use the Node version in `.node-version` with npm 11.18 or later, and run `npm ci`.
 
 ## Validate a change
 
