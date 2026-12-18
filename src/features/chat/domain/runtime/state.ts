@@ -1,14 +1,9 @@
 import type { ModelMetadata, ReasoningEffort } from "../../../../domain/runtime/catalog";
-import {
-  initialRuntimePermissionKnownState,
-  initialRuntimePermissionState,
-  type RuntimePermissionKnownState,
-  type RuntimePermissionState,
-} from "../../../../domain/runtime/permissions";
-import type { ApprovalsReviewer, RuntimeConfigSnapshot, ServiceTier } from "../../../../domain/runtime/settings";
+import { initialRuntimePermissionKnownState, initialRuntimePermissionState } from "../../../../domain/runtime/permissions";
+import type { ApprovalsReviewer, RuntimeConfigSnapshot } from "../../../../domain/runtime/settings";
 import type { ThreadTokenUsage } from "../../../../domain/runtime/usage";
+import type { ThreadRuntimeSnapshot } from "../../../../domain/threads/model";
 import {
-  type ActiveCollaborationMode,
   type CollaborationModeIntent,
   type FastModeIntent,
   type PendingRuntimeIntent,
@@ -21,14 +16,8 @@ export interface ChatRuntimeState {
   readonly pending: PendingRuntimeIntentState;
 }
 
-export interface ActiveThreadRuntimeState extends RuntimePermissionState, RuntimePermissionKnownState {
+export interface ActiveThreadRuntimeState extends ThreadRuntimeSnapshot {
   readonly serviceTierKnown: boolean;
-  readonly model: string | null;
-  readonly modelProvider: string | null;
-  readonly reasoningEffort: ReasoningEffort | null;
-  readonly collaborationMode: ActiveCollaborationMode;
-  readonly serviceTier: ServiceTier | null;
-  readonly approvalsReviewer: ApprovalsReviewer | null;
 }
 
 export interface PendingRuntimeIntentState {

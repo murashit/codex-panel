@@ -1,10 +1,9 @@
-import type { RuntimeConfigSnapshot } from "../../../../domain/runtime/settings";
 import {
+  type RuntimeConfigSnapshot,
   type RuntimeServiceTierRequest,
   type RuntimeSettingsPatch,
   runtimeCollaborationModeSettings,
 } from "../../../../domain/runtime/settings";
-import type { PendingRuntimeIntent } from "./intent";
 import { type RuntimeControlsResolution, resolveRuntimeControls } from "./resolution";
 import type { PendingRuntimeIntentState, RuntimeSettingsSnapshot } from "./state";
 
@@ -35,43 +34,34 @@ export function pendingRuntimeSettingsPatch(snapshot: RuntimeSettingsSnapshot, c
   const update: RuntimeSettingsPatch = {};
   const intents: Partial<PendingRuntimeIntentState> = {};
   const resolution = resolveRuntimeControls(snapshot, config);
-  const pending = snapshot.pending;
+  const { model, reasoningEffort, permissionProfile, approvalsReviewer, collaborationMode } = resolution;
 
-  include("model", "model", pendingRuntimeRequestValue(pending.model, config.model));
-  include("reasoningEffort", "effort", pendingRuntimeRequestValue(pending.reasoningEffort, config.reasoningEffort));
+  include("model", "model", model.effective);
+  include("reasoningEffort", "effort", reasoningEffort.effective);
   include("fastMode", "serviceTier", serviceTierRequest(snapshot, resolution, "thread-update"));
-  include(
-    "permissionProfile",
-    "permissions",
-    pendingRuntimeRequestValue(pending.permissionProfile, config.startupPermissions.activePermissionProfile?.id ?? null),
-  );
-  include("approvalsReviewer", "approvalsReviewer", pendingRuntimeRequestValue(pending.approvalsReviewer, config.approvalsReviewer));
-  if (resolution.collaborationMode.dirty) {
-    const model = resolution.model.effective;
-    if (!model) return { update, intents, collaborationModeWarning: "missing-model" };
+  include("permissionProfile", "permissions", permissionProfile.effective);
+  include("approvalsReviewer", "approvalsReviewer", approvalsReviewer.effective);
+  if (collaborationMode.dirty) {
+    if (!model.effective) return { update, intents, collaborationModeWarning: "missing-model" };
     include(
       "collaborationMode",
       "collaborationMode",
-      runtimeCollaborationModeSettings(resolution.collaborationMode.effective, model, resolution.reasoningEffort.effective),
+      runtimeCollaborationModeSettings(collaborationMode.effective, model.effective, reasoningEffort.effective),
     );
   }
   return { update, intents, collaborationModeWarning: null };
 
   function include<K extends keyof RuntimeSettingsPatch>(
-    intent: keyof PendingRuntimeIntentState,
+    key: keyof PendingRuntimeIntentState,
     field: K,
-    value: RuntimeSettingsPatch[K] | undefined,
+    value: RuntimeSettingsPatch[K],
   ): void {
-    if (value === undefined) return;
+    const intent = snapshot.pending[key];
+    if (intent.kind === "resetToConfig" && value === null) return;
+    if (intent.kind === "unchanged" || value === undefined) return;
     update[field] = value;
-    Object.assign(intents, { [intent]: pending[intent] });
+    Object.assign(intents, { [key]: intent });
   }
-}
-
-function pendingRuntimeRequestValue<T>(intent: PendingRuntimeIntent<T>, configured: T | null): T | undefined {
-  if (intent.kind === "set") return intent.value;
-  if (intent.kind === "resetToConfig") return configured ?? undefined;
-  return undefined;
 }
 
 function serviceTierRequest(

@@ -1,12 +1,8 @@
-import { normalizeReasoningEffort } from "../../../../domain/runtime/catalog";
 import type { ServerInitialization } from "../../../../domain/runtime/metadata";
-import type { RuntimePermissionState } from "../../../../domain/runtime/permissions";
-import { parseServiceTier } from "../../../../domain/runtime/settings";
 import type { ThreadTokenUsage } from "../../../../domain/runtime/usage";
-import type { ThreadActivationSnapshot, ThreadReadReceipt } from "../../../../domain/threads/model";
+import type { ThreadActivationSnapshot, ThreadReadReceipt, ThreadRuntimeSnapshot } from "../../../../domain/threads/model";
 import type { PendingRequestId, PendingUserInput } from "../../domain/pending-requests/model";
-import type { CollaborationModeSelection } from "../../domain/runtime/intent";
-import type { ActiveThreadRuntimeState, PendingRuntimeIntentState } from "../../domain/runtime/state";
+import type { PendingRuntimeIntentState } from "../../domain/runtime/state";
 import type { TurnOutcome } from "../../domain/runtime/turn-outcome";
 import type { ThreadHistoryPage } from "../../domain/thread-stream/history";
 import type { ThreadStreamItem, UserThreadStreamDialogueItem } from "../../domain/thread-stream/items";
@@ -34,17 +30,8 @@ export interface ActiveThreadResumedAction extends ThreadActivationSnapshot {
   initialHistoryPage?: ThreadHistoryPage | null;
 }
 
-export interface ActiveThreadSettingsAppliedAction extends Omit<ActiveThreadRuntimeState, "serviceTierKnown"> {
+export interface ActiveThreadSettingsAppliedAction extends ThreadRuntimeSnapshot {
   type: "active-thread.settings-applied";
-}
-
-export interface ActiveThreadSettingsAppliedActionSettings extends RuntimePermissionState {
-  model: string | null;
-  modelProvider: string | null;
-  effort: string | null;
-  collaborationMode: { mode: CollaborationModeSelection };
-  serviceTier: string | null;
-  approvalsReviewer: ActiveThreadRuntimeState["approvalsReviewer"];
 }
 
 type PendingSubmissionAction =
@@ -98,24 +85,6 @@ type ChatTransitionAction =
   | { type: "turn.start-failed"; target: ActiveThreadTarget; anchorItemId: string }
   | { type: "request.resolved"; requestId: PendingRequestId; resultItem?: ThreadStreamItem }
   | PendingSubmissionAction;
-
-export function activeThreadSettingsAppliedAction(settings: ActiveThreadSettingsAppliedActionSettings): ActiveThreadSettingsAppliedAction {
-  return {
-    type: "active-thread.settings-applied",
-    model: settings.model,
-    modelProvider: settings.modelProvider,
-    reasoningEffort: normalizeReasoningEffort(settings.effort),
-    collaborationMode: settings.collaborationMode.mode,
-    serviceTier: parseServiceTier(settings.serviceTier),
-    approvalsReviewer: settings.approvalsReviewer,
-    approvalPolicyKnown: true,
-    sandboxPolicyKnown: true,
-    permissionProfileKnown: true,
-    approvalPolicy: settings.approvalPolicy,
-    sandboxPolicy: settings.sandboxPolicy,
-    activePermissionProfile: settings.activePermissionProfile,
-  };
-}
 
 export type ConnectionAction =
   | { type: "connection.status-set"; statusText: string; phase?: ChatConnectionPhase }

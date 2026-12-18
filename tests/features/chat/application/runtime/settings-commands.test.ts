@@ -22,14 +22,34 @@ import { sessionFixture } from "../../support/state";
 import { panelSlashHost } from "../slash-commands/panel-host.test-support";
 import { applySettingsNotification, modelFixture, runtimeCommandsFixture, settingsPortFixture } from "./settings-commands.fixture";
 
+function threadStore(patch?: Parameters<typeof sessionFixture>[0]) {
+  return createChatSessionActor(sessionFixture({ activeThread: { id: "thread" }, ...patch }));
+}
+
+function queuedModelUpdates(choices: ReturnType<typeof modelFixture>[], next: { model?: string; reasoningEffort: "low" | "medium" }) {
+  const initial = { model: "gpt-5.5", reasoningEffort: "high" } as const;
+  const store = threadStore({ runtime: { active: initial } });
+  const firstUpdate = deferred<RuntimeSettingsUpdateResult>();
+  const secondUpdate = deferred<RuntimeSettingsUpdateResult>();
+  const port = settingsPortFixture({
+    updateThreadSettings: vi.fn().mockReturnValueOnce(firstUpdate.promise).mockReturnValueOnce(secondUpdate.promise),
+  });
+  const commands = runtimeCommandsFixture(
+    store,
+    port,
+    [],
+    {
+      runtimeConfig: runtimeConfigFixture(initial),
+      availableModels: [modelFixture(initial.model, "fast"), ...choices],
+    },
+    [{ model: "gpt-mini", reasoningEffort: "medium" }, next],
+  );
+  return { store, port, commands, firstUpdate, secondUpdate };
+}
+
 describe("createChatRuntimeSettingsCommands", () => {
   it("does not publish Fast intent or send settings for an unsupported model", async () => {
-    const store = createChatSessionActor(
-      sessionFixture({
-        activeThread: { id: "thread" },
-        runtime: { active: { model: "no-fast", serviceTier: null } },
-      }),
-    );
+    const store = threadStore({ runtime: { active: { model: "no-fast", serviceTier: null } } });
     const port = settingsPortFixture();
     const messages: string[] = [];
     const commands = runtimeCommandsFixture(store, port, messages, {
@@ -46,7 +66,7 @@ describe("createChatRuntimeSettingsCommands", () => {
   });
 
   it("does not confirm a notification superseded before its acknowledgement", async () => {
-    const store = createChatSessionActor(sessionFixture({ activeThread: { id: "thread" } }));
+    const store = threadStore();
     const ack = deferred<RuntimeSettingsUpdateResult>();
     const port = settingsPortFixture({ updateThreadSettings: vi.fn().mockReturnValue(ack.promise) });
     const commands = runtimeCommandsFixture(store, port, []);
@@ -61,7 +81,7 @@ describe("createChatRuntimeSettingsCommands", () => {
   });
 
   it("rolls back rejected intent but preserves a newer choice made during the request", async () => {
-    const store = createChatSessionActor(sessionFixture({ activeThread: { id: "thread" } }));
+    const store = threadStore();
     applySettingsNotification(store, { approvalsReviewer: "user" });
     const first = deferred<RuntimeSettingsUpdateResult>();
     const port = settingsPortFixture({
@@ -78,7 +98,7 @@ describe("createChatRuntimeSettingsCommands", () => {
   });
 
   it("uses an accepted same-value update before sending without a notification", async () => {
-    const store = createChatSessionActor(sessionFixture({ activeThread: { id: "thread" } }));
+    const store = threadStore();
     applySettingsNotification(store, { approvalsReviewer: "user" });
     store.send({ type: "runtime.pending-intent-patched", patch: { approvalsReviewer: setRuntimeIntentValue("user") } });
     const port = settingsPortFixture();
@@ -92,9 +112,9 @@ describe("createChatRuntimeSettingsCommands", () => {
   it.each(["panel.disposed", "connection.scoped-cleared", "connection.status-set"] as const)(
     "cancels settings confirmation on %s",
     async (type) => {
-      const store = createChatSessionActor(sessionFixture({ activeThread: { id: "thread" } }));
+      const store = threadStore();
       const port = settingsPortFixture();
-      const commands = runtimeCommandsFixture(store, port, [], {}, []);
+      const commands = runtimeCommandsFixture(store, port, []);
       const request = commands.requestModel("gpt-new");
       await vi.waitFor(() => expect(port.updateThreadSettings).toHaveBeenCalledOnce());
       store.send(
@@ -107,11 +127,11 @@ describe("createChatRuntimeSettingsCommands", () => {
   );
 
   it("cancels even after notification when acknowledgement is pending and ignores its late failure", async () => {
-    const store = createChatSessionActor(sessionFixture({ activeThread: { id: "thread" } }));
+    const store = threadStore();
     const accepted = deferred<RuntimeSettingsUpdateResult>();
-    const port = settingsPortFixture({ updateThreadSettings: vi.fn().mockImplementation(() => accepted.promise) });
+    const port = settingsPortFixture({ updateThreadSettings: vi.fn().mockReturnValue(accepted.promise) });
     const messages: string[] = [];
-    const commands = runtimeCommandsFixture(store, port, messages, {}, []);
+    const commands = runtimeCommandsFixture(store, port, messages);
     const request = commands.requestModel("gpt-new");
     await vi.waitFor(() => expect(port.updateThreadSettings).toHaveBeenCalledOnce());
     applySettingsNotification(store, { model: "gpt-new" });
@@ -124,7 +144,7 @@ describe("createChatRuntimeSettingsCommands", () => {
 
   it("preserves timed-out intent and rejects its late notification while a newer update waits", async () => {
     vi.useFakeTimers();
-    const store = createChatSessionActor(sessionFixture({ activeThread: { id: "thread" } }));
+    const store = threadStore();
     const port = settingsPortFixture();
     const messages: string[] = [];
     const commands = runtimeCommandsFixture(store, port, messages);
@@ -215,7 +235,7 @@ describe("createChatRuntimeSettingsCommands", () => {
     ["model", "gpt-5.5", { model: "gpt-5.5" }],
     ["reasoning", "high", { effort: "high" }],
   ] as const)("reports the server rejection without confirming /%s %s", async (name, args, update) => {
-    const store = createChatSessionActor(sessionFixture({ activeThread: { id: "thread" } }));
+    const store = threadStore();
     const port = settingsPortFixture({ updateThreadSettings: vi.fn().mockResolvedValue({ kind: "rejected", message: "Not allowed." }) });
     const messages: string[] = [];
     const commands = runtimeCommandsFixture(store, port, messages);
@@ -327,12 +347,7 @@ describe("createChatRuntimeSettingsCommands", () => {
   });
 
   it.each(["request", "reset"] as const)("updates model and normalized effort atomically through %s", async (kind) => {
-    const store = createChatSessionActor(
-      sessionFixture({
-        activeThread: { id: "thread" },
-        runtime: { active: { model: "gpt-5.5", reasoningEffort: "high" } },
-      }),
-    );
+    const store = threadStore({ runtime: { active: { model: "gpt-5.5", reasoningEffort: "high" } } });
     const port = settingsPortFixture();
     const messages: string[] = [];
     const commands = runtimeCommandsFixture(
@@ -359,15 +374,12 @@ describe("createChatRuntimeSettingsCommands", () => {
   it.each([null, "low"] as const)(
     "preserves server effort or pending %s effort when the selected model exposes no reasoning efforts",
     async (pendingEffort) => {
-      const store = createChatSessionActor(
-        sessionFixture({
-          activeThread: { id: "thread" },
-          runtime: {
-            active: { model: "gpt-5.5", reasoningEffort: "high" },
-            ...(pendingEffort && { pending: { reasoningEffort: setRuntimeIntentValue(pendingEffort) } }),
-          },
-        }),
-      );
+      const store = threadStore({
+        runtime: {
+          active: { model: "gpt-5.5", reasoningEffort: "high" },
+          ...(pendingEffort && { pending: { reasoningEffort: setRuntimeIntentValue(pendingEffort) } }),
+        },
+      });
       const port = settingsPortFixture();
       const commands = runtimeCommandsFixture(
         store,
@@ -399,13 +411,10 @@ describe("createChatRuntimeSettingsCommands", () => {
   );
 
   it.each(["fast", "priority"])("confirms rapid Fast toggles with catalog tier %s above configured Fast", async (tier) => {
-    const store = createChatSessionActor(
-      sessionFixture({
-        activeThread: { id: "thread" },
-        runtime: { active: { model: "gpt-5.5", serviceTier: "priority", serviceTierKnown: true } },
-        ui: { toolbarPanel: "status-panel" },
-      }),
-    );
+    const store = threadStore({
+      runtime: { active: { model: "gpt-5.5", serviceTier: "priority", serviceTierKnown: true } },
+      ui: { toolbarPanel: "status-panel" },
+    });
     const port = settingsPortFixture();
     const messages: string[] = [];
     const commands = runtimeCommandsFixture(store, port, messages, {
@@ -440,7 +449,7 @@ describe("createChatRuntimeSettingsCommands", () => {
   });
 
   it("warns without reporting collaboration mode as applied when no effective model is available", async () => {
-    const store = createChatSessionActor(sessionFixture({ activeThread: { id: "thread" } }));
+    const store = threadStore();
     const port = settingsPortFixture();
     const messages: string[] = [];
     const commands = runtimeCommandsFixture(store, port, messages, {
@@ -457,12 +466,9 @@ describe("createChatRuntimeSettingsCommands", () => {
   });
 
   it("requests default collaboration mode for the next turn without applying thread settings", () => {
-    const store = createChatSessionActor(
-      sessionFixture({
-        activeThread: { id: "thread" },
-        runtime: { active: { collaborationMode: "plan" }, pending: { collaborationMode: setCollaborationModeIntent("plan") } },
-      }),
-    );
+    const store = threadStore({
+      runtime: { active: { collaborationMode: "plan" }, pending: { collaborationMode: setCollaborationModeIntent("plan") } },
+    });
     const port = settingsPortFixture();
     const messages: string[] = [];
     const commands = runtimeCommandsFixture(store, port, messages);
@@ -478,7 +484,7 @@ describe("createChatRuntimeSettingsCommands", () => {
   it.each(["rejected", "unknown", "not-started"] as const)(
     "preserves toolbar state and retries only unconfirmed settings before send (%s)",
     async (kind) => {
-      const store = createChatSessionActor(sessionFixture({ activeThread: { id: "thread" }, ui: { toolbarPanel: "status-panel" } }));
+      const store = threadStore({ ui: { toolbarPanel: "status-panel" } });
       const updateThreadSettings = vi
         .fn()
         .mockResolvedValueOnce(kind === "rejected" ? { kind, message: "Not allowed." } : { kind })
@@ -507,36 +513,12 @@ describe("createChatRuntimeSettingsCommands", () => {
   );
 
   it.each([true, false])("carries normalized effort through consecutive models (first accepted=%s)", async (accepted) => {
-    const store = createChatSessionActor(
-      sessionFixture({
-        activeThread: { id: "thread" },
-        runtime: { active: { model: "gpt-5.5", reasoningEffort: "high" } },
-      }),
-    );
-    const firstUpdate = deferred<RuntimeSettingsUpdateResult>();
-    const secondUpdate = deferred<RuntimeSettingsUpdateResult>();
-    const port = settingsPortFixture({
-      updateThreadSettings: vi
-        .fn()
-        .mockImplementationOnce(() => firstUpdate.promise)
-        .mockImplementationOnce(() => secondUpdate.promise),
-    });
-    const commands = runtimeCommandsFixture(
-      store,
-      port,
-      [],
+    const { store, port, commands, firstUpdate, secondUpdate } = queuedModelUpdates(
+      [modelFixture("gpt-mini", "fast", ["medium"]), modelFixture("gpt-next", "fast", ["medium"])],
       {
-        runtimeConfig: runtimeConfigFixture({ model: "gpt-5.5", reasoningEffort: "high" }),
-        availableModels: [
-          modelFixture("gpt-5.5", "fast"),
-          modelFixture("gpt-mini", "fast", ["medium"]),
-          modelFixture("gpt-next", "fast", ["medium"]),
-        ],
+        model: "gpt-next",
+        reasoningEffort: "medium",
       },
-      [
-        { model: "gpt-mini", reasoningEffort: "medium" },
-        { model: "gpt-next", reasoningEffort: "medium" },
-      ],
     );
 
     const firstRequest = commands.requestModel("gpt-mini");
@@ -564,30 +546,13 @@ describe("createChatRuntimeSettingsCommands", () => {
   });
 
   it("commits the model anchor when effort changes during a normalized model update", async () => {
-    const store = createChatSessionActor(
-      sessionFixture({
-        activeThread: { id: "thread" },
-        runtime: { active: { model: "gpt-5.5", reasoningEffort: "high" } },
-      }),
-    );
-    const modelUpdate = deferred<RuntimeSettingsUpdateResult>();
-    const effortUpdate = deferred<RuntimeSettingsUpdateResult>();
-    const port = settingsPortFixture({
-      updateThreadSettings: vi
-        .fn()
-        .mockImplementationOnce(() => modelUpdate.promise)
-        .mockImplementationOnce(() => effortUpdate.promise),
-    });
-    const commands = runtimeCommandsFixture(
+    const {
       store,
       port,
-      [],
-      {
-        runtimeConfig: runtimeConfigFixture({ model: "gpt-5.5", reasoningEffort: "high" }),
-        availableModels: [modelFixture("gpt-5.5", "fast"), modelFixture("gpt-mini", "fast", ["low", "medium"])],
-      },
-      [{ model: "gpt-mini", reasoningEffort: "medium" }, { reasoningEffort: "low" }],
-    );
+      commands,
+      firstUpdate: modelUpdate,
+      secondUpdate: effortUpdate,
+    } = queuedModelUpdates([modelFixture("gpt-mini", "fast", ["low", "medium"])], { reasoningEffort: "low" });
 
     const modelRequest = commands.requestModel("gpt-mini");
     await vi.waitFor(() => expect(port.updateThreadSettings).toHaveBeenNthCalledWith(1, "thread", { model: "gpt-mini", effort: "medium" }));
@@ -606,13 +571,10 @@ describe("createChatRuntimeSettingsCommands", () => {
   });
 
   it("settles newly requested settings inside its queued turn-submission command", async () => {
-    const store = createChatSessionActor(sessionFixture({ activeThread: { id: "thread" } }));
+    const store = threadStore();
     const firstUpdate = deferred<RuntimeSettingsUpdateResult>();
     const port = settingsPortFixture({
-      updateThreadSettings: vi
-        .fn()
-        .mockImplementationOnce(() => firstUpdate.promise)
-        .mockResolvedValueOnce({ kind: "accepted" }),
+      updateThreadSettings: vi.fn().mockReturnValueOnce(firstUpdate.promise).mockResolvedValueOnce({ kind: "accepted" }),
     });
     const commands = runtimeCommandsFixture(store, port, [], {}, [{ model: "gpt-old" }, { model: "gpt-new" }]);
 
@@ -630,12 +592,7 @@ describe("createChatRuntimeSettingsCommands", () => {
   });
 
   it.each(["effort", "plan"] as const)("waits for model notification before its dependent %s UI update", async (following) => {
-    const store = createChatSessionActor(
-      sessionFixture({
-        activeThread: { id: "thread" },
-        runtime: { active: { model: "gpt-old" } },
-      }),
-    );
+    const store = threadStore({ runtime: { active: { model: "gpt-old" } } });
     const port = settingsPortFixture();
     const commands = runtimeCommandsFixture(store, port, [], {
       availableModels: [modelFixture("gpt-old", "fast"), modelFixture("gpt-new", "fast")],
@@ -665,12 +622,7 @@ describe("createChatRuntimeSettingsCommands", () => {
   });
 
   it("reconciles a failed model request together with its dependent Plan request", async () => {
-    const store = createChatSessionActor(
-      sessionFixture({
-        activeThread: { id: "thread" },
-        runtime: { active: { model: "gpt-old" } },
-      }),
-    );
+    const store = threadStore({ runtime: { active: { model: "gpt-old" } } });
     const port = settingsPortFixture({
       updateThreadSettings: vi.fn().mockResolvedValueOnce({ kind: "not-started" }).mockResolvedValueOnce({ kind: "accepted" }),
     });

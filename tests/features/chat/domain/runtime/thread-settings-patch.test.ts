@@ -97,6 +97,17 @@ describe("runtime thread settings patch", () => {
     });
   });
 
+  it("keeps an explicit effort clear distinct from a reset without a configured value", () => {
+    const snapshot = runtimeSnapshot({
+      active: { reasoningEffort: "high" },
+      pending: { model: resetRuntimeIntentToConfig(), reasoningEffort: setRuntimeIntentValue(null) },
+    });
+    const patch = pendingRuntimeSettingsPatch(snapshot, runtimeConfigFromAppServerFixture({}));
+    expect(patch.update).toStrictEqual({ effort: null });
+    expect(patch.intents).not.toHaveProperty("model");
+    expect(patch.intents.reasoningEffort).toBe(snapshot.pending.reasoningEffort);
+  });
+
   it("projects explicit runtime intents into settings payload values", () => {
     const snapshot = runtimeSnapshot({
       pending: {
@@ -231,7 +242,23 @@ describe("runtime thread settings patch", () => {
       pending: { fastMode: setRuntimeIntentValue("disabled") },
     });
 
-    expect(serviceTierRequestForThreadStart(snapshot, snapshotConfig(snapshot))).toBeNull();
+    const config = snapshotConfig(snapshot);
+    expect(serviceTierRequestForThreadStart(snapshot, config)).toBeNull();
+    const patch = pendingRuntimeSettingsPatch(snapshot, config);
+    expect(patch.update).toStrictEqual({ serviceTier: null });
+    expect(patch.intents.fastMode).toBe(snapshot.pending.fastMode);
+  });
+
+  it("omits an unavailable Fast tier even when a different tier is configured", () => {
+    const snapshot = runtimeSnapshot({
+      pending: { fastMode: setRuntimeIntentValue("enabled") },
+      runtimeConfig: runtimeConfigFromAppServerFixture({ service_tier: "flex" }),
+    });
+    const config = snapshotConfig(snapshot);
+    expect(serviceTierRequestForThreadStart(snapshot, config)).toBeUndefined();
+    const patch = pendingRuntimeSettingsPatch(snapshot, config);
+    expect(patch.update).toStrictEqual({});
+    expect(patch.intents).toStrictEqual({});
   });
 
   it("serializes requested fast mode using the catalog Fast service tier id", () => {

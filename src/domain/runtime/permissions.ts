@@ -68,7 +68,7 @@ export function initialRuntimePermissionKnownState(): RuntimePermissionKnownStat
 export function runtimePermissionStateOrDefault(value: Partial<RuntimePermissionState> | null | undefined): RuntimePermissionState {
   return {
     approvalPolicy: value?.approvalPolicy ? cloneRuntimeApprovalPolicy(value.approvalPolicy) : null,
-    sandboxPolicy: value?.sandboxPolicy ? cloneRuntimeSandboxPolicy(value.sandboxPolicy) : null,
+    sandboxPolicy: cloneRuntimeSandboxPolicy(value?.sandboxPolicy),
     activePermissionProfile: value?.activePermissionProfile ? { ...value.activePermissionProfile } : null,
   };
 }
@@ -84,7 +84,8 @@ function cloneRuntimeApprovalPolicy(value: RuntimeApprovalPolicy): RuntimeApprov
   };
 }
 
-function cloneRuntimeSandboxPolicy(value: RuntimeSandboxPolicy): RuntimeSandboxPolicy {
+export function cloneRuntimeSandboxPolicy(value: RuntimeSandboxPolicy | null | undefined): RuntimeSandboxPolicy | null {
+  if (!value) return null;
   if (value.type !== "workspaceWrite") return { ...value };
   return {
     ...value,

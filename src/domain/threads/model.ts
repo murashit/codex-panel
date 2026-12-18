@@ -43,15 +43,18 @@ export function shortThreadId(threadId: string): string {
   return threadId.slice(0, 8);
 }
 
-export interface ThreadActivationSnapshot extends RuntimePermissionState, RuntimePermissionKnownState {
+export interface ThreadRuntimeSnapshot extends RuntimePermissionState, RuntimePermissionKnownState {
+  readonly model: string | null;
+  readonly modelProvider: string | null;
+  readonly reasoningEffort: ReasoningEffort | null;
+  readonly collaborationMode: ModeKind | null;
+  readonly serviceTier: ServiceTier | null;
+  readonly approvalsReviewer: ApprovalsReviewer | null;
+}
+
+export interface ThreadActivationSnapshot extends ThreadRuntimeSnapshot {
   thread: Thread;
   canAcceptDirectInput: boolean | null;
-  collaborationMode: ModeKind | null;
-  model: string | null;
-  modelProvider: string | null;
-  serviceTier: ServiceTier | null;
-  approvalsReviewer: ApprovalsReviewer | null;
-  reasoningEffort: ReasoningEffort | null;
 }
 
 export interface ThreadSubscriptionInterest {
