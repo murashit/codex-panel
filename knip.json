@@ -4,7 +4,8 @@
     "scripts/oracles/changes.mjs",
     "scripts/oracles/calls.mjs",
     "scripts/**/*.config.{mts,mjs}",
-    "scripts/smoke/{coverage-report,desktop,run-desktop}.mjs",
+    "scripts/smoke/coverage-report.mjs",
+    "scripts/smoke/desktop/*.test.mjs",
     "*.config.{ts,mts,mjs}",
     "tests/**/*.test.{ts,tsx}"
   ],

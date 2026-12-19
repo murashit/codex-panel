@@ -44,6 +44,7 @@
     "review:duplication": "jscpd src tests --baseline-from-ref origin/main",
     "review:duplication:all": "jscpd src tests",
     "test:cli": "vitest run --config scripts/smoke/cli.config.mts",
+    "test:desktop": "bash scripts/smoke/desktop.sh",
     "docs:laws": "node scripts/oracles/catalog.mjs"
   },
   "dependencies": {

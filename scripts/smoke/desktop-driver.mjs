@@ -33,6 +33,7 @@ export async function connect(target) {
     request.resolve(reply);
   };
   async function call(method, params) {
+    if (socket.readyState !== WebSocket.OPEN) throw Error("Obsidian CDP connection is closed");
     const id = ++seq;
     const request = Promise.withResolvers();
     pending.set(id, request);
@@ -88,9 +89,15 @@ async function key(call, name, { shift = false, control = false } = {}) {
 }
 
 let captured = false;
+let screenshot;
+export function beginDiagnostics(id) {
+  captured = false;
+  history.length = 0;
+  screenshot = "/reports/" + id + ".png";
+}
 export async function diagnose(page) {
   if (captured) return;
-  console.error("Recent inputs", JSON.stringify(history));
+  console.error(screenshot, "Recent inputs", JSON.stringify(history));
   try {
     console.error(
       "UI state",
@@ -101,7 +108,7 @@ export async function diagnose(page) {
     })()`),
     );
     const image = await page.call("Page.captureScreenshot");
-    await writeFile("/tmp/interaction.png", Buffer.from(image.data, "base64"), { flag: "r+" });
+    await writeFile(screenshot, Buffer.from(image.data, "base64"));
     captured = true;
   } catch (error) {
     console.error("Could not capture interaction", error);
