@@ -42,11 +42,20 @@ Assign ownership to a law that can detect a fault in the affected behavior. Modu
 
 ## Validate in Obsidian
 
-For automated host checks, export `PANEL_CODEX_BINARY` as the absolute path to the [tested CLI patch](../src/app-server/compatibility.json). On Linux with Docker, gh, curl and jq, run `bash scripts/smoke/desktop.sh` for desktop smoke or `npm run test:coverage` for combined coverage. Interpret host hits against the executable lines measured by Vitest.
+On Linux with Docker, authenticated gh, curl and jq, run `npm run test:desktop`. The first run downloads Obsidian and the [tested CLI patch](../src/app-server/compatibility.json). Set `PANEL_CODEX_BINARY` to reuse a native executable. The runner caches the Docker image and stores downloads under `$XDG_CACHE_HOME/codex-panel` (default `~/.cache/codex-panel`). Tests run offline with a loopback model fixture and a disposable vault.
 
-Run `bash scripts/smoke/desktop.sh --help` for scenario and appearance options. For new UI, use the [desktop driver](../scripts/smoke/desktop-driver.mjs) to send real input and reuse the [UI checks](../scripts/smoke/desktop-ui.mjs) to verify intermediate and final states.
+```sh
+npm run test:desktop -- composer
+npm run test:desktop -- popout -t multiline
+npm run test:desktop -- --sequence.shuffle --sequence.seed=11
+PANEL_OBSIDIAN=minimum npm run test:desktop
+```
 
-Use `PANEL_SCENARIO=archive` to check Save and archive, Restore, and a follow-up in the same conversation. The `composer` scenario also checks Reading mode selection and applies a rewrite. Both use the pinned Codex CLI and a loopback fixture in the isolated container.
+Each run starts one Obsidian instance. Only the settings test restarts it. Pass several file filters to share startup costs, for example `npm run test:desktop -- composer navigation`. Vitest prints results directly. For failures, inspect the log and screenshots in `reports/desktop/` or the failed CI job’s diagnostic artifact.
+
+Add a case in [desktop tests](../scripts/smoke/desktop/) with the [fixtures](../scripts/smoke/desktop/fixtures.mjs). Use `desktop` for settings and restart, `panel` for a connected panel or `conversation` for a thread with a reply. Use the [driver](../scripts/smoke/desktop-driver.mjs) for real input and [UI checks](../scripts/smoke/desktop-ui.mjs) for intermediate and final states. Run the case alone and shuffled.
+
+Run `npm run test:cli` for CLI checks or `npm run test:coverage` for combined coverage. Both use the same cached CLI as the desktop tests. Automatic installation requires Bash. Interpret host hits against the executable lines measured by Vitest.
 
 For a live check, confirm the Obsidian CLI targets the intended vault. Run `npm run build`, install and enable Panel there, and set `PLUGIN_DIR` to the absolute directory Obsidian loads. Verify the installed files before reloading from the checkout root.
 

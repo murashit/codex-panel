@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
-: "${PANEL_CODEX_BINARY:?Set the native binary for the supported CLI patch}"
+
 npm run test:coverage:unit -- --coverage.reportsDirectory=reports/unit >&2
 npm run test:cli -- --coverage --coverage.reportsDirectory=reports/cli >&2
-PANEL_COVERAGE_BUILD=1 bash scripts/smoke/desktop.sh >&2
+PANEL_SCENARIO=all PANEL_COVERAGE_BUILD=1 bash scripts/smoke/desktop.sh >&2
 node scripts/smoke/coverage-report.mjs

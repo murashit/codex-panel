@@ -9,9 +9,11 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        profile: [default-dark, default-light, minimal-dark, minimal-light, minimum]
+        obsidian: [latest, minimum]
     runs-on: ubuntu-24.04
     timeout-minutes: 15
+    env:
+      PANEL_OBSIDIAN: ${{ matrix.obsidian }}
     steps:
       - uses: actions/checkout@v7.0.1
         with:
@@ -20,15 +22,28 @@ jobs:
         with:
           node-version-file: .node-version
           cache: npm
-      - run: bash scripts/smoke/desktop.sh --with-dependencies
+      - name: Resolve Obsidian version
+        id: release
         env:
-          PANEL_THEME: ${{ startsWith(matrix.profile, 'minimal-') && 'Minimal' || 'default' }}
-          PANEL_MODE: ${{ endsWith(matrix.profile, '-light') && 'light' || 'dark' }}
-          PANEL_OBSIDIAN: ${{ matrix.profile == 'minimum' && 'minimum' || 'latest' }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if [[ "$PANEL_OBSIDIAN" == minimum ]]; then
+            version="v$(jq -r .minAppVersion manifest.json)"
+          else
+            version=$(gh api --cache 1h repos/obsidianmd/obsidian-releases/releases/latest --jq .tag_name)
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache@v6.1.0
+        with:
+          path: ~/.cache/codex-panel/*.AppImage
+          key: obsidian-linux-x64-${{ steps.release.outputs.version }}
+      - name: Run desktop tests
+        run: npm run test:desktop -- --with-dependencies
+        env:
           GH_TOKEN: ${{ github.token }}
       - uses: actions/upload-artifact@v7.0.2
-        if: always()
+        if: failure()
         with:
-          name: desktop-diagnostics-${{ matrix.profile }}
+          name: desktop-diagnostics-${{ matrix.obsidian }}
           retention-days: 7
           path: reports/desktop/

@@ -1,47 +1,112 @@
+import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { once } from "node:events";
-import { cp, mkdir, readFile, rm, writeFile } from "node:fs/promises";
-import { join } from "node:path";
-import { connect, targets, until } from "./desktop-driver.mjs";
+import { cp, mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
+import { connect, targets, until, diagnose, beginDiagnostics } from "./desktop-driver.mjs";
 import { assistantMessage, startModelFixture } from "./model-fixture.mts";
 
-const vault = "/tmp/Vault";
 const profile = "/tmp/profile";
-const plugins = `${vault}/.obsidian`;
-await mkdir(process.env.HOME, { recursive: true });
-await mkdir(process.env.XDG_RUNTIME_DIR, { mode: 0o700 });
-await mkdir(profile);
-await mkdir(plugins, { recursive: true });
-const minimal = process.env.PANEL_THEME === "Minimal";
-if (minimal) await cp("/opt/Minimal", `${plugins}/themes/Minimal`, { recursive: true });
-await writeFile(
-  `${plugins}/appearance.json`,
-  JSON.stringify({
-    theme: process.env.PANEL_MODE === "light" ? "moonstone" : "obsidian",
-    cssTheme: minimal ? "Minimal" : "",
-  }),
-);
-await cp("/opt/panel", `${plugins}/plugins/codex-panel`, { recursive: true });
-await writeFile(`${plugins}/plugins/codex-panel/data.json`, JSON.stringify({ scrollThreadFromComposerEdges: true }));
-await writeFile(`${plugins}/community-plugins.json`, JSON.stringify(["codex-panel"]));
-await writeFile(
-  `${profile}/obsidian.json`,
-  JSON.stringify({ vaults: { "123456789abcdeff": { path: vault, ts: Date.now(), open: true } }, updateDisabled: true }),
-);
-const probe = process.argv[2] ?? join(import.meta.dirname, "desktop.mjs");
-const scenario = process.env.PANEL_SCENARIO ?? "all";
-if (!["all", "settings", "composer", "navigation", "popout", "archive"].includes(scenario)) throw Error("Unknown scenario " + scenario);
-const restart = !process.argv[2] && (scenario === "all" || scenario === "settings");
-const fixture = await defaultModel();
-try {
-  if ((await runDesktop([], restart, fixture?.env)) && restart) await runDesktop(["--after-restart"], false, fixture?.env);
-} finally {
-  await fixture?.close();
+const home = "/tmp/codex-fixture";
+const plugin = "/tmp/Vault/.obsidian/plugins/codex-panel";
+
+function writeSettings() {
+  return writeFile(plugin + "/data.json", JSON.stringify({ scrollThreadFromComposerEdges: true }));
+}
+
+export async function resetProfile() {
+  const old = home + "-previous";
+  await rm(old, { recursive: true, force: true });
+  await rename(home, old);
+  await mkdir(home);
+  await writeSettings();
+  await cp(old + "/config.toml", home + "/config.toml");
+}
+
+export async function useObsidian({ vault }, use) {
+  if (vault !== "/tmp/Vault") throw Error("Run via npm run test:desktop in the isolated container");
+  const plugins = `${vault}/.obsidian`;
+  await mkdir(process.env.HOME, { recursive: true });
+  await mkdir(process.env.XDG_RUNTIME_DIR, { mode: 0o700, recursive: true });
+  await mkdir(profile, { recursive: true });
+  await cp("/opt/panel", plugin, { recursive: true });
+  await writeSettings();
+  await writeFile(`${plugins}/community-plugins.json`, JSON.stringify(["codex-panel"]));
+  await writeFile(
+    `${profile}/obsidian.json`,
+    JSON.stringify({ vaults: { "123456789abcdeff": { path: vault, ts: Date.now(), open: true } }, updateDisabled: true }),
+  );
+
+  const model = await defaultModel();
+  const session = { used: false, restart };
+  let app;
+  async function start() {
+    app = await runDesktop(model.env);
+    session.source = await openPanelVault();
+  }
+  async function restart() {
+    await saveCoverage(session.source, "");
+    const browser = await connect(await (await fetch(process.env.PANEL_CDP + "/json/version")).json());
+    try {
+      browser.requestQuitWithoutWaitingForReply();
+      await until(() => app.exitCode !== null || app.signalCode !== null);
+      if (app.exitCode !== 0) throw Error("Obsidian did not exit cleanly");
+    } finally {
+      browser.close();
+      session.source.close();
+    }
+    await start();
+  }
+  try {
+    beginDiagnostics("startup");
+    await start();
+    await use(session);
+    await saveCoverage(session.source, "-restart");
+  } finally {
+    session.source?.close();
+    app?.kill();
+    await model.close();
+  }
+}
+
+async function openPanelVault() {
+  const page = await until(async () => (await targets()).find((t) => t.type === "page" && t.url.startsWith("app://obsidian.md/")));
+  const source = await connect(page);
+  try {
+    await verifyVault(source);
+    return source;
+  } catch (error) {
+    await diagnose(source);
+    source.close();
+    throw error;
+  }
+}
+
+async function verifyVault(source) {
+  await until(() => source.evaluate("window.app?.workspace?.layoutReady"));
+  assert.equal(await source.evaluate("app.vault.adapter.getBasePath()"), process.env.PANEL_VAULT);
+  let trustClicked = false;
+  await until(async () => {
+    if (await source.evaluate('Boolean(app.commands.commands["codex-panel:open-panel"])')) return true;
+    if (!trustClicked) {
+      trustClicked = await source.evaluate(`(() => {
+        const trust = [...document.querySelectorAll("button:enabled")].find(el => el.textContent.trim() === "Trust author and enable plugins");
+        trust?.click();
+        return Boolean(trust);
+      })()`);
+    }
+    return false;
+  });
+}
+
+async function saveCoverage(source, suffix) {
+  if (!process.env.PANEL_COVERAGE_FILE) return;
+  const coverage = await source.evaluate("globalThis.__panelCoverage");
+  assert.ok(coverage && Object.keys(coverage).length, "Missing instrumented Panel coverage");
+  await writeFile(process.env.PANEL_COVERAGE_FILE + suffix + ".json", JSON.stringify(coverage));
 }
 
 function defaultModel() {
-  if (process.argv[2] || scenario === "settings") return;
-  return startModelFixture("/tmp/codex-fixture", (body) => {
+  return startModelFixture(home, (body) => {
     const request = JSON.stringify(body.input?.findLast((item) => item.role === "user") ?? "");
     if (request.includes("Desktop smoke interrupt this response")) return null;
     if (body.text?.format?.schema) {
@@ -60,7 +125,7 @@ function defaultModel() {
   });
 }
 
-async function runDesktop(args, restart, modelEnv) {
+async function runDesktop(modelEnv) {
   await rm(`${profile}/DevToolsActivePort`, { force: true });
   const app = spawn(
     "/opt/obsidian/obsidian",
@@ -76,6 +141,7 @@ async function runDesktop(args, restart, modelEnv) {
     { stdio: "inherit", env: { ...process.env, ...modelEnv } },
   );
   try {
+    await once(app, "spawn");
     const port = await until(async () => {
       if (app.exitCode !== null || app.signalCode) throw Error("Obsidian exited during startup");
       try {
@@ -89,47 +155,11 @@ async function runDesktop(args, restart, modelEnv) {
       .map((line) => line.trim().split(/\s+/))
       .filter((row) => row[3] === "0A" && parseInt(row[1].split(":")[1], 16) === port);
     if (listeners.length !== 1 || !listeners[0][1].startsWith("0100007F:")) throw Error("Expected loopback debug port");
+
     process.env.PANEL_CDP = `http://127.0.0.1:${port}`;
-    process.env.PANEL_VAULT = vault;
-    const check = spawn(process.execPath, [probe, ...args], { stdio: "inherit" });
-    const deadline = setTimeout(() => check.kill("SIGKILL"), 100000);
-    let status, signal;
-    try {
-      [status, signal] = await once(check, "exit");
-    } finally {
-      clearTimeout(deadline);
-    }
-    if (status === 0) {
-      if (restart) {
-        const browser = await connect(await (await fetch(`${process.env.PANEL_CDP}/json/version`)).json());
-        try {
-          browser.requestQuitWithoutWaitingForReply();
-          await until(() => app.exitCode !== null || app.signalCode !== null);
-          if (app.exitCode !== 0) throw Error(`Obsidian did not exit cleanly: ${app.exitCode ?? app.signalCode}`);
-        } finally {
-          browser.close();
-        }
-      }
-      return true;
-    }
-    process.exitCode = status ?? 1;
-    if (signal) console.error("Desktop probe exited with", signal);
-    try {
-      const page = (await targets()).find((page) => page.type === "page" && page.url.startsWith("app://obsidian.md/"));
-      if (page) {
-        const socket = await connect(page);
-        try {
-          const screenshot = await socket.call("Page.captureScreenshot", {});
-          await writeFile("/tmp/obsidian.png", Buffer.from(screenshot.data, "base64"), { flag: "r+" });
-        } finally {
-          socket.close();
-        }
-      }
-    } catch (error) {
-      console.error("Failed to capture Obsidian screenshot", error);
-    }
-    return false;
-  } finally {
+    return app;
+  } catch (error) {
     app.kill();
+    throw error;
   }
 }

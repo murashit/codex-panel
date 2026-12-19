@@ -4,5 +4,5 @@ RUN apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-ins
     libatomic1 libcups2t64 libnss3 libgbm1 libxss1 libdrm2 fonts-dejavu-core && rm -rf /var/lib/apt/lists/*
 USER 1000:1000
 ENV PATH=/opt/bin:$PATH HOME=/tmp/home XDG_RUNTIME_DIR=/tmp/runtime LANG=C.UTF-8
-WORKDIR /tmp
-ENTRYPOINT ["xvfb-run", "-a", "node", "/opt/run-desktop.mjs"]
+WORKDIR /work
+ENTRYPOINT ["xvfb-run", "-a", "node", "node_modules/vitest/vitest.mjs"]
