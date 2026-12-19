@@ -205,6 +205,15 @@ jobs:
     needs: select
     if: needs.select.outputs.scope == 'full'
     uses: ./.github/workflows/native-cli.yml
+    with:
+      platforms: '["ubuntu-24.04"]'
+
+  native-other:
+    needs: select
+    if: needs.select.outputs.scope == 'full'
+    uses: ./.github/workflows/native-cli.yml
+    with:
+      platforms: '["macos-15", "windows-2025"]'
 
   desktop:
     needs: select
@@ -272,7 +281,7 @@ jobs:
 
   required:
     name: npm run check
-    needs: [check, select, tests, regressions, desktop]
+    needs: [check, select, tests, regressions, desktop, native]
     if: always() && github.event_name == 'pull_request'
     runs-on: ubuntu-latest
     steps:
@@ -293,6 +302,7 @@ jobs:
           esac
           test "${{ needs.tests.result }}" = "$tests"
           test "${{ needs.regressions.result }}" = "$mutations"
+          test "${{ needs.native.result }}" = "$smoke"
           test "${{ needs.desktop.result }}" = "$smoke"
 
   release:
