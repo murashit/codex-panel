@@ -162,8 +162,10 @@ function attachThreadStreamFlowContainer(runtime: ThreadStreamFlowRuntime, conta
   runtime.followingEnd = container ? isThreadStreamFlowAtEnd(container) || isThreadStreamFlowViewportHidden(container) : false;
   if (!container) return;
 
+  let viewportHeight = container.clientHeight;
   const handleScroll = () => {
-    runtime.followingEnd = isThreadStreamFlowAtEnd(container);
+    const pendingViewportShrink = runtime.followingEnd ? Math.max(0, viewportHeight - container.clientHeight) : 0;
+    runtime.followingEnd = isThreadStreamFlowTopAtEnd(container, container.scrollTop + pendingViewportShrink);
   };
   const handleContentChange = () => {
     if (!runtime.followingEnd) return;
@@ -173,7 +175,8 @@ function attachThreadStreamFlowContainer(runtime: ThreadStreamFlowRuntime, conta
   const win = container.ownerDocument.defaultView;
   const resizeObserver = win?.ResizeObserver
     ? new win.ResizeObserver(() => {
-        if (runtime.followingEnd) scheduleThreadStreamFlowEndRestore(runtime);
+        viewportHeight = container.clientHeight;
+        if (runtime.followingEnd) scrollThreadStreamFlowToEnd(runtime);
       })
     : null;
   resizeObserver?.observe(container);
