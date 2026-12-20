@@ -45,5 +45,5 @@ it("ranks note suggestions by best matching name or path score, then recency, na
 });
 
 function note(name: string, path = `notes/${name}.md`, mtime = 100): NoteCandidate {
-  return { basename: name, displayName: name, path, linktext: path, mtime, headings: [], recentIndex: null };
+  return { basename: name, displayName: name, path, linktext: path, mtime };
 }

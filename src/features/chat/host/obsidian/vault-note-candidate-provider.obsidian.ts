@@ -7,11 +7,6 @@ import type { NoteCandidate, NoteCandidateProvider } from "../../application/com
 import { configuredDailyNoteReferences } from "./vault-daily-note-references.obsidian";
 import { displayNameForFile, linktextForFile } from "./vault-note-links.obsidian";
 
-interface VaultNoteMetadata {
-  files: { file: TFile; headings: NoteCandidate["headings"] }[];
-  tags: string[];
-}
-
 interface SharedCandidateCatalog {
   readonly catalog: VaultNoteCandidateCatalog;
   consumers: number;
@@ -38,6 +33,24 @@ export class VaultNoteCandidateProvider implements NoteCandidateProvider {
     return this.shared.catalog.candidates();
   }
 
+  recentNotes(): NoteCandidate[] {
+    return this.app.workspace.getLastOpenFiles().flatMap((path) => {
+      const file = this.app.vault.getFileByPath(path);
+      return file ? [candidate(this.app, file)] : [];
+    });
+  }
+
+  headingTarget(target: string) {
+    const file = this.app.metadataCache.getFirstLinkpathDest(target, "");
+    if (!file) return null;
+    const headings = this.app.metadataCache.getFileCache(file)?.headings ?? [];
+    return {
+      path: file.path,
+      linktext: linktextForFile(this.app, file),
+      headings: headings.map(({ heading, level }) => ({ heading, level, linkHeading: stripHeadingForLink(heading) })),
+    };
+  }
+
   dailyNoteReferences(): ReturnType<NoteCandidateProvider["dailyNoteReferences"]> {
     return configuredDailyNoteReferences(this.app);
   }
@@ -47,7 +60,8 @@ export class VaultNoteCandidateProvider implements NoteCandidateProvider {
   }
 
   resolveFileReference(target: string): VaultFileReference | null {
-    return this.shared.catalog.resolveFileReference(target);
+    const file = this.app.metadataCache.getFirstLinkpathDest(target, "");
+    return file ? { name: file.basename, path: fileReferencePath(file) } : null;
   }
 
   dispose(): void {
@@ -55,13 +69,13 @@ export class VaultNoteCandidateProvider implements NoteCandidateProvider {
     this.disposed = true;
     this.shared.consumers -= 1;
     if (this.shared.consumers > 0) return;
-    this.shared.catalog.dispose();
+    this.shared.catalog.unload();
     candidateCatalogs.delete(this.app);
   }
 }
 
 class VaultNoteCandidateCatalog extends Component {
-  private metadataCache: VaultNoteMetadata | null = null;
+  private cachedTags: string[] | null = null;
   private projectedCandidates: NoteCandidate[] | null = null;
 
   constructor(private readonly app: App) {
@@ -71,7 +85,8 @@ class VaultNoteCandidateCatalog extends Component {
 
   override onload(): void {
     const invalidate = (): void => {
-      this.invalidate();
+      this.cachedTags = null;
+      this.projectedCandidates = null;
     };
     this.registerEvent(this.app.vault.on("create", invalidate));
     this.registerEvent(this.app.vault.on("delete", invalidate));
@@ -79,69 +94,28 @@ class VaultNoteCandidateCatalog extends Component {
     this.registerEvent(this.app.vault.on("modify", invalidate));
     this.registerEvent(this.app.metadataCache.on("changed", invalidate));
     this.registerEvent(this.app.metadataCache.on("deleted", invalidate));
-    const refreshRecentFiles = (): void => {
-      this.projectedCandidates = null;
-    };
-    this.registerEvent(this.app.workspace.on("file-open", refreshRecentFiles));
-    this.registerEvent(this.app.workspace.on("active-leaf-change", refreshRecentFiles));
   }
 
   candidates(): readonly NoteCandidate[] {
-    if (this.projectedCandidates) return this.projectedCandidates;
-
-    const recentPaths = new Map(this.app.workspace.getLastOpenFiles().map((path, index) => [path, index]));
-    this.projectedCandidates = this.metadata().files.map(({ file, headings }) => ({
-      basename: file.basename,
-      displayName: displayNameForFile(file),
-      path: file.path,
-      mtime: file.stat.mtime,
-      linktext: linktextForFile(this.app, file),
-      headings,
-      recentIndex: recentPaths.get(file.path) ?? null,
-    }));
-    return this.projectedCandidates;
+    return (this.projectedCandidates ??= this.app.vault.getFiles().map((file) => candidate(this.app, file)));
   }
 
   tags(): readonly string[] {
-    return this.metadata().tags;
-  }
-
-  resolveFileReference(target: string): VaultFileReference | null {
-    const file = this.app.metadataCache.getFirstLinkpathDest(target, "");
-    return file ? { name: file.basename, path: fileReferencePath(file) } : null;
-  }
-
-  dispose(): void {
-    this.unload();
-  }
-
-  override onunload(): void {
-    this.invalidate();
-  }
-
-  private invalidate(): void {
-    this.metadataCache = null;
-    this.projectedCandidates = null;
-  }
-
-  private metadata(): VaultNoteMetadata {
-    if (this.metadataCache) return this.metadataCache;
-
-    const tags: string[] = [];
-    const files = this.app.vault.getFiles().map((file) => {
-      const cache = this.app.metadataCache.getFileCache(file);
-      if (cache) tags.push(...(getAllTags(cache) ?? []));
-      return { file, headings: noteHeadings(cache) };
-    });
-    this.metadataCache = { files, tags: normalizedUniqueTags(tags) };
-    return this.metadataCache;
+    return (this.cachedTags ??= normalizedUniqueTags(
+      this.app.vault.getFiles().flatMap((file) => {
+        const cache = this.app.metadataCache.getFileCache(file);
+        return cache ? (getAllTags(cache) ?? []) : [];
+      }),
+    ));
   }
 }
 
-function noteHeadings(cache: ReturnType<App["metadataCache"]["getFileCache"]>): NoteCandidate["headings"] {
-  return (cache?.headings ?? []).map((heading) => ({
-    heading: heading.heading,
-    linkHeading: stripHeadingForLink(heading.heading),
-    level: heading.level,
-  }));
+function candidate(app: App, file: TFile): NoteCandidate {
+  return {
+    basename: file.basename,
+    displayName: displayNameForFile(file),
+    path: file.path,
+    mtime: file.stat.mtime,
+    linktext: linktextForFile(app, file),
+  };
 }

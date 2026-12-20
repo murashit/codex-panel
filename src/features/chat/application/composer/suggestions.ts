@@ -18,15 +18,7 @@ export interface ComposerSuggestionOptions {
   fuzzyMatcher: FuzzyMatcher;
 }
 
-type SuggestionProvider = Pick<NoteCandidateProvider, "candidates" | "dailyNoteReferences" | "tags">;
-
-interface NoteCandidateMatch {
-  file: NoteCandidate;
-  match: FuzzyMatch;
-  mtime: number;
-  basename: string;
-  path: string;
-}
+type SuggestionProvider = Pick<NoteCandidateProvider, "candidates" | "recentNotes" | "headingTarget" | "dailyNoteReferences" | "tags">;
 
 const SELECTION_SUGGESTION_PREVIEW_LIMIT = 500;
 
@@ -115,7 +107,28 @@ function activeWikiLinkSuggestions(
 
   const queryText = beforeCursor.slice(start + 2);
   if (queryText.includes("]]") || queryText.includes("\n") || queryText.length > 120) return null;
-  return findWikiLinkSuggestions(queryText, start, provider.candidates(), fuzzyMatcher);
+  if (queryText.includes("^")) return [];
+  const separator = queryText.indexOf("#");
+  if (separator >= 0)
+    return wikiLinkHeadingCompletion(
+      queryText.slice(0, separator).trim(),
+      queryText
+        .slice(separator + 1)
+        .trim()
+        .toLowerCase(),
+      start,
+      provider,
+      fuzzyMatcher,
+    );
+  const query = queryText.trim().toLowerCase();
+  const files = query ? fuzzyWikiLinkSuggestions(query, provider.candidates(), fuzzyMatcher) : provider.recentNotes();
+  return files.slice(0, 8).map((file) => ({
+    display: file.displayName,
+    detail: file.path,
+    replacement: `[[${file.linktext}]]`,
+    start,
+    tabCursorOffset: -2,
+  }));
 }
 
 function activeTagSuggestions(beforeCursor: string, provider: SuggestionProvider): ComposerSuggestion[] | null {
@@ -148,49 +161,15 @@ function tagSuggestionScore(tag: string, query: string): number {
   return tag.startsWith(query) ? 0 : 1;
 }
 
-function findWikiLinkSuggestions(
-  queryText: string,
+function wikiLinkHeadingCompletion(
+  target: string,
+  query: string,
   start: number,
-  notes: readonly NoteCandidate[],
+  provider: SuggestionProvider,
   fuzzyMatcher: FuzzyMatcher,
 ): ComposerSuggestion[] {
-  const headingCompletion = wikiLinkHeadingCompletion(queryText, start, notes, fuzzyMatcher);
-  if (headingCompletion) return headingCompletion;
-
-  const query = queryText.toLowerCase().trim();
-  const suggestions = query.length === 0 ? emptyWikiLinkSuggestions(notes) : fuzzyWikiLinkSuggestions(query, notes, fuzzyMatcher);
-
-  return suggestions.slice(0, 8).map(({ file }) => ({
-    display: file.displayName,
-    detail: file.path,
-    replacement: `[[${file.linktext}]]`,
-    start,
-    tabCursorOffset: -2,
-  }));
-}
-
-function wikiLinkHeadingCompletion(
-  queryText: string,
-  start: number,
-  notes: readonly NoteCandidate[],
-  fuzzyMatcher: FuzzyMatcher,
-): ComposerSuggestion[] | null {
-  const blockIndex = queryText.indexOf("^");
-  if (blockIndex !== -1) return [];
-
-  const headingSeparator = queryText.indexOf("#");
-  if (headingSeparator === -1) return null;
-
-  const target = queryText.slice(0, headingSeparator).trim();
-  if (!target) return [];
-
-  const note = noteForWikiLinkTarget(target, notes);
+  const note = target && provider.headingTarget(target);
   if (!note) return [];
-
-  const query = queryText
-    .slice(headingSeparator + 1)
-    .trim()
-    .toLowerCase();
   const headingMatches =
     query.length === 0 ? note.headings : fuzzyHeadingSuggestions(query, note.headings, fuzzyMatcher).map((item) => item.heading);
   return headingMatches.slice(0, 8).map((heading) => ({
@@ -200,17 +179,6 @@ function wikiLinkHeadingCompletion(
     start,
     suffixOnInsert: "]]",
   }));
-}
-
-function noteForWikiLinkTarget(target: string, notes: readonly NoteCandidate[]): NoteCandidate | null {
-  const normalized = target.toLowerCase();
-  return notes.find((note) => wikiLinkTargetAliases(note).some((alias) => alias.toLowerCase() === normalized)) ?? null;
-}
-
-function wikiLinkTargetAliases(note: NoteCandidate): string[] {
-  const aliases = [note.linktext, note.path, note.basename, note.displayName];
-  if (note.path.toLowerCase().endsWith(".md")) aliases.push(note.path.slice(0, -3));
-  return aliases;
 }
 
 function fuzzyHeadingSuggestions(
@@ -227,29 +195,18 @@ function fuzzyHeadingSuggestions(
   return results.sort((a, b) => b.match.score - a.match.score);
 }
 
-function emptyWikiLinkSuggestions(notes: readonly NoteCandidate[]): NoteCandidateMatch[] {
-  return notes
-    .filter((file) => file.recentIndex !== null)
-    .map((file) => ({
-      file,
-      match: { score: 0 },
-      mtime: -(file.recentIndex ?? 0),
-      basename: file.basename,
-      path: file.path,
-    }))
-    .sort(compareWikiLinkSuggestionTiebreakers);
-}
-
-function fuzzyWikiLinkSuggestions(query: string, notes: readonly NoteCandidate[], fuzzyMatcher: FuzzyMatcher): NoteCandidateMatch[] {
+function fuzzyWikiLinkSuggestions(query: string, notes: readonly NoteCandidate[], fuzzyMatcher: FuzzyMatcher): NoteCandidate[] {
   const search = fuzzyMatcher.prepare(query);
   const results = notes.flatMap((file) => {
     const basenameMatch = search.match(file.basename);
     const pathMatch = search.match(file.path);
     const match = bestSearchResult(basenameMatch, pathMatch);
-    return match ? [{ file, match, mtime: file.mtime, basename: file.basename, path: file.path }] : [];
+    return match ? [{ file, match }] : [];
   });
 
-  return results.sort((a, b) => b.match.score - a.match.score || compareWikiLinkSuggestionTiebreakers(a, b));
+  return results
+    .sort((a, b) => b.match.score - a.match.score || compareWikiLinkSuggestionTiebreakers(a.file, b.file))
+    .map(({ file }) => file);
 }
 
 function bestSearchResult(a: FuzzyMatch | null, b: FuzzyMatch | null): FuzzyMatch | null {
@@ -258,7 +215,7 @@ function bestSearchResult(a: FuzzyMatch | null, b: FuzzyMatch | null): FuzzyMatc
   return a.score >= b.score ? a : b;
 }
 
-function compareWikiLinkSuggestionTiebreakers(a: NoteCandidateMatch, b: NoteCandidateMatch): number {
+function compareWikiLinkSuggestionTiebreakers(a: NoteCandidate, b: NoteCandidate): number {
   return b.mtime - a.mtime || a.basename.localeCompare(b.basename) || a.path.localeCompare(b.path);
 }
 

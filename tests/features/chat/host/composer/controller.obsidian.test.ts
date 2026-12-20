@@ -245,8 +245,6 @@ describe("ChatComposerController", () => {
         path: "topics/Beta Note.md",
         mtime: 30,
         linktext: "Beta Note",
-        headings: [{ heading: "Overview", linkHeading: "Overview", level: 1 }],
-        recentIndex: null,
       },
     ];
     const { parent, controller } = composerControllerFixture({
