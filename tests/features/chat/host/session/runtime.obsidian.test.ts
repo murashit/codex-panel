@@ -1,26 +1,17 @@
 // @vitest-environment jsdom
 import { setImmediate as nextTurn } from "node:timers/promises";
-import { Component } from "obsidian";
-import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import type { AppServerClient } from "../../../../../src/app-server/connection/client";
-import type { ConnectionManagerHandlers } from "../../../../../src/app-server/connection/connection-manager";
-import { AppServerContextConnection } from "../../../../../src/app-server/connection/context-connection";
-import type { ServerNotification } from "../../../../../src/app-server/connection/rpc-messages";
 import { createMetadataResourceDiagnostics } from "../../../../../src/domain/runtime/diagnostics";
 import type { ServerInitialization } from "../../../../../src/domain/runtime/metadata";
 import type { ThreadGoal } from "../../../../../src/domain/threads/goal";
 import type { Thread } from "../../../../../src/domain/threads/model";
 import { chatThreadHistoryPageFromNewestFirstTurnsPage } from "../../../../../src/features/chat/app-server/mappers/thread-stream/turn-items";
-import { type ChatSessionActor, createChatSessionActor } from "../../../../../src/features/chat/application/state/actor";
 import { activeThreadId } from "../../../../../src/features/chat/application/state/model";
 import { selectChatPanelComposer } from "../../../../../src/features/chat/host/composer/view-projection";
-import type { ChatPanelEnvironment, CodexChatHost } from "../../../../../src/features/chat/host/contracts";
-import { createChatPanelSessionRuntime } from "../../../../../src/features/chat/host/session/runtime";
-import { createChatThreadStreamScrollBinding } from "../../../../../src/features/chat/host/thread-stream/scroll-binding";
+import type { ChatPanelEnvironment } from "../../../../../src/features/chat/host/contracts";
 import { readPersistedTitleContext } from "../../../../../src/features/threads/app-server/workflow-adapters";
 import type { ArchiveThreadResult } from "../../../../../src/features/threads/workflows/thread-mutation-commands";
-import { type CodexPanelSettings, DEFAULT_SETTINGS } from "../../../../../src/settings/preferences";
-import { DeferredTask } from "../../../../../src/shared/async/deferred-task";
 import { createKeyedOperationCoordinator } from "../../../../../src/shared/async/keyed-operation-coordinator";
 import {
   appServerAgentMessageFixture,
@@ -29,37 +20,24 @@ import {
   appServerUserMessageFixture,
 } from "../../../../support/app-server-records";
 import { deferred, waitForAsyncWork } from "../../../../support/async";
-import { chatMetadataCacheFixture, chatVaultFixture, chatWorkspaceFixture } from "../../../../support/chat-obsidian";
 import { installObsidianDomShims } from "../../../../support/dom";
 import { modelMetadataFixture } from "../../../../support/model-metadata";
 import { panelThreadFixture } from "../../../../support/panel-thread";
 import { runtimeConfigFixture } from "../../../../support/runtime-config";
 import { threadGoalFixture } from "../../../../support/thread-goal";
-import { noThreadActivity, threadMutationCommandsMock } from "../../../../support/thread-mutations";
+import { threadMutationCommandsMock } from "../../../../support/thread-mutations";
 import { openSideChatFixture, resumeSession, createSessionThread } from "../../support/activation-event";
 import { userDialogueFixture } from "../../support/dialogue";
-import {
-  appServerQueriesFixture,
-  chatThreadCatalogFixture,
-  disconnectedChatLeaseFixture,
-  threadGoalQueriesFixture,
-  threadTitlePortFixture,
-  toolInventoryQueriesFixture,
-} from "../../support/host-contracts";
+import { disconnectedChatLeaseFixture, threadGoalQueriesFixture } from "../../support/host-contracts";
 import { chatComposerSharedValuesFixture } from "../../support/shared-display-values";
 import { transcriptFromItems } from "../../support/transcript";
+import { sessionRuntimeFixture, contextConnectionFixture, contextConnectionHarness, serverInitializationFixture } from "./runtime.fixture";
 
 installObsidianDomShims();
 
 const emptySharedResources = chatComposerSharedValuesFixture();
 
 describe("chat panel session runtime", () => {
-  let panelRoot: HTMLElement;
-
-  beforeEach(() => {
-    panelRoot = document.body.createDiv();
-  });
-
   afterEach(() => {
     document.body.replaceChildren();
   });
@@ -75,8 +53,7 @@ describe("chat panel session runtime", () => {
         const archiveMutation = vi.fn<ChatPanelEnvironment["plugin"]["threadMutations"]["archiveThread"]>(() =>
           operation === "archive-result" ? archiveResult.promise : pending.promise,
         );
-        const client = { request: vi.fn().mockResolvedValue({}) } as unknown as AppServerClient;
-        const contextConnection = contextConnectionHarness({ currentClient: () => client });
+        const contextConnection = contextConnectionHarness();
         const { runtime, sessionActor } = sessionRuntimeFixture({
           environment: {
             plugin: {
@@ -135,8 +112,7 @@ describe("chat panel session runtime", () => {
   it.each(["restored", "selected"] as const)("archiving a %s thread prevents a late connection from reopening it", async (origin) => {
     const connecting = deferred<ServerInitialization>();
     const request = vi.fn();
-    const client = { request } as unknown as AppServerClient;
-    const contextConnection = contextConnectionHarness({ initialization: connecting.promise, currentClient: () => client });
+    const contextConnection = contextConnectionHarness({ initialization: connecting.promise, request });
     const { runtime, sessionActor } = sessionRuntimeFixture({
       environment: { plugin: { appServerConnection: contextConnection.connection } },
     });
@@ -270,8 +246,7 @@ describe("chat panel session runtime", () => {
 
   it("does not automatically title a first turn whose conversation already has a catalog name", async () => {
     const submit = vi.fn();
-    const client = { request: vi.fn().mockResolvedValue({}) } as unknown as AppServerClient;
-    const contextConnection = contextConnectionHarness({ currentClient: () => client });
+    const contextConnection = contextConnectionHarness();
     const { runtime, sessionActor } = sessionRuntimeFixture({
       environment: {
         plugin: {
@@ -342,8 +317,7 @@ describe("chat panel session runtime", () => {
 
   it("does not connect for a submission after the panel starts closing", async () => {
     const request = vi.fn();
-    const client = { request } as unknown as AppServerClient;
-    const contextConnection = contextConnectionHarness({ currentClient: () => client });
+    const contextConnection = contextConnectionHarness({ request });
     const { runtime, sessionActor } = sessionRuntimeFixture({
       getClosing: () => true,
       environment: { plugin: { appServerConnection: contextConnection.connection } },
@@ -404,8 +378,7 @@ describe("chat panel session runtime", () => {
   it("keeps a Side Chat /reconnect submission adopted across the runtime target reset", async () => {
     const reconnecting = deferred<ServerInitialization>();
     const request = vi.fn().mockResolvedValue({});
-    const client = { request } as unknown as AppServerClient;
-    const transport = contextConnectionHarness({ currentClient: () => client, initialization: reconnecting.promise });
+    const transport = contextConnectionHarness({ request, initialization: reconnecting.promise });
     const { runtime, sessionActor } = sessionRuntimeFixture({ environment: { plugin: { appServerConnection: transport.connection } } });
     openSideChatFixture(sessionActor, "side-thread");
     runtime.composer.input.setDraft("/reconnect");
@@ -506,8 +479,7 @@ describe("chat panel session runtime", () => {
         serviceTiers: [{ id: "priority", name: "Fast" }],
       }),
     ];
-    const client = { request: vi.fn().mockResolvedValue({}) } as unknown as AppServerClient;
-    const context = contextConnectionHarness({ currentClient: () => client });
+    const context = contextConnectionHarness();
     const { runtime, sessionActor } = sessionRuntimeFixture({
       environment: {
         plugin: {
@@ -550,8 +522,7 @@ describe("chat panel session runtime", () => {
         method === "thread/settings/update" ? update.promise : Promise.resolve({}),
       );
       const settingsCalls = () => request.mock.calls.filter(([method]) => method === "thread/settings/update");
-      const client = { request } as unknown as AppServerClient;
-      const context = contextConnectionHarness({ currentClient: () => client });
+      const context = contextConnectionHarness({ request });
       const environment = { plugin: { appServerConnection: context.connection, runtimeSettingsCommitQueue: queue } };
       const first = sessionRuntimeFixture({ environment });
       await first.runtime.connection.coordinator.ensureConnected();
@@ -655,154 +626,6 @@ describe("chat panel session runtime", () => {
       transport.connection.dispose();
     },
   );
-
-  function sessionRuntimeFixture(options: { environment?: PartialChatPanelEnvironment; getClosing?: () => boolean } = {}): {
-    runtime: ReturnType<typeof createChatPanelSessionRuntime>;
-    sessionActor: ChatSessionActor;
-    appServerWarmup: DeferredTask;
-    threadStreamScrollBinding: ReturnType<typeof createChatThreadStreamScrollBinding>;
-  } {
-    const sessionActor = createChatSessionActor();
-    const appServerWarmup = new DeferredTask(() => window, 0);
-    const threadStreamScrollBinding = createChatThreadStreamScrollBinding();
-    const environment = chatPanelEnvironmentFixture(options.environment);
-    const runtime = createChatPanelSessionRuntime({
-      environment,
-      sessionActor,
-      appServerWarmup,
-      threadStreamScrollBinding,
-      getClosing: options.getClosing ?? (() => false),
-      applyForkDraft: vi.fn().mockResolvedValue(undefined),
-      cancelForkDraft: vi.fn(),
-    });
-    return { runtime, sessionActor, appServerWarmup, threadStreamScrollBinding };
-  }
-
-  interface PartialChatPanelEnvironment {
-    obsidian?: Partial<ChatPanelEnvironment["obsidian"]>;
-    plugin?: {
-      appServerConnection?: ChatPanelEnvironment["plugin"]["appServerConnection"];
-      workspace?: Partial<ChatPanelEnvironment["plugin"]["workspace"]>;
-      threadCatalog?: Partial<ChatPanelEnvironment["plugin"]["threadCatalog"]>;
-      appServerQueries?: Partial<ChatPanelEnvironment["plugin"]["appServerQueries"]>;
-      toolInventoryQueries?: ChatPanelEnvironment["plugin"]["toolInventoryQueries"];
-      threadGoalQueries?: ChatPanelEnvironment["plugin"]["threadGoalQueries"];
-      threadMutations?: ChatPanelEnvironment["plugin"]["threadMutations"];
-      threadTitlePort?: ChatPanelEnvironment["plugin"]["threadTitlePort"];
-      threadAutoTitleWork?: ChatPanelEnvironment["plugin"]["threadAutoTitleWork"];
-      settings?: ChatPanelEnvironment["plugin"]["settings"];
-      appServerContext?: ChatPanelEnvironment["plugin"]["appServerContext"];
-      runtimeSettingsCommitQueue?: ChatPanelEnvironment["plugin"]["runtimeSettingsCommitQueue"];
-    };
-    view?: Partial<ChatPanelEnvironment["view"]>;
-  }
-
-  function chatPanelEnvironmentFixture(overrides: PartialChatPanelEnvironment = {}): ChatPanelEnvironment {
-    const threadCatalog = chatThreadCatalogFixture(overrides.plugin?.threadCatalog);
-    const appServerQueries = appServerQueriesFixture(overrides.plugin?.appServerQueries);
-    const settingsSource: CodexPanelSettings = {
-      ...DEFAULT_SETTINGS,
-      codexPath: "codex",
-      sendShortcut: "enter",
-    };
-    const owner = new Component();
-    owner.load();
-    onTestFinished(() => {
-      owner.unload();
-    });
-    return {
-      obsidian: {
-        app: {
-          workspace: chatWorkspaceFixture(),
-          vault: chatVaultFixture(),
-          metadataCache: chatMetadataCacheFixture(),
-        } as never,
-        owner,
-        viewId: "codex-test-view",
-        registerEvent: vi.fn(),
-        registerPointerDown: vi.fn(),
-        requestWorkspaceLayoutSave: vi.fn(),
-        isForeground: vi.fn(() => true),
-        ...overrides.obsidian,
-      },
-      plugin: {
-        appServerConnection: overrides.plugin?.appServerConnection ?? contextConnectionFixture(),
-        appServerContext: overrides.plugin?.appServerContext ?? { codexPath: "codex", vaultPath: "/vault" },
-        threadTitlePort: overrides.plugin?.threadTitlePort ?? threadTitlePortFixture(),
-        threadAutoTitleWork: overrides.plugin?.threadAutoTitleWork ?? { submit: vi.fn() },
-        settings: overrides.plugin?.settings ?? (() => settingsSource),
-        workspace: {
-          returnFromForkDraft: vi.fn().mockResolvedValue(true),
-          openForkDraft: vi.fn(),
-          openThreadInNewView: vi.fn().mockResolvedValue(undefined),
-          openThreadInAvailableView: overrides.plugin?.workspace?.openThreadInAvailableView ?? vi.fn().mockResolvedValue(undefined),
-          notifyPanelActivityChanged: vi.fn(),
-          ...overrides.plugin?.workspace,
-          openThreadFromPanel: overrides.plugin?.workspace?.openThreadFromPanel ?? vi.fn().mockResolvedValue(undefined),
-        },
-        appServerQueries,
-        toolInventoryQueries: overrides.plugin?.toolInventoryQueries ?? toolInventoryQueriesFixture(),
-        threadGoalQueries: overrides.plugin?.threadGoalQueries ?? threadGoalQueriesFixture(),
-        threadCatalog,
-        threadActivity: noThreadActivity,
-        threadMutations: overrides.plugin?.threadMutations ?? threadMutationCommandsMock(),
-        runtimeSettingsCommitQueue: overrides.plugin?.runtimeSettingsCommitQueue ?? createKeyedOperationCoordinator(),
-      },
-      view: {
-        panelRoot: () => panelRoot,
-        viewWindow: () => window,
-        refreshTabHeader: vi.fn(),
-        ...overrides.view,
-      },
-    };
-  }
-
-  function contextConnectionFixture(): CodexChatHost["appServerConnection"] {
-    return {
-      createLease: disconnectedChatLeaseFixture,
-      withClient: vi.fn().mockRejectedValue(new Error("No app-server client connected.")),
-    };
-  }
-
-  function contextConnectionHarness(options: {
-    currentClient: () => AppServerClient | null;
-    initialization?: Promise<ServerInitialization>;
-  }) {
-    let handlers: ConnectionManagerHandlers | null = null;
-    const connect = vi.fn((next: ConnectionManagerHandlers) => {
-      handlers = next;
-      return options.initialization ?? Promise.resolve(serverInitializationFixture());
-    });
-    const connection = new AppServerContextConnection(
-      { codexPath: "codex", cwd: "/vault" },
-      {} as never,
-      { onNotification: () => false, onSubscriptionError: vi.fn(), onExit: vi.fn() },
-      {
-        connect,
-        currentClient: options.currentClient,
-        disconnect: () => {
-          handlers = null;
-        },
-      },
-    );
-    return {
-      connection,
-      connect,
-      notify(notification: ServerNotification) {
-        if (!handlers) throw new Error("Expected connected app-server handlers.");
-        handlers.onNotification(notification);
-      },
-    };
-  }
-
-  function serverInitializationFixture(): ServerInitialization {
-    return {
-      codexHome: "/tmp/codex",
-      platformFamily: "unix",
-      platformOs: "macos",
-      userAgent: "codex-test",
-    };
-  }
 
   function threadFixture(overrides: Partial<Thread> = {}): Thread {
     return panelThreadFixture({
