@@ -90,26 +90,29 @@ describe("VaultNoteCandidateProvider", () => {
   });
 
   it("updates recent-file order after navigation without rereading the vault metadata", () => {
-    const recent = ["Alpha.md"];
-    const headings = new Map<string, { heading: string; level: number }[]>();
+    const recent = ["gone.md", "Alpha.md"];
     const app = appFixture({
-      getFiles: () => [candidateFile("Alpha.md", 1), candidateFile("Beta.md", 2)],
+      lookupFiles: [candidateFile("Alpha.md", 1), candidateFile("Beta.md", 2)],
       lastOpenFiles: recent,
-      headings,
     });
     const readMetadata = vi.spyOn(app.metadataCache, "getFileCache");
     const provider = new VaultNoteCandidateProvider(app);
     onTestFinished(() => provider.dispose());
-    expect(provider.candidates().map((note) => note.recentIndex)).toEqual([0, null]);
-    readMetadata.mockClear();
-    recent[0] = "Beta.md";
-    app.triggerEvent("workspace", "file-open");
-    expect(provider.candidates().map((note) => note.recentIndex)).toEqual([null, 0]);
+    expect(provider.recentNotes().map((file) => file.path)).toEqual(["Alpha.md"]);
+    recent.unshift("Beta.md");
+    expect(provider.recentNotes().map((file) => file.path)).toEqual(["Beta.md", "Alpha.md"]);
     expect(readMetadata).not.toHaveBeenCalled();
+  });
 
-    headings.set("Alpha.md", [{ heading: "New section", level: 1 }]);
+  it("refreshes tag suggestions when note metadata changes", () => {
+    const app = appFixture({ getFiles: () => [candidateFile("Plan.md", 1)] });
+    const cache = vi.spyOn(app.metadataCache, "getFileCache").mockReturnValue(null);
+    const provider = new VaultNoteCandidateProvider(app);
+    onTestFinished(() => provider.dispose());
+    expect(provider.tags()).toEqual([]);
+    cache.mockReturnValue({ frontmatter: { tags: ["plan"] } });
     app.triggerEvent("metadata", "changed");
-    expect(provider.candidates()[0]?.headings).toMatchObject([{ heading: "New section" }]);
+    expect(provider.tags()).toEqual(["plan"]);
   });
 
   it("shares candidate caches and event subscriptions across panel providers", () => {
@@ -178,7 +181,6 @@ function appFixture(
     lookupFiles?: TFile[];
     linktexts?: Map<string, string>;
     fileToLinktext?: (file: TFile, sourcePath: string, omitMdExtension?: boolean) => string;
-    headings?: Map<string, { heading: string; level: number }[]>;
   } = {},
 ): AppFixture {
   type Listener = { source: AppFixtureEventSource; name: string; callback: () => void };
@@ -211,9 +213,7 @@ function appFixture(
         options.fileToLinktext ??
         ((file: TFile, _sourcePath: string, omitMdExtension?: boolean) =>
           options.linktexts?.get(file.path) ?? (omitMdExtension === true ? file.path.replace(/\.md$/i, "") : file.path)),
-      getFileCache: (file: TFile) => ({
-        headings: options.headings?.get(file.path) ?? [],
-      }),
+      getFileCache: () => ({ headings: [] }),
     },
     vault: {
       ...events("vault"),

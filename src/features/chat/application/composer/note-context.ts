@@ -20,12 +20,12 @@ export interface NoteCandidate {
   path: string;
   mtime: number;
   linktext: string;
-  headings: NoteHeadingCandidate[];
-  recentIndex: number | null;
 }
 
 export interface NoteCandidateProvider {
   candidates(): readonly NoteCandidate[];
+  recentNotes(): readonly NoteCandidate[];
+  headingTarget(target: string): { path: string; linktext: string; headings: NoteHeadingCandidate[] } | null;
   dailyNoteReferences(): readonly DailyNoteReferenceCandidate[];
   tags(): readonly string[];
   resolveFileReference(target: string): VaultFileReference | null;

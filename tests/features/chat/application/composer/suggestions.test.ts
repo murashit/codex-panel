@@ -54,8 +54,6 @@ describe("composer suggestions", () => {
       path: "thoughts/Alpha.md",
       mtime: 10,
       linktext: "thoughts/Alpha",
-      headings: [],
-      recentIndex: 1,
     },
     {
       basename: "Alpha",
@@ -63,8 +61,6 @@ describe("composer suggestions", () => {
       path: "projects/Alpha.md",
       mtime: 20,
       linktext: "projects/Alpha",
-      headings: [],
-      recentIndex: 0,
     },
     {
       basename: "Beta Note",
@@ -72,11 +68,6 @@ describe("composer suggestions", () => {
       path: "topics/Beta Note.md",
       mtime: 30,
       linktext: "Beta Note",
-      headings: [
-        { heading: "Overview", linkHeading: "Overview", level: 1 },
-        { heading: "Implementation Details", linkHeading: "Implementation Details", level: 2 },
-      ],
-      recentIndex: null,
     },
     {
       basename: "Projects",
@@ -84,8 +75,6 @@ describe("composer suggestions", () => {
       path: "Bases/Projects.base",
       mtime: 40,
       linktext: "Bases/Projects.base",
-      headings: [],
-      recentIndex: null,
     },
     {
       basename: "Paper",
@@ -93,8 +82,6 @@ describe("composer suggestions", () => {
       path: "References/Paper.pdf",
       mtime: 50,
       linktext: "References/Paper.pdf",
-      headings: [],
-      recentIndex: null,
     },
     {
       basename: "Diagram",
@@ -102,12 +89,23 @@ describe("composer suggestions", () => {
       path: "Assets/Diagram.png",
       mtime: 60,
       linktext: "Assets/Diagram.png",
-      headings: [],
-      recentIndex: 2,
     },
-  ];
+  ] as const;
 
-  const notes = noteProvider({ candidates: () => candidates });
+  const notes = noteProvider({
+    candidates: () => candidates,
+    recentNotes: () => [candidates[1], candidates[0], candidates[5]],
+    headingTarget: (target) =>
+      target === "Beta Note"
+        ? {
+            ...candidates[2],
+            headings: [
+              { heading: "Overview", linkHeading: "Overview", level: 1 },
+              { heading: "Implementation Details", linkHeading: "Implementation Details", level: 2 },
+            ],
+          }
+        : null,
+  });
 
   it("uses matching candidates and preserves host-provided linktext", () => {
     const suggestions = wikiLinkSuggestions("alp", notes);
