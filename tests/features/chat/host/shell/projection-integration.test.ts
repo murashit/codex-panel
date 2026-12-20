@@ -147,7 +147,7 @@ describe("chat panel projection integration", () => {
       toolbarSurfaceFixture(),
       toolbarActionsFixture(),
       new Set(),
-      new Map([["thread", { kind: "saving", draft: "Thread", canAutoName: false }]]),
+      new Map([["thread", { kind: "saving", draft: "Thread" }]]),
     );
 
     const renameButtons = [...parent.querySelectorAll<HTMLButtonElement>('[aria-label="Rename thread"]')];

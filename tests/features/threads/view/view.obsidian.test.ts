@@ -5,7 +5,6 @@ import { beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { BUILT_IN_PINNED_THREAD_SECTION_ID } from "../../../../src/app-server/protocol/thread";
 import { type PanelThreadActivity, threadListActivity } from "../../../../src/domain/threads/activity";
 import { expectPresent } from "../../../support/expect-present";
-import type { ThreadTitleContext } from "../../../../src/domain/threads/title";
 import type { ThreadsViewHost } from "../../../../src/features/threads/view/session";
 import type { ArchiveThreadResult } from "../../../../src/features/threads/workflows/thread-mutation-commands";
 import { notices } from "../../../mocks/obsidian";
@@ -580,34 +579,38 @@ describe("CodexThreadsView", () => {
     );
   });
 
-  it("keeps loading auto-name history while a rename save is in flight", async () => {
-    const history = deferred<ThreadTitleContext | null>();
+  it("keeps manual renaming independent of history even when saving fails", async () => {
     const saved = deferred();
-    const { root, titlePort, button, renameField, openRenameEditor } = await threadsView({
-      context: history.promise,
+    const { root, titlePort, button, renameField, openRenameEditor, startAutoName } = await threadsView({
+      context: { userRequest: "Name this", assistantResponse: "Done." },
       title: "Generated title",
       mutations: { renameThread: vi.fn(() => saved.promise) },
     });
     document.body.append(root);
-
     await openRenameEditor();
-    await waitForAsyncWork(() => expect(titlePort.persistedContext).toHaveBeenCalledOnce());
-    expect(button("Auto-name thread")?.disabled).toBe(true);
     const input = expectPresent(renameField());
+    changeInputValue(input, "Manual title");
     input.blur();
-    changeInputValue(input, "Changed while saving");
-    history.resolve({ userRequest: "Name this", assistantResponse: "Done." });
+    await waitForAsyncWork(() => expect(button("Auto-name thread")?.disabled).toBe(true));
     saved.reject(new Error("Rename failed."));
+    await waitForAsyncWork(() => expect(button("Auto-name thread")?.disabled).toBe(false));
+    expect(renameField()?.value).toBe("Manual title");
+    expect(titlePort.persistedContext).not.toHaveBeenCalled();
+    await startAutoName();
+    await waitForAsyncWork(() => expect(renameField()?.value).toBe("Generated title"));
+    expect(titlePort.persistedContext).toHaveBeenCalledOnce();
+  });
 
-    await waitForAsyncWork(() => {
-      expect(titlePort.persistedContext).toHaveBeenCalledOnce();
-      expect(button("Auto-name thread")?.disabled).toBe(false);
-    });
-    expectPresent(button("Auto-name thread")).click();
-    await waitForAsyncWork(() => {
-      expect(titlePort.generateTitle).toHaveBeenCalledOnce();
-      expect(renameField()?.value).toBe("Generated title");
-    });
+  it("returns focus and preserves manual input when there is no exchange to name", async () => {
+    const { root, renameField, openRenameEditor, startAutoName, titlePort } = await threadsView();
+    document.body.append(root);
+    await openRenameEditor();
+    changeInputValue(expectPresent(renameField()), "My draft");
+    await startAutoName();
+    await waitForAsyncWork(() => expect(notices).toContain("A completed exchange is needed to suggest a title."));
+    expect(titlePort.generateTitle).not.toHaveBeenCalled();
+    expect(renameField()?.value).toBe("My draft");
+    expect(document.activeElement).toBe(renameField());
   });
 
   it("does not remount the threads view when auto-name finishes after close", async () => {

@@ -127,7 +127,7 @@ export function threadControls(thread: ThreadControlModel, actions: ThreadAction
         label={generating ? "Cancel auto-name" : "Auto-name thread"}
         data-thread-rename-control=""
         tabIndex={0}
-        disabled={state.kind === "saving" || (!generating && !state.canAutoName)}
+        disabled={state.kind === "saving"}
         onPointerDown={(event) => {
           event.preventDefault();
           event.stopPropagation();
