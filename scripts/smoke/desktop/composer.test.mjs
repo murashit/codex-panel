@@ -109,3 +109,32 @@ test("invalidates a reading selection on note switch", async ({ panel }) => {
 test("previews and applies a selection rewrite", async ({ panel }) => {
   await checkRewrite(panel);
 });
+
+test("keeps only complete composer status groups on one line as space changes", async ({ panel }) => {
+  const visible = await panel.evaluate(`(() => {
+    const status = document.querySelector(".codex-panel__composer-meta-status");
+    const fields = [...status.querySelectorAll(".codex-panel__composer-meta-field")];
+    const widths = fields.map(field => field.getBoundingClientRect().width);
+    const heights = new Set();
+    const rows = [];
+    try {
+      for (const count of [widths.length, widths.length - 1, 1, 0, widths.length]) {
+        status.style.width = Math.ceil(widths.slice(0, count).reduce((a,b) => a + b, 0)) + 1 + "px";
+        const box = status.getBoundingClientRect();
+        heights.add(box.height);
+        rows.push(fields.filter(field => {
+          const rect = field.getBoundingClientRect();
+          if (rect.top >= box.bottom) return false;
+          if (rect.bottom > box.bottom || rect.right > box.right) throw Error("Partial composer status field");
+          return true;
+        }).length);
+      }
+    } finally {
+      status.style.removeProperty("width");
+    }
+    return { rows, heights: heights.size, total: widths.length };
+  })()`);
+  assert.ok(visible.total >= 2);
+  assert.equal(visible.heights, 1);
+  assert.deepEqual(visible.rows, [visible.total, visible.total - 1, 1, 0, visible.total]);
+});

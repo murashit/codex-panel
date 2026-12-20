@@ -7,7 +7,7 @@ import { ComposerShell, scrollComposerSuggestionIntoView } from "../../../../../
 import { renderUiRoot, unmountUiRoot } from "../../../../../src/shared/ui/preact-root.dom";
 import { waitForAsyncWork } from "../../../../support/async";
 import { mountAuthoredStyles } from "../../../../support/authored-styles";
-import { changeInputValue, installObsidianDomShims, mockElementResize } from "../../../../support/dom";
+import { changeInputValue, installObsidianDomShims } from "../../../../support/dom";
 import { composerCallbacks, composerMetaFixture, composerPropsFixture } from "../../support/composer-shell";
 
 installObsidianDomShims();
@@ -221,43 +221,6 @@ describe("ComposerShell decisions", () => {
     });
     expect(composer.readOnly).toBe(true);
     expect(parent.querySelector('[role="option"]')).toBeNull();
-  });
-
-  it("hides only the needed composer meta fields for measured overflow and restores them when space returns", () => {
-    vi.useFakeTimers({ toFake: ["requestAnimationFrame", "cancelAnimationFrame"] });
-    const notifyResize = mockElementResize();
-    mountAuthoredStyles();
-    const parent = document.body.appendChild(document.createElement("div"));
-    mountComposerShell(parent, { meta: activeComposerMetaFixture() });
-
-    const status = parent.querySelector<HTMLElement>(".codex-panel__composer-meta-status");
-    const visual = parent.querySelector<HTMLElement>(".codex-panel__composer-meta-status-visual");
-    const effort = parent.querySelector<HTMLElement>(".codex-panel__composer-meta-field--effort");
-    const model = parent.querySelector<HTMLElement>(".codex-panel__composer-meta-field--model");
-    if (!status || !visual || !effort || !model) throw new Error("Expected composer status with model and effort.");
-
-    let availableWidth = 160;
-    Object.defineProperty(status, "clientWidth", { get: () => availableWidth });
-    const fixedControlsWidth = 80;
-    const fieldWidth = (element: HTMLElement, width: number) => (getComputedStyle(element).display === "none" ? 0 : width);
-    Object.defineProperty(status, "scrollWidth", {
-      get: () => fixedControlsWidth + fieldWidth(model, 40) + fieldWidth(effort, 20),
-    });
-
-    for (const [width, effortHidden, modelHidden, statusHidden] of [
-      [160, false, false, false],
-      [130, true, false, false],
-      [100, true, true, false],
-      [50, true, true, true],
-      [160, false, false, false],
-    ] as const) {
-      availableWidth = width;
-      notifyResize(status);
-      vi.advanceTimersToNextFrame();
-      expect(getComputedStyle(effort).display === "none").toBe(effortHidden);
-      expect(getComputedStyle(model).display === "none").toBe(modelHidden);
-      expect(getComputedStyle(visual).visibility === "hidden").toBe(statusHidden);
-    }
   });
 
   it("replaces composer meta with fatal status text", () => {

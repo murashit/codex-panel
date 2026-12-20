@@ -83,10 +83,16 @@
 
 .codex-panel__composer-meta-status-visual {
   display: flex;
-  flex: 0 0 auto;
-  min-width: 0;
-  gap: var(--size-4-2);
-  align-items: center;
+  flex-wrap: wrap;
+  align-content: flex-start;
+  width: 100%;
+  height: max(1lh, var(--codex-panel-size-icon-xs));
+  overflow: clip;
+}
+
+.codex-panel__composer-meta-status-visual::before {
+  content: "";
+  height: 100%;
 }
 
 .codex-panel__composer-meta-context {
@@ -122,14 +128,15 @@
 }
 
 .codex-panel__composer-meta-field {
+  height: 100%;
   display: inline-flex;
   flex: 0 0 auto;
   gap: var(--size-4-2);
   align-items: center;
 }
 
-.codex-panel__composer-meta-field--model {
-  flex: 0 0 auto;
+.codex-panel__composer-meta-field + .codex-panel__composer-meta-field {
+  padding-inline-start: var(--size-4-2);
 }
 
 .codex-panel__composer-meta-modes {
@@ -207,18 +214,6 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-}
-
-.codex-panel__composer-meta-status.is-status-hidden .codex-panel__composer-meta-status-visual {
-  visibility: hidden;
-}
-
-.codex-panel__composer-meta-status.is-effort-hidden .codex-panel__composer-meta-field--effort {
-  display: none;
-}
-
-.codex-panel__composer-meta-status.is-model-hidden .codex-panel__composer-meta-field--model {
-  display: none;
 }
 
 .codex-panel__composer-suggestions {

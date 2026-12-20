@@ -1,6 +1,6 @@
 import type { Ref, ComponentChild as UiNode } from "preact";
 import { useLayoutEffect, useRef, useState } from "preact/hooks";
-import { disposeDomListeners, listenDomEscapeKey, listenDomEvent, listenOutsideDomEvent } from "../../../../shared/ui/events.dom";
+import { disposeDomListeners, listenDomEscapeKey, listenOutsideDomEvent } from "../../../../shared/ui/events.dom";
 import { Icon, IconButton } from "../../../../shared/ui/icon.dom";
 import type { ComposerActionState } from "../../domain/composer/action";
 
@@ -194,15 +194,9 @@ function ComposerMeta({
   disabled: boolean;
 }): UiNode {
   const metaRef = useRef<HTMLDivElement | null>(null);
-  const statusRef = useRef<HTMLSpanElement | null>(null);
   const modelTriggerRef = useRef<HTMLSpanElement | null>(null);
   const effortTriggerRef = useRef<HTMLSpanElement | null>(null);
   const [picker, setPicker] = useState<ComposerMetaPickerState | null>(null);
-  useLayoutEffect(() => {
-    const status = statusRef.current;
-    if (!status) return;
-    return observeComposerMetaStatusOverflow(status);
-  }, [meta]);
   useLayoutEffect(() => {
     if (!picker) return;
     const metaRoot = metaRef.current;
@@ -233,38 +227,40 @@ function ComposerMeta({
   }
   return (
     <div ref={metaRef} className="codex-panel__composer-meta">
-      <span ref={statusRef} className="codex-panel__composer-meta-status">
+      <span className="codex-panel__composer-meta-status">
         <span className="codex-panel__composer-meta-summary">{meta.statusSummary}</span>
         <span className="codex-panel__composer-meta-status-visual" aria-hidden="true">
-          <span className="codex-panel__composer-meta-modes">
-            <ComposerMetaModeButton
-              icon="list-todo"
-              active={meta.planActive}
-              disabled={disabled}
-              onMouseDown={() => {
-                callbacks.onTogglePlan();
-              }}
-            />
-            <ComposerMetaModeButton
-              icon="shield"
-              active={meta.autoReviewActive}
-              disabled={disabled}
-              onMouseDown={() => {
-                callbacks.onToggleAutoReview();
-              }}
-            />
-            <ComposerMetaModeButton
-              icon="zap"
-              active={meta.fastActive}
-              disabled={disabled || !meta.fastAvailable}
-              onMouseDown={() => {
-                callbacks.onToggleFast();
-              }}
-            />
+          <span className="codex-panel__composer-meta-field">
+            <span className="codex-panel__composer-meta-modes">
+              <ComposerMetaModeButton
+                icon="list-todo"
+                active={meta.planActive}
+                disabled={disabled}
+                onMouseDown={() => {
+                  callbacks.onTogglePlan();
+                }}
+              />
+              <ComposerMetaModeButton
+                icon="shield"
+                active={meta.autoReviewActive}
+                disabled={disabled}
+                onMouseDown={() => {
+                  callbacks.onToggleAutoReview();
+                }}
+              />
+              <ComposerMetaModeButton
+                icon="zap"
+                active={meta.fastActive}
+                disabled={disabled || !meta.fastAvailable}
+                onMouseDown={() => {
+                  callbacks.onToggleFast();
+                }}
+              />
+            </span>
+            <span className="codex-panel__composer-meta-separator">|</span>
+            <ComposerContextMeter context={meta.context} />
           </span>
-          <span className="codex-panel__composer-meta-separator">|</span>
-          <ComposerContextMeter context={meta.context} />
-          <span className="codex-panel__composer-meta-field codex-panel__composer-meta-field--model">
+          <span className="codex-panel__composer-meta-field">
             <span className="codex-panel__composer-meta-separator">|</span>
             <ComposerMetaPickerButton
               triggerRef={modelTriggerRef}
@@ -277,7 +273,7 @@ function ComposerMeta({
             />
           </span>
           {meta.effort ? (
-            <span className="codex-panel__composer-meta-field codex-panel__composer-meta-field--effort">
+            <span className="codex-panel__composer-meta-field">
               <span className="codex-panel__composer-meta-separator">|</span>
               <ComposerMetaPickerButton
                 triggerRef={effortTriggerRef}
@@ -540,9 +536,6 @@ function composerSuggestionsListId(viewId: string): string {
 function composerSuggestionOptionId(viewId: string, index: number): string {
   return `${viewId}-composer-suggestion-${String(index)}`;
 }
-const COMPOSER_META_EFFORT_HIDDEN_CLASS = "is-effort-hidden";
-
-const COMPOSER_META_MODEL_HIDDEN_CLASS = "is-model-hidden";
 
 interface ComposerTextSelection {
   start: number;
@@ -573,29 +566,6 @@ function restoreComposerSelection(composer: HTMLTextAreaElement | null, selectio
   composer.setSelectionRange(selection.start, selection.end, selection.direction);
 }
 
-function observeComposerMetaStatusOverflow(status: HTMLElement): () => void {
-  const win = status.win;
-  let frame = 0;
-  const update = () => {
-    frame = 0;
-    updateComposerMetaStatusOverflow(status);
-  };
-  const scheduleUpdate = () => {
-    if (frame) win.cancelAnimationFrame(frame);
-    frame = win.requestAnimationFrame(update);
-  };
-  update();
-  const ResizeObserverCtor = (win as Window & { ResizeObserver?: typeof ResizeObserver }).ResizeObserver;
-  const observer = ResizeObserverCtor ? new ResizeObserverCtor(scheduleUpdate) : null;
-  observer?.observe(status);
-  const disposeResize = listenDomEvent(win, "resize", scheduleUpdate);
-  return () => {
-    if (frame) win.cancelAnimationFrame(frame);
-    observer?.disconnect();
-    disposeResize();
-  };
-}
-
 function closeComposerMetaPickerOnOutsidePointer(metaRoot: HTMLElement, onClose: () => void): () => void {
   return disposeDomListeners(listenOutsideDomEvent(metaRoot, "mousedown", onClose), listenDomEscapeKey(metaRoot.ownerDocument, onClose));
 }
@@ -612,23 +582,6 @@ function composerMetaPickerState(
     kind,
     left: Math.max(0, triggerRect.left - metaRect.left),
   };
-}
-
-function updateComposerMetaStatusOverflow(status: HTMLElement): void {
-  status.classList.remove(COMPOSER_META_EFFORT_HIDDEN_CLASS, COMPOSER_META_MODEL_HIDDEN_CLASS, "is-status-hidden");
-  if (!composerMetaStatusOverflowing(status)) return;
-  if (status.querySelector(".codex-panel__composer-meta-field--effort")) {
-    status.classList.add(COMPOSER_META_EFFORT_HIDDEN_CLASS);
-  }
-  if (!composerMetaStatusOverflowing(status)) return;
-  if (status.querySelector(".codex-panel__composer-meta-field--model")) {
-    status.classList.add(COMPOSER_META_MODEL_HIDDEN_CLASS);
-  }
-  if (composerMetaStatusOverflowing(status)) status.classList.add("is-status-hidden");
-}
-
-function composerMetaStatusOverflowing(status: HTMLElement): boolean {
-  return status.scrollWidth > status.clientWidth;
 }
 
 export function scrollComposerSuggestionIntoView(container: HTMLElement, option: HTMLElement): void {
