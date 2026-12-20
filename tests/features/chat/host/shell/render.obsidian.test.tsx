@@ -284,7 +284,7 @@ describe("ChatPanelShell", () => {
     const archiveThread = vi.fn().mockResolvedValue(undefined);
     const threadCommands = { archiveThread } as never;
     parts.toolbar.actions = createToolbarUiActions({
-      runPanelAction: (action) => void action(),
+      runThreadAction: (action) => void action(),
       rename: {} as never,
       connectionCoordinator: {} as never,
       reconnectCommand: vi.fn(),
@@ -396,7 +396,7 @@ describe("ChatPanelShell", () => {
     const parts = shellParts();
     parts.toolbar.renameEditor = rename;
     parts.toolbar.actions = createToolbarUiActions({
-      runPanelAction: (action) => void action(),
+      runThreadAction: (action) => void action(),
       rename,
       connectionCoordinator: {} as never,
       reconnectCommand: vi.fn(),

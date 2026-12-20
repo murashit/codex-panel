@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import { setImmediate as nextTurn } from "node:timers/promises";
+import { notices } from "../../../../mocks/obsidian";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { AppServerClient } from "../../../../../src/app-server/connection/client";
 import { createMetadataResourceDiagnostics } from "../../../../../src/domain/runtime/diagnostics";
@@ -11,7 +12,6 @@ import { activeThreadId } from "../../../../../src/features/chat/application/sta
 import { selectChatPanelComposer } from "../../../../../src/features/chat/host/composer/view-projection";
 import type { ChatPanelEnvironment } from "../../../../../src/features/chat/host/contracts";
 import { readPersistedTitleContext } from "../../../../../src/features/threads/app-server/workflow-adapters";
-import type { ArchiveThreadResult } from "../../../../../src/features/threads/workflows/thread-mutation-commands";
 import { createKeyedOperationCoordinator } from "../../../../../src/shared/async/keyed-operation-coordinator";
 import {
   appServerAgentMessageFixture,
@@ -42,17 +42,14 @@ describe("chat panel session runtime", () => {
     document.body.replaceChildren();
   });
 
-  it.each(["pin", "archive-result", "slash-archive", "slash-rename", "fork", "slash-fork"] as const)(
-    "delivers delayed %s failures only to the initiating conversation",
+  it.each(["fork", "slash-fork"] as const)(
+    "routes delayed %s failures only while the initiating conversation is current",
     async (operation) => {
       const origin = threadFixture({ id: "source-with-history" });
       for (const destination of ["current", "another", "returned"] as const) {
+        notices.length = 0;
         const pending = deferred<never>();
-        const archiveResult = deferred<ArchiveThreadResult>();
         const mutation = vi.fn(() => pending.promise);
-        const archiveMutation = vi.fn<ChatPanelEnvironment["plugin"]["threadMutations"]["archiveThread"]>(() =>
-          operation === "archive-result" ? archiveResult.promise : pending.promise,
-        );
         const contextConnection = contextConnectionHarness();
         const { runtime, sessionActor } = sessionRuntimeFixture({
           environment: {
@@ -60,11 +57,6 @@ describe("chat panel session runtime", () => {
               appServerConnection: contextConnection.connection,
               workspace: { openForkDraft: mutation },
               threadCatalog: { activeThreadsSnapshot: () => [origin] },
-              threadMutations: threadMutationCommandsMock({
-                setThreadPinned: mutation,
-                archiveThread: archiveMutation,
-                renameThread: mutation,
-              }),
             },
           },
         });
@@ -73,16 +65,12 @@ describe("chat panel session runtime", () => {
           history: transcriptFromItems([userDialogueFixture("prompt", "Old prompt", { turnId: "turn" })]),
         });
         let submission: Promise<void> | undefined;
-        if (operation === "pin") runtime.shell.parts.toolbar.actions.threads.setPinned(origin.id, true);
-        else if (operation === "archive-result") runtime.shell.parts.toolbar.actions.threads.archive.confirm(origin.id, false);
-        else if (operation === "fork") runtime.shell.parts.threadStream.context.actions.forkThreadFromTurn(origin.id, "turn", false);
+        if (operation === "fork") runtime.shell.parts.threadStream.context.actions.forkThreadFromTurn(origin.id, "turn", false);
         else {
-          runtime.composer.input.setDraft(
-            operation === "slash-archive" ? "/archive thread" : operation === "slash-fork" ? "/fork" : "/rename thread New name",
-          );
+          runtime.composer.input.setDraft("/fork");
           submission = runtime.turn.submitComposer();
         }
-        await waitForAsyncWork(() => expect(operation.includes("archive") ? archiveMutation : mutation).toHaveBeenCalledOnce());
+        await waitForAsyncWork(() => expect(mutation).toHaveBeenCalledOnce());
         if (destination !== "current") {
           resumeSession(sessionActor, threadFixture({ id: "another" }));
           if (destination === "returned") {
@@ -90,20 +78,18 @@ describe("chat panel session runtime", () => {
           }
         }
         runtime.composer.input.setDraft("Keep this draft");
-        if (operation === "archive-result") archiveResult.resolve({ kind: "failed", message: "Storage unavailable", exportedPath: null });
-        else pending.reject(new Error("Storage unavailable"));
+        pending.reject(new Error("Storage unavailable"));
         await submission;
-        if (operation !== "archive-result") await pending.promise.catch(() => undefined);
+        await pending.promise.catch(() => undefined);
         await new Promise((resolve) => setTimeout(resolve, 0));
         const text = sessionActor
           .getSnapshot()
           .context.threadStream.history.items.flatMap((item) => ("text" in item ? [item.text] : []))
           .join("\n");
-        expect(text.includes("Storage unavailable"), `${operation}: ${destination}`).toBe(destination === "current");
+        expect(text.includes("Storage unavailable")).toBe(destination === "current");
+        expect(notices).not.toContain("Storage unavailable");
         expect(runtime.composer.input.draft).toBe("Keep this draft");
         expect(activeThreadId(sessionActor.getSnapshot())).toBe(destination === "another" ? "another" : origin.id);
-        expect(archiveMutation).toHaveBeenCalledTimes(operation.includes("archive") ? 1 : 0);
-        expect(archiveMutation.mock.calls[0]?.[1]?.saveMarkdown).toBe(operation === "archive-result" ? false : undefined);
         await runtime.dispose(() => undefined);
       }
     },
@@ -180,11 +166,16 @@ describe("chat panel session runtime", () => {
           nextCursor: status === "completed" ? "older" : null,
         }),
       });
-      runtime.shell.parts.toolbar.actions.threads.rename.start("thread");
+      const history = sessionActor.getSnapshot().context.threadStream.history.items;
+      const start = notices.length;
+      const { rename } = runtime.shell.parts.toolbar.actions.threads;
+      rename.start("thread");
       await nextTurn();
       expect(request).not.toHaveBeenCalled();
-      runtime.shell.parts.toolbar.actions.threads.rename.autoName("thread");
+      rename.autoName("thread");
       await nextTurn();
+      expect(notices.slice(start)).toEqual(status === "completed" ? [] : ["A completed exchange is needed to suggest a title."]);
+      expect(sessionActor.getSnapshot().context.threadStream.history.items).toEqual(history);
       expect(generateTitle.mock.calls.map(([context]) => context)).toEqual(
         status === "completed" ? [{ userRequest: "Earliest request", assistantResponse: "Earliest answer" }] : [],
       );

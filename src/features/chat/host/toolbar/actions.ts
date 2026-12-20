@@ -29,7 +29,7 @@ export interface ToolbarPanelActions {
 }
 
 interface ToolbarUiActionDependencies {
-  runPanelAction: (action: () => Promise<unknown>) => void;
+  runThreadAction: (action: () => Promise<unknown>) => void;
   connectionCoordinator: ChatConnectionCoordinator;
   reconnectCommand: () => Promise<void>;
   threadCommands: ThreadCommands;
@@ -154,12 +154,12 @@ export function createToolbarUiActions(deps: ToolbarUiActionDependencies): Toolb
         void deps.navigation.selectThreadFromToolbar(threadId);
       },
       setPinned: (threadId, isPinned) => {
-        deps.runPanelAction(() => deps.threadCommands.setThreadPinned(threadId, isPinned));
+        deps.runThreadAction(() => deps.threadCommands.setThreadPinned(threadId, isPinned));
       },
       archive: {
         setConfirmation: deps.toolbarPanel.setArchiveConfirm,
         confirm: (threadId, saveMarkdown) => {
-          deps.runPanelAction(() => deps.toolbarPanel.archiveThread(threadId, saveMarkdown));
+          deps.runThreadAction(() => deps.toolbarPanel.archiveThread(threadId, saveMarkdown));
         },
       },
       rename: deps.rename,

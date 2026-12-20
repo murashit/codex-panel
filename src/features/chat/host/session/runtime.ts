@@ -44,7 +44,7 @@ interface ChatPanelSessionStatus {
   set: (statusText: string, phase?: ChatConnectionPhase) => void;
   addSystemMessage: (text: string) => void;
   addStructuredSystemMessage: (text: string, details: ThreadStreamNoticeSection[]) => void;
-  runPanelAction: (action: () => Promise<unknown>) => void;
+  runPanelAction: (action: () => Promise<unknown>, report?: (message: string) => void) => void;
 }
 
 interface ChatPanelSessionRuntimeHost {
@@ -184,9 +184,7 @@ export function createChatPanelSessionRuntime(host: ChatPanelSessionRuntimeHost)
     toggleAutoReview: () => void runtimeSettings.toggleAutoReview(),
     toggleFast: () => void runtimeSettings.toggleFastMode(),
     canFocus: environment.obsidian.isForeground,
-    onAttachmentError: (message) => {
-      new Notice(message);
-    },
+    onAttachmentError: notify,
     sharedResources,
   });
   const threadCommands = createSessionThreadCommands(host, {
@@ -204,15 +202,11 @@ export function createChatPanelSessionRuntime(host: ChatPanelSessionRuntimeHost)
       sessionConnection.invalidateConnectionScope();
       connection.disconnect();
     },
-    setStatus: (statusText: string, phase?: ChatConnectionPhase) => {
-      status.set(statusText, phase);
-    },
+    setStatus: status.set,
     ensureConnected,
     isConnected: () => connection.isConnected(),
     activateThread: (threadId: string) => threadFeatures.activation.activate(threadId),
-    addSystemMessage: (text: string) => {
-      status.addSystemMessage(text);
-    },
+    addSystemMessage: status.addSystemMessage,
   };
   const reconnectPanel = createReconnectPanelCommand(reconnectHost);
   const reconnect = async (options?: ReconnectPanelOptions) => {
@@ -239,7 +233,9 @@ export function createChatPanelSessionRuntime(host: ChatPanelSessionRuntimeHost)
     sharedResources,
   });
   const toolbarActions = createToolbarUiActions({
-    runPanelAction: status.runPanelAction,
+    runThreadAction: (action) => {
+      status.runPanelAction(action, notify);
+    },
     connectionCoordinator,
     reconnectCommand: reconnect,
     threadCommands: threadCommands.commands,
@@ -379,6 +375,10 @@ export function createChatPanelSessionRuntime(host: ChatPanelSessionRuntimeHost)
   } as const;
 }
 
+function notify(message: string): void {
+  new Notice(message);
+}
+
 function createSessionStatus(sessionActor: ChatSessionActor, localItemIds: LocalIdSource): ChatPanelSessionStatus {
   const addSystemMessage = (text: string): void => {
     sessionActor.send({
@@ -391,11 +391,11 @@ function createSessionStatus(sessionActor: ChatSessionActor, localItemIds: Local
       sessionActor.send({ type: "connection.status-set", statusText, ...(phase ? { phase } : {}) });
     },
     addSystemMessage,
-    runPanelAction: (action) => {
+    runPanelAction: (action, report = addSystemMessage) => {
       const target = capturePanelTargetLease(sessionActor.getSnapshot());
       void action().catch((error: unknown) => {
         if (panelTargetLeaseIsCurrent(sessionActor.getSnapshot(), target)) {
-          addSystemMessage(errorMessage(error));
+          report(errorMessage(error));
         }
       });
     },
