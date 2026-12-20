@@ -16,14 +16,23 @@ oracleProperty({
   ],
   async driver(history, observe) {
     if (history === "new conversation") {
-      const { editor } = savedConversationTitleFixture();
+      const { editor, persistedContext, generateTitle, reportError } = savedConversationTitleFixture();
       try {
         editor.start("orchard");
         editor.start("new");
         await nextTurn();
-        observe("suggestions available", {
-          populated: editor.drafts.value.get("orchard")?.canAutoName,
-          empty: editor.drafts.value.get("new")?.canAutoName,
+        const reads = () => persistedContext.mock.calls.map(([id]) => id);
+        observe("before request", reads());
+        editor.updateDraft("new", "My title");
+        editor.autoName("new");
+        await nextTurn();
+        const state = editor.drafts.value.get("new");
+        observe("empty conversation", {
+          reads: reads(),
+          generated: generateTitle.mock.calls.length > 0,
+          reported: reportError.mock.calls.length > 0,
+          draft: state?.draft,
+          editing: state?.kind === "editing",
         });
       } finally {
         editor.invalidate();
@@ -75,7 +84,7 @@ oracleProperty({
       const state = editor.drafts.value.get("other");
       observe("suggestion unavailable", {
         draft: state?.draft,
-        canAutoName: state?.canAutoName,
+        reported: failures.length > 0,
         generated: generateTitle.mock.calls.length !== 0,
       });
       editor.save("other", "My title");
@@ -102,6 +111,7 @@ oracleProperty({
     editor.updateDraft("other", "My unsaved title");
     await nextTurn();
     editor.autoName("archived");
+    await nextTurn();
     editor.invalidate("archived");
 
     observe("retired", generateTitle.mock.calls[0]?.[1].aborted);
