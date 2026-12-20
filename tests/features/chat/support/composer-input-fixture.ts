@@ -102,6 +102,8 @@ export function resumeComposerThread(sessionActor: ChatSessionActor, threadId: s
 export function noteProvider(overrides: Partial<NoteCandidateProvider> = {}): NoteCandidateProvider {
   return {
     candidates: () => [],
+    recentNotes: () => [],
+    headingTarget: () => null,
     dailyNoteReferences: () => [],
     tags: () => [],
     resolveFileReference: () => null,
