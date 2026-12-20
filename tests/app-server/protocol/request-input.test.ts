@@ -53,6 +53,21 @@ describe("app-server request input", () => {
     ]);
   });
 
+  it.each([
+    { language: "English", answer: "answer ".repeat(230) },
+    { language: "Japanese", answer: "回答内容です。".repeat(76) },
+  ])("retains the latest exchange across long $language paragraphs", ({ answer }) => {
+    const value = Array.from(
+      { length: 10 },
+      (_, i) => `Included turn ${String(i + 1)}:\nUser:\nQuestion\nCodex:\n${answer}${String(i)}`,
+    ).join("\n\n");
+    const { additionalContext } = appServerTurnInputFromCodexInput([context("reference", value)], PANEL_SUBMISSION_ID);
+    const body = Object.values(additionalContext)
+      .map(({ value }) => value.slice(value.indexOf("\n\n") + 2))
+      .join("");
+    expect(body).toBe(value);
+  });
+
   it("shares the part budget in source order and preserves each UTF-8 prefix with explicit truncation", () => {
     const source = fc
       .tuple(fc.constantFrom("x", "段落🌿\n", "a b\n\n"), fc.integer({ min: 1, max: 4_000 }))
