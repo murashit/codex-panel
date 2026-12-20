@@ -120,8 +120,6 @@
 .codex-panel__goal-objective-input {
   min-height: var(--codex-panel-composer-min-height);
   max-height: min(var(--codex-panel-size-goal-objective-input-max-height), 30vh);
-  overflow-y: hidden;
-  resize: none;
 }
 
 .codex-panel__goal-save {

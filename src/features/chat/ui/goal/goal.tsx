@@ -5,7 +5,6 @@ import { formatGoalElapsed, formatGoalTokens, type ThreadGoal, type ThreadGoalSt
 import { disposeDomListeners, listenDomEscapeKey, listenOutsideDomEvent } from "../../../../shared/ui/events.dom";
 import { IconButton } from "../../../../shared/ui/icon.dom";
 import { observeElementResize } from "../../../../shared/ui/resize-observer.measure";
-import { syncTextareaHeight } from "../../../../shared/ui/textarea-autogrow.measure";
 
 export interface GoalPanelActions {
   onSave: (objective: string) => void;
@@ -43,10 +42,6 @@ export function GoalPanel({ goal, actions, sendShortcut, editor, readOnly, objec
   const goalObjective = goal?.objective ?? "";
   const editing = editor !== null && !readOnly;
   const objective = editor?.objectiveDraft ?? goal?.objective ?? "";
-
-  useLayoutEffect(() => {
-    if (editing) syncGoalObjectiveHeight(objectiveRef.current);
-  }, [editing, objective]);
 
   useLayoutEffect(() => {
     if (!editing) return;
@@ -139,7 +134,6 @@ export function GoalPanel({ goal, actions, sendShortcut, editor, readOnly, objec
                 value={objective}
                 onInput={(event) => {
                   actions.onObjectiveDraftChange(event.currentTarget.value);
-                  syncGoalObjectiveHeight(event.currentTarget);
                 }}
                 onKeyDown={(event) => {
                   if (!isComposerSendKey(event, sendShortcut())) return;
@@ -216,13 +210,6 @@ function goalStatusClassName(status: ThreadGoalStatus | null): string {
   if (status === "paused") return "codex-panel__goal--paused";
   if (status === "usageLimited") return "codex-panel__goal--usageLimited";
   return "";
-}
-
-function syncGoalObjectiveHeight(textarea: HTMLTextAreaElement | null): void {
-  syncTextareaHeight(textarea, {
-    minHeightFallback: 56,
-    maxHeightFallback: textarea ? Math.min(180, textarea.win.innerHeight * 0.3) : 180,
-  });
 }
 
 function observeGoalObjectiveOverflow(content: HTMLElement, onOverflowChange: (overflows: boolean) => void): () => void {

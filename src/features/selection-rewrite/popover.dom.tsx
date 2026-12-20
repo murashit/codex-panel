@@ -7,7 +7,6 @@ import { DiffLineList } from "../../shared/ui/diff/view";
 import { listenDomEscapeKey, listenDomEvent, listenOutsideDomEvent } from "../../shared/ui/events.dom";
 import { IconButton } from "../../shared/ui/icon.dom";
 import { unmountUiRoot } from "../../shared/ui/preact-root.dom";
-import { syncTextareaHeight } from "../../shared/ui/textarea-autogrow.measure";
 import { textareaCursorAtVisualBoundary } from "../../shared/ui/textarea-caret.measure";
 import { selectionDiffDisplayLines } from "./diff";
 import { selectionRewriteMachine } from "./machine";
@@ -99,7 +98,6 @@ class SelectionRewritePopover {
 
     this.workflow.subscribe((state) => {
       this.renderView();
-      if (state.matches("editing")) this.syncInstructionHeight();
       if (state.matches("preview")) this.focusApplyButton();
       this.position();
     });
@@ -168,14 +166,6 @@ class SelectionRewritePopover {
   private focusApplyButton(): void {
     if (!this.elements?.applyButton || this.elements.applyButton.disabled) return;
     this.elements.applyButton.focus({ preventScroll: true });
-  }
-
-  private syncInstructionHeight(): void {
-    const instruction = this.elements?.instruction ?? null;
-    syncTextareaHeight(instruction, {
-      minHeightFallback: 26,
-      maxHeightFallback: instruction ? Math.min(180, instruction.win.innerHeight * 0.3) : 180,
-    });
   }
 
   private position(): void {
@@ -267,7 +257,6 @@ class SelectionRewritePopover {
 
   private refreshInstruction() {
     this.renderView();
-    this.syncInstructionHeight();
     this.position();
   }
 

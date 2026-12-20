@@ -5,7 +5,6 @@ import { command, query, noteFocused, audit } from "../desktop-ui.mjs";
 import { input, fixtureAnswer, setInputValue } from "../desktop.mjs";
 test("supports multiline drafts and preserves the thread in a popout", async ({ conversation: { source, originalThread } }) => {
   const { evaluate } = source;
-  const mirror = ".codex-panel-textarea-height-mirror";
   await evaluate("window.popout = app.workspace.moveLeafToPopout(app.workspace.getLeavesOfType('codex-panel-view')[0]); void 0");
   await press(source, `popout.doc.querySelector('[aria-label="Show status"]')`);
   const statusOpen = () => evaluate('!!popout.doc.querySelector(".codex-panel__status-panel-item")');
@@ -23,14 +22,16 @@ test("supports multiline drafts and preserves the thread in a popout", async ({ 
   const composerSize = () =>
     evaluate(`(() => {
       const composer = popout.doc.querySelector(".codex-panel__composer-input");
-      return { height: composer.clientHeight, scrollHeight: composer.scrollHeight, overflow: popout.win.getComputedStyle(composer).overflowY };
+      return { height: composer.clientHeight, scrollHeight: composer.scrollHeight, viewport: popout.win.innerHeight };
     })()`);
   const emptyHeight = (await composerSize()).height;
+  await evaluate(`${popoutInput}.style.setProperty("--codex-panel-size-composer-input-max-height", "100vh")`);
   await setDraft("wrapped word ".repeat(400).trimEnd());
   await until(async () => {
     const size = await composerSize();
-    return size.height > emptyHeight && size.scrollHeight > size.height && size.overflow === "auto";
+    return size.height > emptyHeight && size.scrollHeight > size.height && Math.abs(size.height - size.viewport * 0.4) <= 1;
   }, "Long popout draft expands and scrolls");
+  await evaluate(`${popoutInput}.style.removeProperty("--codex-panel-size-composer-input-max-height")`);
   await inspect(source, popoutInput, async ({ evaluate, key }, field) => {
     const middle = await evaluate(`(() => {
       const input = ${field};
@@ -46,7 +47,7 @@ test("supports multiline drafts and preserves the thread in a popout", async ({ 
   await setDraft("");
   await until(async () => {
     const size = await composerSize();
-    return size.height === emptyHeight && size.overflow === "hidden";
+    return size.height === emptyHeight && size.scrollHeight === emptyHeight;
   });
   await evaluate(
     "window.popoutPanel = app.workspace.getLeavesOfType('codex-panel-view').find(leaf => leaf.view.containerEl.ownerDocument === popout.doc); void 0",
@@ -59,18 +60,11 @@ test("supports multiline drafts and preserves the thread in a popout", async ({ 
       `app.workspace.getLeavesOfType('codex-panel-view').length === 1 && !popoutPanel.getViewState().state.threadId && !${transcript}.textContent.includes(${JSON.stringify(fixtureAnswer)})`,
     ),
   );
-  await evaluate("window.closedDoc = popout.doc; window.closingWindow = popout.win; closingWindow.close()");
-  await until(
-    () => evaluate(`closingWindow.closed && !closedDoc.querySelector(${JSON.stringify(mirror)})`),
-    "Closing the popout releases its mirror",
-  );
+  await evaluate("window.closingWindow = popout.win; closingWindow.close()");
+  await until(() => evaluate("closingWindow.closed"), "Popout closes");
   await command(source, "open-panel");
   await until(() => evaluate(`!!${input}`));
   const mainHeight = await evaluate(`${input}.clientHeight`);
   await setInputValue(evaluate, input, "Main window\nstill accepts\na multiline draft.");
   await until(() => evaluate(`${input}.clientHeight > ${mainHeight}`));
-  await evaluate("app.plugins.disablePlugin('codex-panel')");
-  await until(() => evaluate(`!${query(mirror)}`), "Plugin unload removes the height mirror");
-  console.log("The main composer expanded after closing the popout, and unloading released the sizing elements.");
-  await evaluate("app.plugins.enablePlugin('codex-panel')");
 });

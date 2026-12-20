@@ -29,7 +29,7 @@
 }
 
 .codex-panel-selection-rewrite__instruction {
-  min-height: var(--codex-panel-size-user-input-text-min-height);
+  min-height: calc(2lh + var(--size-4-2));
   max-height: min(var(--codex-panel-size-selection-rewrite-preview-max-height), 30vh);
 }
 

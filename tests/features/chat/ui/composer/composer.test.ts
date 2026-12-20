@@ -304,11 +304,10 @@ describe("ComposerShell decisions", () => {
     expect(suggestions.hidden).toBe(true);
   });
 
-  it("grows on input and shrinks when the controlled draft clears after send", () => {
+  it("reports multiline input and clears the controlled draft after send", () => {
     const parent = document.createElement("div");
     onTestFinished(() => unmountUiRoot(parent));
     const callbacks = composerCallbacks();
-    const measuredHeight = vi.spyOn(HTMLTextAreaElement.prototype, "scrollHeight", "get").mockReturnValue(120);
 
     const props = composerPropsFixture({
       draft: "line one\nline two",
@@ -317,18 +316,12 @@ describe("ComposerShell decisions", () => {
     renderUiRoot(parent, h(ComposerShell, props));
     const composer = parent.querySelector<HTMLTextAreaElement>(".codex-panel__composer-input");
     if (!composer) throw new Error("Expected composer shell elements to mount.");
-    expect(composer.style.height).toBe("120px");
 
-    measuredHeight.mockReturnValue(160);
     changeInputValue(composer, "line one\nline two\nline three");
     expect(callbacks.onInput).toHaveBeenCalledWith("line one\nline two\nline three");
-    expect(composer.style.height).toBe("160px");
-    expect(composer.style.overflowY).toBe("hidden");
 
-    measuredHeight.mockReturnValue(56);
     renderUiRoot(parent, h(ComposerShell, { ...props, draft: "" }));
-
-    expect(composer.style.height).toBe("56px");
+    expect(composer.value).toBe("");
   });
 
   it("preserves the suggestion list position when the selected option is already fully visible", () => {
@@ -343,14 +336,12 @@ describe("ComposerShell decisions", () => {
     expect(container.scrollTop).toBe(48);
   });
 
-  it("honors the smaller viewport branch of the composer max-height CSS", () => {
+  it("honors the configured composer height limit", () => {
     mountAuthoredStyles();
-    vi.spyOn(window, "innerHeight", "get").mockReturnValue(400);
-    vi.spyOn(HTMLTextAreaElement.prototype, "scrollHeight", "get").mockReturnValue(280);
     const parent = document.body.appendChild(document.createElement("div"));
-    const { composer } = mountComposerShell(parent, { draft: "Long message" });
-    expect(composer.style.height).toBe("160px");
-    expect(composer.style.overflowY).toBe("auto");
+    parent.style.setProperty("--codex-panel-size-composer-input-max-height", "144px");
+    const { composer } = mountComposerShell(parent);
+    expect(getComputedStyle(composer).maxHeight).toBe("144px");
   });
 });
 
