@@ -61,7 +61,7 @@
     "xstate": "^5.33.5"
   },
   "devDependencies": {
-    "@ast-grep/cli": "^0.51.3",
+    "@ast-grep/cli": "^0.51.4",
     "@codemirror/state": "6.7.6",
     "@codemirror/view": "6.43.13",
     "@commitlint/cli": "^21.3.0",
@@ -89,7 +89,7 @@
     "obsidian-min": "npm:obsidian@<=1.14.4",
     "oxfmt": "^0.82.0",
     "oxlint": "^1.97.0",
-    "oxlint-config-presets": "^0.1.37",
+    "oxlint-config-presets": "^0.1.38",
     "oxlint-tsgolint": "^7.0.2009",
     "remark-cli": "^12.0.1",
     "remark-validate-links": "^13.1.0",
