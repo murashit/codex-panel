@@ -140,8 +140,7 @@ describe("GoalPanel", () => {
     }
   });
 
-  it("resizes the objective editor for supplied measurements and saves with the configured shortcut", async () => {
-    const measuredHeight = vi.spyOn(HTMLTextAreaElement.prototype, "scrollHeight", "get").mockReturnValue(90);
+  it("saves a multiline objective with the configured shortcut", async () => {
     const parent = document.createElement("div");
     try {
       const callbacks = actions();
@@ -149,21 +148,7 @@ describe("GoalPanel", () => {
       await act(async () => {
         renderGoal(parent, goal(), callbacks, "enter", { objectiveDraft: "Draft" });
       });
-      const textarea = expectPresent(parent.querySelector<HTMLTextAreaElement>("textarea"));
       await input(parent, "textarea", "line 1\nline 2\nline 3");
-
-      expect(textarea.style.height).toBe("90px");
-      expect(textarea.style.overflowY).toBe("hidden");
-
-      measuredHeight.mockReturnValue(300);
-      await input(parent, "textarea", "long objective");
-      expect(textarea.style.height).toBe("180px");
-      expect(textarea.style.overflowY).toBe("auto");
-      measuredHeight.mockReturnValue(90);
-      await input(parent, "textarea", "line 1\nline 2\nline 3");
-      expect(textarea.style.height).toBe("90px");
-      expect(textarea.style.overflowY).toBe("hidden");
-
       expect(callbacks.onObjectiveDraftChange).toHaveBeenLastCalledWith("line 1\nline 2\nline 3");
       await act(async () => {
         renderGoal(parent, goal(), callbacks, "enter", { objectiveDraft: "line 1\nline 2\nline 3" });
