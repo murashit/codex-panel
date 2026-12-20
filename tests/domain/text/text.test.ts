@@ -10,27 +10,9 @@ const contextText = fc.oneof(
 
 describe("UTF-8 context budgets", () => {
   it.each([
-    {
-      label: "paragraph",
-      value: "abcd\n\ne fgh",
-      maxBytes: 9,
-      maxParts: 10,
-      expected: ["abcd\n\n", "e fgh"],
-    },
-    {
-      label: "newline",
-      value: "alpha\nbeta",
-      maxBytes: 7,
-      maxParts: 10,
-      expected: ["alpha\n", "beta"],
-    },
-    {
-      label: "space",
-      value: "alpha beta gamma",
-      maxBytes: 10,
-      maxParts: 10,
-      expected: ["alpha ", "beta gamma"],
-    },
+    { label: "last space after a paragraph", value: "abcde\n\nfg hi", maxBytes: 10, maxParts: 2, expected: ["abcde\n\nfg ", "hi"] },
+    { label: "late newline", value: "abcdefghij\nkl", maxBytes: 12, maxParts: 2, expected: ["abcdefghij\n", "kl"] },
+    { label: "full prefix after an early space", value: "alpha beta gamma", maxBytes: 10, maxParts: 2, expected: ["alpha beta", " gamma"] },
     { label: "space with a part limit", value: "one two three", maxBytes: 4, maxParts: 2, expected: ["one ", "two "] },
   ])("prefers a $label boundary when splitting", ({ value, maxBytes, maxParts, expected }) => {
     const result = splitUtf8Context(value, maxBytes, maxParts);
@@ -65,10 +47,10 @@ describe("UTF-8 context budgets", () => {
     );
   });
 
-  it("emits whole characters until the part limit or an oversized character, and counts the bytes emitted", () => {
+  it("emits whole characters until the part limit or an oversized character, and reports any omitted suffix", () => {
     fc.assert(
       fc.property(contextText, fc.nat(40), fc.nat(8), (value, maxBytes, maxParts) => {
-        const { parts, includedBytes } = splitUtf8Context(value, maxBytes, maxParts);
+        const { parts, truncated } = splitUtf8Context(value, maxBytes, maxParts);
         const prefix = parts.join("");
         expect(parts.length).toBeLessThanOrEqual(maxParts);
         for (const part of parts) {
@@ -77,7 +59,7 @@ describe("UTF-8 context budgets", () => {
           expect(Buffer.byteLength(part)).toBeLessThanOrEqual(maxBytes);
         }
         expect(value.startsWith(prefix)).toBe(true);
-        expect(includedBytes).toBe(Buffer.byteLength(prefix));
+        expect(truncated).toBe(prefix !== value);
 
         const next = Array.from(value.slice(prefix.length))[0];
         const anotherPartFits = parts.length < maxParts && next !== undefined && Buffer.byteLength(next) <= maxBytes;

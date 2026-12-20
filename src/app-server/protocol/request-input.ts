@@ -48,9 +48,9 @@ export function appServerTurnInputFromCodexInput(input: readonly CodexInputItem[
 }
 
 function boundedContextParts(value: string, maxParts: number): string[] {
-  const { parts, includedBytes } = splitUtf8Context(value, ADDITIONAL_CONTEXT_PART_BODY_MAX_BYTES, maxParts);
+  const { parts, truncated } = splitUtf8Context(value, ADDITIONAL_CONTEXT_PART_BODY_MAX_BYTES, maxParts);
   const last = parts.at(-1);
-  if (last !== undefined && includedBytes < utf8ByteLength(value)) {
+  if (truncated && last !== undefined) {
     const contentBudget = ADDITIONAL_CONTEXT_PART_BODY_MAX_BYTES - utf8ByteLength(ADDITIONAL_CONTEXT_TRUNCATION_NOTICE);
     parts[parts.length - 1] = truncateUtf8(last, contentBudget) + ADDITIONAL_CONTEXT_TRUNCATION_NOTICE;
   }

@@ -5,7 +5,7 @@ files: ['**/src/domain/**', '**/src/features/*/domain/**', '**/src/features/chat
 rule:
   kind: new_expression
   not:
-    has: {field: constructor, regex: '^(Array|Error|Intl\.Segmenter|Map|RegExp|Set|TextEncoder|ThreadTranscript)$'}
+    has: {field: constructor, regex: '^(Array|Error|Intl\.Segmenter|Map|RegExp|Set|TextEncoder|ThreadTranscript|Uint8Array)$'}
 message: Construction can acquire resources on replay. Use a value constructor or return an action for the host to perform.
 ---
 id: replay-math
