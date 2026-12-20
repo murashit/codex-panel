@@ -294,7 +294,7 @@ describe("ComposerInput", () => {
     edit("@sel");
     insertFirstSuggestion();
     const secondDraft = input.draft;
-    expect(secondDraft).toBe(`[[Alpha]] "${prefix}1…"`);
+    expect(secondDraft).toBe(`[[Alpha]] (2) "${prefix}12:00."`);
     claim?.settle("failed");
     expect(input.captureInputSnapshot().selectionSnapshots.map((snapshot) => snapshot.reference.text)).toEqual([
       `${prefix}08:00.`,
