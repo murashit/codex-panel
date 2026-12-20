@@ -18,6 +18,8 @@ oracleProperty({
   ...definition,
   check: definition.check,
   owns: [
+    "src/app-server/protocol/request-input.ts#boundedContextParts",
+    "src/domain/text/text.ts#splitUtf8Context",
     "src/app-server/services/turns.ts#startTurn",
     "src/app-server/services/turns.ts#steerTurn",
     "src/app-server/services/turns.ts#interruptTurn",

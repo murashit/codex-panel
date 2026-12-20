@@ -3,9 +3,9 @@ import type { OracleDefinition } from "../../../support/oracle-definition";
 
 const law = {
   statement:
-    "A title suggestion requires an existing exchange, uses the selected conversation and stays in that row’s draft until saved. Archiving retires only that row; its late result cannot replace another editor.",
+    "Opening the rename editor leaves history unread until a suggestion is requested. A title suggestion requires an existing exchange, uses the selected conversation and stays in that row’s draft until saved. Archiving retires only that row; its late result cannot replace another editor.",
   authority:
-    "[Manage conversations](../README.md#manage-conversations). A generated suggestion is a draft for the original row. A different row must not inherit it when the original is archived.",
+    "[On-demand title suggestions](https://github.com/murashit/codex-panel/pull/459). A generated suggestion is a draft for the original row. A different row must not inherit it when the original is archived.",
   limits:
     "An empty conversation and two rows with different completed exchanges, one after an unanswered request on an earlier page. Late success or rejection, and manual save after a history lookup or generation failure. No particular wording or model output is promised.",
 };
@@ -25,10 +25,14 @@ export function expectedHistory(history: History) {
       { checkpoint: "suggestion saved", value: [[id, suggested]] },
     ];
   }
-  if (history === "new conversation") return [{ checkpoint: "suggestions available", value: { populated: true, empty: false } }];
+  if (history === "new conversation")
+    return [
+      { checkpoint: "before request", value: [] },
+      { checkpoint: "empty conversation", value: { reads: ["new"], generated: false, reported: true, draft: "My title", editing: true } },
+    ];
   if (history === "history lookup fails")
     return [
-      { checkpoint: "suggestion unavailable", value: { draft: "My title", canAutoName: false, generated: false } },
+      { checkpoint: "suggestion unavailable", value: { draft: "My title", reported: true, generated: false } },
       { checkpoint: "manual save", value: { renamed: [["other", "My title"]], closed: true } },
     ];
   if (history === "current generation fails")

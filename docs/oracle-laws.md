@@ -26,7 +26,7 @@ Expand a law to compare inputs with model predictions. Calibration tests whether
 - **stream** · [chunk-boundaries](#streamchunk-boundaries) · [snapshot-identity](#streamsnapshot-identity) · [upsert](#streamupsert) · [viewport](#streamviewport)
 - **submission** · [fork-retry](#submissionfork-retry)
 - **subscriptions** · [convergence](#subscriptionsconvergence)
-- **threads** · [find-and-continue](#threadsfind-and-continue) · [visible-pagination](#threadsvisible-pagination)
+- **threads** · [failure-feedback](#threadsfailure-feedback) · [find-and-continue](#threadsfind-and-continue) · [visible-pagination](#threadsvisible-pagination)
 - **title** · [editor-generation](#titleeditor-generation) · [generation-ownership](#titlegeneration-ownership) · [naming-eligibility](#titlenaming-eligibility)
 - **vault** · [write-lock](#vaultwrite-lock)
 - **workspace** · [open-intent](#workspaceopen-intent) · [persistent-owner](#workspacepersistent-owner) · [repair-convergence](#workspacerepair-convergence) · [saved-layout](#workspacesaved-layout)
@@ -3529,6 +3529,69 @@ Model prediction
 
 </details>
 
+## threads.failure-feedback
+
+A failed rename, title suggestion, pin or archive from a thread control produces one notice and no chat message. A failed /rename or /archive produces one message in the initiating chat and no notice. Switching conversations before a panel action fails suppresses that failure, even after switching back.
+
+**Example** — [Thread management feedback](https://github.com/murashit/codex-panel/pull/459). While reading A, renaming B from the list must leave A’s conversation alone. Asking for the same rename with /rename in A deserves a reply there.
+
+**Scope** — 40 enumerated histories. One delayed failure at a time. The panel acts on the current or another thread. The standalone Threads view stays open. Successful exports, unrelated notifications and other commands are outside this law.
+
+**Faults used for calibration**
+
+- a row failure also appears in chat
+- a command failure disappears
+- returning revives a stale failure
+
+[Law and model](../tests/features/chat/host/session/thread-feedback.model.ts) · [Oracle test](../tests/features/chat/host/session/thread-feedback.oracle.obsidian.test.ts)
+
+<details>
+<summary>Inspect inputs and model predictions</summary>
+
+**Case 1**
+
+History
+
+````text
+{ action: 'rename', navigation: 'stay', target: 'other' }
+````
+
+Model prediction
+
+````text
+[ { checkpoint: 'failure delivered', value: { chat: 0, notices: 1 } } ]
+````
+
+**Case 3**
+
+History
+
+````text
+{ action: 'rename', navigation: 'return', target: 'other' }
+````
+
+Model prediction
+
+````text
+[ { checkpoint: 'failure delivered', value: { chat: 0, notices: 0 } } ]
+````
+
+**Case 25**
+
+History
+
+````text
+{ action: '/rename', navigation: 'stay', target: 'other' }
+````
+
+Model prediction
+
+````text
+[ { checkpoint: 'failure delivered', value: { chat: 1, notices: 0 } } ]
+````
+
+</details>
+
 ## threads.find-and-continue
 
 A conversation beyond the first page can be found by title or by loading another page. A failed page leaves the current rows available. Opening the result restores its history and sends the next message to that conversation. With an unsent draft in the current panel, the Threads list and Ctrl+Enter use an available panel and preserve the draft. Enter in the picker opens the result in the current panel. Choosing a row from a panel’s own toolbar opens it in that panel.
@@ -3625,9 +3688,9 @@ flowchart TD
 
 ## title.editor-generation
 
-A title suggestion requires an existing exchange, uses the selected conversation and stays in that row’s draft until saved. Archiving retires only that row; its late result cannot replace another editor.
+Opening the rename editor leaves history unread until a suggestion is requested. A title suggestion requires an existing exchange, uses the selected conversation and stays in that row’s draft until saved. Archiving retires only that row; its late result cannot replace another editor.
 
-**Example** — [Manage conversations](../README.md#manage-conversations). A generated suggestion is a draft for the original row. A different row must not inherit it when the original is archived.
+**Example** — [On-demand title suggestions](https://github.com/murashit/codex-panel/pull/459). A generated suggestion is a draft for the original row. A different row must not inherit it when the original is archived.
 
 **Scope** — 7 enumerated histories. An empty conversation and two rows with different completed exchanges, one after an unanswered request on an earlier page. Late success or rejection, and manual save after a history lookup or generation failure. No particular wording or model output is promised.
 

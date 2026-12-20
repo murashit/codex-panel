@@ -62,5 +62,14 @@ export function savedConversationTitleFixture() {
     },
   });
   const renameThread = vi.fn<ThreadRenameEditorHost["renameThread"]>(async () => {});
-  return { ...fixture({ ...titles, renameThread }), renameThread };
+  const persistedContext = vi.fn(titles.persistedContext);
+  const generateTitle = vi.fn(titles.generateTitle);
+  const reportError = vi.fn();
+  return {
+    ...fixture({ persistedContext, generateTitle, renameThread, reportError }),
+    renameThread,
+    persistedContext,
+    generateTitle,
+    reportError,
+  };
 }
