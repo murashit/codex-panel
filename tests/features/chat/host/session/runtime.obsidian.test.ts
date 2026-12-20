@@ -182,8 +182,9 @@ describe("chat panel session runtime", () => {
       });
       runtime.shell.parts.toolbar.actions.threads.rename.start("thread");
       await nextTurn();
-      expect(runtime.shell.parts.toolbar.renameEditor.drafts.value.get("thread")).toMatchObject({ canAutoName: status === "completed" });
+      expect(request).not.toHaveBeenCalled();
       runtime.shell.parts.toolbar.actions.threads.rename.autoName("thread");
+      await nextTurn();
       expect(generateTitle.mock.calls.map(([context]) => context)).toEqual(
         status === "completed" ? [{ userRequest: "Earliest request", assistantResponse: "Earliest answer" }] : [],
       );
@@ -210,9 +211,7 @@ describe("chat panel session runtime", () => {
       });
       const rename = runtime.shell.parts.toolbar.actions.threads.rename;
       const renameState = () => runtime.shell.parts.toolbar.renameEditor.drafts.value.get("thread");
-      const waitForAutoName = () => waitForAsyncWork(() => expect(renameState()).toMatchObject({ canAutoName: true }));
       rename.start("thread");
-      await waitForAutoName();
       rename.updateDraft("thread", "Keep my draft");
       rename.autoName("thread");
       await waitForAsyncWork(() => expect(generateTitle).toHaveBeenCalledOnce());
@@ -221,9 +220,8 @@ describe("chat panel session runtime", () => {
       else runtime.connection.coordinator.handleExit();
 
       expect(generateTitle.mock.calls[0]?.[1].aborted).toBe(true);
-      expect(renameState()).toEqual(scope === "active-thread" ? undefined : { kind: "editing", draft: "Keep my draft", canAutoName: true });
+      expect(renameState()).toEqual(scope === "active-thread" ? undefined : { kind: "editing", draft: "Keep my draft" });
       if (scope === "active-thread") rename.start("thread");
-      await waitForAutoName();
       rename.autoName("thread");
       await waitForAsyncWork(() =>
         expect(renameState()).toMatchObject({

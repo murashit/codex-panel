@@ -78,7 +78,7 @@ describe("Toolbar decisions", () => {
     const first = toolbarThreadRowFixture({ threadId: "a", title: "Alpha", selected: false });
     const second = toolbarThreadRowFixture({ threadId: "b", title: "Bravo" });
     const model = (rename: ToolbarThreadRow["rename"]) => toolbarModel({ openPanel: "history", threads: [first, { ...second, rename }] });
-    const editing = { kind: "editing", draft: "Bravo", canAutoName: false } as const;
+    const editing = { kind: "editing", draft: "Bravo" } as const;
     const { parent, render: update } = mountToolbar(model(editing));
     const render = (rename: ToolbarThreadRow["rename"]) => update(model(rename));
     const input = expectPresent(parent.querySelector("input"));
@@ -224,12 +224,12 @@ describe("Toolbar decisions", () => {
   it("adapts thread row controls and the inline editor to toolbar actions", () => {
     const { parent, actions } = mountHistory(
       {},
-      { title: "Editing", threadId: "editing", selected: false, rename: { draft: "Draft title", kind: "editing", canAutoName: true } },
+      { title: "Editing", threadId: "editing", selected: false, rename: { draft: "Draft title", kind: "editing" } },
       {
         title: "Generating",
         threadId: "generating",
         selected: false,
-        rename: { draft: "Generated title", kind: "generating", canAutoName: true },
+        rename: { draft: "Generated title", kind: "generating" },
       },
     );
 

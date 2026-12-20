@@ -1,15 +1,13 @@
-import { type ReadonlySignal, signal } from "@preact/signals";
-import { type ActorRefFrom, assertEvent, assign, createActor, fromPromise, setup } from "xstate";
+import { batch, type ReadonlySignal, signal } from "@preact/signals";
 import type { Thread } from "../../../domain/threads/model";
-import { type ThreadTitleContext, threadRenameDraftTitle } from "../../../domain/threads/title";
-
+import { threadRenameDraftTitle } from "../../../domain/threads/title";
 import type { ThreadMutationPort, ThreadTitlePort } from "../workflows/ports";
 
-export interface ThreadRenameActiveState {
-  readonly kind: "editing" | "saving" | "generating";
-  readonly draft: string;
-  readonly canAutoName: boolean;
-}
+type Draft =
+  | { kind: "editing"; draft: string; controller?: never }
+  | { kind: "saving" | "generating"; draft: string; controller: AbortController };
+
+export type ThreadRenameActiveState = Readonly<Pick<Draft, "kind" | "draft">>;
 
 export interface ThreadRenameEditorHost extends ThreadTitlePort, Pick<ThreadMutationPort, "renameThread"> {
   threadById(threadId: string): Thread | undefined;
@@ -29,140 +27,86 @@ export interface ThreadRenameEditor {
   autoName(threadId: string): void;
 }
 
-type EditorEvent =
-  | { type: "draft"; value: string }
-  | { type: "save"; value: string }
-  | { type: "generate" }
-  | { type: "cancelGeneration" }
-  | { type: "cancel" };
-function renameMachine(host: ThreadRenameEditorHost, threadId: string, draft: string) {
-  const types: {
-    context?: { draft: string; titleContext: ThreadTitleContext | null };
-    events?: EditorEvent;
-  } = {};
-  return setup({
-    types,
-    actors: {
-      prepare: fromPromise(() => host.persistedContext(threadId)),
-      generate: fromPromise<string, ThreadTitleContext>(async ({ input, signal }) => {
-        const title = await host.generateTitle(input, signal);
-        if (!title) throw new Error("Codex did not return a usable thread title.");
-        return title;
-      }),
-      save: fromPromise(({ input, signal }: { input: string; signal: AbortSignal }) => host.renameThread(threadId, input, signal)),
-    },
-    actions: {
-      report: (_, params: { error: unknown }) => {
-        host.reportError(params.error);
-      },
-    },
-  }).createMachine({
-    context: { draft, titleContext: null },
-    initial: "editing",
-    invoke: {
-      src: "prepare",
-      onDone: { actions: assign({ titleContext: ({ event }) => event.output }) },
-      onError: {},
-    },
-    states: {
-      editing: {
-        on: {
-          draft: { actions: assign({ draft: ({ event }) => event.value }) },
-          save: "saving",
-          generate: { target: "generating", guard: ({ context }) => context.titleContext !== null },
-          cancel: "closed",
-        },
-      },
-      generating: {
-        on: { cancelGeneration: "editing", cancel: "closed" },
-        invoke: {
-          src: "generate",
-          input: ({ context }) => {
-            if (!context.titleContext) throw new Error("Missing title context.");
-            return context.titleContext;
-          },
-          onDone: { target: "editing", actions: assign({ draft: ({ event }) => event.output }) },
-          onError: { target: "editing", actions: { type: "report", params: ({ event }) => ({ error: event.error }) } },
-        },
-      },
-      saving: {
-        invoke: {
-          src: "save",
-          input: ({ event }) => {
-            assertEvent(event, "save");
-            return event.value;
-          },
-          onDone: "closed",
-          onError: { target: "editing", actions: { type: "report", params: ({ event }) => ({ error: event.error }) } },
-        },
-      },
-      closed: { type: "final" },
-    },
-  });
-}
-
-type ThreadRenameActor = ActorRefFrom<ReturnType<typeof renameMachine>>;
-type RenameSnapshot = ReturnType<ThreadRenameActor["getSnapshot"]>;
-function renameEditorState(state: RenameSnapshot): ThreadRenameActiveState {
-  return {
-    kind: state.matches("generating") ? "generating" : state.matches("saving") ? "saving" : "editing",
-    draft: state.context.draft,
-    canAutoName: state.context.titleContext !== null,
-  };
-}
 export function createThreadRenameEditor(host: ThreadRenameEditorHost): ThreadRenameEditor {
-  const drafts = signal<ReadonlyMap<string, ThreadRenameActiveState>>(new Map());
-  const editors = new Map<string, ThreadRenameActor>();
-  function publishDrafts() {
-    const active = new Map<string, ThreadRenameActiveState>();
-    for (const [id, actor] of editors) {
-      active.set(id, renameEditorState(actor.getSnapshot()));
-    }
-    drafts.value = active;
+  const drafts = signal<ReadonlyMap<string, Draft>>(new Map());
+
+  function setDraft(id: string, state?: Draft) {
+    const next = new Map(drafts.peek());
+    if (state) next.set(id, state);
+    else next.delete(id);
+    drafts.value = next;
   }
+
   function invalidate(id?: string) {
-    if (id !== undefined) {
-      const editor = editors.get(id);
-      if (!editor) return;
-      editor.stop();
-      editors.delete(id);
-    } else {
-      for (const actor of editors.values()) actor.stop();
-      editors.clear();
+    const current = drafts.peek();
+    if (id === undefined) {
+      if (!current.size) return;
+      drafts.value = new Map();
+      for (const state of current.values()) state.controller?.abort();
+    } else if (current.has(id)) {
+      setDraft(id);
+      current.get(id)?.controller?.abort();
     }
-    publishDrafts();
   }
+
+  function cancelAutoName(id: string) {
+    const state = drafts.peek().get(id);
+    if (state?.kind !== "generating") return;
+    setDraft(id, { kind: "editing", draft: state.draft });
+    state.controller.abort();
+  }
+
+  async function submit(id: string, manualTitle?: string) {
+    const state = drafts.peek().get(id);
+    if (state?.kind !== "editing") return;
+    const controller = new AbortController();
+    const { signal } = controller;
+    setDraft(id, { kind: manualTitle === undefined ? "generating" : "saving", draft: state.draft, controller });
+    try {
+      if (manualTitle !== undefined) {
+        await host.renameThread(id, manualTitle, signal);
+        if (!signal.aborted) setDraft(id);
+        return;
+      }
+      const input = await host.persistedContext(id);
+      signal.throwIfAborted();
+      if (!input) throw new Error("A completed exchange is needed to suggest a title.");
+      const title = await host.generateTitle(input, signal);
+      if (!title) throw new Error("Codex did not return a usable thread title.");
+      if (!signal.aborted) setDraft(id, { kind: "editing", draft: title });
+    } catch (error) {
+      if (signal.aborted) return;
+      setDraft(id, state);
+      host.reportError(error);
+    }
+  }
+
   return {
     drafts,
     invalidate,
+    cancelAutoName,
     cancelGenerations() {
-      for (const actor of editors.values()) actor.send({ type: "cancelGeneration" });
+      for (const id of drafts.peek().keys()) cancelAutoName(id);
     },
-    start(threadId) {
-      const existing = editors.get(threadId);
-      if (
-        host.exclusive
-          ? [...editors.values()].some((actor) => actor.getSnapshot().matches("saving"))
-          : existing?.getSnapshot().matches("saving")
-      )
+    start(id) {
+      const current = drafts.peek();
+      if (host.exclusive ? [...current.values()].some((state) => state.kind === "saving") : current.get(id)?.kind === "saving")
         return false;
-      const thread = host.threadById(threadId);
+      const thread = host.threadById(id);
       if (!thread) return false;
-      if (host.exclusive) invalidate();
-      else existing?.stop();
-      const actor = createActor(renameMachine(host, threadId, threadRenameDraftTitle(thread)));
-      editors.set(threadId, actor);
-      actor.subscribe((state) => {
-        if (state.status === "done") editors.delete(threadId);
-        publishDrafts();
+      batch(() => {
+        invalidate(host.exclusive ? undefined : id);
+        setDraft(id, { kind: "editing", draft: threadRenameDraftTitle(thread) });
       });
-      actor.start();
       return true;
     },
-    updateDraft: (id, value) => editors.get(id)?.send({ type: "draft", value }),
-    cancel: (id) => editors.get(id)?.send({ type: "cancel" }),
-    cancelAutoName: (id) => editors.get(id)?.send({ type: "cancelGeneration" }),
-    save: (id, value) => editors.get(id)?.send({ type: "save", value }),
-    autoName: (id) => editors.get(id)?.send({ type: "generate" }),
+    updateDraft(id, draft) {
+      if (drafts.peek().get(id)?.kind === "editing") setDraft(id, { kind: "editing", draft });
+    },
+    cancel(id) {
+      if (drafts.peek().get(id)?.kind !== "saving") invalidate(id);
+    },
+    save: (id, value) => void submit(id, value),
+    autoName: (id) => void submit(id),
   };
 }
