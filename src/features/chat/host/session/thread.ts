@@ -1,3 +1,4 @@
+import { Notice } from "obsidian";
 import { errorMessage } from "../../../../domain/text/error-message";
 import { archiveFailureMessage, notifyArchiveExport } from "../../../threads/ui/archive-feedback.obsidian";
 import { recoverRolloutTokenUsage } from "../../app-server/mappers/rollout-token-usage";
@@ -73,7 +74,7 @@ export function createSessionThreadFeatures(host: SessionThreadHost, input: Sess
     threadById: (id) => host.environment.plugin.threadCatalog.activeThreadsSnapshot()?.find((thread) => thread.id === id),
     renameThread: host.environment.plugin.threadMutations.renameThread,
     reportError: (error) => {
-      status.addSystemMessage(errorMessage(error));
+      new Notice(errorMessage(error));
     },
   });
   const activation = new ThreadActivation({
