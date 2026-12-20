@@ -8,7 +8,7 @@ Expand a law to compare inputs with model predictions. Calibration tests whether
 
 - **archive** · [export-retry](#archiveexport-retry)
 - **catalog** · [outstanding-resumes](#catalogoutstanding-resumes) · [replace](#catalogreplace)
-- **composer** · [attachment-ownership](#composerattachment-ownership) · [citation-identity](#composercitation-identity) · [draft-claim](#composerdraft-claim) · [live-skills](#composerlive-skills)
+- **composer** · [attachment-ownership](#composerattachment-ownership) · [citation-identity](#composercitation-identity) · [draft-claim](#composerdraft-claim) · [live-skills](#composerlive-skills) · [wikilink-headings](#composerwikilink-headings)
 - **connection** · [context-generation](#connectioncontext-generation) · [request-routing](#connectionrequest-routing) · [transport-generation](#connectiontransport-generation)
 - **conversation** · [activation](#conversationactivation) · [archive-and-resume](#conversationarchive-and-resume) · [continue-after-interrupt](#conversationcontinue-after-interrupt) · [reconnect](#conversationreconnect) · [reference](#conversationreference) · [side-chat](#conversationside-chat) · [turn-isolation](#conversationturn-isolation)
 - **goals** · [cache-notification](#goalscache-notification) · [empty-panel](#goalsempty-panel) · [pending-save](#goalspending-save)
@@ -456,6 +456,61 @@ Model prediction
 flowchart TD
     s0["before notification"] --> s1["after notification"] --> s2["composer after choosing an available match"]
 ```
+
+</details>
+
+## composer.wikilink-headings
+
+For a wikilink with a heading separator, the composer offers headings only from the note Obsidian resolves. Accepting a heading sends a reference to that note. An unresolved target offers no headings.
+
+**Example** — With A/Plan.md and B/Plan.md, typing `[[Plan#` and choosing a heading must agree with [Obsidian’s link resolution](https://docs.obsidian.md/Reference/TypeScript+API/MetadataCache/getFirstLinkpathDest), even if the vault lists the other note first.
+
+**Scope** — 3 enumerated histories. Two same-named notes with one distinct heading each. The short name resolves to either file or neither. Resolution stays fixed through submission.
+
+**Faults used for calibration**
+
+- first listed note supplies the headings
+- accepting a heading sends the other file
+- an unresolved name falls back to a basename match
+
+[Law and model](../tests/features/chat/host/obsidian/wikilink-headings.model.ts) · [Oracle test](../tests/features/chat/host/obsidian/wikilink-headings.oracle.obsidian.test.ts)
+
+<details>
+<summary>Inspect inputs and model predictions</summary>
+
+**Case 2**
+
+History
+
+````text
+'B'
+````
+
+Model prediction
+
+````text
+[ { checkpoint: 'headings', value: [ 'Section B' ] },
+  { checkpoint: 'sent files', value: [ 'B/Plan.md' ] } ]
+````
+
+```mermaid
+flowchart TD
+    s0["headings"] --> s1["sent files"]
+```
+
+**Case 3**
+
+History
+
+````text
+null
+````
+
+Model prediction
+
+````text
+[ { checkpoint: 'headings', value: [] } ]
+````
 
 </details>
 
