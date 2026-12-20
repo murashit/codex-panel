@@ -28,8 +28,6 @@ Codex Panel brings Codex into Obsidian, so you can work with it alongside your n
 - Save a conversation as a Markdown note in your vault when archiving it, if you wish. You can restore archived conversations later.
 - Start a temporary conversation without adding it to your history.
 
-In a chat panel, press **F6** to move between the toolbar, conversation controls and message box. Use the arrow keys to move between actions and through the thread list. In either thread list, **Enter** opens a conversation and **F2** renames it. Press **Esc** to cancel a rename or dismiss an archive confirmation.
-
 ## Get started
 
 1. Use Obsidian on desktop with a local vault where Codex can work. Install and authenticate the [Codex CLI](https://developers.openai.com/codex/cli/) first; the supported versions are listed under [Compatibility](#compatibility).

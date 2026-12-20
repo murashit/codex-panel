@@ -6,7 +6,7 @@ Read the guidance for your task before starting.
 
 | Task | Guidance |
 | --- | --- |
-| Supported behavior and requirements | [README](README.md) |
+| Product overview, setup and requirements | [README](README.md) |
 | State, UI and ownership decisions | [Design](docs/design.md) |
 | Implementation, validation and PRs | [Development](docs/development.md) |
 | CLI updates and generated bindings | [Codex App-Server](docs/development.md#codex-app-server) |
@@ -37,4 +37,8 @@ For other work, make a proportional second pass. If independent review is unavai
 
 ## Maintaining guidance
 
-Keep shared procedures in README or docs/. Link from skills only where needed. Leave rationale and work logs in discussion.
+Before editing documentation, identify its intended reader, their task or decision, and what the current text leaves unanswered or gets wrong. Leave the document unchanged if it already meets that need.
+
+Match the document's purpose, tone and level of detail. Read related guidance, integrate overlapping material and keep each rule in one place. Review the resulting section as a whole.
+
+Keep shared procedures in README or docs/. Link from skills only where needed. Leave editing rationale and work logs in discussion.
