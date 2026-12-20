@@ -7,16 +7,19 @@ import {
 } from "./context-references";
 
 const PREVIEW_LENGTH = 48;
+const NUMBERED_PREVIEW_LENGTH = PREVIEW_LENGTH + 8;
 
-export function selectionContextPreview(selection: SelectionContextReference, length = PREVIEW_LENGTH): string {
-  return `${activeNoteContextReferenceMarker(selection)} ${quotation(previewCharacters(selection.text), length)}`;
+export function selectionContextPreview(selection: SelectionContextReference): string {
+  return `${activeNoteContextReferenceMarker(selection)} ${quotation(previewCharacters(selection.text))}`;
 }
 
 function previewCharacters(text: string): string[] {
-  return Array.from(text.replace(/\r\n|[\r\n\t\u2028\u2029]/g, " "));
+  const maxCodeUnitsPerCharacter = 2;
+  const prefix = text.slice(0, (NUMBERED_PREVIEW_LENGTH + 1) * maxCodeUnitsPerCharacter);
+  return Array.from(prefix.replace(/\r\n|[\r\n\t\u2028\u2029]/g, " "));
 }
 
-function quotation(characters: readonly string[], length: number): string {
+function quotation(characters: readonly string[], length = PREVIEW_LENGTH): string {
   const preview = characters.slice(0, length).join("") + (characters.length > length ? "…" : "");
   return `"${preview}"`;
 }
@@ -26,11 +29,11 @@ export function captureSelectionContext(
   reserved: readonly SelectionContextSnapshot[],
 ): SelectionContextSnapshot {
   const characters = previewCharacters(reference.text);
-  const first = Math.min(PREVIEW_LENGTH, characters.length);
+  const plain = quotation(characters);
   const sameText = reserved.filter((snapshot) => snapshot.reference.path === reference.path && snapshot.reference.text === reference.text);
   const existing = sameText.find((snapshot) =>
     reference.range === null
-      ? snapshot.reference.range === null || snapshot.marker === `${snapshot.noteMarker} ${quotation(characters, first)}`
+      ? snapshot.reference.range === null || snapshot.marker === `${snapshot.noteMarker} ${plain}`
       : snapshot.reference.range !== null &&
         formatComposerContextRange(snapshot.reference.range) === formatComposerContextRange(reference.range),
   );
@@ -38,11 +41,10 @@ export function captureSelectionContext(
 
   const coordinates = reference.range !== null && sameText.length > 0 ? `(${formatComposerContextRange(reference.range)}) ` : "";
   const noteMarker = selectionNoteMarker(reference, reserved);
-  const variants = citationVariants(first, characters.length);
-  for (;;) {
-    const { size, suffix } = variants.next().value;
-    const quote = coordinates + quotation(characters, size);
-    const lead = `${noteMarker}${suffix} `;
+  const extended = quotation(characters, NUMBERED_PREVIEW_LENGTH);
+  for (let n = 1; ; n++) {
+    const quote = coordinates + (n === 1 ? plain : extended);
+    const lead = n === 1 ? `${noteMarker} ` : `${noteMarker} (${String(n)}) `;
     const marker = lead + quote;
     if (reserved.every((other) => !marker.startsWith(other.marker) && !other.marker.startsWith(marker))) {
       return { reference, noteMarker, marker, promptMarker: lead + markdownCodeSpan(quote) };
@@ -61,12 +63,6 @@ function reuseSelection(existing: SelectionContextSnapshot, reference: Selection
     return existing;
   const { sourceSection: _section, ...shared } = reference;
   return { ...existing, reference: shared };
-}
-
-function* citationVariants(first: number, length: number): Generator<{ size: number; suffix: string }, never> {
-  for (let size = first; size <= length; size++) yield { size, suffix: "" };
-  for (let size = first - 1; size > 0; size--) yield { size, suffix: "" };
-  for (let number = 2; ; number++) yield { size: first, suffix: ` (${String(number)})` };
 }
 
 export function selectionContextMatches(text: string, snapshots: readonly SelectionContextSnapshot[]) {

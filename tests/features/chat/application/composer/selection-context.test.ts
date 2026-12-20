@@ -17,15 +17,30 @@ function editor(text: string, line: number): SelectionContextReference {
 }
 
 describe("selection quotation labels", () => {
-  it("lengthens only the newly confirmed preview without looking for the differing character", () => {
+  it("numbers colliding labels and shows up to eight more characters", () => {
     const prefix = "x".repeat(60);
     const first = captureSelectionContext(reading(`${prefix}A`), []);
     const second = captureSelectionContext(reading(`${prefix}B`, "second"), [first]);
     expect(first.marker).toBe(`[[Note]] "${"x".repeat(48)}…"`);
-    expect(second.marker).toBe(`[[Note]] "${"x".repeat(49)}…"`);
+    expect(second.marker).toBe(`[[Note]] (2) "${"x".repeat(56)}…"`);
     expect(first.reference.text).toBe(`${prefix}A`);
     expect(second.reference.text).toBe(`${prefix}B`);
     expect(captureSelectionContext(reading(`${prefix}A`, "fresh"), [first, second])).toBe(first);
+  });
+
+  it("counts CRLF and emoji as single characters at the numbered preview boundary", () => {
+    const text = "😀\r\n".repeat(28);
+    const first = captureSelectionContext(reading(text), []);
+    const second = captureSelectionContext(reading(text + "more", "second"), [first]);
+    expect(second.marker).toBe(`[[Note]] (2) "${"😀 ".repeat(28)}…"`);
+    expect(second.reference.text).toBe(text + "more");
+  });
+
+  it("bounds the preview when an earlier label prefixes every longer quotation", () => {
+    const first = captureSelectionContext(reading("abc"), []);
+    const next = captureSelectionContext(reading('abc"' + "x".repeat(8000)), [first]);
+    expect(next.marker).toBe(`[[Note]] (2) "abc"${"x".repeat(52)}…"`);
+    expect(selectionContextMatches(next.marker, [first, next]).map((match) => match.snapshot)).toEqual([next]);
   });
 
   it("keeps exact source ranges while adding coordinates only to a later same-text source citation", () => {
@@ -63,7 +78,7 @@ describe("selection quotation labels", () => {
     const space = captureSelectionContext(reading("a b"), [newline]);
     const literal = captureSelectionContext(reading("a\\nb"), [newline, space]);
     expect(newline.marker).toBe('[[Note]] "a b"');
-    expect(space.marker).toBe('[[Note]] "a …"');
+    expect(space.marker).toBe('[[Note]] (2) "a b"');
     expect(literal.marker).toBe('[[Note]] "a\\nb"');
     expect(newline.reference.text).toBe("a\nb");
     expect(space.reference.text).toBe("a b");
@@ -107,9 +122,9 @@ describe("selection quotation labels", () => {
     const fourth = captureSelectionContext({ ...external, text: "x\r" }, [first, second, third]);
     const snapshots = [first, second, third, fourth];
     const link = "[Note](file:///outside/Note.md)";
-    expect(third.marker).toBe(`${link} (2) "x "`);
-    expect(fourth.marker).toBe(`${link} (3) "x "`);
-    const edited = fourth.marker.replace("(3)", "(4)");
+    expect(third.marker).toBe(`${link} (3) "x "`);
+    expect(fourth.marker).toBe(`${link} (4) "x "`);
+    const edited = fourth.marker.replace("(4)", "(5)");
     expect(selectionContextMatches(edited, snapshots)).toEqual([]);
   });
 
@@ -117,7 +132,7 @@ describe("selection quotation labels", () => {
     expect(selectionContextPreview(reading("😀".repeat(49)))).toBe(`[[Note]] "${"😀".repeat(48)}…"`);
     const first = captureSelectionContext(reading(`${"x".repeat(48)}tail`), []);
     const literal = captureSelectionContext(reading(`${"x".repeat(48)}…`), [first]);
-    expect(literal.marker).toBe(`[[Note]] "${"x".repeat(47)}…"`);
+    expect(literal.marker).toBe(`[[Note]] (2) "${"x".repeat(48)}…"`);
     expect(literal.reference.text).toBe(`${"x".repeat(48)}…`);
   });
 
