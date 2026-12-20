@@ -47,7 +47,7 @@ export function renderFlowThreadStream(
   scrollViewport: HTMLElement;
   render: (nextKeys: readonly string[], nextHeights: Record<string, number>) => void;
   setHeights: (nextHeights: Record<string, number>) => void;
-  resizeViewport: (nextViewport: { width: number; height: number }) => void;
+  resizeViewport: (nextViewport: { width: number; height: number }, beforeResize?: () => void) => void;
   blockElement: (key: string) => HTMLElement;
 } {
   const parent = document.createElement("div");
@@ -86,8 +86,9 @@ export function renderFlowThreadStream(
     setHeights(nextHeights) {
       currentHeights = nextHeights;
     },
-    resizeViewport(nextViewport) {
+    resizeViewport(nextViewport, beforeResize) {
       viewport = nextViewport;
+      beforeResize?.();
       notifyResize(scrollViewport);
     },
     blockElement(key) {
