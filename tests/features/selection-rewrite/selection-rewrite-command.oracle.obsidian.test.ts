@@ -16,7 +16,11 @@ afterEach(cleanup);
 oracleProperty({
   ...definition,
   check: definition.check,
-  owns: ["src/features/selection-rewrite/target.obsidian.ts", "src/features/selection-rewrite/command.obsidian.ts"],
+  owns: [
+    "src/features/selection-rewrite/popover.dom.tsx#openSelectionRewritePopover",
+    "src/features/selection-rewrite/target.obsidian.ts",
+    "src/features/selection-rewrite/command.obsidian.ts",
+  ],
   async driver(history, observe) {
     const change = history;
     try {
