@@ -16,6 +16,7 @@ oracleProperty({
     "src/app-server/services/catalog.ts#listSkillCatalog",
     "src/app-server/query/metadata-queries.ts#AppServerMetadataQueries.handleSkillsChanged",
     "src/features/chat/application/composer/suggestions.ts#activeSkillSuggestions",
+    "src/features/chat/ui/composer/composer.tsx#ComposerSuggestions",
     "src/features/chat/host/shell/display-resources.ts#observeSkillsResource",
   ],
   async driver(history, observe) {

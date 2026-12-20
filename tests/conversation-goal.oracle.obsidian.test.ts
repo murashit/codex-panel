@@ -23,6 +23,7 @@ oracleProperty({
   ...definition,
   check: definition.check,
   owns: [
+    "src/features/chat/ui/goal/goal.tsx#GoalPanel",
     "src/features/chat/application/threads/goal-commands.ts#startThreadAndSaveObjective",
     "src/features/chat/application/threads/goal-commands.ts#saveObjective",
     "src/app-server/services/threads.ts#setThreadGoal",
@@ -55,13 +56,15 @@ oracleProperty({
       gate.resolve(client);
       await navigation;
       await flushPromises();
+      const goalVisible = panel.containerEl.querySelector(".codex-panel__goal-objective")?.textContent === "Finish the draft";
+      const summaryVisible = [...panel.containerEl.querySelectorAll(".codex-panel__stream-summary")].some((row) =>
+        row.textContent.includes("Finish the draft"),
+      );
       observe("after connecting", {
         thread: panel.surface.openPanelSnapshot().threadId,
         created: requestMethods(client).filter((method) => method === "thread/start").length,
         goals,
-        visibleGoal: [...panel.containerEl.querySelectorAll(".codex-panel__stream-summary")].some((row) =>
-          row.textContent.includes("Finish the draft"),
-        ),
+        visibleGoal: goalVisible === summaryVisible ? goalVisible : "inconsistent goal and summary",
       });
     } finally {
       await panel.onClose();
