@@ -78,6 +78,26 @@ describe("thread stream flow scrolling", () => {
     expect(scrollViewport.scrollTop).toBe(after);
   });
 
+  it.each([
+    { top: 200, expected: 240 },
+    { top: 219, expected: 240 },
+    { top: 175, expected: 175 },
+  ])("handles scroll to $top before the composer resize notification", ({ top, expected }) => {
+    const { scrollViewport, resizeViewport } = renderFlowThreadStream(["item"], { item: 300 });
+    resizeViewport({ width: 240, height: 100 });
+    flushAnimationFrame();
+    scrollViewport.scrollTop = 200;
+    scrollViewport.dispatchEvent(new Event("scroll"));
+
+    resizeViewport({ width: 240, height: 60 }, () => {
+      scrollViewport.scrollTop = top;
+      scrollViewport.dispatchEvent(new Event("scroll"));
+    });
+    expect(scrollViewport.scrollTop).toBe(expected);
+    flushAnimationFrame();
+    expect(scrollViewport.scrollTop).toBe(expected);
+  });
+
   it("keeps hidden thread streams pinned when the viewport size returns", () => {
     const restoreInitialMetrics = installThreadStreamViewportPrototypeMetrics({ scrollHeight: 600, viewport: { width: 0, height: 0 } });
     const { scrollViewport, resizeViewport } = renderFlowThreadStream(
