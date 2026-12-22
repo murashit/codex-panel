@@ -1,5 +1,4 @@
 // @vitest-environment jsdom
-import type * as obsidian from "obsidian";
 import { describe, expect, it, vi } from "vitest";
 import { readWebUrl } from "../../../../../src/features/chat/host/obsidian/web-context.obsidian";
 import { deferred } from "../../../../support/async";
@@ -12,26 +11,10 @@ const reader = { resolveFileReference: () => null, viewWindow: () => window, isC
 
 describe("web context reader", () => {
   it("cancels before converting a response for a closed view", async () => {
-    const response = deferred<obsidian.RequestUrlResponse>();
-    requestUrl.mockReturnValue(
-      Object.assign(response.promise, {
-        arrayBuffer: response.promise.then((page) => page.arrayBuffer),
-        json: response.promise.then((page) => page.json),
-        text: response.promise.then((page) => page.text),
-      }),
-    );
     let current = true;
     const reading = readArticle({ isCurrent: () => current });
-
-    await vi.waitFor(() => expect(requestUrl).toHaveBeenCalled());
+    expect(requestUrl).toHaveBeenCalledOnce();
     current = false;
-    response.resolve({
-      headers: {},
-      json: {},
-      arrayBuffer: new ArrayBuffer(0),
-      status: 200,
-      text: "<article>Readable article</article>",
-    });
     await expect(reading).rejects.toThrow("Web import cancelled.");
   });
 
@@ -58,7 +41,7 @@ describe("web context reader", () => {
           type: "additionalContext",
           key: "codex_panel_web_context",
           kind: "untrusted",
-          value: expect.stringContaining("Readable article"),
+          value: "Web page context for the current user input:\nSource: https://example.com/article\nTitle: Example\n\nReadable article",
         },
         { type: "fileReference", name: "Alpha", path: "Notes/Alpha.md" },
         {
@@ -71,10 +54,6 @@ describe("web context reader", () => {
         { type: "localImage", path: "Files/Sketch.png" },
       ],
     });
-    const article = result.input.find((part) => part.type === "additionalContext" && part.key === "codex_panel_web_context");
-    expect(article).toMatchObject({ value: expect.stringContaining("https://example.com/article") });
-    expect(article).toMatchObject({ value: expect.stringContaining("Example") });
-    expect(article).toMatchObject({ value: expect.not.stringContaining("Account and subscriptions") });
   });
 
   it("preserves exponents and logical operators in web context", async () => {
@@ -118,10 +97,10 @@ describe("web context reader", () => {
     requestUrl.mockReturnValue(
       Object.assign(response.promise, { arrayBuffer: response.promise, json: response.promise, text: response.promise }),
     );
-    const reading = readArticle({ requestTimeoutMs: 10 });
+    const reading = readArticle();
     await Promise.all([
       expect(reading).rejects.toThrow("Web request timed out for https://example.com/article."),
-      vi.advanceTimersByTimeAsync(10),
+      vi.advanceTimersByTimeAsync(30_000),
     ]);
   });
 });
