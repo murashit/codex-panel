@@ -1,0 +1,6 @@
+id: vitest-jsdom
+language: tsx
+rule:
+  kind: comment
+  regex: '^// @vitest-environment jsdom$'
+  range: {start: {line: 0, column: 0}, end: {line: 0, column: 28}}

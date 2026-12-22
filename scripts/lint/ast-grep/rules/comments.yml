@@ -10,12 +10,28 @@ id: test-comments
 language: tsx
 severity: error
 files: ['**/tests/**/*.test.{ts,tsx}']
+ignores: ['**/tests/**/*.oracle.test.{ts,tsx}', '**/tests/**/*.oracle.obsidian.test.{ts,tsx}']
+rule:
+  kind: comment
+  not: {matches: vitest-jsdom}
+message: Express intent in the test and fix diagnostics at their source.
+---
+id: oracle-comments
+language: tsx
+severity: error
+files: ['**/tests/**/*.oracle.test.{ts,tsx}', '**/tests/**/*.oracle.obsidian.test.{ts,tsx}']
 rule:
   kind: comment
   not:
-    regex: '^// @vitest-environment jsdom$'
-    range: {start: {line: 0, column: 0}, end: {line: 0, column: 28}}
-message: Comments can drift or hide regressions. Express intent in the test and fix diagnostics at their source.
+    any:
+      - matches: vitest-jsdom
+      - regex: '^/\*'
+        inside: {kind: program}
+        not:
+          any:
+            - regex: '^/\*+\s*(eslint|oxlint|ast-grep)'
+            - follows: {not: {matches: vitest-jsdom}, stopBy: end}
+message: Keep the contract in the opening law block and express the rest in the test.
 ---
 id: style-comments
 language: css
