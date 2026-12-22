@@ -1,35 +1,17 @@
 import { setImmediate as nextTask } from "node:timers/promises";
-import { expect } from "vitest";
+import { expect, vi } from "vitest";
 
 export async function expectPending(operation: Promise<unknown>): Promise<void> {
   const outcome = await Promise.race([operation.then(() => "settled"), nextTask("pending")]);
   expect(outcome).toBe("pending");
 }
 
-export interface Deferred<T> {
-  promise: Promise<T>;
-  resolve: (value: T) => void;
-  reject: (error: unknown) => void;
-}
+export type Deferred<T> = PromiseWithResolvers<T>;
 
 export function deferred<T = void>(): Deferred<T> {
-  let resolve!: (value: T) => void;
-  let reject!: (error: unknown) => void;
-  const promise = new Promise<T>((promiseResolve, promiseReject) => {
-    resolve = promiseResolve;
-    reject = promiseReject;
-  });
-  return { promise, resolve, reject };
+  return Promise.withResolvers<T>();
 }
 
-export async function waitForAsyncWork(assertion: () => void): Promise<void> {
-  for (let attempt = 0; attempt < 50; attempt += 1) {
-    try {
-      assertion();
-      return;
-    } catch {
-      await Promise.resolve();
-    }
-  }
-  assertion();
+export function waitForAsyncWork(assertion: () => void): Promise<void> {
+  return vi.waitFor(assertion, { interval: 0 });
 }

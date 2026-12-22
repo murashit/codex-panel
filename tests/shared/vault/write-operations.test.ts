@@ -1,3 +1,4 @@
+import { setImmediate as nextTask } from "node:timers/promises";
 import { queryObjects } from "node:v8";
 import * as fc from "fast-check";
 import { describe, expect, it } from "vitest";
@@ -24,7 +25,7 @@ describe("vault write locks", () => {
           if (!(error instanceof Error) || error.message !== "write refused") throw error;
         });
       }
-      await new Promise<void>((resolve) => setImmediate(resolve));
+      await nextTask();
     }
 
     for (let batch = 0; batch < 5; batch++) await finishBatch();

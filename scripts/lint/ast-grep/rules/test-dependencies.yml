@@ -43,7 +43,7 @@ id: no-development-script-tests
 language: tsx
 severity: error
 files: ['**/scripts/**']
-ignores: ['**/scripts/smoke/**/*.smoke.{ts,mts}', '**/scripts/smoke/desktop/fixtures.mjs', '**/scripts/oracles/calls.mjs']
+ignores: ['**/scripts/smoke/**/*.smoke.{ts,mts}', '**/scripts/smoke/desktop/fixtures.mjs', '**/scripts/smoke/desktop-driver.mjs', '**/scripts/oracles/calls.mjs']
 rule:
   matches: module-load
   regex: '^(node:test|vitest)$'

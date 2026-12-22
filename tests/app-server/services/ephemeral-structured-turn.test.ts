@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 
+import { setImmediate as nextTask } from "node:timers/promises";
 import { getEventListeners } from "node:events";
 import { transferableAbortController } from "node:util";
 import { describe, expect, it, vi } from "vitest";
@@ -65,7 +66,7 @@ describe("runEphemeralStructuredTurn", () => {
     abort.abort();
     await expect(running).rejects.toThrow("Ephemeral structured turn cancelled.");
     thread.resolve({ thread: { id: "thread" }, isolatedDynamicTools: true });
-    await new Promise<void>((resolve) => setImmediate(resolve));
+    await nextTask();
     expect(fake.rpc["turn/start"]).not.toHaveBeenCalled();
     expect(fake.disconnect).toHaveBeenCalledOnce();
   });

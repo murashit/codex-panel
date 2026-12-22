@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { setImmediate as nextTask } from "node:timers/promises";
 import { expect, it, vi } from "vitest";
 import { chatHost, chatView, setupViewConnectionHarness } from "../../features/chat/host/view-connection-harness";
 import { deferred } from "../../support/async";
@@ -19,12 +20,12 @@ it.each([
   try {
     await view.onOpen();
     const connecting = view.surface.connect();
-    await new Promise<void>((resolve) => setImmediate(resolve));
+    await nextTask();
     server.transport?.emitLog(diagnostic);
     deliverProcessExit(server.transport, 1);
     await vi.runAllTimersAsync();
     await connecting;
-    await new Promise<void>((resolve) => setImmediate(resolve));
+    await nextTask();
     const advice = [...view.containerEl.querySelectorAll(".codex-panel__stream-item--system")].map((row) => row.textContent).join("\n");
     const setting = ["sign-in", "sandbox", "approval policy"].find((setting) => advice.toLowerCase().includes(setting));
     const shown = /configuration/i.test(advice) && setting ? setting : /\/reconnect\b/u.test(advice) ? "reconnect" : "missing advice";
