@@ -22,7 +22,7 @@ describe("optimistic user messages", () => {
       () => null,
     );
     expect(draft).toBe('Review [[Note]] "Use $real and `tick` then continue" and $real and $missing.');
-    expect(prepared.text).toBe('Review [[Note]] `` "Use $real and `tick` then continue" `` and $real and $missing.');
+    expect(prepared.text).toBe('Review [[Note]] ``"Use $real and `tick` then continue"`` and $real and $missing.');
     const optimistic = localUserDialogueItemFromInput({ id: "local", text: prepared.text, codexInput: prepared.input });
     const history = threadStreamItemFromTurnItem({
       type: "userMessage",
@@ -30,7 +30,7 @@ describe("optimistic user messages", () => {
       clientId: "local",
       content: appServerTurnInputFromCodexInput(prepared.input, "local").input,
     });
-    const displayed = 'Review [[Note]] `` "Use $real and `tick` then continue" `` and `$real` and $missing.';
+    const displayed = 'Review [[Note]] ``"Use $real and `tick` then continue"`` and `$real` and $missing.';
     expect(optimistic).toMatchObject({ text: displayed, copyText: prepared.text });
     expect(history).toMatchObject({ text: displayed, copyText: prepared.text });
     expect(prepared.input).toContainEqual(

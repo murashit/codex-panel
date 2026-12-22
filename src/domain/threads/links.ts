@@ -1,12 +1,9 @@
+import { toMarkdown } from "mdast-util-to-markdown";
 import type { Thread } from "./model";
 import { threadCommandDisplayTitle } from "./title";
 
 const CODEX_THREAD_LINK_PREFIX = "codex://threads/";
 const MAX_THREAD_ID_LENGTH = 160;
-
-function codexThreadHref(threadId: string): string {
-  return `${CODEX_THREAD_LINK_PREFIX}${encodeURIComponent(threadId)}`;
-}
 
 export function codexThreadIdFromHref(href: string): string | null {
   if (!href.startsWith(CODEX_THREAD_LINK_PREFIX)) return null;
@@ -21,9 +18,9 @@ export function codexThreadIdFromHref(href: string): string | null {
 }
 
 export function threadReferenceMarkdown(thread: Thread): string {
-  return `[${markdownLinkLabel(threadCommandDisplayTitle(thread))}](${codexThreadHref(thread.id)})`;
-}
-
-function markdownLinkLabel(value: string): string {
-  return value.replace(/[\\[\]]/g, "\\$&");
+  return toMarkdown({
+    type: "link",
+    url: CODEX_THREAD_LINK_PREFIX + encodeURIComponent(thread.id),
+    children: [{ type: "text", value: threadCommandDisplayTitle(thread) }],
+  }).trimEnd();
 }
