@@ -4,7 +4,7 @@ import { describe, expect, it, vi } from "vitest";
 import { readWebUrl } from "../../../../../src/features/chat/host/obsidian/web-context.obsidian";
 import { deferred } from "../../../../support/async";
 import { emptyComposerInputSnapshot } from "../../support/composer-input";
-import { htmlToMarkdown, requestUrl, setupWebContextMocks } from "./web-context.fixture";
+import { requestUrl, setupWebContextMocks } from "./web-context.fixture";
 
 setupWebContextMocks();
 
@@ -32,8 +32,7 @@ describe("web context reader", () => {
       status: 200,
       text: "<article>Readable article</article>",
     });
-    await expect(reading).rejects.toThrow();
-    expect(htmlToMarkdown).not.toHaveBeenCalled();
+    await expect(reading).rejects.toThrow("Web import cancelled.");
   });
 
   it("attaches fetched Markdown as untrusted context while preserving prepared message input", async () => {
@@ -78,16 +77,29 @@ describe("web context reader", () => {
     expect(article).toMatchObject({ value: expect.not.stringContaining("Account and subscriptions") });
   });
 
+  it("preserves exponents and logical operators in web context", async () => {
+    requestUrl.mockResolvedValue({
+      headers: {},
+      json: {},
+      arrayBuffer: new ArrayBuffer(0),
+      status: 200,
+      text: "<article><p>The limit is 10<sup>3</sup> requests.</p><table><tr><th>Condition</th></tr><tr><td>x || y</td></tr></table></article>",
+    });
+
+    const { input } = await readArticle();
+    const context = input.find((part) => part.type === "additionalContext");
+    expect(context).toMatchObject({ value: expect.stringContaining("10<sup>3</sup>") });
+    expect(context).toMatchObject({ value: expect.stringContaining("x \\|\\| y") });
+  });
+
   it("rejects HTTP error responses", async () => {
     requestUrl.mockResolvedValue({ headers: {}, json: {}, arrayBuffer: new ArrayBuffer(0), status: 400, text: "Error" });
 
     await expect(readArticle()).rejects.toThrow("Web request failed for https://example.com/article (HTTP 400).");
-
-    expect(htmlToMarkdown).not.toHaveBeenCalled();
   });
 
   it("rejects empty converted content", async () => {
-    htmlToMarkdown.mockReturnValue("  \n");
+    requestUrl.mockResolvedValue({ headers: {}, json: {}, arrayBuffer: new ArrayBuffer(0), status: 200, text: "<body></body>" });
 
     await expect(readArticle()).rejects.toThrow("No readable web content found for https://example.com/article");
   });

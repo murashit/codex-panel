@@ -73,10 +73,6 @@ export class Notice {
   }
 }
 
-export function htmlToMarkdown(_html: string | HTMLElement | Document | DocumentFragment): string {
-  throw new Error("Stub obsidian.htmlToMarkdown explicitly for this test.");
-}
-
 export async function requestUrl(_request: unknown): Promise<{ status: number; text: string }> {
   throw new Error("Stub obsidian.requestUrl explicitly for this test.");
 }
