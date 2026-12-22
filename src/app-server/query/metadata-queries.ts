@@ -103,14 +103,9 @@ export class AppServerMetadataQueries {
       ...query,
       enabled: false,
     });
-    const emit = (result = observer.getCurrentResult()): void => {
-      if (!this.scope.isDisposed()) listener(query.resource(result.data?.value));
-    };
-    const unsubscribe = observer.subscribe((result) => {
-      if (!result.isFetching) emit(result);
+    return this.scope.observe(observer, (result, initial) => {
+      if (initial || !result.isFetching) listener(query.resource(result.data?.value));
     });
-    emit();
-    return this.scope.trackObserver(unsubscribe);
   }
 
   modelsResourceSnapshot(modelProvider?: string): SharedServerMetadataResourceFor<"models"> {
@@ -126,20 +121,17 @@ export class AppServerMetadataQueries {
       enabled: provider !== undefined,
       notifyOnChangeProps: ["data", "error", "dataUpdatedAt", "errorUpdatedAt"],
     });
-    const emit = () => {
-      if (!this.scope.isDisposed()) listener(this.modelsResourceSnapshot(provider));
-    };
-    const unsubscribe = observer.subscribe(emit);
-    emit();
-    return this.scope.trackObserver(unsubscribe);
+    return this.scope.observe(observer, () => {
+      listener(this.modelsResourceSnapshot(provider));
+    });
   }
 
   watchModels(changed: ResultListener<readonly ModelMetadata[]>): () => void {
-    return this.scope.watchResult(this.queries["models"], (data) => data.value, changed);
+    return this.scope.watchResult({ ...this.queries["models"], select: (data) => data.value }, changed);
   }
 
   watchHooks(changed: ResultListener<HookCatalog>): () => void {
-    return this.scope.watchResult(this.hooksQueryOptions, (catalog) => catalog, changed);
+    return this.scope.watchResult(this.hooksQueryOptions, changed);
   }
 
   async ensureAppServerMetadata(): Promise<void> {
@@ -168,8 +160,7 @@ export class AppServerMetadataQueries {
 
   async fetchModels(modelProvider?: string): Promise<readonly ModelMetadata[]> {
     this.scope.assertUsable();
-    const data = await this.scope.client.query(this.modelsQuery(modelProvider));
-    return data.value;
+    return this.scope.client.query({ ...this.modelsQuery(modelProvider), select: (data) => data.value });
   }
 
   async refreshModels(modelProvider?: string): Promise<readonly ModelMetadata[]> {
@@ -178,9 +169,8 @@ export class AppServerMetadataQueries {
   }
 
   async refreshHooks(): Promise<void> {
-    await this.scope.client.invalidateQueries({ queryKey: HOOKS_QUERY_KEY, exact: true, refetchType: "none" });
     this.scope.assertUsable();
-    await this.scope.client.query(this.hooksQueryOptions);
+    await this.scope.client.query({ ...this.hooksQueryOptions, staleTime: 0 });
   }
 
   trustHook(hook: HookItem): Promise<void> {
@@ -214,10 +204,10 @@ export class AppServerMetadataQueries {
     if (this.scope.isDisposed()) return;
     if (!this.scope.client.getQueryState(queryOptions.queryKey)) return;
     void (async () => {
-      await this.scope.client.cancelQueries({ queryKey: queryOptions.queryKey, exact: true });
-      await this.scope.client.invalidateQueries({ queryKey: queryOptions.queryKey, exact: true, refetchType: "none" });
-      if (this.scope.isDisposed()) return;
-      await this.scope.client.query(queryOptions);
+      const filters = { queryKey: queryOptions.queryKey, exact: true };
+      await this.scope.client.cancelQueries(filters);
+      await this.scope.client.invalidateQueries({ ...filters, refetchType: "none" });
+      if (!this.scope.isDisposed()) await this.scope.client.query(queryOptions);
     })().catch(() => undefined);
   }
 
@@ -233,10 +223,11 @@ export class AppServerMetadataQueries {
     this.scope.assertUsable();
     return this.scope.runWithClient(async (client) => {
       await mutation(client, hook);
-      await this.scope.client.invalidateQueries({ queryKey: HOOKS_QUERY_KEY, exact: true, refetchType: "none" });
+      this.scope.assertUsable();
       await this.scope.client
         .query<HookCatalog>({
-          ...this.hooksQueryOptions,
+          queryKey: HOOKS_QUERY_KEY,
+          staleTime: 0,
           queryFn: () => listHookCatalog(client, this.scope.context.vaultPath),
         })
         .catch(() => undefined);

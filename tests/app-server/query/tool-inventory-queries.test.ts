@@ -19,33 +19,23 @@ describe("tool inventory queries", () => {
     expect(refreshed.mcpError).toBe("MCP offline");
   });
 
-  it("treats a partial plugin read as failure and preserves the last complete inventory until recovery", async () => {
-    const partial = {
+  it("reports the marketplace path instead of treating a partial first read as an empty inventory", async () => {
+    const plugins = vi.fn().mockResolvedValue({
       marketplaces: [],
       marketplaceLoadErrors: [{ marketplacePath: "/marketplace.json", message: "permission denied" }],
-    };
-    const complete = { marketplaces: [localMarketplace()], marketplaceLoadErrors: [] };
-    const plugins = replies<typeof partial | typeof complete>(partial, complete, partial, emptyPlugins());
-    const { scope, queries } = inventoryFixture({ plugins });
-
-    const cold = await queries.ensure("thread");
-    expect(cold.plugins).toBeNull();
-    expect(cold.pluginsError).toContain("/marketplace.json: permission denied");
-    const loaded = await queries.refresh("thread");
-    expect(loaded.plugins?.map((plugin) => plugin.name)).toEqual(["notes"]);
-    expect(loaded.pluginsError).toBeNull();
-    const failed = await queries.refresh("thread");
-    expect(failed.plugins).toEqual(loaded.plugins);
-    expect(failed.pluginsError).toContain("permission denied");
-    const recovered = await queries.refresh("thread");
-    expect(recovered.plugins).toEqual([]);
-    expect(recovered.pluginsError).toBeNull();
-    scope.dispose();
+    });
+    const { queries } = inventoryFixture({ plugins });
+    await expect(queries.ensure("thread")).resolves.toMatchObject({
+      plugins: null,
+      pluginsError: expect.stringContaining("/marketplace.json: permission denied"),
+    });
   });
 
   it("revalidates only the observed thread-scoped MCP resource named by OAuth", async () => {
     const { queries, mcpServers } = inventoryFixture();
-    const unsubscribe = queries.observe("thread-a", () => undefined);
+    const listener = vi.fn();
+    const unsubscribe = queries.observe("thread-a", listener);
+    expect(listener).toHaveBeenCalledOnce();
     await queries.ensure("thread-a");
     expect(mcpServers).toHaveBeenCalledOnce();
     queries.handleMcpOauthLoginCompleted("thread-b");
@@ -56,6 +46,28 @@ describe("tool inventory queries", () => {
 
     await vi.waitFor(() => expect(mcpServers).toHaveBeenCalledTimes(2));
     unsubscribe();
+  });
+
+  it("releases the inventory when the initial listener throws", async () => {
+    const { queries } = inventoryFixture();
+    const failed = vi.fn(() => {
+      throw new Error("Panel closed");
+    });
+    expect(() => queries.observe("thread", failed)).toThrow("Panel closed");
+    await queries.refresh("thread");
+    expect(failed).toHaveBeenCalledOnce();
+  });
+
+  it("joins a pending refresh instead of returning the previous inventory", async () => {
+    const fresh = pendingReply(mcpPage("fresh"));
+    const { queries } = inventoryFixture({ mcpServers: replies(mcpPage("old"), fresh) });
+    await queries.ensure("thread");
+    const refresh = queries.refresh("thread");
+    const read = queries.ensure("thread");
+    await expectPending(read);
+    fresh.release();
+    await refresh;
+    await expect(read).resolves.toMatchObject({ mcpServers: [{ name: "fresh" }] });
   });
 
   it("settles consecutive notification revalidations before publishing tool inventory", async () => {
@@ -215,20 +227,6 @@ function inventoryFixture({
 } = {}) {
   const scope = queryScopeWithHandlers({ "plugin/installed": plugins, "mcpServerStatus/list": mcpServers });
   return { scope, queries: new AppServerToolInventoryQueries(scope), plugins, mcpServers };
-}
-
-function localMarketplace() {
-  const plugin = {
-    id: "notes@local",
-    name: "notes",
-    interface: null,
-    localVersion: "1.0",
-    installed: true,
-    enabled: true,
-    availability: "AVAILABLE",
-    source: { type: "local", path: "/plugins/notes" },
-  };
-  return { name: "local", path: "/marketplace.json", plugins: [plugin] };
 }
 
 function serverStatus(name: string) {

@@ -183,7 +183,7 @@ export class ThreadCatalog {
   }
 
   watchArchivedThreads(changed: ResultListener<readonly Thread[]>): () => void {
-    return this.scope.watchResult(this.listQueryOptions("archived"), (threads) => threads, changed);
+    return this.scope.watchResult(this.listQueryOptions("archived"), changed);
   }
 
   async fetchActiveThreads(): Promise<readonly Thread[]> {
@@ -205,7 +205,7 @@ export class ThreadCatalog {
   }
 
   watchActiveThreadSearch(changed: ResultListener<readonly Thread[]>): () => void {
-    const stop = this.scope.watchResult(this.listQueryOptions("search"), (rows) => rows, changed);
+    const stop = this.scope.watchResult(this.listQueryOptions("search"), changed);
     return () => {
       stop();
       const filters = { queryKey: SEARCH_QUERY_KEY, exact: true };
