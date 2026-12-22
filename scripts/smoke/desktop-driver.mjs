@@ -1,15 +1,10 @@
 import assert from "node:assert/strict";
 import { writeFile } from "node:fs/promises";
-import { setTimeout as sleep } from "node:timers/promises";
+import { vi } from "vitest";
 
 export const targets = async () => (await fetch(`${process.env.PANEL_CDP}/json/list`)).json();
-export async function until(check, description = check) {
-  for (let i = 0; i < 300; i++) {
-    const value = await check();
-    if (value) return value;
-    await sleep(100);
-  }
-  throw Error(`Timed out: ${description}`);
+export function until(check, description = check) {
+  return vi.waitUntil(check, { interval: 100, timeout: 30_000, message: String(description) });
 }
 export async function connect(target) {
   const socket = new WebSocket(target.webSocketDebuggerUrl);

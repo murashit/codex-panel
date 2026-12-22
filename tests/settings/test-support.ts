@@ -1,3 +1,4 @@
+import { setImmediate as nextTask } from "node:timers/promises";
 import { signal } from "@preact/signals";
 import { onTestFinished, vi } from "vitest";
 import type { AppServerClient } from "../../src/app-server/connection/client";
@@ -124,6 +125,6 @@ export function settingsTabHost(options: SettingsTabHostOptions = {}) {
 }
 
 export async function flushPromises(): Promise<void> {
-  await new Promise((resolve) => setImmediate(resolve));
-  await new Promise((resolve) => setImmediate(resolve));
+  await nextTask();
+  await nextTask();
 }
