@@ -26,13 +26,9 @@ export class AppServerThreadGoalQueries {
       queryKey: threadGoalQueryKey(threadId),
       queryFn: () => this.scope.runWithClient((client) => readThreadGoal(client, threadId)),
     });
-    const emit = (): void => {
-      const result = observer.getCurrentResult();
+    return this.scope.observe(observer, (result) => {
       listener(result.data ?? null, result.error ? errorMessage(result.error) : null);
-    };
-    const unsubscribe = observer.subscribe(emit);
-    emit();
-    return this.scope.trackObserver(unsubscribe);
+    });
   }
 
   observeChanges(listener: ThreadGoalChangeListener): () => void {

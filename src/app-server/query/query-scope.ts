@@ -1,4 +1,4 @@
-import { type Query, QueryClient, QueryObserver } from "@tanstack/query-core";
+import { type Query, QueryClient, QueryObserver, type QueryObserverOptions } from "@tanstack/query-core";
 import type { AppServerExecutionContext } from "../../domain/runtime/execution-context";
 import type { ResultListener } from "../../shared/async/observed-result";
 import type { AppServerClient, AppServerClientAccess } from "../connection/client";
@@ -6,7 +6,6 @@ import type { AppServerClient, AppServerClientAccess } from "../connection/clien
 export interface AppServerQueryOptions<T> {
   readonly queryKey: readonly unknown[];
   readonly queryFn: (context: { signal: AbortSignal }) => Promise<T>;
-  readonly staleTime?: number;
 }
 
 export class AppServerQueryScope {
@@ -26,9 +25,7 @@ export class AppServerQueryScope {
   dispose(): void {
     if (this.disposed) return;
     this.disposed = true;
-    const subscriptions = [...this.observerUnsubscribes];
-    for (const unsubscribe of subscriptions) unsubscribe();
-    this.observerUnsubscribes.clear();
+    for (const unsubscribe of this.observerUnsubscribes) unsubscribe();
     this.client.clear();
   }
 
@@ -64,23 +61,35 @@ export class AppServerQueryScope {
     return trackedUnsubscribe;
   }
 
-  watchResult<TQuery, TValue>(
-    queryOptions: AppServerQueryOptions<TQuery>,
-    project: (value: TQuery) => TValue,
+  observe<T>(
+    observer: { subscribe(listener: (result: T) => void): () => void; getCurrentResult(): T },
+    publish: (result: T, initial: boolean) => void,
+  ): () => void {
+    let ready = false;
+    const stop = this.trackObserver(
+      observer.subscribe((result) => {
+        if (ready && !this.disposed) publish(result, false);
+      }),
+    );
+    ready = true;
+    try {
+      if (!this.disposed) publish(observer.getCurrentResult(), true);
+      return stop;
+    } catch (error) {
+      stop();
+      throw error;
+    }
+  }
+
+  watchResult<TQuery, TValue = TQuery>(
+    queryOptions: QueryObserverOptions<TQuery, Error, TValue>,
     changed: ResultListener<TValue>,
   ): () => void {
     this.assertUsable();
-    const observer = new QueryObserver<TQuery, Error, TValue>(this.client, {
-      ...queryOptions,
-      enabled: false,
-      select: project,
-    });
-    const publish = (result: ReturnType<typeof observer.getCurrentResult>) => {
+    const observer = new QueryObserver(this.client, { ...queryOptions, enabled: false });
+    return this.observe(observer, (result) => {
       changed({ value: result.data ?? null, error: result.error instanceof Error ? result.error : null, isFetching: result.isFetching });
-    };
-    const stop = this.trackObserver(observer.subscribe(publish));
-    publish(observer.getCurrentResult());
-    return stop;
+    });
   }
 }
 

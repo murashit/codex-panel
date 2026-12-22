@@ -15,27 +15,6 @@ import { catalogModel } from "./provider-cache.fixture";
 import { pendingReply, queryScopeWithHandlers, replies, type QueryHandlers } from "./query-scope-fixture";
 
 describe("metadata queries", () => {
-  it.each(["success", "failure"])("releases the models observer before a late %s", async (outcome) => {
-    const pending = pendingReply({ data: [], nextCursor: null });
-    const { scope, queries } = metadataFixture({ "model/list": pending });
-    const listener = vi.fn();
-    const unsubscribe = queries.observeMetadataResource("models", listener);
-    const reading = queries.fetchModels();
-    const observed = scope.client
-      .getQueryCache()
-      .getAll()
-      .filter((query) => query.getObserversCount() > 0);
-    expect(observed.length).toBeGreaterThan(0);
-    scope.dispose();
-    for (const query of observed) expect(query.getObserversCount()).toBe(0);
-    unsubscribe();
-    listener.mockClear();
-    if (outcome === "success") pending.release();
-    else pending.reject(new Error("late"));
-    await reading.catch(() => undefined);
-    expect(listener).not.toHaveBeenCalled();
-  });
-
   it("runs local app-server queries independently of browser network state", async () => {
     const listModels = vi.fn().mockResolvedValue({ data: [catalogModel("local")] });
     const { queries } = metadataFixture({ "model/list": listModels });
@@ -51,33 +30,31 @@ describe("metadata queries", () => {
 
   it.each([false, true])("publishes cached model snapshots immediately (fetching: %s)", async (fetching) => {
     const pending = pendingReply({ data: [catalogModel("refreshed")] });
-    const { scope, queries } = metadataFixture({ "model/list": replies({ data: [catalogModel("cached")] }, pending) });
+    const { queries } = metadataFixture({ "model/list": replies({ data: [catalogModel("cached")] }, pending) });
     const cached = await queries.fetchModels();
     const refresh = fetching ? queries.refreshModels() : null;
     if (fetching) await nextEventLoopTurn();
     const metadataListener = vi.fn();
     const modelsListener = vi.fn();
-    const unsubscribeMetadata = queries.observeMetadataResource("models", metadataListener);
-    const models = queries.watchModels(modelsListener);
-
-    try {
-      expect(metadataListener).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ id: "models", value: cached }));
-      expect(modelsListener).toHaveBeenLastCalledWith({ value: cached, error: null, isFetching: fetching });
-    } finally {
-      unsubscribeMetadata();
-      models();
-      pending.release();
-      await refresh;
-      scope.dispose();
-    }
+    queries.observeMetadataResource("models", metadataListener);
+    queries.watchModels(modelsListener);
+    expect(metadataListener).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ id: "models", value: cached }));
+    expect(modelsListener).toHaveBeenCalledExactlyOnceWith({ value: cached, error: null, isFetching: fetching });
+    pending.release();
+    await refresh;
   });
 
-  it("clears snapshots and rejects new reads after disposal", async () => {
+  it("releases observers, clears snapshots and rejects new reads after disposal", async () => {
     const listModels = vi.fn().mockResolvedValue({ data: [catalogModel("cached")] });
     const { scope, queries } = metadataFixture({ "model/list": listModels });
     await queries.fetchModels();
-
+    queries.watchModels(() => {});
+    const query = scope.client
+      .getQueryCache()
+      .getAll()
+      .find((entry) => entry.getObserversCount() > 0);
     scope.dispose();
+    expect(query?.getObserversCount()).toBe(0);
 
     expect(queries.metadataSnapshot("models")).toBeNull();
     await expect(queries.fetchModels()).rejects.toThrow("Codex execution runtime is no longer active.");

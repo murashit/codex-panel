@@ -1,4 +1,4 @@
-import { type Query, QueryObserver } from "@tanstack/query-core";
+import { QueriesObserver, type Query, QueryObserver } from "@tanstack/query-core";
 import { shortDiagnosticErrorMessage } from "../../domain/runtime/diagnostics";
 import {
   type McpServerAuthenticationIssue,
@@ -47,34 +47,23 @@ export class AppServerToolInventoryQueries {
 
   observe(threadId: string | null, listener: (snapshot: ToolInventorySnapshot | null) => void): () => void {
     this.scope.assertUsable();
-    const observers = [
-      new QueryObserver(this.scope.client, this.pluginsQueryOptions),
-      new QueryObserver(this.scope.client, this.mcpServersQueryOptions(threadId)),
-      new QueryObserver(this.scope.client, { queryKey: mcpStartupDiagnosticsQueryKey(null), enabled: false }),
-      ...(threadId === null
-        ? []
-        : [new QueryObserver(this.scope.client, { queryKey: mcpStartupDiagnosticsQueryKey(threadId), enabled: false })]),
-    ];
-    const emit = (): void => {
+    const observer = new QueriesObserver(this.scope.client, [
+      this.pluginsQueryOptions,
+      this.mcpServersQueryOptions(threadId),
+      { queryKey: mcpStartupDiagnosticsQueryKey(null), enabled: false },
+      ...(threadId === null ? [] : [{ queryKey: mcpStartupDiagnosticsQueryKey(threadId), enabled: false }]),
+    ]);
+    return this.scope.observe(observer, () => {
       listener(this.snapshot(threadId));
-    };
-    const unsubscribes = observers.map((observer) => observer.subscribe(emit));
-    emit();
-    return this.scope.trackObserver(() => {
-      for (const unsubscribe of unsubscribes) unsubscribe();
     });
   }
 
   observeMcpRegistrations(threadId: string, listener: (registrations: readonly McpServerRegistration[] | null) => void): () => void {
     this.scope.assertUsable();
     const observer = new QueryObserver(this.scope.client, { ...this.mcpServersQueryOptions(threadId), refetchOnMount: "always" });
-    const emit = (): void => {
-      const result = observer.getCurrentResult();
+    return this.scope.observe(observer, (result) => {
       listener(result.isSuccess && !result.isFetching && !result.isStale ? result.data : null);
-    };
-    const unsubscribe = observer.subscribe(emit);
-    emit();
-    return this.scope.trackObserver(unsubscribe);
+    });
   }
 
   async ensure(threadId: string | null): Promise<ToolInventorySnapshot> {
