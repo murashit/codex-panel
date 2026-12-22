@@ -1,3 +1,12 @@
+/**
+ * Writes queue in order within one vault. Failure releases the next writer, and another vault can proceed
+ * independently.
+ *
+ * ```ts
+ * withVaultWriteLock(destination, write) // → waits for the preceding write in the same vault
+ * ```
+ */
+import { setImmediate as nextTask } from "node:timers/promises";
 import { oracleProperty } from "@tanstack/oracles";
 import { type VaultPathDestination, withVaultWriteLock } from "../../../src/shared/vault/write-operations";
 import { deferred } from "../../support/async";
@@ -46,7 +55,7 @@ oracleProperty({
     observe("independent", [other, [...calls]]);
     release.resolve();
     const firstResult = await first;
-    await new Promise<void>((resolve) => setImmediate(resolve));
+    await nextTask();
     observe("second writing", [...calls]);
     releaseNext.resolve();
     observe("settled", [firstResult, await next, await third, [...calls]]);

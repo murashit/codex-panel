@@ -1,3 +1,10 @@
+/**
+ * A goal notification supersedes a pending read and clears an earlier read error.
+ *
+ * ```ts
+ * queries.applyNotification(cleared) // → a late read cannot restore the old goal
+ * ```
+ */
 import { setImmediate as nextEventLoopTurn } from "node:timers/promises";
 import { oracleProperty } from "@tanstack/oracles";
 import { expect, vi } from "vitest";

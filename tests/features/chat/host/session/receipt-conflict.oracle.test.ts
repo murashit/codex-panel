@@ -1,3 +1,10 @@
+/**
+ * A rejected acknowledgement refreshes the unread revision without consuming it.
+ *
+ * ```ts
+ * owner.activate() // → a new foreground visit may retry that revision
+ * ```
+ */
 import { oracleProperty } from "@tanstack/oracles";
 import type { ThreadReadStateUpdateParams } from "../../../../../src/generated/app-server/v2/ThreadReadStateUpdateParams";
 import { deferred } from "../../../../support/async";

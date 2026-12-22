@@ -1,4 +1,11 @@
 // @vitest-environment jsdom
+/**
+ * An unsent fork can page through source history up to the chosen turn without creating a conversation.
+ *
+ * ```ts
+ * session.applyForkDraft(preparation) // → later source turns stay outside the draft
+ * ```
+ */
 import { setImmediate as nextTask } from "node:timers/promises";
 import { oracleProperty } from "@tanstack/oracles";
 import { vi } from "vitest";

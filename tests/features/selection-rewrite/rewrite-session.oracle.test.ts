@@ -1,3 +1,11 @@
+/**
+ * Rewrite keeps the whole target and marks omitted context. Only the latest successful generation can
+ * supply an applicable proposal.
+ *
+ * ```ts
+ * session.send({ type: "generate", instruction }) // → a failed attempt leaves retry available
+ * ```
+ */
 import { setImmediate as settle } from "node:timers/promises";
 import { oracleProperty } from "@tanstack/oracles";
 import { expect, vi } from "vitest";

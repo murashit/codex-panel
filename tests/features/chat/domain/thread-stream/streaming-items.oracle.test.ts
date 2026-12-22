@@ -1,3 +1,11 @@
+/**
+ * Each stream item retains its identity and chunk order. Concurrent commands have separate output and
+ * completion states.
+ *
+ * ```ts
+ * handler.handleNotification(commandDelta) // → output received before the start remains with that command
+ * ```
+ */
 import { oracleProperty } from "@tanstack/oracles";
 import { detailView } from "../../../../../src/features/chat/ui/thread-stream/detail-view";
 import { handlerForState } from "../../app-server/inbound/handler-fixture";

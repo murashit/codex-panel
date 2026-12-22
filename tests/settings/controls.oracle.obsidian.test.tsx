@@ -1,5 +1,12 @@
 // @vitest-environment jsdom
-
+/**
+ * A focused field keeps its edited draft through external updates. A closed field cannot commit later
+ * edits.
+ *
+ * ```ts
+ * field.blur() // → an untouched preference keeps the external value
+ * ```
+ */
 import { oracleProperty } from "@tanstack/oracles";
 import { render } from "preact";
 import { act } from "preact/test-utils";

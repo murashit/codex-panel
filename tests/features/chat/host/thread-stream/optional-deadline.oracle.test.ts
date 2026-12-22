@@ -1,4 +1,11 @@
 // @vitest-environment jsdom
+/**
+ * An edit extends the optional question's deadline by two minutes. A replay replaces only the responder.
+ *
+ * ```ts
+ * requests.setUserInputDraft(7, "direction", "Right") // → timeout sends an empty answer to the latest responder
+ * ```
+ */
 import { oracleProperty } from "@tanstack/oracles";
 import { vi } from "vitest";
 import { inputRequest } from "../../support/optional-input";

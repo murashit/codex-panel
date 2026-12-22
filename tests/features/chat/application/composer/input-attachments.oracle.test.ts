@@ -1,3 +1,11 @@
+/**
+ * Attachment saves belong to the draft that started them. Only that draft waits for the save and receives
+ * its result.
+ *
+ * ```ts
+ * input.transferAttachments(files) // → later typing survives, even if the save fails
+ * ```
+ */
 import { setImmediate as settle } from "node:timers/promises";
 import { oracleProperty } from "@tanstack/oracles";
 import { vi } from "vitest";

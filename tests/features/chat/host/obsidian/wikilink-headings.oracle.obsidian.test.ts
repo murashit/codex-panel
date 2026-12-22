@@ -1,4 +1,11 @@
 // @vitest-environment jsdom
+/**
+ * Heading suggestions and the sent reference must use the same note that Obsidian resolves.
+ *
+ * ```ts
+ * provider.headingTarget("Plan") // → only the resolved Plan note supplies headings
+ * ```
+ */
 import { oracleProperty } from "@tanstack/oracles";
 import type { App } from "obsidian";
 import { VaultNoteCandidateProvider } from "../../../../../src/features/chat/host/obsidian/vault-note-candidate-provider.obsidian";

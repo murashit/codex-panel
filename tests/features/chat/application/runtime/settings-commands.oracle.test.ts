@@ -1,5 +1,11 @@
 // @vitest-environment jsdom
-
+/**
+ * Returning to a thread creates a new selection even when its requested model is unchanged.
+ *
+ * ```ts
+ * commands.requestModel("gpt-5.5") // → the previous visit's late reply cannot settle this request
+ * ```
+ */
 import { setImmediate as nextTask } from "node:timers/promises";
 import { oracleProperty } from "@tanstack/oracles";
 import { vi } from "vitest";

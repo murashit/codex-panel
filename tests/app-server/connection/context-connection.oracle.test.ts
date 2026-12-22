@@ -1,3 +1,11 @@
+/**
+ * Live panels share notifications but only one willing panel may answer a request. Reused IDs cannot carry
+ * replies across connections.
+ *
+ * ```ts
+ * lease.disconnect() // → the closed panel no longer receives requests
+ * ```
+ */
 import { oracleProperty } from "@tanstack/oracles";
 import { vi } from "vitest";
 import type { AppServerClientHandlers } from "../../../src/app-server/connection/client";

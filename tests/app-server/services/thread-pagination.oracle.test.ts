@@ -1,3 +1,10 @@
+/**
+ * A scan preserves server order, rejects repeated cursors and keeps its vault and section on each page.
+ *
+ * ```ts
+ * listPinnedThreads(client, cwd) // → every page stays in the pinned section
+ * ```
+ */
 import { oracleProperty } from "@tanstack/oracles";
 import { vi } from "vitest";
 import { listPinnedThreads, listThreads } from "../../../src/app-server/services/threads";

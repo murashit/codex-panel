@@ -1,3 +1,10 @@
+/**
+ * The first reply, timeout or disconnect settles an RPC. Successful adoption precedes later notifications.
+ *
+ * ```ts
+ * client.handleLine(lateReply) // → the first late reply to a recent timeout is ignored
+ * ```
+ */
 import { runInNewContext } from "node:vm";
 import { oracleProperty } from "@tanstack/oracles";
 import { vi } from "vitest";

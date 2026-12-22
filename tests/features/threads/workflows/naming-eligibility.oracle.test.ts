@@ -1,3 +1,11 @@
+/**
+ * Automatic naming requires an available unnamed thread. Restoring availability alone cannot clear a
+ * confirmed name.
+ *
+ * ```ts
+ * work.applyThreadFact(restored) // → an already named conversation stays ineligible
+ * ```
+ */
 import { setImmediate as nextTurn } from "node:timers/promises";
 import { oracleProperty } from "@tanstack/oracles";
 import { panelThreadFixture } from "../../../support/panel-thread";

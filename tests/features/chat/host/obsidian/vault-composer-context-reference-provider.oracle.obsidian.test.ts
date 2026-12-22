@@ -1,4 +1,12 @@
 // @vitest-environment jsdom
+/**
+ * Only the foreground panel paints a retained editor selection. Releasing a background selection cannot
+ * clear it.
+ *
+ * ```ts
+ * provider.retainSelectionEmphasis(selection) // → the highlight follows panel ownership
+ * ```
+ */
 import { oracleProperty } from "@tanstack/oracles";
 import { VaultComposerContextReferenceProvider } from "../../../../../src/features/chat/host/obsidian/vault-composer-context-reference-provider.obsidian";
 import { installObsidianDomShims } from "../../../../support/dom";

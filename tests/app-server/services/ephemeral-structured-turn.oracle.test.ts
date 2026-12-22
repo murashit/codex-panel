@@ -1,5 +1,13 @@
 // @vitest-environment jsdom
-
+/**
+ * A private turn needs both start acceptance and completion before abort. Settlement closes its connection
+ * once.
+ *
+ * ```ts
+ * runEphemeralStructuredTurn(launch, options) // → early completion waits for the start reply
+ * ```
+ */
+import { setImmediate as nextTask } from "node:timers/promises";
 import { oracleProperty } from "@tanstack/oracles";
 import type { ClientResponseByMethod } from "../../../src/app-server/connection/client";
 import { appServerAgentMessageFixture as agentMessage, appServerCompletedTurnFixture as turn } from "../../support/app-server-records";
@@ -34,7 +42,7 @@ oracleProperty({
         outcome = ["rejected", error instanceof Error ? error.message : String(error)];
       },
     );
-    await new Promise<void>((resolve) => setImmediate(resolve));
+    await nextTask();
     observe("start requested", fake.rpc["turn/start"].mock.calls.length > 0);
     fake.emit(turnCompletedNotification("foreign thread", turn([agentMessage("other answer", "unrelated")])));
     fake.emit({
@@ -56,7 +64,7 @@ oracleProperty({
           fake.emit(agentDeltaNotification("thread", "turn", "late"));
           break;
       }
-      await new Promise<void>((resolve) => setImmediate(resolve));
+      await nextTask();
       fake.emit(agentDeltaNotification("foreign thread", "turn", "unrelated preview"));
       if (event === "reply") fake.emit(agentDeltaNotification("thread", "foreign turn", "unrelated preview"));
       fake.emit(agentDeltaNotification("thread", "turn", "working preview"));

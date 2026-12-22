@@ -1,3 +1,11 @@
+/**
+ * Panel subscription changes serialize across activation and reset. The final subscriptions reflect
+ * current demand.
+ *
+ * ```ts
+ * lease.updateThreadSubscriptions([]) // → another panel's requested thread remains subscribed
+ * ```
+ */
 import { setImmediate as nextTask } from "node:timers/promises";
 import { oracleProperty } from "@tanstack/oracles";
 import { vi } from "vitest";
@@ -164,7 +172,6 @@ function subscriptionInterleavings(initialAttachments: string[]) {
     required,
     (message) => failures.push(message),
   );
-  const waitForNextEventLoopTurn = () => new Promise<void>((resolve) => setImmediate(resolve));
 
   async function complete(update: PendingUpdate, success: boolean): Promise<void> {
     update.settled = true;
@@ -180,7 +187,7 @@ function subscriptionInterleavings(initialAttachments: string[]) {
       }
       update.reply.resolve({});
     } else update.reply.reject(new Error("generated transport failure"));
-    await waitForNextEventLoopTurn();
+    await nextTask();
     if (!success && update.epoch === epoch) {
       if (
         !activations.some((scope) => scope.epoch === epoch && scope.threadId === update.threadId) &&
@@ -294,11 +301,11 @@ function subscriptionInterleavings(initialAttachments: string[]) {
           subscriptions.reconcile();
           break;
       }
-      await waitForNextEventLoopTurn();
+      await nextTask();
     },
     async converge(): Promise<void> {
       for (const activation of activations) finish(activation);
-      await waitForNextEventLoopTurn();
+      await nextTask();
       if (failures.length > 0) subscriptions.reconcile();
       const budget = updates.length + activations.length + 10;
       for (let attempt = 0; attempt < budget; attempt += 1) {
@@ -313,7 +320,7 @@ function subscriptionInterleavings(initialAttachments: string[]) {
       await Promise.all(activations.map((activation) => activation.done));
       const count = updates.length;
       subscriptions.reconcile();
-      await waitForNextEventLoopTurn();
+      await nextTask();
       if (updates.length !== count) violations.push("settled reconciliation issued another update");
     },
     async dispose(): Promise<void> {
@@ -322,7 +329,7 @@ function subscriptionInterleavings(initialAttachments: string[]) {
       for (const activation of activations) finish(activation);
       for (const update of updates) if (!update.settled) update.reply.resolve({});
       await Promise.all(activations.map((activation) => activation.done));
-      await waitForNextEventLoopTurn();
+      await nextTask();
     },
   };
 }

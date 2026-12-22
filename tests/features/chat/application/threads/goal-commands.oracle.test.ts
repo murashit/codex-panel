@@ -1,3 +1,10 @@
+/**
+ * A successful goal save closes only the unchanged editor that submitted it.
+ *
+ * ```ts
+ * commands.saveObjective("Draft A") // → a later Draft B stays open
+ * ```
+ */
 import { oracleProperty } from "@tanstack/oracles";
 import { expect, vi } from "vitest";
 import type { EffectOutcome } from "../../../../../src/features/chat/application/effect-outcome";

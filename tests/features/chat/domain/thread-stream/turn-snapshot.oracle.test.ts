@@ -1,3 +1,11 @@
+/**
+ * Recorded IDs and submission receipts tie messages to their notes. Repeated wording cannot transfer a
+ * source between messages.
+ *
+ * ```ts
+ * readHistoryWithContext(current, page, atStart, mode, offPage) // → equal text alone cannot replace a pending message
+ * ```
+ */
 import { oracleProperty } from "@tanstack/oracles";
 import type { ThreadStreamItem } from "../../../../../src/features/chat/domain/thread-stream/items";
 import { reconcileTurnSnapshot } from "../../../../../src/features/chat/domain/thread-stream/turn-snapshot";

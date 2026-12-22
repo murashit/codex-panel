@@ -1,3 +1,11 @@
+/**
+ * Stale history cannot displace live answers, notices or a newer cursor. A failed refresh must leave older
+ * pages retryable.
+ *
+ * ```ts
+ * history.loadOlder() // → an obsolete reply cannot move the reader's cursor
+ * ```
+ */
 import { oracleProperty } from "@tanstack/oracles";
 import { vi } from "vitest";
 import type { ThreadHistoryPage } from "../../../../../src/features/chat/domain/thread-stream/history";

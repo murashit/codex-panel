@@ -1,3 +1,10 @@
+/**
+ * Only the current connection may publish its status and metadata after initialization.
+ *
+ * ```ts
+ * coordinator.invalidate() // → a late failure from the retired attempt cannot replace the new status
+ * ```
+ */
 import { oracleProperty } from "@tanstack/oracles";
 import { vi } from "vitest";
 import { deferred } from "../../../../support/async";

@@ -1,4 +1,15 @@
 // @vitest-environment jsdom
+/**
+ * Panel restoration keeps the saved conversation or empty slot. Repair retains one persistent owner, and
+ * obsolete opens cannot steal focus.
+ *
+ * ```ts
+ * coordinator.reconcileWorkspacePanels(null, "repair") // → a second repair keeps the same owner
+ * coordinator.reconcileWorkspacePanels(null, "restore") // → an empty saved slot stays empty
+ * workspace.openThreadFromPanel(id, viewId, true) // → a superseded open cannot take focus
+ * ```
+ */
+import { setImmediate as nextTask } from "node:timers/promises";
 import { oracleProperty } from "@tanstack/oracles";
 import { expect, vi } from "vitest";
 import { CodexChatView } from "../../src/features/chat/host/view.obsidian";
@@ -126,18 +137,18 @@ oracleProperty({
       await view.surface.activateThread();
       view.surface.setComposerText("Continue this conversation");
       await submitComposerByEnter(view);
-      await new Promise<void>((resolve) => setImmediate(resolve));
+      await nextTask();
     };
     if (history === "closed") lifetime.abort();
     else {
       leaves[0]?.loadIfDeferred.mockRejectedValueOnce(new Error("Workspace still opening"));
       coordinator.reconcileWorkspacePanels(null, "restore");
-      await new Promise<void>((resolve) => setImmediate(resolve));
+      await nextTask();
       await use(1);
       observe("use available panel before retry", { open: open(), sent: [...sent] });
     }
     coordinator.reconcileWorkspacePanels(null, "restore");
-    await new Promise<void>((resolve) => setImmediate(resolve));
+    await nextTask();
     observe("restored panels", open());
     if (history !== "closed") {
       await use(0);
@@ -255,7 +266,7 @@ oracleProperty({
         if (event === "activate") operation.resolve(true);
         if (event === "reveal") reveal.resolve();
         if (event === "replace") panelLeaf.view = replacementView;
-        await new Promise<void>((resolve) => setImmediate(resolve));
+        await nextTask();
       }
       await request;
 

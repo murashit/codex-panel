@@ -1,4 +1,12 @@
 // @vitest-environment jsdom
+/**
+ * A follow-up steers the current response. After interruption completes, a late old completion cannot end
+ * the next turn.
+ *
+ * ```ts
+ * submitComposer(host) // → a refused interrupt reports the error and leaves the turn active
+ * ```
+ */
 import { oracleProperty } from "@tanstack/oracles";
 import { vi } from "vitest";
 import type { ClientRequestParams } from "../src/app-server/connection/rpc-messages";

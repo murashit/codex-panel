@@ -1,5 +1,12 @@
 // @vitest-environment jsdom
-
+/**
+ * Local saves and external reloads preserve independent edits. A rejected save rolls back only the
+ * affected field.
+ *
+ * ```ts
+ * tab.setControlValue(key, value) // → a failure leaves another confirmed preference intact
+ * ```
+ */
 import { oracleProperty } from "@tanstack/oracles";
 import { vi } from "vitest";
 import { CodexPanelSettingTab } from "../../src/settings/host/tab.obsidian";

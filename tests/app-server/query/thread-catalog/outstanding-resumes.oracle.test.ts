@@ -1,3 +1,10 @@
+/**
+ * A delayed resume must respect later name, pin and archive decisions for that thread.
+ *
+ * ```ts
+ * catalog.withResumePublication(id, resume) // → a name cleared while waiting stays cleared
+ * ```
+ */
 import { oracleProperty } from "@tanstack/oracles";
 import { deferred } from "../../../support/async";
 import { panelThreadFixture } from "../../../support/panel-thread";

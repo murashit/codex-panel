@@ -1,3 +1,11 @@
+/**
+ * A replacement keeps the source visible until its own child is published. Finishing one replacement
+ * cannot release another's changes.
+ *
+ * ```ts
+ * catalog.beginReplacement("source") // → refreshes still show the source while the child is pending
+ * ```
+ */
 import { setImmediate as nextTurn } from "node:timers/promises";
 import { oracleProperty } from "@tanstack/oracles";
 import type { Thread } from "../../../../src/domain/threads/model";

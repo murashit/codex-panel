@@ -1,3 +1,10 @@
+/**
+ * Duplicate repair prefers attached panels and then the active leaf. Either owner may survive a tie.
+ *
+ * ```ts
+ * duplicatePanels(leaves) // → excludes the sole owner of a persistent thread
+ * ```
+ */
 import { oracleProperty } from "@tanstack/oracles";
 import { duplicatePanels } from "../../src/workspace/panel-ownership";
 import { definition, type Layout } from "./panel-ownership.model";

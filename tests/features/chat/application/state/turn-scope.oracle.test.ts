@@ -1,3 +1,10 @@
+/**
+ * Only the resumed conversation's current turn may change its answer or end the turn.
+ *
+ * ```ts
+ * actor.send(oldCompletion) // → the current response keeps streaming
+ * ```
+ */
 import { oracleProperty } from "@tanstack/oracles";
 import { createChatSessionActor } from "../../../../../src/features/chat/application/state/actor";
 import { activeThreadId } from "../../../../../src/features/chat/application/state/model";

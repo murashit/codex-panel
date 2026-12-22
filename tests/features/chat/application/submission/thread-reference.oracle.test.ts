@@ -1,3 +1,11 @@
+/**
+ * A reference attaches the other conversation's recent exchange to the current question. Failed lookups
+ * leave the question editable.
+ *
+ * ```ts
+ * submitComposer(host) // → "/refer Research Use that decision" cites the other Research thread
+ * ```
+ */
 import { oracleProperty } from "@tanstack/oracles";
 import { vi } from "vitest";
 import type { ClientRequestParams } from "../../../../../src/app-server/connection/rpc-messages";
@@ -20,6 +28,7 @@ oracleProperty({
   ...definition,
   check: definition.check,
   owns: [
+    "src/domain/threads/links.ts#threadReferenceMarkdown",
     "src/features/chat/application/slash-commands/arguments.ts#resolveThreadCommand",
     "src/features/chat/app-server/adapters/thread-reference-resolver.ts",
     "src/features/chat/domain/threads/reference-context.ts",

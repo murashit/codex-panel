@@ -1,3 +1,11 @@
+/**
+ * The last requested open controls the panel even if it fails. Earlier successful resumes may still update
+ * the shared list.
+ *
+ * ```ts
+ * commands.activate(second) // → a later reply for the first request cannot select it
+ * ```
+ */
 import { oracleProperty } from "@tanstack/oracles";
 import { expect, vi } from "vitest";
 import { activeThreadId } from "../../../../../src/features/chat/application/state/model";

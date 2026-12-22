@@ -1,4 +1,11 @@
 // @vitest-environment jsdom
+/**
+ * An open skill picker follows the current catalog without requiring another keystroke.
+ *
+ * ```ts
+ * queries.handleSkillsChanged() // → the refreshed choices omit disabled skills
+ * ```
+ */
 import { oracleProperty } from "@tanstack/oracles";
 import { vi } from "vitest";
 import { composerElement, connectedClient } from "./features/chat/host/view-connection-harness";
