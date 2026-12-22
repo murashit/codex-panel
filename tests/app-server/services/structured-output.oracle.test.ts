@@ -1,5 +1,13 @@
 // @vitest-environment jsdom
-
+/**
+ * A structured result uses the last nonblank final or legacy answer. Neither commentary nor a partial
+ * answer can replace it.
+ *
+ * ```ts
+ * lastAgentMessageText([finalAnswer, commentary]) // → the final answer's text
+ * ```
+ */
+import { setImmediate as nextTask } from "node:timers/promises";
 import { oracleProperty } from "@tanstack/oracles";
 import type { ClientResponseByMethod } from "../../../src/app-server/connection/client";
 import { appServerAgentMessageFixture as agentMessage, appServerCompletedTurnFixture as turn } from "../../support/app-server-records";
@@ -33,11 +41,11 @@ oracleProperty({
           result = { failed: true };
         },
       );
-      await new Promise<void>((resolve) => setImmediate(resolve));
+      await nextTask();
       const acknowledge = () => reply.resolve({ turn: turn([], { status: "inProgress", itemsView: "notLoaded" }) });
       if (!completionFirst) {
         acknowledge();
-        await new Promise<void>((resolve) => setImmediate(resolve));
+        await nextTask();
       }
       if (streamed) {
         for (const entry of items) fake.emit(completedItemNotification("thread", "turn", entry));
@@ -46,7 +54,7 @@ oracleProperty({
       fake.emit(turnCompletedNotification("thread", turn(streamed ? [] : items, { itemsView: streamed ? "notLoaded" : "full" })));
       if (completionFirst) acknowledge();
 
-      await new Promise<void>((resolve) => setImmediate(resolve));
+      await nextTask();
       observe(streamed ? "streamed" : "snapshot", result);
       controller.abort();
     }

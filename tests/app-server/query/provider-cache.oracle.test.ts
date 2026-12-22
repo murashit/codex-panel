@@ -1,3 +1,11 @@
+/**
+ * Model catalogs belong to a provider and connection. A retired subscription cannot publish into the next
+ * environment.
+ *
+ * ```ts
+ * queries.fetchModels("alpha") // → returns alpha models even if beta finishes first
+ * ```
+ */
 import { oracleProperty } from "@tanstack/oracles";
 import { onTestFinished, vi } from "vitest";
 import { AppServerMetadataQueries } from "../../../src/app-server/query/metadata-queries";
@@ -10,6 +18,7 @@ oracleProperty({
   ...definition,
   check: definition.check,
   owns: [
+    "src/app-server/query/query-scope.ts#AppServerQueryScope.observe",
     "src/app-server/query/metadata-queries.ts#AppServerMetadataQueries.observeModelsResource",
     "src/app-server/query/metadata-queries.ts#AppServerMetadataQueries.fetchModels",
     "src/app-server/query/metadata-queries.ts#AppServerMetadataQueries.modelsResourceSnapshot",

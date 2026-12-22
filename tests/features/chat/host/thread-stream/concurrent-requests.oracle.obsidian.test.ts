@@ -1,4 +1,12 @@
 // @vitest-environment jsdom
+/**
+ * Answering one card cannot settle another or erase its draft.
+ *
+ * ```ts
+ * requests.resolveUserInput(firstId) // → the second answer remains editable
+ * ```
+ */
+import { setImmediate as nextTask } from "node:timers/promises";
 import { oracleProperty } from "@tanstack/oracles";
 import { appServerTurnFixture } from "../../../../support/app-server-records";
 import { changeInputValue } from "../../../../support/dom";
@@ -51,7 +59,7 @@ oracleProperty({
           respond: (value) => replies.push(value),
           reject: (code) => replies.push({ cancelled: code === -32000 }),
         });
-        await new Promise<void>((resolve) => setImmediate(resolve));
+        await nextTask();
         return replies;
       }
       function fill(name: string, text: string) {
@@ -73,7 +81,7 @@ oracleProperty({
       const first = replies.get("A") ?? [];
       const second = replies.get("B") ?? [];
       const previous = choose("Request A", choice);
-      await new Promise<void>((resolve) => setImmediate(resolve));
+      await nextTask();
       previous?.click();
       const state = () => ({
         first: [...first],
@@ -82,7 +90,7 @@ oracleProperty({
       });
       observe("first decision", state());
       choose("Request B", kind === "MCP" ? "Accept" : kind === "command" ? "Allow" : "Submit");
-      await new Promise<void>((resolve) => setImmediate(resolve));
+      await nextTask();
       observe("second decision", state());
     } finally {
       await view.onClose();

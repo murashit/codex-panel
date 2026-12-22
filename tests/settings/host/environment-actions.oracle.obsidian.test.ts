@@ -1,4 +1,12 @@
 // @vitest-environment jsdom
+/**
+ * Archive confirmation belongs to a conversation and environment. Unrelated preference changes preserve
+ * it, but replacement retires old controls.
+ *
+ * ```ts
+ * tab.reloadSettings() // → a stale delete button cannot act in the new environment
+ * ```
+ */
 import { oracleProperty } from "@tanstack/oracles";
 import { CodexPanelSettingTab } from "../../../src/settings/host/tab.obsidian";
 import { changeInputValue, installObsidianDomShims } from "../../support/dom";

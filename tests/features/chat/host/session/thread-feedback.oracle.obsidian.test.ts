@@ -1,4 +1,12 @@
 // @vitest-environment jsdom
+/**
+ * A failed control reports one notice, while a failed slash command reports in its initiating chat.
+ * Changing conversations retires stale failures.
+ *
+ * ```ts
+ * threads.setPinned(id, true) // → a failure on the current row produces one notice
+ * ```
+ */
 import { setImmediate as nextTurn } from "node:timers/promises";
 import { oracleProperty } from "@tanstack/oracles";
 import { expect, vi } from "vitest";

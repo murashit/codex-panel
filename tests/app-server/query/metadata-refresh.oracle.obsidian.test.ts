@@ -1,4 +1,12 @@
 // @vitest-environment jsdom
+/**
+ * Permissions and usage windows update independently. Each successful read replaces that resource's
+ * previous values.
+ *
+ * ```ts
+ * queries.refreshAppServerMetadata() // → a failed permission read leaves the usage meter free to update
+ * ```
+ */
 import { oracleProperty } from "@tanstack/oracles";
 import { vi } from "vitest";
 import {

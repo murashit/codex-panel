@@ -1,4 +1,11 @@
 // @vitest-environment jsdom
+/**
+ * Paging and search can reach a later conversation without losing an unsent draft in another panel.
+ *
+ * ```ts
+ * surface.activateThread(id) // → the next message goes to the opened conversation
+ * ```
+ */
 import { oracleProperty } from "@tanstack/oracles";
 import { Modal, SuggestModal } from "obsidian";
 import { vi } from "vitest";

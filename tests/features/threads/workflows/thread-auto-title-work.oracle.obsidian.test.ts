@@ -1,5 +1,12 @@
 // @vitest-environment jsdom
-
+/**
+ * A title job belongs to one thread and generation. A confirmed name or removal retires that job without
+ * affecting another thread.
+ *
+ * ```ts
+ * work.submit(id, context) // → a manual rename wins over the pending suggestion
+ * ```
+ */
 import { setImmediate as nextTurn } from "node:timers/promises";
 import { oracleProperty } from "@tanstack/oracles";
 import { vi } from "vitest";

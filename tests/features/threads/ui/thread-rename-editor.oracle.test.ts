@@ -1,3 +1,10 @@
+/**
+ * Rename reads history only on request. A suggestion stays in the originating row's draft until saved.
+ *
+ * ```ts
+ * editor.autoName("orchard") // → archiving orchard retires its pending suggestion
+ * ```
+ */
 import { setImmediate as nextTurn } from "node:timers/promises";
 import { oracleProperty } from "@tanstack/oracles";
 import { vi } from "vitest";

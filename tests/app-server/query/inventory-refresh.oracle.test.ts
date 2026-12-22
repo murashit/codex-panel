@@ -1,3 +1,11 @@
+/**
+ * Plugin and MCP reads recover independently. A failure exposes the error alongside the last successful
+ * inventory.
+ *
+ * ```ts
+ * queries.refresh("thread") // → a plugin failure still allows new MCP tools to appear
+ * ```
+ */
 import { oracleProperty } from "@tanstack/oracles";
 import { AppServerToolInventoryQueries } from "../../../src/app-server/query/tool-inventory-queries";
 import type { ToolInventorySnapshot } from "../../../src/domain/runtime/tool-inventory";

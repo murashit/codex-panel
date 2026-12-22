@@ -1,3 +1,10 @@
+/**
+ * Completing an existing command updates it in place. Missing final output leaves streamed output intact.
+ *
+ * ```ts
+ * transcript.upsert(completed) // → neighboring commands keep their order and details
+ * ```
+ */
 import { oracleProperty } from "@tanstack/oracles";
 import { detailView } from "../../../../../src/features/chat/ui/thread-stream/detail-view";
 import { transcriptFromItems } from "../../support/transcript";

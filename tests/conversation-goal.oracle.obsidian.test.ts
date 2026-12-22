@@ -1,4 +1,11 @@
 // @vitest-environment jsdom
+/**
+ * A goal entered on an empty panel belongs to the new conversation, never to one opened while connecting.
+ *
+ * ```ts
+ * submitComposer(host) // → /goal set Finish the draft saves on the newly created thread
+ * ```
+ */
 import { oracleProperty } from "@tanstack/oracles";
 import { vi } from "vitest";
 import type { ClientRequestParams } from "../src/app-server/connection/rpc-messages";

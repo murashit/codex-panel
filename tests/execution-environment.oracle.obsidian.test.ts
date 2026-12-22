@@ -1,4 +1,12 @@
 // @vitest-environment jsdom
+/**
+ * Navigation and confirmations belong to their originating panel and environment. Closing one panel
+ * preserves unrelated settings decisions.
+ *
+ * ```ts
+ * tab.reloadSettings() // → replacing the environment retires old confirmations
+ * ```
+ */
 import { oracleProperty } from "@tanstack/oracles";
 import { Modal } from "obsidian";
 import { vi } from "vitest";

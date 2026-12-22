@@ -1,3 +1,11 @@
+/**
+ * Sending claims only the submitted text. A refusal restores it ahead of later typing, and an echoed
+ * follow-up appears once.
+ *
+ * ```ts
+ * submitComposer(host) // → typing during the send remains in the composer
+ * ```
+ */
 import { setImmediate as deliver } from "node:timers/promises";
 import { oracleProperty } from "@tanstack/oracles";
 import { vi } from "vitest";

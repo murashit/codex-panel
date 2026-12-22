@@ -1,4 +1,13 @@
 // @vitest-environment jsdom
+/**
+ * The shield and slash command respect the same reviewer restrictions. A thread override takes precedence
+ * over the vault default.
+ *
+ * ```ts
+ * submitComposer(host) // → a forbidden /auto-review switch leaves the reviewer unchanged
+ * ```
+ */
+import { setImmediate as nextTask } from "node:timers/promises";
 import { oracleProperty } from "@tanstack/oracles";
 import { vi } from "vitest";
 import type { ClientRequestParams } from "../../../src/app-server/connection/rpc-messages";
@@ -51,7 +60,7 @@ oracleProperty({
         input.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
         await submitComposerByEnter(view);
       }
-      await new Promise<void>((resolve) => setImmediate(resolve));
+      await nextTask();
       observe("reviewer selection", {
         updates: update.mock.calls.map(([{ threadId, approvalsReviewer }]) => ({ threadId, approvalsReviewer })),
         active: shield()?.classList.contains("is-active"),

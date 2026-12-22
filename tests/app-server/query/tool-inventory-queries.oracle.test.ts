@@ -1,3 +1,11 @@
+/**
+ * The selected thread owns its MCP registrations. A late inventory read must preserve newer startup
+ * failures for each environment.
+ *
+ * ```ts
+ * queries.handleMcpOauthLoginCompleted("writing") // → reopening writing shows its authorized providers
+ * ```
+ */
 import { setImmediate as nextTurn } from "node:timers/promises";
 import { oracleProperty } from "@tanstack/oracles";
 import { AppServerToolInventoryQueries } from "../../../src/app-server/query/tool-inventory-queries";

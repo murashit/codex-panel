@@ -1,4 +1,11 @@
 // @vitest-environment jsdom
+/**
+ * Reordering excerpts must preserve their sources. Equal text alone cannot identify a paragraph.
+ *
+ * ```ts
+ * prepareComposerInput(draft, snapshot, resolveFile) // → swapped editor excerpts cite their original ranges in the new order
+ * ```
+ */
 import { oracleProperty } from "@tanstack/oracles";
 import { Plugin } from "obsidian";
 import { vi } from "vitest";
@@ -28,6 +35,7 @@ oracleProperty({
   owns: [
     "src/domain/input/input.ts#codexTextInputWithReferences",
     "src/features/chat/application/composer/selection-context.ts",
+    "src/features/chat/domain/markdown/code.ts#markdownCodeSpan",
     "src/features/chat/host/obsidian/reading-source-section.obsidian.ts",
   ],
   driver(history: Parameters<typeof definition.model>[0], observe) {

@@ -1,3 +1,11 @@
+/**
+ * Background changes stay unread. Only the newest revision can be acknowledged when the panel becomes
+ * active.
+ *
+ * ```ts
+ * owner.receive(change) // → a background panel sends no acknowledgement
+ * ```
+ */
 import { oracleProperty } from "@tanstack/oracles";
 import type { ThreadReadStateUpdateParams } from "../../../../../src/generated/app-server/v2/ThreadReadStateUpdateParams";
 import { deferred } from "../../../../support/async";

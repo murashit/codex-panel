@@ -1,4 +1,11 @@
 // @vitest-environment jsdom
+/**
+ * Each settings section retains its latest successful result and reports its own errors until recovery.
+ *
+ * ```ts
+ * resources.refresh() // → a successful retry clears the section's error
+ * ```
+ */
 import { oracleProperty } from "@tanstack/oracles";
 import { CodexPanelSettingTab } from "../../../src/settings/host/tab.obsidian";
 import { installObsidianDomShims } from "../../support/dom";

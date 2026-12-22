@@ -1,4 +1,12 @@
 // @vitest-environment jsdom
+/**
+ * Reconnect preserves submission order, note references and streamed text. A restored follow-up remains
+ * distinguishable from the original question.
+ *
+ * ```ts
+ * history.loadLatest("thread", "refresh") // → overlapping saved turns do not duplicate a submission
+ * ```
+ */
 import { setImmediate as nextTask } from "node:timers/promises";
 import { oracleProperty } from "@tanstack/oracles";
 import { chatThreadHistoryPageFromNewestFirstTurnsPage } from "../../../../../src/features/chat/app-server/mappers/thread-stream/turn-items";

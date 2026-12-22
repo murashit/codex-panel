@@ -1,3 +1,11 @@
+/**
+ * Only the first accepted turn commits a replacement fork. If the source advanced or cannot be checked,
+ * both conversations remain available.
+ *
+ * ```ts
+ * submitText(host, "edited prompt") // → a refused first turn leaves the source unarchived
+ * ```
+ */
 import { setImmediate as settle } from "node:timers/promises";
 import { oracleProperty } from "@tanstack/oracles";
 import { activeThreadId } from "../../../../../src/features/chat/application/state/model";

@@ -1,4 +1,13 @@
 // @vitest-environment jsdom
+/**
+ * Archiving with export preserves the transcript. After a failed restore the user can retry and continue
+ * without changing the note.
+ *
+ * ```ts
+ * mutations.restoreThread(id) // → the conversation returns to the active list
+ * surface.activateThread(id) // → the saved history reopens
+ * ```
+ */
 import { oracleProperty } from "@tanstack/oracles";
 import { savedMessages } from "./support/archive-note";
 import { vi } from "vitest";

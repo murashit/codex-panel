@@ -1,3 +1,11 @@
+/**
+ * Child approvals keep their original response channel and parent turn. A failed delivery remains
+ * retryable.
+ *
+ * ```ts
+ * requests.resolveApproval(81, action) // → request 82 stays pending
+ * ```
+ */
 import { oracleProperty } from "@tanstack/oracles";
 import { vi } from "vitest";
 import { threadStreamRollbackCandidate } from "../../../../../src/features/chat/application/state/thread-stream";

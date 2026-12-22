@@ -1,3 +1,12 @@
+/**
+ * Connect callers share one transport generation. Retired transports cannot deliver messages or stop a
+ * replacement.
+ *
+ * ```ts
+ * manager.connect(handlers) // → concurrent callers share the pending initialization
+ * ```
+ */
+import { setImmediate as nextTask } from "node:timers/promises";
 import { oracleProperty } from "@tanstack/oracles";
 import { vi } from "vitest";
 import type { AppServerClient } from "../../../src/app-server/connection/client";
@@ -130,7 +139,7 @@ oracleProperty({
         }
         const deliveryDelta = (observer?.mock.calls.length ?? 0) - deliveriesBefore;
         if ("retire" in event && event.retire !== "never") manager.disconnect();
-        await new Promise((resolve) => setImmediate(resolve));
+        await nextTask();
         const runningCount = transports.filter((t) => t.running).length;
         observe("boundary", {
           generation: transports.length,

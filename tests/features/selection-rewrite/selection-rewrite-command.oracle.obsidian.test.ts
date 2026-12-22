@@ -1,4 +1,12 @@
 // @vitest-environment jsdom
+/**
+ * Rewrite tracks the chosen occurrence across surrounding edits. Changing the target or replacing its note
+ * retires the proposal.
+ *
+ * ```ts
+ * openSelectionRewritePopover(options) // → editing the selected passage prevents applying the old result
+ * ```
+ */
 import { oracleProperty } from "@tanstack/oracles";
 import { type MarkdownView, TFile } from "obsidian";
 import { act } from "preact/test-utils";

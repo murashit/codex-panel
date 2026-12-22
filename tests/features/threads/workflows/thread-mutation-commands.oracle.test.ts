@@ -1,3 +1,10 @@
+/**
+ * An archive retry must preserve the exported note and any edits made after the first attempt.
+ *
+ * ```ts
+ * mutations.archiveThread(id, { saveMarkdown: false, afterArchive }) // → retries the archive without writing another note
+ * ```
+ */
 import { oracleProperty } from "@tanstack/oracles";
 import { savedMessages } from "../../../support/archive-note";
 import { vi } from "vitest";

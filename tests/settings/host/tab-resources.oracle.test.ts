@@ -1,3 +1,11 @@
+/**
+ * A pending hook write survives reopening in the same environment. Its result cannot settle a replacement
+ * environment's operation.
+ *
+ * ```ts
+ * resources.trustHook(hook) // → reopening still shows the busy hook until the write settles
+ * ```
+ */
 import { oracleProperty } from "@tanstack/oracles";
 import { onTestFinished } from "vitest";
 import { deferred } from "../../support/async";

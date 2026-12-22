@@ -1,4 +1,12 @@
 // @vitest-environment jsdom
+/**
+ * A Reading view quote survives panel focus and a redraw of the same note. Changing the note retires that
+ * capture.
+ *
+ * ```ts
+ * provider.contextReferences() // → switching notes clears the previous selection
+ * ```
+ */
 import { oracleProperty } from "@tanstack/oracles";
 import { installObsidianDomShims } from "../../../../support/dom";
 import { markdownFileFixture } from "../../../../support/vault-file";

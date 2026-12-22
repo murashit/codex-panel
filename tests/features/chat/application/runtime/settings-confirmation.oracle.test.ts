@@ -1,4 +1,12 @@
 // @vitest-environment jsdom
+/**
+ * A settings acknowledgement requires a live connection and a matching snapshot for every changed field.
+ * Unconfirmed settings remain pending.
+ *
+ * ```ts
+ * commands.requestModel("narrow") // → matching only the model cannot confirm a required effort change
+ * ```
+ */
 import { setImmediate as nextTurn } from "node:timers/promises";
 import { oracleProperty } from "@tanstack/oracles";
 import { vi } from "vitest";

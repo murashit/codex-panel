@@ -1,4 +1,12 @@
 // @vitest-environment jsdom
+/**
+ * A pinned viewport follows new content. A reader who scrolls back keeps the same line in view as history
+ * changes.
+ *
+ * ```ts
+ * controller.showLatest() // → the viewport follows subsequent appends
+ * ```
+ */
 import { oracleProperty } from "@tanstack/oracles";
 import { act } from "preact/test-utils";
 import { installObsidianDomShims } from "../../../../support/dom";

@@ -1,4 +1,11 @@
 // @vitest-environment jsdom
+/**
+ * Archived rows retain their IDs across reordering, including when two titles match.
+ *
+ * ```ts
+ * resources.restoreArchivedThread(id) // → only the selected conversation is restored
+ * ```
+ */
 import { oracleProperty } from "@tanstack/oracles";
 import { CodexPanelSettingTab } from "../../src/settings/host/tab.obsidian";
 import { installObsidianDomShims } from "../support/dom";

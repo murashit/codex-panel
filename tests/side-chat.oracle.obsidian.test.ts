@@ -1,4 +1,12 @@
 // @vitest-environment jsdom
+/**
+ * A side question uses a temporary child with the parent's active settings and reference history. Closing
+ * it leaves the parent usable.
+ *
+ * ```ts
+ * submitComposer(host) // → /btw Side question sends only in the child
+ * ```
+ */
 import { oracleProperty } from "@tanstack/oracles";
 import { vi } from "vitest";
 import type { ClientRequestParams } from "../src/app-server/connection/rpc-messages";

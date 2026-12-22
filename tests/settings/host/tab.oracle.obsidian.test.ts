@@ -1,4 +1,12 @@
 // @vitest-environment jsdom
+/**
+ * A secret mapping stores a validated ID. Renaming the variable keeps its selection, and broken mappings
+ * can be repaired.
+ *
+ * ```ts
+ * saveButton.click() // → a secret removed before commit cannot be linked
+ * ```
+ */
 import { oracleProperty } from "@tanstack/oracles";
 import { onTestFinished } from "vitest";
 import { CodexPanelSettingTab } from "../../../src/settings/host/tab.obsidian";
