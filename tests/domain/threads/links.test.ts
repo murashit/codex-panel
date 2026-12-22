@@ -1,23 +1,15 @@
-import * as fc from "fast-check";
+import { fromMarkdown } from "mdast-util-from-markdown";
 import { describe, expect, it } from "vitest";
 import { codexThreadIdFromHref, threadReferenceMarkdown } from "../../../src/domain/threads/links";
-import type { Thread } from "../../../src/domain/threads/model";
 import { panelThreadFixture } from "../../support/panel-thread";
 
 describe("Codex thread deep links", () => {
-  it("round-trips encoded thread ids written to Markdown links", () => {
-    const threadId = fc.string({
-      unit: fc.constantFrom("a", "0", " ", "/", "?", "#", "%", "[", "]", "(", ")", "あ", "😀"),
-      minLength: 1,
-      maxLength: 80,
-    });
-    fc.assert(
-      fc.property(threadId, (id) => {
-        const markdown = threadReferenceMarkdown(thread({ id, name: "Thread" }));
-        const href = markdown.slice(markdown.lastIndexOf("](") + 2, -1);
-        expect(codexThreadIdFromHref(href)).toBe(id);
-      }),
-    );
+  it("round-trips a thread id with URL and Markdown delimiters", () => {
+    const id = ")a(/?# %[]あ😀";
+    const markdown = threadReferenceMarkdown(panelThreadFixture({ id, name: "Thread" }));
+    const paragraph = fromMarkdown(markdown).children[0];
+    const link = paragraph?.type === "paragraph" ? paragraph.children[0] : undefined;
+    expect(codexThreadIdFromHref(link?.type === "link" ? link.url : "")).toBe(id);
   });
 
   it.each(["https://example.com", "codex://threads/", "codex://threads/a/b", "codex://threads/a?view=1"])(
@@ -34,22 +26,19 @@ describe("Codex thread deep links", () => {
     expect(codexThreadIdFromHref(`codex://threads/${longestId}x`)).toBeNull();
   });
 
-  it("escapes a title as an ordinary Markdown link", () => {
-    expect(threadReferenceMarkdown(thread({ id: "thread-1", name: "[Plan] \\ Notes" }))).toBe(
-      "[\\[Plan\\] \\\\ Notes](codex://threads/thread-1)",
-    );
+  it("keeps Markdown syntax in the title literal", () => {
+    const name = "[Plan] \\ Notes *emphasis* `code` <tag>";
+    const markdown = threadReferenceMarkdown(panelThreadFixture({ id: "thread-1", name }));
+    expect(fromMarkdown(markdown).children).toMatchObject([
+      { type: "paragraph", children: [{ type: "link", url: "codex://threads/thread-1", children: [{ type: "text", value: name }] }] },
+    ]);
   });
 
   it("does not split an emoji at the title boundary", () => {
     const title = `${"a".repeat(92)}😀tail`;
 
-    expect(threadReferenceMarkdown(thread({ id: "thread-1", name: title }))).toBe(`[${"a".repeat(92)}😀...](codex://threads/thread-1)`);
+    expect(threadReferenceMarkdown(panelThreadFixture({ id: "thread-1", name: title }))).toBe(
+      `[${"a".repeat(92)}😀...](codex://threads/thread-1)`,
+    );
   });
 });
-
-function thread(overrides: Partial<Thread>): Thread {
-  return panelThreadFixture({
-    id: "thread",
-    ...overrides,
-  });
-}

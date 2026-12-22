@@ -1,5 +1,5 @@
 import type { EditorPosition } from "obsidian";
-import { backtickDelimiter } from "../../domain/text/markdown";
+import { toMarkdown } from "mdast-util-to-markdown";
 
 export interface SelectionRewriteInput {
   readonly filePath: string;
@@ -57,8 +57,7 @@ function positionLabel(position: { line: number; ch: number }): string {
 }
 
 function fenced(text: string): string {
-  const fence = backtickDelimiter(text, 3);
-  return [`${fence}text`, text, fence].join("\n");
+  return toMarkdown({ type: "code", lang: "text", value: text }).trimEnd();
 }
 
 function selectionCenteredNoteContext(input: SelectionRewriteInput): string {
