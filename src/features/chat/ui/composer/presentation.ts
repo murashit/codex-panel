@@ -7,6 +7,7 @@ import type { RuntimeSettingsSnapshot, ThreadContextSnapshot } from "../../domai
 import { contextSummary } from "../runtime/status";
 import type { ComposerMetaViewModel } from "./composer";
 
+type ComposerStatus = Omit<ComposerMetaViewModel, "statusSummary" | "modelChoices" | "effortChoices">;
 type ComposerContextMeter = ComposerMetaViewModel["context"];
 type ComposerContextMeterCell = ComposerContextMeter["cells"][number];
 type ComposerRuntimeChoice = ComposerMetaViewModel["modelChoices"][number];
@@ -32,6 +33,7 @@ export function composerPresentation(
 } {
   const { snapshot } = input;
   const resolution = resolveRuntimeControls(snapshot, runtimeConfigOrDefault(snapshot.runtimeConfig));
+  const status = composerStatus(input.disconnected, snapshot, resolution);
   return {
     placeholder:
       input.inputRestriction === "read-only"
@@ -42,7 +44,8 @@ export function composerPresentation(
             ? "Ask in side chat..."
             : "Ask Codex...",
     meta: {
-      ...composerMetaViewModel(input.disconnected, snapshot, resolution),
+      ...status,
+      statusSummary: status.fatal ?? composerStatusSummary(status),
       ...runtimeComposerChoices({ models: snapshot.availableModels, resolution, ...actions }),
     },
   };
@@ -55,16 +58,15 @@ interface RuntimeComposerChoicesInput {
   requestReasoningEffort: (effort: ReasoningEffort) => void;
 }
 
-function composerMetaViewModel(
+function composerStatus(
   disconnected: boolean,
   snapshot: RuntimeSettingsSnapshot & ThreadContextSnapshot,
   resolution: RuntimeControlsResolution,
-): Omit<ComposerMetaViewModel, "modelChoices" | "effortChoices"> {
+): ComposerStatus {
   if (disconnected) {
     return {
       fatal: "Codex app-server disconnected",
       context: contextComposerMeter(null),
-      statusSummary: "Codex app-server disconnected",
       model: "",
       effort: null,
       planActive: false,
@@ -75,31 +77,16 @@ function composerMetaViewModel(
   }
 
   const context = contextSummary(snapshot);
-  const selectedModel = resolution.model.effective;
   const effort = resolution.reasoningEffort.effective;
-  const composerContext = contextComposerMeter(context?.percent ?? emptyThreadContextPercent(snapshot));
-  const compactEffort = effort ? compactReasoningEffortLabel(effort) : null;
-  const planActive = resolution.collaborationMode.effective === "plan";
-  const reviewActive = resolution.autoReview.active;
-  const fastAvailable = resolution.fastMode.available;
-  const fastActive = resolution.fastMode.active;
   return {
     fatal: null,
-    context: composerContext,
-    statusSummary: composerStatusSummary({
-      context: composerContext,
-      model: selectedModel ?? "default",
-      effort: compactEffort,
-      planActive,
-      autoReviewActive: reviewActive,
-      fastActive,
-    }),
-    model: selectedModel ?? "default",
-    effort: compactEffort,
-    planActive,
-    autoReviewActive: reviewActive,
-    fastAvailable,
-    fastActive,
+    context: contextComposerMeter(context?.percent ?? emptyThreadContextPercent(snapshot)),
+    model: resolution.model.effective ?? "default",
+    effort: effort ? compactReasoningEffortLabel(effort) : null,
+    planActive: resolution.collaborationMode.effective === "plan",
+    autoReviewActive: resolution.autoReview.active,
+    fastAvailable: resolution.fastMode.available,
+    fastActive: resolution.fastMode.active,
   };
 }
 
@@ -137,14 +124,7 @@ function runtimeComposerChoices(input: RuntimeComposerChoicesInput): {
   return { modelChoices, effortChoices };
 }
 
-function composerStatusSummary(input: {
-  context: ComposerContextMeter;
-  model: string;
-  effort: string | null;
-  planActive: boolean;
-  autoReviewActive: boolean;
-  fastActive: boolean;
-}): string {
+function composerStatusSummary(input: ComposerStatus): string {
   const context = input.context.percent === "--%" ? "Context unavailable" : `Context ${input.context.percent.trim()}`;
   return [
     context,
