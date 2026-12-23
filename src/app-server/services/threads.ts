@@ -381,7 +381,7 @@ export async function readLatestThreadTurnId(client: AppServerRequestClient, thr
     cursor: null,
     limit: 1,
     sortDirection: "desc",
-    itemsView: "summary",
+    itemsView: "notLoaded",
   });
   return page.data[0]?.id ?? null;
 }

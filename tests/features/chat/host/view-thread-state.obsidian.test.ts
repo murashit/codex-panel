@@ -297,7 +297,7 @@ describe("CodexChatView thread state", () => {
                   appServerTurnFixture({
                     id: outcome === "source-changed" ? "newer-turn" : "source-last",
                     status: "completed",
-                    itemsView: "summary",
+                    itemsView: "notLoaded",
                     items: [],
                   }),
                 ],
@@ -337,7 +337,7 @@ describe("CodexChatView thread state", () => {
         expect(client.request.mock.calls.filter(([method]) => method === "thread/turns/list")).toEqual(
           outcome === "rejected" || outcome === "retired"
             ? []
-            : [["thread/turns/list", { threadId: "source", cursor: null, limit: 1, sortDirection: "desc", itemsView: "summary" }]],
+            : [["thread/turns/list", { threadId: "source", cursor: null, limit: 1, sortDirection: "desc", itemsView: "notLoaded" }]],
         );
         expect(archiveThread.mock.calls).toEqual(outcome === "accepted" ? [["source", { saveMarkdown: false }]] : []);
       } finally {
