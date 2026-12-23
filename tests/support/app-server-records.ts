@@ -84,6 +84,7 @@ export function appServerAgentMessageFixture(
     memoryCitation: null,
     delivery: null,
     questions: null,
+    fileEnvironment: null,
     ...overrides,
   };
 }
