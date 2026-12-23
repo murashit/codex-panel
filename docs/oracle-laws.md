@@ -8,6 +8,7 @@ Expand a law to compare inputs with model predictions. Calibration tests whether
 
 - **archive** · [export-retry](#archiveexport-retry)
 - **catalog** · [outstanding-resumes](#catalogoutstanding-resumes) · [replace](#catalogreplace)
+- **chat** · [desktop-notifications](#chatdesktop-notifications)
 - **composer** · [attachment-ownership](#composerattachment-ownership) · [citation-identity](#composercitation-identity) · [draft-claim](#composerdraft-claim) · [live-skills](#composerlive-skills) · [wikilink-headings](#composerwikilink-headings)
 - **connection** · [context-generation](#connectioncontext-generation) · [request-routing](#connectionrequest-routing) · [transport-generation](#connectiontransport-generation)
 - **conversation** · [activation](#conversationactivation) · [archive-and-resume](#conversationarchive-and-resume) · [continue-after-interrupt](#conversationcontinue-after-interrupt) · [reconnect](#conversationreconnect) · [reference](#conversationreference) · [side-chat](#conversationside-chat) · [turn-isolation](#conversationturn-isolation)
@@ -255,6 +256,46 @@ Model prediction
 ```mermaid
 flowchart TD
     s0["finish-a"] --> s1["finish-b"] --> s2["rename-both"]
+```
+
+</details>
+
+## chat.desktop-notifications
+
+Each new approval and completed turn produces one desktop notification when enabled and Obsidian is unfocused. A focused note suppresses notifications just like a focused chat.
+
+**Example** — Decision by murashit (GitHub murashit), 2026-12-23. One switch controls desktop notifications. Working in another note keeps Obsidian in the foreground.
+
+**Scope** — 8 enumerated histories. One chat with notification permission granted. Counts notification attempts at delivery. The operating system controls banner display.
+
+**Faults used for calibration**
+
+- another note receives a banner
+
+[Law and model](../tests/features/chat/host/session/desktop-notifications.model.ts) · [Oracle test](../tests/features/chat/host/session/desktop-notifications.oracle.obsidian.test.ts)
+
+<details>
+<summary>Inspect inputs and model predictions</summary>
+
+**Case 8**
+
+History
+
+````text
+{ enabled: true, focused: true, returned: true }
+````
+
+Model prediction
+
+````text
+[ { checkpoint: 'first approval', value: 0 },
+  { checkpoint: 'second approval', value: 0 },
+  { checkpoint: 'completion', value: 0 } ]
+````
+
+```mermaid
+flowchart TD
+    s0["first approval"] --> s1["second approval"] --> s2["completion"]
 ```
 
 </details>
