@@ -31,6 +31,7 @@ oracleProperty({
     "src/app-server/protocol/runtime-config.ts#runtimeConfigSnapshotFromAppServerConfig",
     "src/domain/runtime/settings.ts#approvalsReviewerOrNull",
     "src/features/chat/domain/runtime/resolution.ts#resolveAutoReview",
+    "src/features/chat/ui/composer/presentation.ts#composerStatus",
     "src/features/chat/application/runtime/settings-commands.ts#setAutoReview",
     "src/app-server/services/runtime-metadata.ts#readAllowedApprovalsReviewers",
     "src/app-server/services/runtime-metadata.ts#readEffectiveConfig",
