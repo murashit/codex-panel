@@ -275,7 +275,7 @@ export function appServerForkRuntimeSettings(
     ...(runtime?.approvalsReviewer !== undefined ? { approvalsReviewer: runtime.approvalsReviewer } : {}),
     ...(permissions !== undefined ? { permissions } : {}),
     ...(sandbox !== undefined ? { sandbox } : {}),
-    ...(runtime?.reasoningEffort !== undefined ? { config: { model_reasoning_effort: runtime.reasoningEffort } } : {}),
+    ...(runtime?.reasoningEffort ? { config: { model_reasoning_effort: runtime.reasoningEffort } } : {}),
   };
 }
 
