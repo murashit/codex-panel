@@ -31,6 +31,7 @@ export interface CodexChatHost extends ChatSessionConnectionAccess {
       | "archiveExportEnabled"
       | "scrollThreadFromComposerEdges"
       | "sendShortcut"
+      | "desktopNotifications"
       | "showToolbar"
       | "newConversationsEphemeral"
     >
@@ -109,6 +110,7 @@ export interface ChatPanelEnvironment {
   plugin: CodexChatHost;
   view: {
     panelRoot: () => HTMLElement | null;
+    reveal: () => void;
     viewWindow: () => Window | null;
     refreshTabHeader: () => void;
   };

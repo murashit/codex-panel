@@ -15,7 +15,7 @@ import {
 } from "xstate";
 import { threadInputDecision } from "../panel-operation-policy";
 import { threadSwitchPolicy } from "../threads/thread-switching";
-import { dataTransitions, inputDeadlineId, onEvent } from "./data-transitions";
+import { dataTransitions, inputDeadlineId, onEvent, type QueuedRequest } from "./data-transitions";
 import type { ChatSessionEvent, EventOf, SessionOperation } from "./events";
 import {
   contextHasActiveTarget,
@@ -102,7 +102,7 @@ const resetConnection = [onEvent(clearConnectionScopedState).actions, "connectio
 const types: {
   context?: SessionContext;
   events?: ChatSessionEvent;
-  emitted?: { type: "connection.cleared" };
+  emitted?: { type: "connection.cleared" } | QueuedRequest | Pick<EventOf<"turn.completed">, "type" | "outcome">;
 } = {};
 export const sessionMachine = setup({
   types,
@@ -451,7 +451,10 @@ export const sessionMachine = setup({
                 "turn.completed": {
                   target: "idle",
                   guard: ({ context, event }) => context.activeTurn.turnId === event.turnId,
-                  ...onEvent(reduceTurnCompletedTransition),
+                  actions: [
+                    onEvent(reduceTurnCompletedTransition).actions,
+                    emit(({ event }) => ({ type: "turn.completed" as const, outcome: event.outcome })),
+                  ],
                 },
               },
             },
