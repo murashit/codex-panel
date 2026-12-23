@@ -39,11 +39,12 @@ describe("chat app-server adapters", () => {
 
   it("passes the selected tier and augments the configured developer instructions when forking a side chat", async () => {
     const { gateway, transport } = await connectedGateway();
-    const creating = gateway.threadStart.forkSideChat("source", { serviceTier: "priority" }, () => true);
+    const creating = gateway.threadStart.forkSideChat("source", { reasoningEffort: null, serviceTier: "priority" }, () => true);
     const config = transport.lastRequest("config/read");
     expect(config.params).toMatchObject({ cwd: "/vault", excludeOrigins: true });
     transport.emitLine({ id: config.id, result: { config: { developer_instructions: "Existing policy." } } });
     const fork = await vi.waitFor(() => transport.lastRequest("thread/fork"), { interval: 1 });
+    expect(fork.params).not.toHaveProperty("config.model_reasoning_effort");
     expect(fork.params).toMatchObject({
       serviceTier: "priority",
       developerInstructions: expect.stringContaining("Existing policy.\n\nYou are in a side conversation, not the main thread."),
@@ -127,9 +128,9 @@ describe("chat app-server adapters", () => {
       },
     },
     {
-      name: "rollback with explicit defaults",
+      name: "rollback with default effort and an explicit tier reset",
       options: { position: { kind: "before-turn", turnId: "turn-3" }, runtime: { reasoningEffort: null, serviceTier: null } },
-      params: { beforeTurnId: "turn-3", serviceTier: null, config: { model_reasoning_effort: null } },
+      params: { beforeTurnId: "turn-3", serviceTier: null },
     },
   ] as const)("forks the conversation at the $name", async ({ options, params }) => {
     const { gateway, transport } = await connectedGateway();
