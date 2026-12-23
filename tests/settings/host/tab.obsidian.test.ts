@@ -31,6 +31,7 @@ describe("settings tab", () => {
     const definitions = tab.getSettingDefinitions();
 
     const changes = [
+      ["Desktop notifications", "desktopNotifications", true],
       ["Show chat toolbar", "showToolbar", false],
       ["Temporary by default", "newConversationsEphemeral", true],
       ["Send shortcut", "sendShortcut", "mod-enter"],

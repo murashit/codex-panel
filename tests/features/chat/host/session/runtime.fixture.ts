@@ -105,6 +105,7 @@ function chatPanelEnvironmentFixture(overrides: PartialChatPanelEnvironment = {}
     },
     view: {
       panelRoot: () => panelRoot,
+      reveal: vi.fn(),
       viewWindow: () => window,
       refreshTabHeader: vi.fn(),
       ...overrides.view,
