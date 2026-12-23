@@ -41,9 +41,10 @@ const composer = onEvent((state, event: ComposerAction) => patchObject(state, { 
 export function inputDeadlineId(id: string | number) {
   return `input:${typeof id}:${String(id)}`;
 }
+export type QueuedRequest = { type: "request.queued"; kind: "approval" | "input" };
 type RequestEvent = RequestAction | EventOf<"request.resolved">;
 const requests = {
-  actions: enqueueActions<SessionContext, RequestEvent, undefined, ChatSessionEvent, never, never, never, never, never>(
+  actions: enqueueActions<SessionContext, RequestEvent, undefined, ChatSessionEvent, never, never, never, never, QueuedRequest>(
     ({ context, event, self, enqueue }) => {
       if (event.type === "request.resolved") {
         enqueue.cancel(inputDeadlineId(event.requestId));
@@ -54,6 +55,9 @@ const requests = {
       const requests = reduceRequestSlice(context.requests, event);
       if (requests === context.requests) return;
       enqueue.assign({ requests });
+      if (event.type === "request.approval-queued") enqueue.emit({ type: "request.queued", kind: "approval" });
+      if (event.type === "request.user-input-queued" || event.type === "request.mcp-elicitation-queued")
+        enqueue.emit({ type: "request.queued", kind: "input" });
       if ((event.type !== "request.user-input-queued" && event.type !== "request.user-input-draft-set") || !event.deadline) return;
       const requestId = event.type === "request.user-input-queued" ? event.input.requestId : event.requestId;
       const input = requests.pendingUserInputs.find((item) => item.requestId === requestId);

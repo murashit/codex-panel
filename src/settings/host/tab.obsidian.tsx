@@ -94,6 +94,11 @@ export class CodexPanelSettingTab extends PluginSettingTab {
         control: { type: "toggle", key: "showToolbar" },
       },
       {
+        name: "Desktop notifications",
+        desc: "Notify when a turn completes, fails, or needs your input while Obsidian is in the background.",
+        control: { type: "toggle", key: "desktopNotifications" },
+      },
+      {
         name: "Temporary by default",
         desc: "Starts new conversations without saving them to history.",
         control: { type: "toggle", key: "newConversationsEphemeral" },
@@ -224,6 +229,7 @@ export class CodexPanelSettingTab extends PluginSettingTab {
 
   override async setControlValue(key: string, value: unknown): Promise<void> {
     switch (key) {
+      case "desktopNotifications":
       case "showToolbar":
       case "newConversationsEphemeral":
       case "scrollThreadFromComposerEdges":

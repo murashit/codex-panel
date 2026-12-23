@@ -34,6 +34,7 @@ import { createChatPanelRuntimeNotices } from "../runtime/notices";
 import { createChatThreadStreamDependencies } from "../thread-stream/context.obsidian";
 import type { ChatThreadStreamScrollBinding } from "../thread-stream/scroll-binding";
 import { createToolbarUiActions } from "../toolbar/actions";
+import { observeDesktopNotifications } from "./desktop-notifications.obsidian";
 import { createSessionConnection } from "./connection";
 import { createSessionSharedResources } from "./shared-resources";
 import { createSessionThreadCommands, createSessionThreadFeatures } from "./thread";
@@ -78,6 +79,7 @@ export function createChatPanelSessionRuntime(host: ChatPanelSessionRuntimeHost)
       return environment.obsidian.isForeground() && Boolean(doc?.hasFocus()) && doc?.visibilityState !== "hidden";
     },
   });
+  const stopNotifications = observeDesktopNotifications(sessionActor, environment);
   const unsubscribeGoalChanges = environment.plugin.threadGoalQueries.observeChanges((threadId, previous, next) => {
     applyGoalChange(sessionActor, localItemIds, threadId, previous, next);
   });
@@ -358,6 +360,7 @@ export function createChatPanelSessionRuntime(host: ChatPanelSessionRuntimeHost)
     sharedResources,
     commands,
     dispose: async (unmount: () => void): Promise<void> => {
+      stopNotifications();
       threadReadState.dispose();
       sessionActor.send({ type: "panel.disposed" });
       try {

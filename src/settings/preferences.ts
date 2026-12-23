@@ -16,6 +16,7 @@ export function normalizeSettings(storedSettings: unknown) {
     threadNamingEffort: normalizeReasoningEffort(record["threadNamingEffort"]),
     rewriteSelectionModel: trimmedText(record["rewriteSelectionModel"]),
     rewriteSelectionEffort: normalizeReasoningEffort(record["rewriteSelectionEffort"]),
+    desktopNotifications: booleanOrDefault(record["desktopNotifications"], false),
     showToolbar: booleanOrDefault(record["showToolbar"], true),
     newConversationsEphemeral: booleanOrDefault(record["newConversationsEphemeral"], false),
     sendShortcut,

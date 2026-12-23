@@ -74,6 +74,10 @@ export class CodexChatView extends RuntimeItemView<ChatPanelSession> {
             plugin,
             view: {
               panelRoot: () => this.contentEl,
+              reveal: () => {
+                this.containerEl.ownerDocument.defaultView?.focus();
+                void this.app.workspace.revealLeaf(this.leaf);
+              },
               viewWindow: () => this.containerEl.doc.defaultView,
               refreshTabHeader: () => {
                 this.refreshTabHeader();
