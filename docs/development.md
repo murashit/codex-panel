@@ -17,6 +17,12 @@ Apply each row that matches the change.
 
 For a Community review finding, reproduce it locally where possible. Verify the proposed commit with [Review branch](https://docs.obsidian.md/community-directory/manage-entry#fix-a-failed-review) before merging.
 
+### Retire the Defuddle override
+
+`/web` uses the browser’s `DOMParser` and `defuddle/full`. Panel skips the LinkeDOM parser that `defuddle/node` uses for HTML strings, but `npm audit --omit=dev` still checks its locked dependencies. The temporary `defuddle > linkedom > htmlparser2` override avoids vulnerable versions of `domutils` without changing the plugin bundle.
+
+After a Defuddle or LinkeDOM update, try removing the override and run `npm install`. Keep it removed once `npm ls domutils --omit=dev` shows only patched versions and `npm audit --omit=dev`, `npm test -- web-context.obsidian plugin-runtime.integration.obsidian` and `npm run build` pass.
+
 ## Review and simplify a change
 
 Trace the affected caller through failure and concurrent updates. Support findings with a reachable failure, a concrete maintenance cost or a measurement at the expected workload.
