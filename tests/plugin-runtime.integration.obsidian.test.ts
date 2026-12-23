@@ -19,6 +19,7 @@ import {
   resumedThread,
   submitComposerByEnter,
 } from "./features/chat/host/view-connection-harness";
+import { desktopNotifications } from "./features/chat/host/session/desktop-notifications.fixture";
 import { notices } from "./mocks/obsidian";
 import {
   attachTestPanel,
@@ -39,6 +40,26 @@ installObsidianDomShims();
 
 describe("CodexPanelPlugin runtime integration", () => {
   setupPluginRuntimeIntegration();
+
+  it("opens the originating leaf when a desktop notification is clicked", async () => {
+    const target = leaf();
+    const plugin = await pluginWithLeaves([target]);
+    const panel = attachTestPanel(plugin, target);
+    await panel.surface.activateThread("thread-1");
+    plugin.preferences.value = { ...plugin.preferences.peek(), desktopNotifications: true };
+    const focus = vi.spyOn(window, "focus").mockImplementation(() => undefined);
+    const reveal = vi.fn().mockResolvedValue(undefined);
+    panel.app.workspace.revealLeaf = reveal;
+    const { banners } = desktopNotifications();
+    onTestFinished(() => focus.mockRestore());
+    const params = { threadId: "thread-1", turn: completedTurn("new-turn") };
+    transport.emitLine({ method: "turn/started", params: { ...params, turn: { ...params.turn, status: "inProgress" } } });
+    transport.emitLine({ method: "turn/completed", params });
+    expect(banners).toHaveLength(1);
+    banners[0]?.onclick?.();
+    expect(focus).toHaveBeenCalledOnce();
+    expect(reveal).toHaveBeenCalledWith(panel.leaf);
+  });
 
   it("keeps the confirmed name in the catalog and reopened panel after an older resume arrives", async () => {
     let serverName = "Before";

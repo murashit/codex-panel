@@ -7,6 +7,7 @@ const customized = {
   threadNamingEffort: "low",
   rewriteSelectionModel: "rewrite-model",
   rewriteSelectionEffort: "minimal",
+  desktopNotifications: true,
   showToolbar: false,
   newConversationsEphemeral: true,
   sendShortcut: "mod-enter",

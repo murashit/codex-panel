@@ -1,5 +1,12 @@
 // @vitest-environment jsdom
 import { setImmediate as nextTurn } from "node:timers/promises";
+import { desktopNotifications } from "./desktop-notifications.fixture";
+import { DEFAULT_SETTINGS } from "../../../../../src/settings/preferences";
+import {
+  appServerApprovalRequest,
+  appServerUserInputRequest,
+} from "../../../../../src/features/chat/app-server/inbound/server-request-adapter";
+import { commandApprovalRequestFixture, userInputRequestFixture } from "../../../../support/server-requests";
 import { notices } from "../../../../mocks/obsidian";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { AppServerClient } from "../../../../../src/app-server/connection/client";
@@ -40,6 +47,57 @@ const emptySharedResources = chatComposerSharedValuesFixture();
 describe("chat panel session runtime", () => {
   afterEach(() => {
     document.body.replaceChildren();
+  });
+
+  it("uses the current conversation title and ignores stale notification clicks", async () => {
+    const catalog: Thread[] = [];
+    const settings = { ...DEFAULT_SETTINGS };
+    const reveal = vi.fn();
+    const { show, banners } = desktopNotifications();
+    const { runtime, sessionActor } = sessionRuntimeFixture({
+      environment: {
+        plugin: { settings: () => settings, threadCatalog: { activeThreadsSnapshot: () => catalog } },
+        view: { reveal },
+      },
+    });
+    try {
+      createSessionThread(sessionActor, threadFixture({ preview: "Review release notes" }));
+      const finish = (turnId: string, outcome: "completed" | "failed" | "interrupted") => {
+        sessionActor.send({ type: "turn.started", threadId: "thread", turnId });
+        sessionActor.send({ type: "turn.completed", turnId, outcome, turnItems: [] });
+      };
+      finish("disabled", "completed");
+      settings.desktopNotifications = true;
+      finish("cancel", "interrupted");
+      expect(show).not.toHaveBeenCalled();
+      finish("done", "completed");
+      sessionActor.send({ type: "turn.completed", turnId: "done", outcome: "completed", turnItems: [] });
+      expect(show).toHaveBeenCalledExactlyOnceWith("Codex Panel · Completed", "Review release notes");
+      catalog.push(threadFixture({ name: "Release notes" }));
+      finish("error", "failed");
+      expect(show).toHaveBeenLastCalledWith("Codex Panel · Failed", "Release notes");
+      sessionActor.send({ type: "turn.started", threadId: "thread", turnId: "pending" });
+      const approval = appServerApprovalRequest(commandApprovalRequestFixture(1, { threadId: "thread", turnId: "pending" }));
+      if (!approval) throw new Error("Expected approval");
+      sessionActor.send({ type: "request.approval-queued", approval });
+      sessionActor.send({ type: "request.approval-queued", approval });
+      expect(show).toHaveBeenCalledTimes(3);
+      expect(show).toHaveBeenLastCalledWith("Codex Panel · Approval required", "Release notes");
+      const input = appServerUserInputRequest(userInputRequestFixture(2, { threadId: "thread", turnId: "pending", isBlocking: true }));
+      if (!input) throw new Error("Expected input");
+      sessionActor.send({ type: "request.user-input-queued", input });
+      expect(show).toHaveBeenLastCalledWith("Codex Panel · Input requested", "Release notes");
+      show.mockImplementationOnce(() => {
+        throw new Error("Notifications unavailable");
+      });
+      finish("unavailable", "completed");
+      expect(sessionActor.getSnapshot().status).toBe("active");
+      sessionActor.send({ type: "panel.view-state-cleared" });
+      banners[0]?.onclick?.();
+      expect(reveal).not.toHaveBeenCalled();
+    } finally {
+      await runtime.dispose(() => undefined);
+    }
   });
 
   it.each(["fork", "slash-fork"] as const)(
