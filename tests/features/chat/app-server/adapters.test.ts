@@ -40,7 +40,9 @@ describe("chat app-server adapters", () => {
   it("passes the selected tier and augments the configured developer instructions when forking a side chat", async () => {
     const { gateway, transport } = await connectedGateway();
     const creating = gateway.threadStart.forkSideChat("source", { serviceTier: "priority" }, () => true);
-    transport.emitLine({ id: transport.lastRequest("config/read").id, result: { config: { developer_instructions: "Existing policy." } } });
+    const config = transport.lastRequest("config/read");
+    expect(config.params).toMatchObject({ cwd: "/vault", excludeOrigins: true });
+    transport.emitLine({ id: config.id, result: { config: { developer_instructions: "Existing policy." } } });
     const fork = await vi.waitFor(() => transport.lastRequest("thread/fork"), { interval: 1 });
     expect(fork.params).toMatchObject({
       serviceTier: "priority",

@@ -4,7 +4,7 @@ import { accountRateLimitsSummaryFromResponse, rateLimitSnapshotFromAccountRateL
 import type { AppServerRequestClient } from "./request-client";
 
 export function readEffectiveConfig(client: AppServerRequestClient, cwd: string): Promise<ClientResponseByMethod["config/read"]> {
-  return client.request("config/read", { cwd, includeLayers: false });
+  return client.request("config/read", { cwd, includeLayers: false, excludeOrigins: true });
 }
 
 export async function readAccountRateLimits(client: AppServerRequestClient) {

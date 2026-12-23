@@ -1,4 +1,5 @@
 import type { AppServerRequestClient } from "../../../../app-server/services/request-client";
+import { readEffectiveConfig } from "../../../../app-server/services/runtime-metadata";
 import { appServerForkRuntimeSettings, threadActivationSnapshotFromAppServerResponse } from "../../../../app-server/services/threads";
 import type { ThreadForkRuntimeOverrides } from "../../../../domain/threads/fork";
 import type { ThreadActivationSnapshot } from "../../../../domain/threads/model";
@@ -11,7 +12,7 @@ export async function forkSideChat(
   isCurrent: () => boolean,
   recordSubscription: (threadId: string) => void,
 ): Promise<ThreadActivationSnapshot | null> {
-  const config = await client.request("config/read", { cwd: vaultPath });
+  const config = await readEffectiveConfig(client, vaultPath);
   if (!isCurrent()) return null;
   const response = await client.request("thread/fork", {
     threadId: sourceThreadId,

@@ -67,8 +67,9 @@ describe("metadata queries", () => {
       supportedReasoningEfforts: [{ reasoningEffort: "high", description: "Thorough reasoning" }],
       serviceTiers: [{ id: "fast", name: "Fast", description: "" }],
     };
+    const readConfig = vi.fn().mockResolvedValue({});
     const { queries } = metadataFixture({
-      "config/read": vi.fn().mockResolvedValue({}),
+      "config/read": readConfig,
       "model/list": vi.fn().mockResolvedValue({ data: [model] }),
       "skills/list": vi.fn().mockResolvedValue(skillsPage("writer")),
       "permissionProfile/list": vi.fn().mockResolvedValue({ data: [permissionProfile(":workspace")], nextCursor: null }),
@@ -76,6 +77,7 @@ describe("metadata queries", () => {
     });
 
     await queries.refreshAppServerMetadata();
+    expect(readConfig).toHaveBeenCalledWith({ cwd: "/vault", includeLayers: false, excludeOrigins: true });
     expect(queries.metadataSnapshot("skills")?.map((skill) => skill.name)).toEqual(["writer"]);
     expect(queries.metadataSnapshot("permissionProfiles")?.map((profile) => profile.id)).toEqual([":workspace"]);
     expect(queries.metadataSnapshot("rateLimits")?.primary?.usedPercent).toBe(64);
