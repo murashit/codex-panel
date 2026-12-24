@@ -77,7 +77,7 @@
     "@vitest/coverage-istanbul": "^5.1.2",
     "concurrently": "^10.1.0",
     "esbuild": "^0.28.2",
-    "fast-check": "^4.11.1",
+    "fast-check": "^5.0.0",
     "istanbul-lib-coverage": "^3.2.2",
     "istanbul-lib-instrument": "^6.0.3",
     "istanbul-lib-source-maps": "^5.0.6",
