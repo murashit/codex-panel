@@ -82,7 +82,7 @@ jobs:
       - name: Create App token
         if: steps.pending.outputs.version != ''
         id: app-token
-        uses: actions/create-github-app-token@v3.4.0
+        uses: actions/create-github-app-token@v3.5.0
         with:
           client-id: ${{ secrets.CODEX_PANEL_APP_CLIENT_ID }}
           private-key: ${{ secrets.CODEX_PANEL_APP_PRIVATE_KEY }}
