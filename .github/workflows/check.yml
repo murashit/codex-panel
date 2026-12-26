@@ -374,7 +374,7 @@ jobs:
       - name: Maintain release PR or tag approved merge
         if: github.event_name == 'push'
         id: tagpr
-        uses: Songmu/tagpr@v1.22.0
+        uses: Songmu/tagpr@v1.22.1
         env:
           GITHUB_TOKEN: ${{ steps.app-token.outputs.token || github.token }}
 
