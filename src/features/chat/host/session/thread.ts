@@ -126,10 +126,7 @@ export function createSessionThreadCommands(host: SessionThreadHost, input: Sess
       archiveThread: async (threadId, options) => {
         const result = await environment.plugin.threadMutations.archiveThread(threadId, options);
         notifyArchiveExport(result);
-        if (result.kind !== "archived") {
-          throw new Error(archiveFailureMessage(result));
-        }
-        return true;
+        if (result.kind !== "archived") throw new Error(archiveFailureMessage(result));
       },
     },
     effects: appServer.threadCommands,
