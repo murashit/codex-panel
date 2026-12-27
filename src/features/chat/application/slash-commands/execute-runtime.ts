@@ -42,7 +42,8 @@ export const runtimeSlashCommands = {
       context.addStructuredSystemMessage("Permissions & Approvals", context.permissionDetails());
       return { kind: "consumed" };
     }
-    if (await applyPermissionProfileOverride(context, requested)) context.addSystemMessage(permissionProfileOverrideMessage(requested));
+    if (await context.runtimeSettings.requestPermissionProfile(requested))
+      context.addSystemMessage(permissionProfileOverrideMessage(requested));
     return { kind: "consumed" };
   },
   doctor(context) {
@@ -59,7 +60,7 @@ export const runtimeSlashCommands = {
       context.addStructuredSystemMessage("Model settings", context.modelStatusDetails());
       return { kind: "consumed" };
     }
-    if (await applyModelOverride(context, requested)) context.addSystemMessage(modelOverrideMessage(requested));
+    if (await context.runtimeSettings.requestModel(requested)) context.addSystemMessage(modelOverrideMessage(requested));
     return { kind: "consumed" };
   },
   async reasoning(context, args) {
@@ -72,7 +73,8 @@ export const runtimeSlashCommands = {
       context.addStructuredSystemMessage("Reasoning effort", context.effortStatusDetails());
       return { kind: "consumed" };
     }
-    if (await applyReasoningEffortOverride(context, requested)) context.addSystemMessage(reasoningEffortOverrideMessage(requested));
+    if (await context.runtimeSettings.requestReasoningEffort(requested))
+      context.addSystemMessage(reasoningEffortOverrideMessage(requested));
     return { kind: "consumed" };
   },
   help(context) {
@@ -80,22 +82,6 @@ export const runtimeSlashCommands = {
     return { kind: "consumed" };
   },
 } satisfies Record<string, SlashCommandHandler<RuntimeSlashCommandContext>>;
-
-function applyModelOverride(context: RuntimeSlashCommandContext, requested: string | null) {
-  return requested === null ? context.runtimeSettings.resetModelToConfig() : context.runtimeSettings.requestModel(requested);
-}
-
-function applyPermissionProfileOverride(context: RuntimeSlashCommandContext, requested: string | null) {
-  return requested === null
-    ? context.runtimeSettings.resetPermissionProfileToConfig()
-    : context.runtimeSettings.requestPermissionProfile(requested);
-}
-
-function applyReasoningEffortOverride(context: RuntimeSlashCommandContext, requested: ReasoningEffort | null) {
-  return requested === null
-    ? context.runtimeSettings.resetReasoningEffortToConfig()
-    : context.runtimeSettings.requestReasoningEffort(requested);
-}
 
 function parseModelOverride(args: string): string | null | undefined {
   const model = args.trim();
