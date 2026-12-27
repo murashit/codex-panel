@@ -321,7 +321,7 @@ describe("ChatPanelShell", () => {
         await settleShellEffects();
       });
       expect(document.activeElement).toBe(header?.querySelector('[aria-label="Archive thread"]'));
-      expect(archiveThread).toHaveBeenNthCalledWith(1, "thread", true);
+      expect(archiveThread).toHaveBeenNthCalledWith(1, "thread", { saveMarkdown: true });
       await act(async () => {
         archive()?.click();
         await settleShellEffects();
@@ -333,7 +333,7 @@ describe("ChatPanelShell", () => {
         await settleShellEffects();
       });
       expect(document.activeElement).toBe(header?.querySelector('[aria-label="Archive thread"]'));
-      expect(archiveThread).toHaveBeenNthCalledWith(2, "thread", false);
+      expect(archiveThread).toHaveBeenNthCalledWith(2, "thread", { saveMarkdown: false });
       await act(async () => {
         archive()?.click();
         await settleShellEffects();
