@@ -12,10 +12,7 @@ export function slashRuntimeSettingsFixture(): SlashCommandExecutionContext["run
     toggleCollaborationMode: vi.fn(),
     toggleAutoReview: vi.fn(),
     requestModel: vi.fn().mockResolvedValue(true),
-    resetModelToConfig: vi.fn().mockResolvedValue(true),
     requestPermissionProfile: vi.fn().mockResolvedValue(true),
-    resetPermissionProfileToConfig: vi.fn().mockResolvedValue(true),
     requestReasoningEffort: vi.fn().mockResolvedValue(true),
-    resetReasoningEffortToConfig: vi.fn().mockResolvedValue(true),
   };
 }

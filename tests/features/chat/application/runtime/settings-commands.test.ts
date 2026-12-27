@@ -361,7 +361,7 @@ describe("createChatRuntimeSettingsCommands", () => {
       [{ model: "gpt-5.4-mini", reasoningEffort: "medium" }],
     );
 
-    await expect(kind === "request" ? commands.requestModel("gpt-5.4-mini") : commands.resetModelToConfig()).resolves.toBe(true);
+    await expect(commands.requestModel(kind === "request" ? "gpt-5.4-mini" : null)).resolves.toBe(true);
 
     expect(port.updateThreadSettings).toHaveBeenCalledWith("thread", { model: "gpt-5.4-mini", effort: "medium" });
     expect(store.getSnapshot().context.runtime.active.model).toBe("gpt-5.4-mini");

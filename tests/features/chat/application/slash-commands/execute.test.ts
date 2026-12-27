@@ -36,7 +36,6 @@ describe("slash command validation and routing", () => {
     await host.execute("reasoning");
     expect(host.addStructuredSystemMessage).toHaveBeenCalledExactlyOnceWith("Reasoning effort", []);
     expect(host.runtimeSettings.requestReasoningEffort).not.toHaveBeenCalled();
-    expect(host.runtimeSettings.resetReasoningEffortToConfig).not.toHaveBeenCalled();
   });
 
   it("rejects directly typed goal and side-chat commands in a side chat", async () => {
