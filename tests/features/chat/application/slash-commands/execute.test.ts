@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import type { SlashCommandExecutionContext } from "../../../../../src/features/chat/application/slash-commands/execution-contracts";
 import { deferred } from "../../../../support/async";
+import { expectPresent } from "../../../../support/expect-present";
 import { panelThreadFixture as thread } from "../../../../support/panel-thread";
 import { openSideChatFixture } from "../../support/activation-event";
 import { emptyComposerInputSnapshot } from "../../support/composer-input";
@@ -168,7 +169,7 @@ describe("thread slash commands", () => {
   });
 
   it.each([
-    { otherTitle: "Alpha", archiveCalls: [["thread-beta", undefined, undefined]], messages: [] },
+    { otherTitle: "Alpha", archiveCalls: [["thread-beta", {}]], messages: [] },
     { otherTitle: "Beta thread", archiveCalls: [], messages: [expect.stringContaining("Multiple matching threads:")] },
   ])("archives a quoted title only when it is unambiguous (other title=$otherTitle)", async ({ otherTitle, archiveCalls, messages }) => {
     const ctx = slashCommandFixture({
@@ -190,11 +191,9 @@ describe("thread slash commands", () => {
 
     const archiving = ctx.execute("archive", '"Current"');
 
-    expect(archiveThread).toHaveBeenCalledWith("thread-1", undefined, expect.any(Function));
+    expect(archiveThread).toHaveBeenCalledWith("thread-1", { afterArchive: expect.any(Function) });
     expect(ctx.submission.adoptPanelTarget).not.toHaveBeenCalled();
-    const afterArchive = archiveThread.mock.calls[0]?.[2];
-    if (!afterArchive) throw new Error("Expected archive publication callback");
-    afterArchive();
+    expectPresent(archiveThread.mock.calls[0]?.[1]?.afterArchive)();
     expect(ctx.submission.adoptPanelTarget).toHaveBeenCalledExactlyOnceWith(null);
     archived.resolve(undefined);
     await archiving;
