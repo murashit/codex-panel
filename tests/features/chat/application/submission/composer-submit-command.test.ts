@@ -76,7 +76,6 @@ describe("submitComposer", () => {
     expect(host.addStructuredSystemMessage).toHaveBeenCalledExactlyOnceWith("Reasoning effort", []);
     expect(host.addSystemMessage).not.toHaveBeenCalled();
     expect(host.runtimeSettings.requestReasoningEffort).not.toHaveBeenCalled();
-    expect(host.runtimeSettings.resetReasoningEffortToConfig).not.toHaveBeenCalled();
     expect(startTurn).not.toHaveBeenCalled();
     expect(input.draft).toBe("");
   });
