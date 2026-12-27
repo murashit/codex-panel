@@ -34,6 +34,7 @@ oracleProperty({
     "src/features/chat/host/session/thread.ts#createSessionThreadCommands",
     "src/features/chat/host/toolbar/actions.ts#createToolbarUiActions",
     "src/features/chat/application/slash-commands/execute-thread.ts#reportFailure",
+    "src/features/chat/application/threads/thread-commands.ts#createThreadCommands",
     "src/features/threads/view/session.ts",
   ],
   async driver({ action, target, navigation }, observe) {
