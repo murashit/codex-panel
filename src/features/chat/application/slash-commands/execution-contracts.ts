@@ -24,11 +24,8 @@ export interface SlashCommandExecutionPorts {
     | "toggleCollaborationMode"
     | "toggleAutoReview"
     | "requestModel"
-    | "resetModelToConfig"
     | "requestPermissionProfile"
-    | "resetPermissionProfileToConfig"
     | "requestReasoningEffort"
-    | "resetReasoningEffortToConfig"
   >;
   goals: Pick<GoalCommands, "activeGoal" | "setObjective" | "setStatus" | "clear">;
   statusDetails: () => ThreadStreamNoticeSection[];

@@ -1,7 +1,6 @@
 import { createActor, fromTransition, waitFor } from "xstate";
 import type { ReasoningEffort } from "../../../../domain/runtime/catalog";
 import {
-  type ReasoningEffortNormalization,
   reasoningEffortNormalizationForModel,
   unsupportedReasoningEffort,
   unsupportedReasoningEffortMessage,
@@ -12,6 +11,7 @@ import { createKeyedOperationCoordinator, type KeyedOperationCoordinator } from 
 import {
   type CollaborationModeSelection,
   nextCollaborationMode,
+  type PendingRuntimeIntent,
   type RequestedFastMode,
   resetRuntimeIntentToConfig,
   setCollaborationModeIntent,
@@ -66,14 +66,11 @@ interface RuntimeSettingsCommandsContext extends RuntimeSettingsCommandsHost {
 
 export interface ChatRuntimeSettingsCommands {
   applyPendingThreadSettings: () => Promise<boolean>;
-  requestModel: (model: string) => Promise<boolean>;
-  resetModelToConfig: () => Promise<boolean>;
+  requestModel: (model: string | null) => Promise<boolean>;
   requestModelFromUi: (model: string) => Promise<void>;
-  requestReasoningEffort: (effort: ReasoningEffort) => Promise<boolean>;
-  resetReasoningEffortToConfig: () => Promise<boolean>;
+  requestReasoningEffort: (effort: ReasoningEffort | null) => Promise<boolean>;
   requestReasoningEffortFromUi: (effort: ReasoningEffort) => Promise<void>;
-  requestPermissionProfile: (permissionProfile: string) => Promise<boolean>;
-  resetPermissionProfileToConfig: () => Promise<boolean>;
+  requestPermissionProfile: (permissionProfile: string | null) => Promise<boolean>;
   toggleFastMode: () => Promise<void>;
   toggleCollaborationMode: () => Promise<void>;
   setCollaborationMode: (collaborationMode: CollaborationModeSelection) => Promise<boolean>;
@@ -89,13 +86,10 @@ export function createChatRuntimeSettingsCommands(
   return {
     applyPendingThreadSettings: () => applyPendingThreadSettings(context),
     requestModel: (model) => requestModel(context, model),
-    resetModelToConfig: () => resetModelToConfig(context),
     requestModelFromUi: (model) => requestModelFromUi(context, model),
     requestReasoningEffort: (effort) => requestReasoningEffort(context, effort),
-    resetReasoningEffortToConfig: () => resetReasoningEffortToConfig(context),
     requestReasoningEffortFromUi: (effort) => requestReasoningEffortFromUi(context, effort),
     requestPermissionProfile: (permissionProfile) => requestPermissionProfile(context, permissionProfile),
-    resetPermissionProfileToConfig: () => resetPermissionProfileToConfig(context),
     toggleFastMode: () => toggleFastMode(context),
     toggleCollaborationMode: () => toggleCollaborationMode(context),
     setCollaborationMode: (collaborationMode) => setCollaborationMode(context, collaborationMode),
@@ -219,23 +213,15 @@ function runtimeSettingsMatch(active: ActiveThreadRuntimeState, update: RuntimeS
   );
 }
 
-async function requestModel(host: RuntimeSettingsCommandsContext, model: string): Promise<boolean> {
+async function requestModel(host: RuntimeSettingsCommandsContext, requested: string | null): Promise<boolean> {
   if (threadSettingsBlocked(host)) return false;
-  const normalization = normalizedReasoningEffortForModelChange(host, model);
+  const { snapshot, config } = runtimeProjection(host);
+  const model = overrideIntent(host, requested, config.model, "model");
+  if (!model) return false;
+  const effort = resolveRuntimeControls(snapshot, config).reasoningEffort.effective;
+  const normalization = reasoningEffortNormalizationForModel(snapshot.availableModels, requested ?? config.model, effort);
   requestPendingRuntime(host, {
-    model: setRuntimeIntentValue(model),
-    ...(normalization.kind === "set" ? { reasoningEffort: setRuntimeIntentValue(normalization.effort) } : {}),
-  });
-  return applyPendingThreadSettings(host, modelUpdateFields(host));
-}
-
-async function resetModelToConfig(host: RuntimeSettingsCommandsContext): Promise<boolean> {
-  if (threadSettingsBlocked(host)) return false;
-  const { config } = runtimeProjection(host);
-  if (configuredResetUnavailable(host, config.model, "model")) return false;
-  const normalization = normalizedReasoningEffortForModelChange(host, config.model);
-  requestPendingRuntime(host, {
-    model: config.model === null ? unchangedRuntimeIntent() : resetRuntimeIntentToConfig(),
+    model,
     ...(normalization.kind === "set" ? { reasoningEffort: setRuntimeIntentValue(normalization.effort) } : {}),
   });
   return applyPendingThreadSettings(host, modelUpdateFields(host));
@@ -245,34 +231,24 @@ function modelUpdateFields(host: RuntimeSettingsCommandsHost): readonly (keyof P
   return state(host).context.runtime.pending.reasoningEffort.kind === "unchanged" ? ["model"] : ["model", "reasoningEffort"];
 }
 
-function normalizedReasoningEffortForModelChange(host: RuntimeSettingsCommandsHost, model: string | null): ReasoningEffortNormalization {
-  const { snapshot, config } = runtimeProjection(host);
-  const effort = resolveRuntimeControls(snapshot, config).reasoningEffort.effective;
-  return reasoningEffortNormalizationForModel(snapshot.availableModels, model, effort);
-}
-
 async function requestModelFromUi(host: RuntimeSettingsCommandsContext, model: string): Promise<void> {
   await runRuntimeUiCommand(host, () => requestModel(host, model), modelOverrideMessage(model));
 }
 
-async function requestReasoningEffort(host: RuntimeSettingsCommandsContext, effort: ReasoningEffort): Promise<boolean> {
+async function requestReasoningEffort(host: RuntimeSettingsCommandsContext, requested: ReasoningEffort | null): Promise<boolean> {
   if (threadSettingsBlocked(host)) return false;
   const { snapshot, config } = runtimeProjection(host);
-  const selectedModel = resolveRuntimeControls(snapshot, config).model.effective;
-  const unsupportedEffort = unsupportedReasoningEffort(snapshot.availableModels, selectedModel, effort);
-  if (unsupportedEffort) {
-    host.addSystemMessage(unsupportedReasoningEffortMessage(unsupportedEffort));
-    return false;
+  const reasoningEffort = overrideIntent(host, requested, config.reasoningEffort, "reasoning effort");
+  if (!reasoningEffort) return false;
+  if (reasoningEffort.kind === "set") {
+    const selectedModel = resolveRuntimeControls(snapshot, config).model.effective;
+    const unsupported = unsupportedReasoningEffort(snapshot.availableModels, selectedModel, reasoningEffort.value);
+    if (unsupported) {
+      host.addSystemMessage(unsupportedReasoningEffortMessage(unsupported));
+      return false;
+    }
   }
-  requestPendingRuntime(host, { reasoningEffort: setRuntimeIntentValue(effort) });
-  return applyPendingThreadSettings(host, ["reasoningEffort"]);
-}
-
-async function resetReasoningEffortToConfig(host: RuntimeSettingsCommandsContext): Promise<boolean> {
-  if (threadSettingsBlocked(host)) return false;
-  const configured = runtimeProjection(host).config.reasoningEffort;
-  if (configuredResetUnavailable(host, configured, "reasoning effort")) return false;
-  requestPendingRuntime(host, { reasoningEffort: configured === null ? unchangedRuntimeIntent() : resetRuntimeIntentToConfig() });
+  requestPendingRuntime(host, { reasoningEffort });
   return applyPendingThreadSettings(host, ["reasoningEffort"]);
 }
 
@@ -280,24 +256,26 @@ async function requestReasoningEffortFromUi(host: RuntimeSettingsCommandsContext
   await runRuntimeUiCommand(host, () => requestReasoningEffort(host, effort), reasoningEffortOverrideMessage(effort));
 }
 
-async function requestPermissionProfile(host: RuntimeSettingsCommandsContext, permissionProfile: string): Promise<boolean> {
-  if (threadSettingsBlocked(host)) return false;
-  requestPendingRuntime(host, { permissionProfile: setRuntimeIntentValue(permissionProfile) });
-  return applyPendingThreadSettings(host, ["permissionProfile"]);
-}
-
-async function resetPermissionProfileToConfig(host: RuntimeSettingsCommandsContext): Promise<boolean> {
+async function requestPermissionProfile(host: RuntimeSettingsCommandsContext, requested: string | null): Promise<boolean> {
   if (threadSettingsBlocked(host)) return false;
   const configured = runtimeProjection(host).config.startupPermissions.activePermissionProfile?.id ?? null;
-  if (configuredResetUnavailable(host, configured, "permission profile")) return false;
-  requestPendingRuntime(host, { permissionProfile: configured === null ? unchangedRuntimeIntent() : resetRuntimeIntentToConfig() });
+  const permissionProfile = overrideIntent(host, requested, configured, "permission profile");
+  if (!permissionProfile) return false;
+  requestPendingRuntime(host, { permissionProfile });
   return applyPendingThreadSettings(host, ["permissionProfile"]);
 }
 
-function configuredResetUnavailable(host: RuntimeSettingsCommandsHost, value: string | null, label: string): boolean {
-  if (state(host).matches({ display: "empty" }) || value !== null) return false;
+function overrideIntent<T extends string>(
+  host: RuntimeSettingsCommandsHost,
+  requested: T | null,
+  configured: string | null,
+  label: string,
+): PendingRuntimeIntent<T> | null {
+  if (requested !== null) return setRuntimeIntentValue(requested);
+  if (configured !== null) return resetRuntimeIntentToConfig();
+  if (state(host).matches({ display: "empty" })) return unchangedRuntimeIntent();
   host.addSystemMessage(`Cannot reset ${label}: no configured value is available. Choose an explicit value or start a new thread.`);
-  return true;
+  return null;
 }
 
 function threadSettingsBlocked(host: RuntimeSettingsCommandsHost): boolean {
