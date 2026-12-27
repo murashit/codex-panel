@@ -64,17 +64,15 @@ export const threadSlashCommands = {
   async archive(context, args) {
     const target = resolveThreadCommand("archive", args, context);
     if (!target) return { kind: "consumed" };
-    await context.threadCommands
-      .archiveThread(
-        target.thread.id,
-        undefined,
-        target.thread.id === context.activeThreadId
-          ? () => {
+    const options =
+      target.thread.id === context.activeThreadId
+        ? {
+            afterArchive: () => {
               context.submission.adoptPanelTarget(null);
-            }
-          : undefined,
-      )
-      .catch(reportFailure(context));
+            },
+          }
+        : {};
+    await context.threadCommands.archiveThread(target.thread.id, options).catch(reportFailure(context));
     return { kind: "consumed" };
   },
   async rename(context, args) {

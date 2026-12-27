@@ -16,7 +16,7 @@ const STATUS_COMPACTION_REQUESTED = "Compaction requested.";
 
 export interface ThreadCommandsHost {
   sessionActor: ChatSessionActor;
-  mutations: ThreadManagementMutations;
+  mutations: Pick<ThreadCommands, "renameThread" | "setThreadPinned" | "archiveThread">;
   effects: ThreadCommandEffects;
   ensureConnected: () => Promise<boolean>;
   addSystemMessage: (text: string) => void;
@@ -24,16 +24,10 @@ export interface ThreadCommandsHost {
   openForkDraft: (preparation: ForkDraftPreparation, inNewPanel: boolean) => Promise<void>;
 }
 
-interface ThreadManagementMutations {
-  renameThread(threadId: string, value: string): Promise<void>;
-  setThreadPinned(threadId: string, isPinned: boolean): Promise<void>;
-  archiveThread(threadId: string, options?: { saveMarkdown?: boolean; afterArchive?: () => void }): Promise<boolean>;
-}
-
 export interface ThreadCommands {
   compactActiveThread: () => Promise<void>;
   compactThread: (threadId: string) => Promise<void>;
-  archiveThread: (threadId: string, saveMarkdown?: boolean, afterArchive?: () => void) => Promise<void>;
+  archiveThread: (threadId: string, options?: { saveMarkdown?: boolean; afterArchive?: () => void }) => Promise<void>;
   setThreadPinned: (threadId: string, isPinned: boolean) => Promise<void>;
   forkThread: (threadId: string) => Promise<void>;
   forkThreadFromTurn: (threadId: string, turnId: string | null, archiveSource: boolean) => Promise<void>;
@@ -43,14 +37,12 @@ export interface ThreadCommands {
 
 export function createThreadCommands(host: ThreadCommandsHost): ThreadCommands {
   return {
+    ...host.mutations,
     compactActiveThread: () => compactActiveThread(host),
     compactThread: (threadId) => compactThread(host, threadId),
-    archiveThread: (threadId, saveMarkdown, afterArchive) => archiveThread(host, threadId, saveMarkdown, afterArchive),
-    setThreadPinned: (threadId, isPinned) => host.mutations.setThreadPinned(threadId, isPinned),
     forkThread: (threadId) => prepareFork(host, threadId, null),
     forkThreadFromTurn: (threadId, turnId, archiveSource) =>
       prepareFork(host, threadId, turnId ? { kind: "through-turn", turnId } : null, archiveSource ? { saveMarkdown: true } : undefined),
-    renameThread: (threadId, name) => host.mutations.renameThread(threadId, name),
     rollbackThread: (threadId, options) => rollbackThread(host, threadId, options),
   };
 }
@@ -88,14 +80,6 @@ async function compactThread(host: ThreadCommandsHost, threadId: string): Promis
     if (!stillTargetsPanel()) return;
     host.addSystemMessage(errorMessage(error));
   }
-}
-
-async function archiveThread(host: ThreadCommandsHost, threadId: string, saveMarkdown?: boolean, afterArchive?: () => void): Promise<void> {
-  const options = {
-    ...(saveMarkdown === undefined ? {} : { saveMarkdown }),
-    ...(afterArchive ? { afterArchive } : {}),
-  };
-  await host.mutations.archiveThread(threadId, options);
 }
 
 async function prepareFork(

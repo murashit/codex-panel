@@ -94,7 +94,7 @@ export function createToolbarPanelActions(host: ToolbarPanelActionsHost): Toolba
 
     async archiveThread(threadId: string, saveMarkdown: boolean): Promise<void> {
       if (archiveConfirmId() === threadId) setArchiveConfirm(null);
-      await host.threadCommands.archiveThread(threadId, saveMarkdown);
+      await host.threadCommands.archiveThread(threadId, { saveMarkdown });
     },
 
     closeOnOutsidePointer(context: ToolbarOutsidePointerContext): void {
