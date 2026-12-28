@@ -1,22 +1,23 @@
 import type { ComponentChild as UiNode } from "preact";
 
 import type { HookCatalog, HookItem } from "../../domain/runtime/catalog";
+import type { SettingsResourceLifecycleState } from "../contracts";
 import { ObsidianButton } from "./controls.obsidian";
 import { SettingRow, SettingsItems, SettingsStatusRow } from "./layout";
-export interface CodexHooksViewModel {
+export type CodexHooksViewModel = SettingsResourceLifecycleState & {
   catalog: HookCatalog | null;
-  loading: boolean;
-  error: string | null;
   onTrust: (hook: HookItem) => void;
   onToggleEnabled: (hook: HookItem, enabled: boolean) => void;
-}
+};
 
 export function CodexHooksContent({ state }: { state: CodexHooksViewModel }): UiNode {
   const catalog = state.catalog;
   return (
     <>
       {catalog ? <Hooks catalog={catalog} state={state} /> : null}
-      {state.error ? <p className="setting-item-description codex-panel-settings__dynamic-section-status">{state.error}</p> : null}
+      {state.kind === "failed" ? (
+        <p className="setting-item-description codex-panel-settings__dynamic-section-status">{state.error}</p>
+      ) : null}
     </>
   );
 }
@@ -60,7 +61,7 @@ function HookRow({ hook, state }: { hook: HookItem; state: CodexHooksViewModel }
       {canTrust ? (
         <ObsidianButton
           text="Trust"
-          disabled={state.loading}
+          disabled={state.kind === "loading"}
           onClick={() => {
             state.onTrust(hook);
           }}
@@ -69,7 +70,7 @@ function HookRow({ hook, state }: { hook: HookItem; state: CodexHooksViewModel }
       {canToggle ? (
         <ObsidianButton
           text={hook.enabled ? "Disable" : "Enable"}
-          disabled={state.loading}
+          disabled={state.kind === "loading"}
           onClick={() => {
             state.onToggleEnabled(hook, !hook.enabled);
           }}
