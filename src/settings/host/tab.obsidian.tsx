@@ -309,10 +309,8 @@ export class CodexPanelSettingTab extends PluginSettingTab {
 
   private archivedThreadsViewModel(): ArchivedThreadsViewModel {
     const resources = this.resources;
-    const state = resources.archivedThreads();
     return {
-      threads: state.threads,
-      ...displayLifecycle(state),
+      ...resources.archivedThreads(),
       deleteConfirmThreadId: resources.deleteConfirmation.value,
       onRestore: (threadId) => {
         resources.deleteConfirmation.value = null;
@@ -330,10 +328,8 @@ export class CodexPanelSettingTab extends PluginSettingTab {
 
   private codexHooksViewModel(): CodexHooksViewModel {
     const resources = this.resources;
-    const state = resources.hooks();
     return {
-      catalog: state.catalog,
-      ...displayLifecycle(state),
+      ...resources.hooks(),
       onTrust: (hook) => void resources.trustHook(hook),
       onToggleEnabled: (hook, enabled) => void resources.setHookEnabled(hook, enabled),
     };
@@ -350,8 +346,8 @@ export class CodexPanelSettingTab extends PluginSettingTab {
       render: (setting) =>
         this.renderDeclarativeControl(setting, () => {
           if (feature === "rewriteSelection") {
-            const { error } = displayLifecycle(this.resources.lifecycle("models"));
-            setting.setDesc(error ? `${desc} ${error}` : desc);
+            const models = this.resources.lifecycle("models");
+            setting.setDesc(models.kind === "failed" ? `${desc} ${models.error}` : desc);
           }
           return (
             <ModelEffortControl
@@ -419,8 +415,4 @@ export class CodexPanelSettingTab extends PluginSettingTab {
     this.settingsRefreshNeeded = false;
     this.update();
   }
-}
-
-function displayLifecycle(state: ReturnType<SettingsTabResources["lifecycle"]>) {
-  return { loading: state.kind === "loading", error: state.kind === "failed" ? state.error : null };
 }

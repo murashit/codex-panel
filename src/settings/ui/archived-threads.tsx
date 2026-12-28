@@ -2,24 +2,25 @@ import type { ComponentChild as UiNode } from "preact";
 import type { Thread } from "../../domain/threads/model";
 import { shortThreadId } from "../../domain/threads/model";
 import { threadCommandDisplayTitle } from "../../domain/threads/title";
+import type { SettingsResourceLifecycleState } from "../contracts";
 import { ObsidianExtraButton } from "./controls.obsidian";
 import { SettingRow, SettingsItems, SettingsStatusRow } from "./layout";
-export interface ArchivedThreadsViewModel {
+export type ArchivedThreadsViewModel = SettingsResourceLifecycleState & {
   threads: readonly Thread[] | null;
-  loading: boolean;
-  error: string | null;
   deleteConfirmThreadId: string | null;
   onRestore: (threadId: string) => void;
   onStartDelete: (threadId: string) => void;
   onDelete: (threadId: string) => void;
-}
+};
 
 export function ArchivedThreadsContent({ state }: { state: ArchivedThreadsViewModel }): UiNode {
   const threads = state.threads;
   return (
     <>
       {threads ? <ArchivedThreadList threads={threads} state={state} /> : null}
-      {state.error ? <p className="setting-item-description codex-panel-settings__dynamic-section-status">{state.error}</p> : null}
+      {state.kind === "failed" ? (
+        <p className="setting-item-description codex-panel-settings__dynamic-section-status">{state.error}</p>
+      ) : null}
     </>
   );
 }
@@ -83,7 +84,7 @@ function ArchivedThreadRow({
           icon="rotate-ccw"
           label="Restore thread"
           className="codex-panel-settings__archived-restore"
-          disabled={state.loading}
+          disabled={state.kind === "loading"}
           onClick={() => {
             state.onRestore(thread.id);
           }}
@@ -93,7 +94,7 @@ function ArchivedThreadRow({
         icon={deleteConfirming ? "check" : "shredder"}
         label="Delete thread"
         className={deleteConfirming ? "codex-panel-settings__archived-delete-confirm" : "codex-panel-settings__archived-delete"}
-        disabled={state.loading}
+        disabled={state.kind === "loading"}
         onClick={() => {
           if (deleteConfirming) {
             state.onDelete(thread.id);

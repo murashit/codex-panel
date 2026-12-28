@@ -5,6 +5,8 @@ import type { ThreadMutationCommands } from "../features/threads/workflows/threa
 import type { ResultListener } from "../shared/async/observed-result";
 import type { CodexPanelSettings } from "./preferences";
 
+export type SettingsResourceLifecycleState = { kind: "idle" } | { kind: "loading" } | { kind: "failed"; error: string };
+
 export interface SettingsResources {
   readonly queries: SettingsResourceQueries;
   readonly threadCatalog: ThreadCatalogArchivedReader;
