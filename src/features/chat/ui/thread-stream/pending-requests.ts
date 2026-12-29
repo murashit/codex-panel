@@ -1,21 +1,12 @@
-import type { PendingRequest } from "../../domain/pending-requests/aggregate";
 import { type McpServerRegistration, mcpServerRegistrationLabel } from "../../../../domain/runtime/tool-inventory";
-import { contentForPendingMcpElicitation, type McpElicitationFieldIssue } from "../../domain/pending-requests/mcp-elicitation";
-import {
-  type ApprovalAction,
-  approvalActionKind,
-  defaultPendingApprovalOptions,
-  type PendingApproval,
-  type PendingMcpElicitation,
-} from "../../domain/pending-requests/model";
+import type { McpElicitationFieldIssue } from "../../domain/pending-requests/mcp-elicitation";
+import { type ApprovalAction, approvalActionKind, type PendingMcpElicitation } from "../../domain/pending-requests/model";
 import { pendingRequestFocusSignature } from "../../domain/pending-requests/signatures";
-import type { PendingApprovalViewModel, PendingMcpElicitationViewModel, PendingRequestBlockSnapshot } from "./model";
-
-type ApprovalActionOption = PendingApprovalViewModel["actions"][number];
+import type { PendingRequestBlockSnapshot } from "./model";
 
 interface PendingRequestBlockSnapshotSource {
   registrations?: readonly McpServerRegistration[] | null;
-  requests: readonly PendingRequest[];
+  requests: PendingRequestBlockSnapshot["requests"];
   approvalDetails: ReadonlySet<string>;
 }
 
@@ -30,86 +21,33 @@ export function projectPendingRequestBlock(source: PendingRequestBlockSnapshotSo
 }
 
 export function pendingRequestBlockSnapshotFromState(source: PendingRequestBlockSnapshotSource): PendingRequestBlockSnapshot {
-  return {
-    requests: source.requests.map(({ type, value }) => {
-      switch (type) {
-        case "approval":
-          return { type, value: pendingApprovalViewModel(value) };
-        case "input":
-          return { type, value };
-        case "mcp":
-          return { type, value: pendingMcpElicitationViewModel(value, source.registrations) };
-      }
-    }),
-    approvalDetails: source.approvalDetails,
-  };
+  const mcpScopes = new Map<string, Set<string | null>>();
+  for (const { name, environmentId } of source.registrations ?? []) {
+    const scopes = mcpScopes.get(name);
+    if (scopes) scopes.add(environmentId);
+    else mcpScopes.set(name, new Set([environmentId]));
+  }
+  return { requests: source.requests, approvalDetails: source.approvalDetails, mcpScopes };
 }
 
-function pendingApprovalViewModel(approval: PendingApproval): PendingApprovalViewModel {
-  return {
-    requestId: approval.requestId,
-    title: approval.title,
-    requiresHumanApproval: approval.kind === "humanCommand",
-    summary: approval.summary,
-    details: [...approval.details],
-    actions: approvalActionOptions(approval),
-  };
-}
-
-function approvalActionOptions(approval: PendingApproval): ApprovalActionOption[] {
-  const options = approval.actionOptions ?? defaultPendingApprovalOptions();
-  return options.map(approvalActionOptionViewModel);
-}
-
-function approvalActionOptionViewModel(option: { id: string; label: string; action: ApprovalAction }): ApprovalActionOption {
-  return {
-    id: option.id,
-    label: option.label,
-    action: option.action,
-    className: approvalActionClassName(option.action),
-  };
-}
-
-function approvalActionClassName(action: ApprovalAction): string {
+export function approvalActionClassName(action: ApprovalAction): string {
   const kind = approvalActionKind(action);
   if (kind === "accept") return "mod-cta";
   if (kind === "decline" || kind === "decline-rule") return "mod-warning";
   return "";
 }
 
-function pendingMcpElicitationViewModel(
-  elicitation: PendingMcpElicitation,
-  registrations: PendingRequestBlockSnapshotSource["registrations"],
-): PendingMcpElicitationViewModel {
-  const { serverName, environmentId } = elicitation.params;
-  const scopes = new Set(registrations?.filter((server) => server.name === serverName).map((server) => server.environmentId));
-  const label = scopes.size > 1 && scopes.has(environmentId) ? mcpServerRegistrationLabel({ name: serverName, environmentId }) : serverName;
-  const title = `MCP request from ${label}`;
-  if (elicitation.params.mode === "url") {
-    return {
-      requestId: elicitation.requestId,
-      title,
-      body: elicitation.params.message,
-      mode: "url",
-      fields: [],
-      url: elicitation.params.url,
-    };
-  }
-  const result = contentForPendingMcpElicitation(elicitation);
-  return {
-    requestId: elicitation.requestId,
-    title,
-    body: elicitation.params.message,
-    mode: "form",
-    fields: elicitation.params.fields.map((field) => ({
-      ...field,
-      validationMessage: mcpElicitationValidationMessage(result.valid ? undefined : result.issues.get(field.id)),
-    })),
-    url: null,
-  };
+export function mcpRequestTitle(
+  { serverName, environmentId }: PendingMcpElicitation["params"],
+  mcpScopes: PendingRequestBlockSnapshot["mcpScopes"],
+): string {
+  const scopes = mcpScopes.get(serverName);
+  const label =
+    scopes && scopes.size > 1 && scopes.has(environmentId) ? mcpServerRegistrationLabel({ name: serverName, environmentId }) : serverName;
+  return `MCP request from ${label}`;
 }
 
-function mcpElicitationValidationMessage(issue: McpElicitationFieldIssue | undefined): string {
+export function mcpElicitationValidationMessage(issue: McpElicitationFieldIssue | undefined): string {
   if (!issue) return "";
   switch (issue.kind) {
     case "required":

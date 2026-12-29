@@ -81,14 +81,15 @@ export class ChatServerRequests {
           this.rejectUnsupported(request, `Rejected approval without a turn: ${request.method}`);
           break;
         }
-        this.pending.queueApproval(trackedSubagent ? { ...route.approval, turnId: parentTurnId } : route.approval);
+        const approval = trackedSubagent ? { ...route.approval, turnId: parentTurnId } : route.approval;
+        this.host.sessionActor.send({ type: "request.approval-queued", approval });
         break;
       }
       case "userInput":
         this.pending.queueUserInput(route.input);
         break;
       case "mcpElicitation":
-        this.pending.queueMcpElicitation(route.elicitation);
+        this.host.sessionActor.send({ type: "request.mcp-elicitation-queued", elicitation: route.elicitation });
         break;
       case "dynamicTool":
         this.respondToDynamicToolCall(request.id, route.request.params);

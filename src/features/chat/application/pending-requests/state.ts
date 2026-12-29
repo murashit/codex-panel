@@ -51,23 +51,27 @@ export function reduceRequestSlice(state: ChatRequestState, action: RequestActio
       return queue(state, { type: "input", value: action.input });
     case "request.mcp-elicitation-queued":
       return queue(state, { type: "mcp", value: action.elicitation });
-    case "request.user-input-timeout-failed":
-      if (!state.some((item) => item.type === "input" && item.value === action.input)) return state;
-      return state.map((item) =>
-        item.type === "input" && item.value === action.input ? { ...item, value: { ...action.input, autoResolutionAtMs: null } } : item,
-      );
+    case "request.user-input-timeout-failed": {
+      const entry = findPendingRequest(state, "input", action.input.requestId);
+      if (entry?.value !== action.input) return state;
+      return state.map((item) => (item === entry ? { ...entry, value: { ...action.input, autoResolutionAtMs: null } } : item));
+    }
     case "request.user-input-draft-set": {
-      const input = findPendingRequest(state, "input", action.requestId)?.value;
-      const question = input?.params.questions.find((item) => item.id === action.questionId);
-      if (!input || !question) return state;
+      const entry = findPendingRequest(state, "input", action.requestId);
+      if (!entry) return state;
+      const input = entry.value;
+      const question = input.params.questions.find((item) => item.id === action.questionId);
+      if (!question) return state;
       const edited = { ...question, draft: action.value, ...(action.other ? { otherDraft: action.value } : {}) };
       const questions = input.params.questions.map((item) => (item === question ? edited : item));
       const updated = { ...input, autoResolutionAtMs: action.autoResolutionAtMs, params: { ...input.params, questions } };
-      return state.map((item) => (item.type === "input" && item.value === input ? { ...item, value: updated } : item));
+      return state.map((item) => (item === entry ? { ...entry, value: updated } : item));
     }
     case "request.mcp-elicitation-field-set": {
-      const elicitation = findPendingRequest(state, "mcp", action.requestId)?.value;
-      if (elicitation?.params.mode !== "form") return state;
+      const entry = findPendingRequest(state, "mcp", action.requestId);
+      if (!entry) return state;
+      const elicitation = entry.value;
+      if (elicitation.params.mode !== "form") return state;
       const field = elicitation.params.fields.find((item) => item.id === action.fieldId);
       if (!field) return state;
       const editedField = editMcpElicitationField(field, action.edit);
@@ -76,7 +80,7 @@ export function reduceRequestSlice(state: ChatRequestState, action: RequestActio
         ...elicitation,
         params: { ...elicitation.params, fields: elicitation.params.fields.map((item) => (item === field ? editedField : item)) },
       };
-      return state.map((item) => (item.type === "mcp" && item.value === elicitation ? { ...item, value: updated } : item));
+      return state.map((item) => (item === entry ? { ...entry, value: updated } : item));
     }
   }
 }
