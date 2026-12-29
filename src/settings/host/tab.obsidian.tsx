@@ -71,11 +71,8 @@ export class CodexPanelSettingTab extends PluginSettingTab {
         name: "Codex details",
         desc: "Codex Panel stores panel preferences only. Runtime settings still come from Codex.",
         searchable: false,
-        render: (setting) => {
-          queueMicrotask(() => {
-            this.labelDeclarativeControls();
-          });
-          return this.renderDeclarativeControl(setting, () => (
+        render: (setting) =>
+          this.renderDeclarativeControl(setting, () => (
             <IconButton
               icon="refresh-cw"
               label={this.resources.canRefresh() ? "Refresh Codex details" : "Refreshing Codex details"}
@@ -83,8 +80,7 @@ export class CodexPanelSettingTab extends PluginSettingTab {
               disabled={!this.resources.canRefresh()}
               onClick={() => void this.resources.refresh()}
             />
-          ));
-        },
+          )),
       },
       this.commitTextDefinition({
         name: "Codex executable",
@@ -256,15 +252,6 @@ export class CodexPanelSettingTab extends PluginSettingTab {
     this.resources.dispose();
     unmountUiRoot(this.containerEl);
     super.hide();
-  }
-
-  private labelDeclarativeControls(): void {
-    for (const control of this.containerEl.querySelectorAll<HTMLElement>(
-      '.setting-item-control input[type="checkbox"], .setting-item-control > select:not([aria-hidden="true"])',
-    )) {
-      const name = control.closest(".setting-item")?.querySelector(".setting-item-name")?.textContent;
-      if (name && !control.ariaLabel && !control.hasAttribute("aria-labelledby")) control.ariaLabel = name;
-    }
   }
 
   private beginDeclarativeDisplay(): void {
