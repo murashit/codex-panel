@@ -6,6 +6,7 @@
  * requests.setUserInputDraft(7, "direction", "Right") // → timeout sends an empty answer to the latest responder
  * ```
  */
+import { pendingInputs } from "../../support/state";
 import { oracleProperty } from "@tanstack/oracles";
 import { vi } from "vitest";
 import { inputRequest } from "../../support/optional-input";
@@ -32,7 +33,7 @@ oracleProperty({
       const request = inputRequest(false);
       const responders = [receive(request)];
       const replies = () => responders.map((responder) => [...responder.respond.mock.calls]);
-      const pending = () => sessionActor.getSnapshot().context.requests.pendingUserInputs;
+      const pending = () => pendingInputs(sessionActor.getSnapshot());
       let idleSince = Date.now();
       for (const [action, elapsed] of steps) {
         vi.advanceTimersByTime(elapsed);
@@ -43,7 +44,7 @@ oracleProperty({
         }
       }
       vi.advanceTimersByTime(idleSince + 120_000 - Date.now() - 5_000);
-      renderPendingRequestNode(card, [], pending(), new Set(), pendingRequests.actions);
+      renderPendingRequestNode(card, sessionActor.getSnapshot().context.requests, new Set(), pendingRequests.actions);
       const warning = card.querySelector(".codex-panel__pending-request-body")?.textContent ?? "";
       observe("expiry warning", /\b0?5 seconds\b/iu.test(warning));
       vi.advanceTimersByTime(4_999);

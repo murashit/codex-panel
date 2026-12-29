@@ -19,6 +19,9 @@ oracleProperty({
   ...definition,
   check: definition.check,
   owns: [
+    "src/features/chat/application/pending-requests/state.ts#reduceRequestSlice",
+    "src/features/chat/application/pending-requests/state.ts#resolveChatRequest",
+    "src/features/chat/domain/pending-requests/aggregate.ts#findPendingRequest",
     "src/features/chat/domain/pending-requests/aggregate.ts#hasPendingRequests",
     "src/features/chat/domain/pending-requests/model.ts#approvalActionKind",
     "src/features/chat/domain/pending-requests/model.ts#answersForPendingUserInput",
