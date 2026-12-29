@@ -37,6 +37,8 @@ it.each(["Automatic thread naming", "Selection rewrite"])(
       expect(select(0).value).toBe("chosen");
       expect(select(1).value).toBe("high");
       expect(hasAlternate()).toBe(false);
+      expect(select(0).ariaLabel).toBe(`${helper} model`);
+      expect(select(1).ariaLabel).toBe(`${helper} reasoning effort`);
       expect(document.activeElement).toBe(select(0));
       const effort = select(1);
       const defaultOption = expectPresent(Array.from(effort.options).find((o) => o.textContent === "Codex default"));

@@ -25,6 +25,29 @@ async function verifySecretMapping(evaluate) {
   assert.deepEqual(actual.mappings, [{ name: "PANEL_SMOKE_KEY", secretId: "panel-smoke" }]);
   for (const value of ["PANEL_SMOKE_KEY", "panel-smoke", smokeSecretValue]) assert.ok(!actual.pluginData.includes(value));
 }
+
+async function checkSettingNames(source) {
+  const controls = await audit(source, "Settings", settingsPage);
+  const names = (role) => controls.filter((node) => node.role.value === role).map((node) => node.name.value);
+  for (const name of [
+    "Show chat toolbar",
+    "Desktop notifications",
+    "Temporary by default",
+    "Scroll conversation from composer line edges",
+    "Reference active file on send",
+    "Save note by default",
+  ])
+    assert.ok(names("checkbox").includes(name), name);
+  for (const name of [
+    "Automatic thread naming model",
+    "Automatic thread naming reasoning effort",
+    "Selection rewrite model",
+    "Selection rewrite reasoning effort",
+    "Send shortcut",
+  ])
+    assert.ok(names("combobox").includes(name), name);
+}
+
 async function checkSettings(source) {
   const { evaluate } = source;
   await evaluate(`app.secretStorage.setSecret("panel-smoke", ${JSON.stringify(smokeSecretValue)})`);
@@ -37,6 +60,7 @@ async function checkSettings(source) {
   await setInputValue(evaluate, setting(secretField), "panel-smoke", "change");
   await press(source, setting(button("Link to Codex") + ":enabled"));
   await verifySecretMapping(evaluate);
+  await checkSettingNames(source);
 }
 
 async function checkRestoredSettings(source) {
@@ -51,9 +75,9 @@ async function checkRestoredSettings(source) {
     app.setting.close();
   })()`);
   await openSettings(evaluate);
-  await audit(source, "Settings", settingsPage);
   const listTop = () => evaluate(`${mappings}.getBoundingClientRect().top`);
   const top = await listTop();
+  await checkSettingNames(source);
   await evaluate(`${mappings}.focus({ preventScroll: true }); ${mappings}.scrollTop = ${mappings}.scrollHeight`);
   assert.ok(await evaluate(`${mappings}.scrollTop > 0 && ${mappings}.ownerDocument.activeElement === ${mappings}`));
   assert.equal(await listTop(), top, "Scrolling the mapping list leaves its page in place");

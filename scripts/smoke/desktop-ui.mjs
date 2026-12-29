@@ -26,33 +26,23 @@ export async function command(page, name) {
 }
 
 export async function audit(source, surface, expression, noTabStops = false) {
-  await inspect(source, expression, async ({ call, evaluate }, element) => {
+  return inspect(source, expression, async ({ call, evaluate }, element) => {
     const {
       result: { objectId },
     } = await call("Runtime.evaluate", { expression: element });
     const { nodes } = await call("Accessibility.queryAXTree", { objectId });
     await call("Runtime.releaseObject", { objectId });
-    const roles = new Set(["button", "textbox", "combobox", "checkbox", "radio", "link", "option"]);
+    const roles = new Set(["button", "textbox", "combobox", "checkbox", "switch", "radio", "link", "option"]);
     const controls = nodes.filter((node) => !node.ignored && roles.has(node.role.value));
     assert.ok(controls.length, surface + " has no accessible controls");
-    for (const node of controls.filter((node) => !node.name?.value?.trim())) {
-      const role = node.role.value;
-      assert.ok(surface === "Settings" && ["checkbox", "combobox"].includes(role), surface + " has an unnamed " + role);
-      const { object } = await call("DOM.resolveNode", { backendNodeId: node.backendDOMNodeId });
-      const { result } = await call("Runtime.callFunctionOn", {
-        objectId: object.objectId,
-        functionDeclaration: `function(){return this.closest(".setting-item")?.querySelector(".setting-item-name")?.textContent}`,
-        returnByValue: true,
-      });
-      assert.ok(result.value?.trim(), "Unnamed settings " + role + " has no visible label");
-      console.log("Unnamed settings control", role, result.value);
-    }
+    for (const node of controls) assert.ok(node.name?.value?.trim(), surface + " has an unnamed " + node.role.value);
     if (noTabStops) {
       const stops = await evaluate(`[...${element}.querySelectorAll("button,input,textarea,select,summary,a[href],[tabindex]")]
         .filter(el => el.getClientRects().length && !el.matches(":disabled") && el.tabIndex >= 0)
         .map(el => el.ariaLabel || el.textContent || el.localName)`);
       assert.deepEqual(stops, [], surface + " adds Tab stops");
     }
+    return controls;
   });
 }
 
