@@ -3,13 +3,15 @@ import {
   type RuntimeServiceTierRequest,
   type RuntimeSettingsPatch,
   runtimeCollaborationModeSettings,
+  sameServiceTier,
 } from "../../../../domain/runtime/settings";
 import { type RuntimeControlsResolution, resolveRuntimeControls } from "./resolution";
-import type { PendingRuntimeIntentState, RuntimeSettingsSnapshot } from "./state";
+import type { ActiveThreadRuntimeState, PendingRuntimeIntentState, RuntimeSettingsSnapshot } from "./state";
 
 type TurnCollaborationModeWarning = "missing-model";
 
-export interface PendingRuntimeSettingsPatch {
+interface PendingRuntimeSettingsPatch {
+  matches: (active: ActiveThreadRuntimeState) => boolean;
   update: RuntimeSettingsPatch;
   intents: Partial<PendingRuntimeIntentState>;
   collaborationModeWarning: TurnCollaborationModeWarning | null;
@@ -36,30 +38,41 @@ export function pendingRuntimeSettingsPatch(snapshot: RuntimeSettingsSnapshot, c
   const resolution = resolveRuntimeControls(snapshot, config);
   const { model, reasoningEffort, permissionProfile, approvalsReviewer, collaborationMode } = resolution;
 
-  include("model", "model", model.effective);
-  include("reasoningEffort", "effort", reasoningEffort.effective);
-  include("fastMode", "serviceTier", serviceTierRequest(snapshot, resolution, "thread-update"));
-  include("permissionProfile", "permissions", permissionProfile.effective);
-  include("approvalsReviewer", "approvalsReviewer", approvalsReviewer.effective);
+  const checks: ((active: ActiveThreadRuntimeState) => boolean)[] = [];
+  const matches = (active: ActiveThreadRuntimeState) => checks.every((check) => check(active));
+
+  include("model", "model", model.effective, (active, value) => active.model === value);
+  include("reasoningEffort", "effort", reasoningEffort.effective, (active, value) => active.reasoningEffort === value);
+  include("fastMode", "serviceTier", serviceTierRequest(snapshot, resolution, "thread-update"), (active, value) =>
+    sameServiceTier(active.serviceTier, value),
+  );
+  include("permissionProfile", "permissions", permissionProfile.effective, (active, value) => active.activePermissionProfile?.id === value);
+  include("approvalsReviewer", "approvalsReviewer", approvalsReviewer.effective, (active, value) => active.approvalsReviewer === value);
   if (collaborationMode.dirty) {
-    if (!model.effective) return { update, intents, collaborationModeWarning: "missing-model" };
+    if (!model.effective) return { update, intents, matches, collaborationModeWarning: "missing-model" };
     include(
       "collaborationMode",
       "collaborationMode",
       runtimeCollaborationModeSettings(collaborationMode.effective, model.effective, reasoningEffort.effective),
+      (active, value) =>
+        active.collaborationMode === value.mode &&
+        active.model === value.settings.model &&
+        active.reasoningEffort === value.settings.reasoningEffort,
     );
   }
-  return { update, intents, collaborationModeWarning: null };
+  return { update, intents, matches, collaborationModeWarning: null };
 
-  function include<K extends keyof RuntimeSettingsPatch>(
+  function include<K extends keyof RuntimeSettingsPatch, V extends RuntimeSettingsPatch[K]>(
     key: keyof PendingRuntimeIntentState,
     field: K,
-    value: RuntimeSettingsPatch[K],
+    value: V,
+    matches: (active: ActiveThreadRuntimeState, sent: V) => boolean,
   ): void {
     const intent = snapshot.pending[key];
     if (intent.kind === "resetToConfig" && value === null) return;
     if (intent.kind === "unchanged" || value === undefined) return;
     update[field] = value;
+    checks.push((active) => matches(active, value));
     Object.assign(intents, { [key]: intent });
   }
 }
