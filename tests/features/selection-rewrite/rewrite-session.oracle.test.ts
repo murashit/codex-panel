@@ -74,27 +74,24 @@ oracleProperty({
         const thread = server.request.mock.calls.find(([method]) => method === "thread/start")?.[1] as
           | ClientRequestParams<"thread/start">
           | undefined;
-        const policy = [
-          thread?.developerInstructions,
-          ...(sent?.input ?? []).flatMap((item) => (item.type === "text" ? [item.text] : [])),
-        ].join("\n");
+        const delivered = (sent?.input ?? []).flatMap((item) => (item.type === "text" ? [item.text] : [])).join("\n");
+        const policy = [thread?.developerInstructions, delivered].join("\n");
         const replacementSchema = expect.objectContaining({
           type: "object",
           required: expect.arrayContaining(["replacementText"]),
           properties: expect.objectContaining({ replacementText: expect.objectContaining({ type: "string" }) }),
           additionalProperties: false,
         });
-        const delivered = sent?.input?.find((item) => item.type === "text")?.text ?? "";
-        const near = passage === "short note" ? note : `Immediately before. ${selection}${after}`;
         const aside = delivered.replace(selection, "");
-        const omitted = /…|\.{3}|omitted|truncated/iu;
-        const completeSelection =
-          passage === "long selection" ? delivered.includes(selection) : delivered.replace(near, "").includes(selection);
+        const completeSelection = delivered.includes(selection) && !aside.includes(selection);
+        const omitted = /…|\.{3}|omitted|truncated/iu.test(aside);
         const relevantContext =
-          passage === "long selection"
-            ? !aside.includes(selection) && omitted.test(aside) && (aside.includes("First selected.") || aside.includes("Last selected."))
-            : delivered.includes(near) &&
-              (passage === "short note" || (!delivered.includes("Far from the target.") && omitted.test(delivered)));
+          aside.includes(after) &&
+          !aside.includes("First selected.") &&
+          !aside.includes("Last selected.") &&
+          (passage === "long note"
+            ? aside.includes("Immediately before. ") && !aside.includes("Far from the target.") && omitted
+            : !omitted);
         observe("submitted request", {
           destination: sent?.threadId ?? null,
           requestsReplacement: replacementSchema.asymmetricMatch(sent?.outputSchema),
