@@ -28,16 +28,21 @@ async function verifySecretMapping(evaluate) {
 
 async function checkSettingNames(source) {
   const controls = await audit(source, "Settings", settingsPage);
-  const names = (role) => controls.filter((node) => node.role.value === role).map((node) => node.name.value);
-  for (const name of [
+  const toggles = [
     "Show chat toolbar",
     "Desktop notifications",
     "Temporary by default",
     "Scroll conversation from composer line edges",
     "Reference active file on send",
     "Save note by default",
-  ])
-    assert.ok(names("checkbox").includes(name), name);
+  ];
+  for (const { role, settingName } of controls) {
+    if (settingName) assert.ok(role.value === "combobox" ? settingName === "Send shortcut" : toggles.includes(settingName), settingName);
+  }
+  const names = (...roles) => controls.filter((node) => roles.includes(node.role.value)).map((node) => node.settingName ?? node.name.value);
+  const toggleNames = names("checkbox", "switch");
+  for (const name of toggles) assert.ok(toggleNames.includes(name), name);
+  const dropdownNames = names("combobox");
   for (const name of [
     "Automatic thread naming model",
     "Automatic thread naming reasoning effort",
@@ -45,7 +50,7 @@ async function checkSettingNames(source) {
     "Selection rewrite reasoning effort",
     "Send shortcut",
   ])
-    assert.ok(names("combobox").includes(name), name);
+    assert.ok(dropdownNames.includes(name), name);
 }
 
 async function checkSettings(source) {

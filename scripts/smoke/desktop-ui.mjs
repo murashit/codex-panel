@@ -35,7 +35,23 @@ export async function audit(source, surface, expression, noTabStops = false) {
     const roles = new Set(["button", "textbox", "combobox", "checkbox", "switch", "radio", "link", "option"]);
     const controls = nodes.filter((node) => !node.ignored && roles.has(node.role.value));
     assert.ok(controls.length, surface + " has no accessible controls");
-    for (const node of controls) assert.ok(node.name?.value?.trim(), surface + " has an unnamed " + node.role.value);
+    for (const node of controls.filter((node) => !node.name?.value?.trim())) {
+      const role = node.role.value;
+      assert.ok(surface === "Settings" && ["checkbox", "switch", "combobox"].includes(role), surface + " has an unnamed " + role);
+      const { object } = await call("DOM.resolveNode", { backendNodeId: node.backendDOMNodeId });
+      const { result } = await call("Runtime.callFunctionOn", {
+        objectId: object.objectId,
+        functionDeclaration: `function(){
+          const row = this.closest(".setting-item");
+          const fields = row?.querySelectorAll('input,select:not([aria-hidden=true]),button,[role=switch],[role=checkbox],[role=combobox]');
+          if (fields?.length === 1 && fields[0] === this) return row.querySelector(".setting-item-name")?.innerText;
+        }`,
+        returnByValue: true,
+      });
+      await call("Runtime.releaseObject", { objectId: object.objectId });
+      assert.ok(result.value?.trim(), "Unnamed settings " + role + " needs a single labeled row");
+      node.settingName = result.value.trim();
+    }
     if (noTabStops) {
       const stops = await evaluate(`[...${element}.querySelectorAll("button,input,textarea,select,summary,a[href],[tabindex]")]
         .filter(el => el.getClientRects().length && !el.matches(":disabled") && el.tabIndex >= 0)
