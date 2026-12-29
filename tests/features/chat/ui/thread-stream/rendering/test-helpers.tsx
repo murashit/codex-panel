@@ -1,3 +1,4 @@
+import type { PendingRequest } from "../../../../../../src/features/chat/domain/pending-requests/aggregate";
 import type { ComponentChild as UiNode } from "preact";
 import { act } from "preact/test-utils";
 import { onTestFinished } from "vitest";
@@ -134,8 +135,7 @@ export function unmountUiRootInAct(parent: HTMLElement): void {
 
 export function renderPendingRequestNode(
   parent: HTMLElement,
-  approvals: readonly PendingApproval[],
-  pendingUserInputs: readonly PendingUserInput[],
+  requests: readonly PendingRequest[],
   approvalDetails: ReadonlySet<string>,
   actions: PendingRequestBlockActions,
   {
@@ -147,9 +147,7 @@ export function renderPendingRequestNode(
   } = {},
 ): void {
   const snapshot = pendingRequestBlockSnapshotFromState({
-    approvals,
-    pendingUserInputs,
-    pendingMcpElicitations: [],
+    requests,
     approvalDetails,
   });
   renderUiRootInAct(
