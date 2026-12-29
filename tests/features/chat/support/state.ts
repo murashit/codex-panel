@@ -20,7 +20,7 @@ interface SessionFixturePatch {
   runtime?: RuntimePatch;
   activeTurn?: Partial<ChatActiveTurnState>;
   threadStream?: Partial<ChatSessionSnapshot["context"]["threadStream"]>;
-  requests?: Partial<ChatSessionSnapshot["context"]["requests"]>;
+  requests?: ChatSessionSnapshot["context"]["requests"];
   composer?: Partial<ChatSessionSnapshot["context"]["composer"]>;
   ui?: Partial<Omit<ChatSessionSnapshot["context"]["ui"], "disclosures">> & {
     disclosures?: Partial<ChatSessionSnapshot["context"]["ui"]["disclosures"]>;
@@ -54,7 +54,7 @@ export function withSessionPatch(state: ChatSessionSnapshot, patch: SessionFixtu
       ...(patch.runtime ? { runtime: runtimeWithPatch(state.context.runtime, patch.runtime) } : {}),
       ...(patch.activeTurn ? { activeTurn } : {}),
       ...(patch.threadStream ? { threadStream: { ...state.context.threadStream, ...patch.threadStream } } : {}),
-      ...(patch.requests ? { requests: { ...state.context.requests, ...patch.requests } } : {}),
+      ...(patch.requests ? { requests: patch.requests } : {}),
       ...(patch.composer ? { composer: { ...state.context.composer, ...patch.composer } } : {}),
       ...(uiPatch
         ? {
@@ -122,4 +122,16 @@ export function activeRunningState(): ChatSessionSnapshot {
     threadId: "thread-active",
     turnId: "turn-active",
   });
+}
+
+export function pendingApprovals(state: ChatSessionSnapshot) {
+  return state.context.requests.filter((item) => item.type === "approval").map((item) => item.value);
+}
+
+export function pendingInputs(state: ChatSessionSnapshot) {
+  return state.context.requests.filter((item) => item.type === "input").map((item) => item.value);
+}
+
+export function pendingElicitations(state: ChatSessionSnapshot) {
+  return state.context.requests.filter((item) => item.type === "mcp").map((item) => item.value);
 }
