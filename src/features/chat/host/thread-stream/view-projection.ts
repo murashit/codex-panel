@@ -123,7 +123,7 @@ export function projectThreadStreamBlocks(
   const planTarget = model.planImplementationAllowed ? latestImplementablePlanTargetFromItems(canonicalItems) : null;
   const textActionTargetsByItemId = textActionTargetsForThreadStreamItems(rollbackCandidate, availableForks, planTarget);
   const pendingRequests = projectPendingRequestBlock({
-    ...model.requests,
+    requests: model.requests,
     registrations,
     approvalDetails: model.disclosureApprovalDetails,
   });
@@ -199,7 +199,7 @@ export function selectChatPanelThreadStream(state: ChatSessionSnapshot) {
     historySourceThreadId: historySourceThreadId(state.context),
     mcpRegistrationThreadId:
       state.context.connection.phase.kind === "connected" &&
-      state.context.requests.pendingMcpElicitations.some((item) => item.params.environmentId !== null)
+      state.context.requests.some(({ type, value }) => type === "mcp" && value.params.environmentId !== null)
         ? (activeThread?.id ?? null)
         : null,
     forkAllowed: activePanelOperationDecision(state, "fork").kind === "allowed",

@@ -15,7 +15,7 @@ import {
   userInputRequestFixture,
 } from "../../../../../support/server-requests";
 import { pendingRequestFixture } from "../../../support/pending-requests";
-import { sessionFixture } from "../../../support/state";
+import { sessionFixture, pendingApprovals, pendingInputs, pendingElicitations } from "../../../support/state";
 import { sessionStreamItems } from "../../../support/thread-stream";
 import {
   projectThreadStream,
@@ -38,6 +38,47 @@ import {
 } from "./test-helpers";
 
 describe("panel pending request rendering", () => {
+  it("orders mixed cards without merging typed IDs or dropping an edited question on replay", () => {
+    const parent = document.createElement("div");
+    const { sessionActor, handler, receive, pendingRequests } = pendingRequestFixture();
+    const render = () => renderPendingRequestNode(parent, sessionActor.getSnapshot().context.requests, new Set(), pendingRequests.actions);
+    const question = (id: number | string, label: string) =>
+      userInputRequestFixture(id, {
+        isBlocking: true,
+        questions: [{ id: "note", header: "Note", question: label, isOther: false, isSecret: false, options: null }],
+      });
+    const prompts = () => textContents(parent, ".codex-panel__user-input-prompt");
+    try {
+      receive(mcpFormRequestFixture(3, { type: "object", properties: { note: { type: "string", title: "Note" } } }));
+      const original = receive(question("7", "First"));
+      receive(question(7, "Second"));
+      render();
+      const field = expectPresent(parent.querySelector<HTMLInputElement>(".codex-panel__user-input-text"));
+      changeInputValue(field, "keep me");
+      receive(commandApprovalRequestFixture(7, { threadId: "thread-active", turnId: "turn-active", command: "check" }));
+      const replay = receive(question("7", "Replacement"));
+      render();
+      expect(
+        parent.querySelector(
+          ".codex-panel__approval + .codex-panel__user-input + .codex-panel__user-input + .codex-panel__mcp-elicitation",
+        ),
+      ).not.toBeNull();
+      expect(prompts()).toEqual(["First", "Second"]);
+      expect(parent.querySelector(".codex-panel__user-input-text")).toBe(field);
+      handler.handleNotification({ method: "serverRequest/resolved", params: { threadId: "thread-active", requestId: 7 } });
+      render();
+      expect(parent.querySelector(".codex-panel__approval")).toBeNull();
+      expect(prompts()).toEqual(["First"]);
+      pendingRequests.actions.resolveUserInput("7");
+      expect(original.respond).not.toHaveBeenCalled();
+      expect(replay.respond).toHaveBeenCalledExactlyOnceWith({ answers: { note: { answers: ["keep me"] } } });
+    } finally {
+      unmountUiRootInAct(parent);
+      handler.clearServerRequests("close");
+      sessionActor.stop();
+    }
+  });
+
   it("keeps a human answer with its work when the turn completes before its start acknowledgement", () => {
     const parent = document.createElement("div");
     const fixture = pendingRequestFixture({
@@ -120,8 +161,7 @@ describe("panel pending request rendering", () => {
     original.respond.mockImplementationOnce(() => {
       throw new Error("transport unavailable");
     });
-    const render = () =>
-      renderPendingRequestNode(parent, sessionActor.getSnapshot().context.requests.approvals, [], new Set(), pendingRequests.actions);
+    const render = () => renderPendingRequestNode(parent, sessionActor.getSnapshot().context.requests, new Set(), pendingRequests.actions);
     render();
     actEvent(() => parent.querySelector<HTMLButtonElement>(".codex-panel__pending-request-actions button")?.click());
     render();
@@ -134,7 +174,7 @@ describe("panel pending request rendering", () => {
     actEvent(() => buttons.find((item) => item.textContent === "Deny")?.click());
     expect(original.respond).toHaveBeenCalledExactlyOnceWith({ decision: "accept" });
     expect(replayed.respond).toHaveBeenCalledExactlyOnceWith({ decision: "decline" });
-    expect(sessionActor.getSnapshot().context.requests.approvals).toEqual([]);
+    expect(pendingApprovals(sessionActor.getSnapshot())).toEqual([]);
     expect(sessionStreamItems(sessionActor.getSnapshot()).filter((item) => item.kind === "approvalResult")).toMatchObject([
       { approval: { status: "denied" } },
     ]);
@@ -155,9 +195,9 @@ describe("panel pending request rendering", () => {
     const question = expectPresent(input.params.questions[0]);
     const render = () => {
       const state = sessionActor.getSnapshot().context.requests;
-      renderPendingRequestNode(parent, state.approvals, state.pendingUserInputs, new Set(), requests.actions, {
+      renderPendingRequestNode(parent, state, new Set(), requests.actions, {
         consumeAutoFocus: requests.consumeAutoFocus,
-        autoFocusSignature: pendingRequestFocusSignature(state.approvals, state.pendingUserInputs, state.pendingMcpElicitations),
+        autoFocusSignature: pendingRequestFocusSignature(state),
       });
     };
     try {
@@ -257,7 +297,7 @@ describe("panel pending request rendering", () => {
     const countdownSeconds = 30;
     for (const remainingMs of [120_000, 75_000]) {
       const autoResolutionAtMs = Date.now() + remainingMs;
-      renderPendingRequestNode(parent, [], [{ ...input, autoResolutionAtMs }], new Set(), actions);
+      renderPendingRequestNode(parent, [{ type: "input", value: { ...input, autoResolutionAtMs } }], new Set(), actions);
       expect(parent.querySelector(".codex-panel__pending-request-body")?.textContent).toBe("Optional — Codex will continue automatically.");
       expect(textContents(parent, ".codex-panel__pending-request-button")).toEqual(["Submit", "Skip"]);
       actEvent(() => {
@@ -268,7 +308,7 @@ describe("panel pending request rendering", () => {
       );
     }
 
-    renderPendingRequestNode(parent, [], [{ ...input, autoResolutionAtMs: null }], new Set(), actions);
+    renderPendingRequestNode(parent, [{ type: "input", value: { ...input, autoResolutionAtMs: null } }], new Set(), actions);
     expect(parent.querySelector(".codex-panel__pending-request-body")?.textContent).toBe("Optional — submit an answer or skip.");
     expect(textContents(parent, ".codex-panel__pending-request-button")).toEqual(["Submit", "Skip"]);
 
@@ -411,8 +451,10 @@ describe("panel pending request rendering", () => {
 
     renderPendingRequestNode(
       parent,
-      [pendingApproval()],
-      [input],
+      [
+        { type: "approval", value: pendingApproval() },
+        { type: "input", value: input },
+      ],
 
       new Set(),
       { ...serverRequestActionsFixture(), setUserInputDraft },
@@ -431,7 +473,9 @@ describe("panel pending request rendering", () => {
     document.body.appendChild(parent);
     const input = pendingUserInput({ isOther: true });
 
-    renderPendingRequestNode(parent, [], [input], new Set(), serverRequestActionsFixture(), { consumeAutoFocus: () => true });
+    renderPendingRequestNode(parent, [{ type: "input", value: input }], new Set(), serverRequestActionsFixture(), {
+      consumeAutoFocus: () => true,
+    });
 
     expect(document.activeElement).toBe(parent.querySelector(".codex-panel__user-input-radio:checked"));
     expect(document.activeElement).not.toBe(parent.querySelector(".codex-panel__user-input-other-text"));
@@ -441,7 +485,9 @@ describe("panel pending request rendering", () => {
     const parent = document.createElement("div");
     document.body.appendChild(parent);
 
-    renderPendingRequestNode(parent, [pendingApproval()], [], new Set(), serverRequestActionsFixture(), { consumeAutoFocus: () => true });
+    renderPendingRequestNode(parent, [{ type: "approval", value: pendingApproval() }], new Set(), serverRequestActionsFixture(), {
+      consumeAutoFocus: () => true,
+    });
 
     expect(document.activeElement).toBe(parent.querySelector(".codex-panel__pending-request-button.mod-cta"));
   });
@@ -604,7 +650,7 @@ describe("panel pending request rendering", () => {
       content: { title: "Ready", labels: ["docs"], notify: true, priority: "high", estimate: 3.5, count: 2 },
       _meta: null,
     });
-    expect(fixture.sessionActor.getSnapshot().context.requests.pendingMcpElicitations).toEqual([]);
+    expect(pendingElicitations(fixture.sessionActor.getSnapshot())).toEqual([]);
     expect(fixture.focusComposer).toHaveBeenCalledOnce();
   });
 
@@ -664,10 +710,10 @@ describe("panel pending request rendering", () => {
 function controlledOtherInput(parent = document.createElement("div"), input = pendingUserInput({ isOther: true })) {
   const { sessionActor, pendingRequests } = pendingRequestFixture();
   sessionActor.send({ type: "request.user-input-queued", input });
-  const drafts = () => sessionActor.getSnapshot().context.requests.pendingUserInputs[0]?.params.questions[0];
+  const drafts = () => pendingInputs(sessionActor.getSnapshot())[0]?.params.questions[0];
   const render = () => {
     const state = sessionActor.getSnapshot().context.requests;
-    renderPendingRequestNode(parent, [], state.pendingUserInputs, new Set(), pendingRequests.actions);
+    renderPendingRequestNode(parent, state, new Set(), pendingRequests.actions);
   };
   return { parent, drafts, render };
 }

@@ -13,7 +13,7 @@ import { createSessionConnection } from "../../../../../src/features/chat/host/s
 import { waitForAsyncWork } from "../../../../support/async";
 import { commandApprovalRequestFixture, userInputRequestFixture } from "../../../../support/server-requests";
 import { markdownFileFixture } from "../../../../support/vault-file";
-import { sessionFixture } from "../../support/state";
+import { sessionFixture, pendingApprovals } from "../../support/state";
 
 type SessionConnectionHost = Parameters<typeof createSessionConnection>[0];
 type SessionConnectionInput = Parameters<typeof createSessionConnection>[1];
@@ -126,7 +126,7 @@ describe("session connection", () => {
     const first = sessionConnectionFixture(lease);
     await first.connect();
     handlers?.onServerRequest(approval, original);
-    expect(first.sessionActor.getSnapshot().context.requests.approvals).toHaveLength(1);
+    expect(pendingApprovals(first.sessionActor.getSnapshot())).toHaveLength(1);
     first.sessionActor.send({ type: "panel.disposed" });
     first.deactivate();
     lease.disconnect();
@@ -143,13 +143,13 @@ describe("session connection", () => {
 
     const second = sessionConnectionFixture(shared.createLease());
     await second.connect();
-    await waitForAsyncWork(() => expect(second.sessionActor.getSnapshot().context.requests.approvals).toHaveLength(1));
+    await waitForAsyncWork(() => expect(pendingApprovals(second.sessionActor.getSnapshot())).toHaveLength(1));
     expect(request).toHaveBeenCalledWith("thread/resume", { threadId: "thread-active", excludeTurns: true });
     expect(replayed.respond).not.toHaveBeenCalled();
     expect(replayed.reject).not.toHaveBeenCalled();
-    const action = second.sessionActor
-      .getSnapshot()
-      .context.requests.approvals[0]?.actionOptions?.find((option) => option.action.intent === "cancel")?.action;
+    const action = pendingApprovals(second.sessionActor.getSnapshot())[0]?.actionOptions?.find(
+      (option) => option.action.intent === "cancel",
+    )?.action;
     if (!action) throw new Error("Expected an offered cancellation action");
     second.resolveApproval(7, action);
     expect(replayed.respond).toHaveBeenCalledExactlyOnceWith({ decision: "cancel" });
@@ -162,7 +162,7 @@ describe("session connection", () => {
     await fixture.connect();
     const parentResponder = { respond: vi.fn(), reject: vi.fn() };
     fixture.deliver(commandApprovalRequest(1, "thread-active", "turn-active"), parentResponder);
-    const action = fixture.sessionActor.getSnapshot().context.requests.approvals[0]?.actionOptions?.[0]?.action;
+    const action = pendingApprovals(fixture.sessionActor.getSnapshot())[0]?.actionOptions?.[0]?.action;
     if (!action) throw new Error("Expected an offered approval action");
     fixture.resolveApproval(1, action);
 
@@ -177,7 +177,7 @@ describe("session connection", () => {
     fixture.deliver(commandApprovalRequest(2, "child", "child-turn"), childResponder);
 
     expect(childResponder.respond).not.toHaveBeenCalled();
-    expect(fixture.sessionActor.getSnapshot().context.requests.approvals).toHaveLength(1);
+    expect(pendingApprovals(fixture.sessionActor.getSnapshot())).toHaveLength(1);
   });
 });
 

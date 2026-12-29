@@ -1,3 +1,4 @@
+import { pendingApprovals, pendingInputs, pendingElicitations } from "../../support/state";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { ServerRequest } from "../../../../../src/app-server/connection/rpc-messages";
 import { commandApprovalRequestFixture, mcpFormRequestFixture, userInputRequestFixture } from "../../../../support/server-requests";
@@ -20,8 +21,8 @@ describe("pending request actions", () => {
 
     expect(second.respond).toHaveBeenCalledExactlyOnceWith({ answers: { [secondQuestionId]: { answers: ["second answer"] } } });
     expect(first.respond).not.toHaveBeenCalled();
-    expect(sessionActor.getSnapshot().context.requests.pendingUserInputs.map((input) => input.requestId)).toEqual([1]);
-    expect(sessionActor.getSnapshot().context.requests.pendingUserInputs[0]?.params.questions[0]?.draft).toBe("first answer");
+    expect(pendingInputs(sessionActor.getSnapshot()).map((input) => input.requestId)).toEqual([1]);
+    expect(pendingInputs(sessionActor.getSnapshot())[0]?.params.questions[0]?.draft).toBe("first answer");
     handler.clearServerRequests("close");
   });
 
@@ -51,20 +52,20 @@ describe("pending request actions", () => {
         availableDecisions: ["accept"],
       });
       const original = receive(request);
-      const action = sessionActor.getSnapshot().context.requests.approvals[0]?.actionOptions?.[0]?.action;
+      const action = pendingApprovals(sessionActor.getSnapshot())[0]?.actionOptions?.[0]?.action;
       if (!action) throw new Error("Expected command approval");
       resumeSession(sessionActor, "thread-active");
-      expect(sessionActor.getSnapshot().context.requests.approvals).toEqual([expect.objectContaining({ requestId: 81 })]);
+      expect(pendingApprovals(sessionActor.getSnapshot())).toEqual([expect.objectContaining({ requestId: 81 })]);
       handler.clearServerRequests(reason);
       sessionActor.send({ type: "connection.scoped-cleared" });
-      expect(sessionActor.getSnapshot().context.requests.approvals).toEqual([]);
+      expect(pendingApprovals(sessionActor.getSnapshot())).toEqual([]);
       resumeSession(sessionActor, "thread-active");
       expect(original.respond).not.toHaveBeenCalled();
       expect(original.reject).not.toHaveBeenCalled();
       const replayed = receive(request);
       pendingRequests.actions.resolveApproval(81, action);
       expect(replayed.respond).toHaveBeenCalledExactlyOnceWith({ decision: "accept" });
-      expect(sessionActor.getSnapshot().context.requests.approvals).toEqual([]);
+      expect(pendingApprovals(sessionActor.getSnapshot())).toEqual([]);
       expect(sessionStreamItems(sessionActor.getSnapshot()).at(-1)).toMatchObject({ kind: "approvalResult" });
       expect(sessionStreamItems(sessionActor.getSnapshot()).at(-1)?.turnId).toBe("turn-active");
     },
@@ -91,7 +92,7 @@ describe("pending request actions", () => {
     expect(response.respond).toHaveBeenCalledExactlyOnceWith({
       answers: { direction: { answers: ["Right"] }, secret: { answers: ["sensitive-answer"] } },
     });
-    expect(sessionActor.getSnapshot().context.requests.pendingUserInputs).toEqual([]);
+    expect(pendingInputs(sessionActor.getSnapshot())).toEqual([]);
     expect(sessionStreamItems(sessionActor.getSnapshot()).at(-1)).toMatchObject({
       kind: "userInputResult",
       turnId: "turn-active",
@@ -112,8 +113,8 @@ describe("pending request actions", () => {
     pendingRequests.actions.setUserInputDraft(7, "direction", "Left");
     pendingRequests.actions.resolveUserInput(7);
 
-    expect(sessionActor.getSnapshot().context.requests.pendingUserInputs).toHaveLength(1);
-    expect(sessionActor.getSnapshot().context.requests.pendingUserInputs[0]?.params.questions[0]?.draft).toBe("Left");
+    expect(pendingInputs(sessionActor.getSnapshot())).toHaveLength(1);
+    expect(pendingInputs(sessionActor.getSnapshot())[0]?.params.questions[0]?.draft).toBe("Left");
     expect(sessionStreamItems(sessionActor.getSnapshot())).toEqual([
       expect.objectContaining({ kind: "system", text: "Could not send user input because Codex app-server is not connected." }),
     ]);
@@ -121,7 +122,7 @@ describe("pending request actions", () => {
     pendingRequests.actions.resolveUserInput(7);
 
     expect(response.respond).toHaveBeenLastCalledWith({ answers: { direction: { answers: ["Right"] } } });
-    expect(sessionActor.getSnapshot().context.requests.pendingUserInputs).toEqual([]);
+    expect(pendingInputs(sessionActor.getSnapshot())).toEqual([]);
     expect(sessionStreamItems(sessionActor.getSnapshot()).filter((item) => item.kind === "userInputResult")).toHaveLength(1);
     expect(focusComposer).toHaveBeenCalledTimes(2);
   });
@@ -136,7 +137,7 @@ describe("pending request actions", () => {
     pendingRequests.actions.resolveApproval(1, action);
 
     expect(response.respond).toHaveBeenCalledExactlyOnceWith({ decision: action });
-    expect(sessionActor.getSnapshot().context.requests.approvals).toEqual([]);
+    expect(pendingApprovals(sessionActor.getSnapshot())).toEqual([]);
     expect(sessionStreamItems(sessionActor.getSnapshot()).at(-1)).toMatchObject({
       kind: "approvalResult",
       executionState: action === "accept" ? "completed" : "failed",
@@ -154,16 +155,16 @@ describe("pending request actions", () => {
       availableDecisions: ["accept"],
     });
     const original = receive(request);
-    const action = sessionActor.getSnapshot().context.requests.approvals[0]?.actionOptions?.[0]?.action;
+    const action = pendingApprovals(sessionActor.getSnapshot())[0]?.actionOptions?.[0]?.action;
     if (!action) throw new Error("Expected an offered approval action");
     const replayed = receive(request);
-    expect(sessionActor.getSnapshot().context.requests.approvals).toHaveLength(1);
+    expect(pendingApprovals(sessionActor.getSnapshot())).toHaveLength(1);
     pendingRequests.actions.resolveApproval(51, action);
     pendingRequests.actions.resolveApproval(51, action);
     expect(original.respond).not.toHaveBeenCalled();
     expect(original.reject).not.toHaveBeenCalled();
     expect(replayed.respond).toHaveBeenCalledExactlyOnceWith({ decision: "accept" });
-    expect(sessionActor.getSnapshot().context.requests.approvals).toEqual([]);
+    expect(pendingApprovals(sessionActor.getSnapshot())).toEqual([]);
     const repeated = receive(request);
     pendingRequests.actions.resolveApproval(51, action);
     expect(repeated.respond).toHaveBeenCalledExactlyOnceWith({ decision: "accept" });
@@ -223,14 +224,14 @@ describe("pending request actions", () => {
         availableDecisions: [decision],
       }),
     );
-    const option = sessionActor.getSnapshot().context.requests.approvals[0]?.actionOptions?.[0];
+    const option = pendingApprovals(sessionActor.getSnapshot())[0]?.actionOptions?.[0];
     if (!option) throw new Error("Expected an offered approval action");
     expect(option.label).toBe(label);
 
     pendingRequests.actions.resolveApproval(52, option.action);
 
     expect(response.respond).toHaveBeenCalledExactlyOnceWith({ decision });
-    expect(sessionActor.getSnapshot().context.requests.approvals).toEqual([]);
+    expect(pendingApprovals(sessionActor.getSnapshot())).toEqual([]);
     expect(sessionStreamItems(sessionActor.getSnapshot()).at(-1)).toMatchObject({
       kind: "approvalResult",
       text: `${text}: Needs access`,
@@ -268,7 +269,7 @@ describe("pending request actions", () => {
     subscription.unsubscribe();
     pendingRequests.actions.resolveMcpElicitation(9, "accept");
     expect(response.respond).not.toHaveBeenCalled();
-    expect(sessionActor.getSnapshot().context.requests.pendingMcpElicitations).toHaveLength(1);
+    expect(pendingElicitations(sessionActor.getSnapshot())).toHaveLength(1);
     expect(focusComposer).not.toHaveBeenCalled();
 
     response.respond.mockImplementationOnce(() => {
@@ -282,7 +283,7 @@ describe("pending request actions", () => {
       content: { title: "Fix tests", notify: false },
       _meta: null,
     });
-    expect(sessionActor.getSnapshot().context.requests.pendingMcpElicitations).toMatchObject([
+    expect(pendingElicitations(sessionActor.getSnapshot())).toMatchObject([
       {
         requestId: 9,
         params: {
@@ -302,7 +303,7 @@ describe("pending request actions", () => {
       content: { title: "Retry tests", notify: false },
       _meta: null,
     });
-    expect(sessionActor.getSnapshot().context.requests.pendingMcpElicitations).toEqual([]);
+    expect(pendingElicitations(sessionActor.getSnapshot())).toEqual([]);
     expect(sessionStreamItems(sessionActor.getSnapshot()).filter((item) => item.kind === "userInputResult")).toMatchObject([
       {
         kind: "userInputResult",
@@ -321,7 +322,7 @@ describe("pending request actions", () => {
     pendingRequests.actions.setMcpElicitationField(9, "title", { type: "string", value: "x" });
     pendingRequests.actions.resolveMcpElicitation(9, action);
     expect(response.respond).toHaveBeenCalledExactlyOnceWith({ action, content: null, _meta: null });
-    expect(sessionActor.getSnapshot().context.requests.pendingMcpElicitations).toEqual([]);
+    expect(pendingElicitations(sessionActor.getSnapshot())).toEqual([]);
   });
 
   it("ignores actions for resolved requests and keeps blocking questions unskippable", () => {
@@ -339,11 +340,10 @@ describe("pending request actions", () => {
         }),
       ),
     ];
-    const humanAction = sessionActor.getSnapshot().context.requests.approvals.find((item) => item.requestId === 81)
-      ?.actionOptions?.[0]?.action;
+    const humanAction = pendingApprovals(sessionActor.getSnapshot()).find((item) => item.requestId === 81)?.actionOptions?.[0]?.action;
     if (!humanAction) throw new Error("Expected human command approval");
     pendingRequests.actions.skipUserInput(7);
-    expect(sessionActor.getSnapshot().context.requests.pendingUserInputs).toHaveLength(1);
+    expect(pendingInputs(sessionActor.getSnapshot())).toHaveLength(1);
     for (const requestId of [1, 7, 9, 81])
       handler.handleNotification({ method: "serverRequest/resolved", params: { threadId: "thread-active", requestId } });
 
@@ -403,11 +403,11 @@ describe("pending request actions", () => {
         vi.advanceTimersByTime(15_000);
       });
       sessionActor.send({ type: "connection.status-set", statusText: "Ready" });
-      expect(sessionActor.getSnapshot().context.requests.pendingUserInputs[0]?.autoResolutionAtMs).toBe(expectedDeadline);
+      expect(pendingInputs(sessionActor.getSnapshot())[0]?.autoResolutionAtMs).toBe(expectedDeadline);
       vi.advanceTimersByTime(expectedDeadline - Date.now() - 1);
-      expect(sessionActor.getSnapshot().context.requests.pendingUserInputs).toHaveLength(1);
+      expect(pendingInputs(sessionActor.getSnapshot())).toHaveLength(1);
       vi.advanceTimersByTime(1);
-      expect(sessionActor.getSnapshot().context.requests.pendingUserInputs).toHaveLength(0);
+      expect(pendingInputs(sessionActor.getSnapshot())).toHaveLength(0);
     });
 
     it.each(["edit", "skip"])("keeps an optional input available for %s after failed automatic delivery", (next) => {
@@ -419,7 +419,7 @@ describe("pending request actions", () => {
       });
       vi.advanceTimersByTime(timeoutMs);
       const retry = receive(request);
-      expect(sessionActor.getSnapshot().context.requests.pendingUserInputs[0]?.autoResolutionAtMs).toBeNull();
+      expect(pendingInputs(sessionActor.getSnapshot())[0]?.autoResolutionAtMs).toBeNull();
       vi.advanceTimersByTime(timeoutMs);
       expect(retry.respond).not.toHaveBeenCalled();
       if (next === "edit") {
@@ -429,7 +429,7 @@ describe("pending request actions", () => {
         pendingRequests.actions.skipUserInput(7);
       }
       expect(retry.respond).toHaveBeenCalledExactlyOnceWith({ answers: {} });
-      expect(sessionActor.getSnapshot().context.requests.pendingUserInputs).toEqual([]);
+      expect(pendingInputs(sessionActor.getSnapshot())).toEqual([]);
     });
 
     it("submits the edited answer and cancels its deadline", () => {
@@ -441,7 +441,7 @@ describe("pending request actions", () => {
       pendingRequests.actions.resolveUserInput(7);
       vi.advanceTimersByTime(timeoutMs);
       expect(response.respond).toHaveBeenCalledExactlyOnceWith({ answers: { direction: { answers: ["Right"] } } });
-      expect(sessionActor.getSnapshot().context.requests.pendingUserInputs).toEqual([]);
+      expect(pendingInputs(sessionActor.getSnapshot())).toEqual([]);
     });
 
     it.each(["timeout", "skip"])("resolves by %s without an answer or result item", (action) => {
@@ -451,11 +451,11 @@ describe("pending request actions", () => {
       expect(response.respond).not.toHaveBeenCalled();
       if (action === "skip") pendingRequests.actions.skipUserInput(7);
       expect(response.respond).toHaveBeenCalledTimes(action === "skip" ? 1 : 0);
-      expect(sessionActor.getSnapshot().context.requests.pendingUserInputs).toHaveLength(action === "skip" ? 0 : 1);
+      expect(pendingInputs(sessionActor.getSnapshot())).toHaveLength(action === "skip" ? 0 : 1);
       vi.advanceTimersByTime(1);
       expect(response.respond).toHaveBeenCalledExactlyOnceWith({ answers: {} });
       expect(response.reject).not.toHaveBeenCalled();
-      expect(sessionActor.getSnapshot().context.requests.pendingUserInputs).toEqual([]);
+      expect(pendingInputs(sessionActor.getSnapshot())).toEqual([]);
       expect(sessionStreamItems(sessionActor.getSnapshot())).toEqual([]);
     });
 

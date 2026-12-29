@@ -202,9 +202,7 @@ function agentItem(id: string, turnId: string, targetThreadId = "receiver"): Thr
 
 function emptyPendingRequestSnapshot(): PendingRequestBlockSnapshot {
   return {
-    approvals: [],
-    pendingUserInputs: [],
-    pendingMcpElicitations: [],
+    requests: [],
     approvalDetails: new Set(),
   };
 }

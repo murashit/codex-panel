@@ -1,3 +1,4 @@
+import { findPendingRequest, type PendingRequest } from "../../domain/pending-requests/aggregate";
 import type {
   McpElicitationFieldEdit,
   PendingApproval,
@@ -6,12 +7,15 @@ import type {
   PendingRequestId,
   PendingUserInput,
 } from "../../domain/pending-requests/model";
-import { patchObject } from "../state/patch";
 
-export interface ChatRequestState {
-  readonly approvals: readonly PendingApproval[];
-  readonly pendingUserInputs: readonly PendingUserInput[];
-  readonly pendingMcpElicitations: readonly PendingMcpElicitation[];
+export type ChatRequestState = readonly PendingRequest[];
+
+const displayOrder = { approval: 0, input: 1, mcp: 2 };
+
+function queue(state: ChatRequestState, request: PendingRequest): ChatRequestState {
+  if (findPendingRequest(state, request.type, request.value.requestId)) return state;
+  const index = state.findIndex((item) => displayOrder[item.type] > displayOrder[request.type]);
+  return index < 0 ? [...state, request] : [...state.slice(0, index), request, ...state.slice(index)];
 }
 
 interface InputDeadline {
@@ -36,40 +40,33 @@ export type RequestAction =
   | { type: "request.mcp-elicitation-field-set"; requestId: PendingRequestId; fieldId: string; edit: McpElicitationFieldEdit };
 
 export function initialChatRequestState(): ChatRequestState {
-  return {
-    approvals: [],
-    pendingUserInputs: [],
-    pendingMcpElicitations: [],
-  };
+  return [];
 }
 
 export function reduceRequestSlice(state: ChatRequestState, action: RequestAction): ChatRequestState {
   switch (action.type) {
     case "request.approval-queued":
-      if (state.approvals.some((existing) => existing.requestId === action.approval.requestId)) return state;
-      return patchObject(state, { approvals: [...state.approvals, action.approval] });
+      return queue(state, { type: "approval", value: action.approval });
     case "request.user-input-queued":
-      if (state.pendingUserInputs.some((existing) => existing.requestId === action.input.requestId)) return state;
-      return patchObject(state, { pendingUserInputs: [...state.pendingUserInputs, action.input] });
-    case "request.user-input-timeout-failed":
-      if (!state.pendingUserInputs.includes(action.input)) return state;
-      return patchObject(state, {
-        pendingUserInputs: state.pendingUserInputs.map((item) => (item === action.input ? { ...item, autoResolutionAtMs: null } : item)),
-      });
+      return queue(state, { type: "input", value: action.input });
     case "request.mcp-elicitation-queued":
-      if (state.pendingMcpElicitations.some((existing) => existing.requestId === action.elicitation.requestId)) return state;
-      return patchObject(state, { pendingMcpElicitations: [...state.pendingMcpElicitations, action.elicitation] });
+      return queue(state, { type: "mcp", value: action.elicitation });
+    case "request.user-input-timeout-failed":
+      if (!state.some((item) => item.type === "input" && item.value === action.input)) return state;
+      return state.map((item) =>
+        item.type === "input" && item.value === action.input ? { ...item, value: { ...action.input, autoResolutionAtMs: null } } : item,
+      );
     case "request.user-input-draft-set": {
-      const input = state.pendingUserInputs.find((item) => item.requestId === action.requestId);
+      const input = findPendingRequest(state, "input", action.requestId)?.value;
       const question = input?.params.questions.find((item) => item.id === action.questionId);
       if (!input || !question) return state;
       const edited = { ...question, draft: action.value, ...(action.other ? { otherDraft: action.value } : {}) };
       const questions = input.params.questions.map((item) => (item === question ? edited : item));
       const updated = { ...input, autoResolutionAtMs: action.autoResolutionAtMs, params: { ...input.params, questions } };
-      return patchObject(state, { pendingUserInputs: state.pendingUserInputs.map((item) => (item === input ? updated : item)) });
+      return state.map((item) => (item.type === "input" && item.value === input ? { ...item, value: updated } : item));
     }
     case "request.mcp-elicitation-field-set": {
-      const elicitation = state.pendingMcpElicitations.find((item) => item.requestId === action.requestId);
+      const elicitation = findPendingRequest(state, "mcp", action.requestId)?.value;
       if (elicitation?.params.mode !== "form") return state;
       const field = elicitation.params.fields.find((item) => item.id === action.fieldId);
       if (!field) return state;
@@ -79,24 +76,14 @@ export function reduceRequestSlice(state: ChatRequestState, action: RequestActio
         ...elicitation,
         params: { ...elicitation.params, fields: elicitation.params.fields.map((item) => (item === field ? editedField : item)) },
       };
-      return patchObject(state, {
-        pendingMcpElicitations: state.pendingMcpElicitations.map((item) => (item === elicitation ? updated : item)),
-      });
+      return state.map((item) => (item.type === "mcp" && item.value === elicitation ? { ...item, value: updated } : item));
     }
   }
 }
 
 export function resolveChatRequest(state: ChatRequestState, requestId: PendingRequestId): ChatRequestState {
-  const approvals = state.approvals.filter((item) => item.requestId !== requestId);
-  const pendingUserInputs = state.pendingUserInputs.filter((item) => item.requestId !== requestId);
-  const pendingMcpElicitations = state.pendingMcpElicitations.filter((item) => item.requestId !== requestId);
-  if (
-    approvals.length === state.approvals.length &&
-    pendingUserInputs.length === state.pendingUserInputs.length &&
-    pendingMcpElicitations.length === state.pendingMcpElicitations.length
-  )
-    return state;
-  return { approvals, pendingUserInputs, pendingMcpElicitations };
+  const remaining = state.filter((item) => item.value.requestId !== requestId);
+  return remaining.length === state.length ? state : remaining;
 }
 
 function editMcpElicitationField(field: PendingMcpElicitationField, edit: McpElicitationFieldEdit): PendingMcpElicitationField {

@@ -11,8 +11,8 @@ export function panelThreadSubscriptions(state: ChatSessionSnapshot): readonly T
       threadIds.add(child.threadId);
     }
   }
-  for (const approval of state.context.requests.approvals) {
-    if (approval.kind === "humanCommand") threadIds.add(approval.threadId);
+  for (const { type, value } of state.context.requests) {
+    if (type === "approval" && value.kind === "humanCommand") threadIds.add(value.threadId);
   }
   return [...threadIds].map((threadId) => ({ threadId, canResume }));
 }

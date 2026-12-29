@@ -14,7 +14,15 @@ import {
   userInputRequestFixture,
 } from "../../../../support/server-requests";
 import { userDialogueFixture } from "../../support/dialogue";
-import { activeRunningState, sessionFixture, transitionSession, withSessionPatch } from "../../support/state";
+import {
+  activeRunningState,
+  sessionFixture,
+  transitionSession,
+  withSessionPatch,
+  pendingApprovals,
+  pendingInputs,
+  pendingElicitations,
+} from "../../support/state";
 import { sessionStreamItems, withStableItems } from "../../support/thread-stream";
 import { projectThreadStream, threadStreamDependenciesFixture } from "../../support/thread-stream-dependencies";
 import { appServerThread, commandApprovalAction, directSubagentThread, trackDirectSubagent } from "./handler.fixture";
@@ -479,10 +487,10 @@ describe("ChatInboundHandler", () => {
         }),
       );
 
-      expect(handler.currentState().context.requests.pendingUserInputs).toHaveLength(1);
+      expect(pendingInputs(handler.currentState())).toHaveLength(1);
       handler.pendingRequests.resolveUserInput(41);
       expect(respondToServerRequest).toHaveBeenCalledExactlyOnceWith(41, { answers: { scope: { answers: ["Investigate"] } } });
-      expect(handler.currentState().context.requests.pendingUserInputs).toEqual([]);
+      expect(pendingInputs(handler.currentState())).toEqual([]);
     });
 
     it.each([
@@ -499,7 +507,7 @@ describe("ChatInboundHandler", () => {
       handler.handleServerRequest(mcpUrlRequestFixture(46, "thread-active", "turn-active"));
       handler.pendingRequests.resolveMcpElicitation(46, decision);
       expect(respondToServerRequest).toHaveBeenCalledWith(46, { action: decision, content: null, _meta: null });
-      expect(handler.currentState().context.requests.pendingMcpElicitations).toEqual([]);
+      expect(pendingElicitations(handler.currentState())).toEqual([]);
       const result = sessionStreamItems(handler.currentState()).at(-1);
       expect(result).toMatchObject({ kind: "userInputResult", text, executionState });
       expect(result?.kind === "userInputResult" && result.questions).toStrictEqual([
@@ -519,7 +527,7 @@ describe("ChatInboundHandler", () => {
         scope: "session",
         permissions: { network: { enabled: true } },
       });
-      expect(handler.currentState().context.requests.approvals).toEqual([]);
+      expect(pendingApprovals(handler.currentState())).toEqual([]);
       expect(sessionStreamItems(handler.currentState()).at(-1)).toMatchObject({
         kind: "approvalResult",
         provenance: { source: "localUser", channel: "response", sourceId: 12 },
@@ -585,7 +593,7 @@ describe("ChatInboundHandler", () => {
         params: { ...request.params, availableDecisions: ["accept", "restartWithNetwork"] },
       } as ServerRequest);
 
-      expect(handler.currentState().context.requests.approvals).toEqual([]);
+      expect(pendingApprovals(handler.currentState())).toEqual([]);
       expect(rejectServerRequest).toHaveBeenCalledWith(
         51,
         -32601,
@@ -609,7 +617,7 @@ describe("ChatInboundHandler", () => {
       );
       handler.pendingRequests.resolveApproval(53, "accept");
       expect(otherHumanThread).toBe(false);
-      expect(handler.currentState().context.requests.approvals).toEqual([]);
+      expect(pendingApprovals(handler.currentState())).toEqual([]);
       expect(respondToServerRequest).not.toHaveBeenCalled();
       expect(rejectServerRequest).not.toHaveBeenCalled();
     });
@@ -624,18 +632,40 @@ describe("ChatInboundHandler", () => {
         commandApprovalRequestFixture(51, { threadId: "child", turnId: "child-turn", kind, availableDecisions: ["accept"] }),
       );
 
-      expect(handler.currentState().context.requests.approvals).toEqual([
-        expect.objectContaining({ requestId: 51, turnId: "turn-active" }),
-      ]);
+      expect(pendingApprovals(handler.currentState())).toEqual([expect.objectContaining({ requestId: 51, turnId: "turn-active" })]);
       handler.pendingRequests.resolveApproval(51, commandApprovalAction(handler, 51, "accept"));
 
       expect(respondToServerRequest).toHaveBeenCalledExactlyOnceWith(51, { decision: "accept" });
-      expect(handler.currentState().context.requests.approvals).toEqual([]);
+      expect(pendingApprovals(handler.currentState())).toEqual([]);
       expect(sessionStreamItems(handler.currentState())).toMatchObject([
         { id: "parent-prompt", turnId: "turn-active" },
         { kind: "approvalResult" },
       ]);
       expect(sessionStreamItems(handler.currentState()).at(-1)?.turnId).toBe("turn-active");
+    });
+
+    it("keeps the child subscribed only until its human approval is resolved after the parent turn", () => {
+      const handler = handlerForState(activeRunningState());
+      trackDirectSubagent(handler, "child", "child-turn");
+      handler.handleServerRequest(
+        commandApprovalRequestFixture(51, {
+          threadId: "child",
+          turnId: "child-turn",
+          kind: "humanCommand",
+          availableDecisions: ["accept"],
+        }),
+      );
+      handler.handleNotification({
+        method: "turn/completed",
+        params: {
+          threadId: "thread-active",
+          turn: appServerTurnFixture({ id: "turn-active", status: "completed", itemsView: "full", items: [] }),
+        },
+      });
+      const subscriptions = () => panelThreadSubscriptions(handler.currentState()).map((item) => item.threadId);
+      expect(subscriptions()).toEqual(["thread-active", "child"]);
+      handler.handleNotification({ method: "serverRequest/resolved", params: { threadId: "child", requestId: 51 } });
+      expect(subscriptions()).toEqual(["thread-active"]);
     });
 
     it("clears a tracked-child approval when its request resolves outside the active thread", () => {
@@ -648,7 +678,7 @@ describe("ChatInboundHandler", () => {
         params: { threadId: "child", requestId: 51 },
       } satisfies Extract<ServerNotification, { method: "serverRequest/resolved" }>);
 
-      expect(handler.currentState().context.requests.approvals).toEqual([]);
+      expect(pendingApprovals(handler.currentState())).toEqual([]);
       expect(sessionStreamItems(handler.currentState()).filter((item) => item.kind === "approvalResult")).toEqual([]);
     });
 
@@ -673,7 +703,7 @@ describe("ChatInboundHandler", () => {
       const action = commandApprovalAction(handler, 51, "accept");
 
       handler.handleNotification(turnNotification("turn/completed", { startedAt: 1, completedAt: 2, durationMs: 1 }));
-      expect(handler.currentState().context.requests.approvals).toEqual([]);
+      expect(pendingApprovals(handler.currentState())).toEqual([]);
       handler.handleNotification(
         turnNotification("turn/started", {
           id: "next-turn",
@@ -709,7 +739,7 @@ describe("ChatInboundHandler", () => {
       handler.pendingRequests.resolveApproval(52, commandApprovalAction(handler, 52, "decline"));
 
       expect(respondToServerRequest).toHaveBeenCalledExactlyOnceWith(52, { decision: "decline" });
-      expect(handler.currentState().context.requests.approvals).toEqual([expect.objectContaining({ requestId: 51 })]);
+      expect(pendingApprovals(handler.currentState())).toEqual([expect.objectContaining({ requestId: 51 })]);
 
       handler.pendingRequests.resolveApproval(51, commandApprovalAction(handler, 51, "accept"));
 
@@ -717,7 +747,7 @@ describe("ChatInboundHandler", () => {
         [52, { decision: "decline" }],
         [51, { decision: "accept" }],
       ]);
-      expect(handler.currentState().context.requests.approvals).toEqual([]);
+      expect(pendingApprovals(handler.currentState())).toEqual([]);
     });
 
     it("leaves delayed turn-scoped server requests unclaimed after the active thread returns to idle", () => {
@@ -734,7 +764,7 @@ describe("ChatInboundHandler", () => {
         }),
       );
 
-      expect(handler.currentState().context.requests.pendingUserInputs).toEqual([]);
+      expect(pendingInputs(handler.currentState())).toEqual([]);
       expect(handled).toBe(false);
       expect(rejectServerRequest).not.toHaveBeenCalled();
     });
@@ -753,7 +783,7 @@ describe("ChatInboundHandler", () => {
         },
         expectedMessages: ["Could not send approval response because Codex app-server is not connected."],
         pending(handler: TestChatInboundHandler) {
-          return handler.currentState().context.requests.approvals.length;
+          return pendingApprovals(handler.currentState()).length;
         },
       },
       {
@@ -769,7 +799,7 @@ describe("ChatInboundHandler", () => {
         },
         expectedMessages: ["Could not cancel user input because Codex app-server is not connected."],
         pending(handler: TestChatInboundHandler) {
-          return handler.currentState().context.requests.pendingUserInputs.length;
+          return pendingInputs(handler.currentState()).length;
         },
       },
       {
@@ -785,7 +815,7 @@ describe("ChatInboundHandler", () => {
         },
         expectedMessages: ["Could not send MCP request response because Codex app-server is not connected."],
         pending(handler: TestChatInboundHandler) {
-          return handler.currentState().context.requests.pendingMcpElicitations.length;
+          return pendingElicitations(handler.currentState()).length;
         },
       },
     ])("reports failed $name delivery without resolving pending actions", ({ actions, exercise, expectedMessages, pending }) => {
@@ -809,25 +839,25 @@ describe("ChatInboundHandler", () => {
         }),
       );
       handler.pendingRequests.setMcpElicitationField(52, "title", { type: "string", value: "draft" });
-      expect(handler.currentState().context.requests.approvals).toMatchObject([{ requestId: 50 }]);
+      expect(pendingApprovals(handler.currentState())).toMatchObject([{ requestId: 50 }]);
       handler.handleNotification({
         method: "serverRequest/resolved",
         params: { threadId: "thread-active", requestId: 50 },
       } satisfies Extract<ServerNotification, { method: "serverRequest/resolved" }>);
 
-      expect(handler.currentState().context.requests.approvals).toEqual([]);
-      expect(handler.currentState().context.requests.pendingUserInputs).toHaveLength(1);
-      expect(handler.currentState().context.requests.pendingMcpElicitations).toHaveLength(1);
+      expect(pendingApprovals(handler.currentState())).toEqual([]);
+      expect(pendingInputs(handler.currentState())).toHaveLength(1);
+      expect(pendingElicitations(handler.currentState())).toHaveLength(1);
 
       handler.handleNotification({ method: "serverRequest/resolved", params: { threadId: "thread-active", requestId: 51 } });
-      expect(handler.currentState().context.requests.pendingUserInputs).toEqual([]);
-      expect(handler.currentState().context.requests.pendingMcpElicitations).toMatchObject([
+      expect(pendingInputs(handler.currentState())).toEqual([]);
+      expect(pendingElicitations(handler.currentState())).toMatchObject([
         { requestId: 52, params: { fields: [{ id: "title", value: "draft" }] } },
       ]);
 
       handler.handleNotification({ method: "serverRequest/resolved", params: { threadId: "thread-active", requestId: 52 } });
-      expect(handler.currentState().context.requests.pendingUserInputs).toEqual([]);
-      expect(handler.currentState().context.requests.pendingMcpElicitations).toEqual([]);
+      expect(pendingInputs(handler.currentState())).toEqual([]);
+      expect(pendingElicitations(handler.currentState())).toEqual([]);
     });
   });
 

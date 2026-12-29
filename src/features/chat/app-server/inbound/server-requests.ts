@@ -1,3 +1,4 @@
+import { findPendingRequest } from "../../domain/pending-requests/aggregate";
 import type { AppServerServerRequestResponder } from "../../../../app-server/connection/client";
 import type { RequestId, ServerRequest } from "../../../../app-server/connection/rpc-messages";
 import { errorMessage } from "../../../../domain/text/error-message";
@@ -109,7 +110,7 @@ export class ChatServerRequests {
 
   resolved(requestId: RequestId): boolean {
     this.entries.delete(requestId);
-    if (!this.host.sessionActor.getSnapshot().context.requests.approvals.some((approval) => approval.requestId === requestId)) return false;
+    if (!findPendingRequest(this.host.sessionActor.getSnapshot().context.requests, "approval", requestId)) return false;
     this.pending.resolve(requestId);
     return true;
   }

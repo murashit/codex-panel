@@ -1,3 +1,4 @@
+import { pendingInputs } from "../../support/state";
 import { describe, expect, it } from "vitest";
 import type { ThreadReadStateUpdateParams } from "../../../../../src/generated/app-server/v2/ThreadReadStateUpdateParams";
 import { deferred } from "../../../../support/async";
@@ -27,7 +28,7 @@ describe("session thread read state", () => {
       "thread/readState/update",
       expect.objectContaining({ threadId: "thread", expectedRevision: "new" }),
     );
-    expect(f.sessionActor.getSnapshot().context.requests.pendingUserInputs.map((pending) => pending.requestId)).toEqual([1]);
+    expect(pendingInputs(f.sessionActor.getSnapshot()).map((pending) => pending.requestId)).toEqual([1]);
   });
 
   it.each(["r1", "r2"])("refreshes after an ACK failure without automatically retrying unread revision %s", async (revision) => {

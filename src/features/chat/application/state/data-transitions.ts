@@ -1,3 +1,4 @@
+import { findPendingRequest } from "../../domain/pending-requests/aggregate";
 import { enqueueActions } from "xstate";
 import { definedPatch } from "../../../../domain/objects/optional-properties";
 import { type ChatRuntimeState, confirmRuntimeIntentState } from "../../domain/runtime/state";
@@ -16,9 +17,10 @@ export function onEvent<E extends ChatSessionEvent>(reduce: (state: SessionConte
       ({ context, event, enqueue }) => {
         const next = reduce(context, event);
         if (next === context) return;
-        if (context.requests.pendingUserInputs !== next.requests.pendingUserInputs) {
-          for (const input of context.requests.pendingUserInputs) {
-            if (input.autoResolutionAtMs !== null && !next.requests.pendingUserInputs.some((item) => item.requestId === input.requestId))
+        if (context.requests !== next.requests) {
+          for (const { type, value: input } of context.requests) {
+            if (type !== "input") continue;
+            if (input.autoResolutionAtMs !== null && !findPendingRequest(next.requests, "input", input.requestId))
               enqueue.cancel(inputDeadlineId(input.requestId));
           }
         }
@@ -60,7 +62,7 @@ const requests = {
         enqueue.emit({ type: "request.queued", kind: "input" });
       if ((event.type !== "request.user-input-queued" && event.type !== "request.user-input-draft-set") || !event.deadline) return;
       const requestId = event.type === "request.user-input-queued" ? event.input.requestId : event.requestId;
-      const input = requests.pendingUserInputs.find((item) => item.requestId === requestId);
+      const input = findPendingRequest(requests, "input", requestId)?.value;
       if (!input || input.autoResolutionAtMs === null) return;
       const id = inputDeadlineId(requestId);
       enqueue.cancel(id);

@@ -1,3 +1,5 @@
+import type { ThreadStreamItem } from "../../domain/thread-stream/items";
+import { findPendingRequest } from "../../domain/pending-requests/aggregate";
 import { contentForPendingMcpElicitation } from "../../domain/pending-requests/mcp-elicitation";
 import {
   type ApprovalAction,
@@ -58,7 +60,8 @@ export class PendingRequests {
   reconcile(): void {
     const state = this.host.sessionActor.getSnapshot();
     const turnId = state.context.activeTurn.turnId;
-    for (const approval of state.context.requests.approvals) {
+    for (const { type, value: approval } of state.context.requests) {
+      if (type !== "approval") continue;
       if (approval.kind !== "humanCommand" && approval.turnId !== turnId) this.resolve(approval.requestId);
     }
   }
@@ -73,64 +76,38 @@ export class PendingRequests {
 
   resolveApproval(requestId: PendingRequestId, action: ApprovalAction): boolean {
     this.reconcile();
-    const approval = this.state.approvals.find((item) => item.requestId === requestId);
+    const approval = findPendingRequest(this.state, "approval", requestId)?.value;
     if (!approval) return false;
-    if (!this.host.responses.respondApproval(requestId, action)) {
-      this.host.addSystemMessage("Could not send approval response because Codex app-server is not connected.");
-      return true;
-    }
-    this.host.sessionActor.send({
-      type: "request.resolved",
-      requestId,
-      resultItem: createApprovalResultItem(approval, action, this.host.localItemIds.next("approval")),
-    });
-    return true;
+    return this.finish(requestId, this.host.responses.respondApproval(requestId, action), "send approval response", () =>
+      createApprovalResultItem(approval, action, this.host.localItemIds.next("approval")),
+    );
   }
 
   resolveUserInput(requestId: PendingRequestId): boolean {
-    const input = this.pendingUserInput(requestId);
+    const input = findPendingRequest(this.state, "input", requestId)?.value;
     if (!input) return false;
     const answers = answersForPendingUserInput(input);
-    if (!this.host.responses.respondUserInput(requestId, answers)) {
-      this.host.addSystemMessage("Could not send user input because Codex app-server is not connected.");
-      return true;
-    }
-    this.host.sessionActor.send({
-      type: "request.resolved",
-      requestId,
-      resultItem: createUserInputResultItem(input, answers, "submitted", this.host.localItemIds.next("user-input")),
-    });
-    return true;
+    return this.finish(requestId, this.host.responses.respondUserInput(requestId, answers), "send user input", () =>
+      createUserInputResultItem(input, answers, "submitted", this.host.localItemIds.next("user-input")),
+    );
   }
 
   cancelUserInput(requestId: PendingRequestId): boolean {
-    const input = this.pendingUserInput(requestId);
+    const input = findPendingRequest(this.state, "input", requestId)?.value;
     if (!input) return false;
-    if (!this.host.responses.cancelUserInput(requestId)) {
-      this.host.addSystemMessage("Could not cancel user input because Codex app-server is not connected.");
-      return true;
-    }
-    this.host.sessionActor.send({
-      type: "request.resolved",
-      requestId,
-      resultItem: createUserInputResultItem(input, {}, "cancelled", this.host.localItemIds.next("user-input")),
-    });
-    return true;
+    return this.finish(requestId, this.host.responses.cancelUserInput(requestId), "cancel user input", () =>
+      createUserInputResultItem(input, {}, "cancelled", this.host.localItemIds.next("user-input")),
+    );
   }
 
   skipUserInput(requestId: PendingRequestId): boolean {
-    const input = this.pendingUserInput(requestId);
+    const input = findPendingRequest(this.state, "input", requestId)?.value;
     if (!input || input.params.isBlocking) return false;
-    if (!this.host.responses.respondUserInput(requestId, null)) {
-      this.host.addSystemMessage("Could not skip user input because Codex app-server is not connected.");
-      return true;
-    }
-    this.resolve(requestId);
-    return true;
+    return this.finish(requestId, this.host.responses.respondUserInput(requestId, null), "skip user input");
   }
 
   setUserInputDraft(requestId: PendingRequestId, questionId: string, value: string, other = false): void {
-    const input = this.pendingUserInput(requestId);
+    const input = findPendingRequest(this.state, "input", requestId)?.value;
     if (!input) return;
     const autoResolutionAtMs = input.params.isBlocking ? null : Date.now() + NON_BLOCKING_USER_INPUT_AUTO_RESOLUTION_MS;
     this.host.sessionActor.send({
@@ -149,29 +126,25 @@ export class PendingRequests {
   }
 
   resolveMcpElicitation(requestId: PendingRequestId, action: McpElicitationAction): boolean {
-    const elicitation = this.state.pendingMcpElicitations.find((item) => item.requestId === requestId);
+    const elicitation = findPendingRequest(this.state, "mcp", requestId)?.value;
     if (!elicitation) return false;
     const result = action === "accept" ? contentForPendingMcpElicitation(elicitation) : { valid: true as const, content: null };
     if (!result.valid) return false;
     const content = result.content;
-    if (!this.host.responses.respondMcpElicitation(requestId, action, content)) {
-      this.host.addSystemMessage("Could not send MCP request response because Codex app-server is not connected.");
-      return true;
-    }
-    this.host.sessionActor.send({
-      type: "request.resolved",
-      requestId,
-      resultItem: createMcpElicitationResultItem(elicitation, action, content, this.host.localItemIds.next("mcp-elicitation")),
-    });
+    return this.finish(requestId, this.host.responses.respondMcpElicitation(requestId, action, content), "send MCP request response", () =>
+      createMcpElicitationResultItem(elicitation, action, content, this.host.localItemIds.next("mcp-elicitation")),
+    );
+  }
+
+  private finish(requestId: PendingRequestId, delivered: boolean, operation: string, result?: () => ThreadStreamItem): boolean {
+    if (!delivered) this.host.addSystemMessage(`Could not ${operation} because Codex app-server is not connected.`);
+    else if (result) this.host.sessionActor.send({ type: "request.resolved", requestId, resultItem: result() });
+    else this.resolve(requestId);
     return true;
   }
 
   private get state() {
     return this.host.sessionActor.getSnapshot().context.requests;
-  }
-
-  private pendingUserInput(requestId: PendingRequestId): PendingUserInput | undefined {
-    return this.state.pendingUserInputs.find((input) => input.requestId === requestId);
   }
 
   private readonly deadline = {

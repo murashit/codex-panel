@@ -56,11 +56,7 @@ export function createPendingRequestActions(host: PendingRequestActionsHost): Pe
 
     consumeAutoFocus: (): boolean => {
       const state = host.sessionActor.getSnapshot();
-      const signature = pendingRequestFocusSignature(
-        state.context.requests.approvals,
-        state.context.requests.pendingUserInputs,
-        state.context.requests.pendingMcpElicitations,
-      );
+      const signature = pendingRequestFocusSignature(state.context.requests);
       if (!signature) {
         lastFocusSignature = "";
         return false;
