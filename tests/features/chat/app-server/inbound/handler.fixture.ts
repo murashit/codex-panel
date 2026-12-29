@@ -1,3 +1,4 @@
+import { pendingApprovals } from "../../support/state";
 import type { ServerNotification } from "../../../../../src/app-server/connection/rpc-messages";
 import { appServerThreadFixture, appServerTurnFixture } from "../../../../support/app-server-records";
 import { expectPresent } from "../../../../support/expect-present";
@@ -6,7 +7,7 @@ import type { TestChatInboundHandler } from "./handler-fixture";
 type ThreadStartedNotification = Extract<ServerNotification, { method: "thread/started" }>;
 
 export function commandApprovalAction(handler: TestChatInboundHandler, requestId: number, intent: "accept" | "decline") {
-  const approval = expectPresent(handler.currentState().context.requests.approvals.find((item) => item.requestId === requestId));
+  const approval = expectPresent(pendingApprovals(handler.currentState()).find((item) => item.requestId === requestId));
   return expectPresent(approval.actionOptions?.find((option) => typeof option.action === "object" && option.action.intent === intent))
     .action;
 }

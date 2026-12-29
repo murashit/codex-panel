@@ -12,6 +12,8 @@ import { vi } from "vitest";
 import type { AppServerClient } from "../../../src/app-server/connection/client";
 import { StaleConnectionError } from "../../../src/app-server/connection/connection-manager";
 import { ThreadSubscriptions } from "../../../src/app-server/connection/thread-subscriptions";
+import { panelThreadSubscriptions } from "../../../src/features/chat/application/threads/thread-subscriptions";
+import { sessionFixture } from "../../features/chat/support/state";
 import { type Deferred, deferred } from "../../support/async";
 import { contextFixture, leaseHandlers } from "./context-connection.fixture";
 import { definition, type Event, type History, type SubscriptionObservation } from "./thread-subscriptions.model";
@@ -38,6 +40,7 @@ oracleProperty({
   ...definition,
   check: definition.check,
   owns: [
+    "src/features/chat/application/threads/thread-subscriptions.ts#panelThreadSubscriptions",
     "src/app-server/connection/thread-subscriptions.ts",
     "src/app-server/connection/context-connection.ts#autoAttachedThreadId",
     "src/app-server/connection/context-connection.ts#AppServerContextConnection.createLease",
@@ -94,7 +97,7 @@ oracleProperty({
               ? { method: "item/completed", params: { ...params, completedAtMs: 1 } }
               : { method: "item/started", params: { ...params, startedAtMs: 1 } },
           );
-          second.updateThreadSubscriptions([{ threadId: "a", canResume: true }]);
+          second.updateThreadSubscriptions(panelThreadSubscriptions(sessionFixture({ activeThread: { id: "a" } })));
           first.disconnect();
           await nextTask();
           if (wireMethods().includes("thread/unsubscribe")) violations.push("released while second panel still subscribed");

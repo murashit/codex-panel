@@ -13,7 +13,7 @@ import { localUserDialogueItemFromInput } from "../../../../../src/features/chat
 import { captureForkDisplaySnapshot } from "../../../../../src/features/chat/application/threads/fork-display-snapshot";
 import { appServerAgentMessageFixture, appServerTurnFixture, appServerUserMessageFixture } from "../../../../support/app-server-records";
 import { commandApprovalRequestFixture } from "../../../../support/server-requests";
-import { activeRunningState } from "../../support/state";
+import { activeRunningState, pendingApprovals } from "../../support/state";
 import { sessionStreamItems } from "../../support/thread-stream";
 import { commandApprovalAction, trackDirectSubagent } from "./handler.fixture";
 import { definition } from "./handler.model";
@@ -68,7 +68,7 @@ oracleProperty({
       handler.pendingRequests.resolveApproval(81, retry);
       observe("child answer after retry", {
         delivered,
-        pending: sessionActor.getSnapshot().context.requests.approvals.length,
+        pending: pendingApprovals(sessionActor.getSnapshot()).length,
         visibleTurns: sessionStreamItems(sessionActor.getSnapshot()).flatMap((row) => (row.kind === "approvalResult" ? [row.turnId] : [])),
       });
       return;
@@ -85,7 +85,7 @@ oracleProperty({
       const parentAction = commandApprovalAction(handler, 82, "accept");
       const childFirst = phase === "resolve child while parent waits";
       const snapshot = () => ({
-        waiting: sessionActor.getSnapshot().context.requests.approvals.map((approval) => approval.requestId),
+        waiting: pendingApprovals(sessionActor.getSnapshot()).map((approval) => approval.requestId),
         replies: [...respondToServerRequest.mock.calls, ...rejectServerRequest.mock.calls],
       });
       handler.handleNotification({
@@ -104,7 +104,7 @@ oracleProperty({
       handler.clearServerRequests("disconnect");
       const state = sessionActor.getSnapshot();
       observe("server resolved the request", {
-        pending: state.context.requests.approvals.length,
+        pending: pendingApprovals(state).length,
         replies: respondToServerRequest.mock.calls.length + rejectServerRequest.mock.calls.length,
         visibleResults: sessionStreamItems(state).filter((row) => row.kind === "approvalResult").length,
       });
@@ -171,7 +171,7 @@ oracleProperty({
     const candidate = threadStreamRollbackCandidate(stream);
     observe("settled", [
       respondToServerRequest.mock.calls,
-      state.context.requests.approvals.length,
+      pendingApprovals(state).length,
       results.map((row) => [row.turnId, row.approval.status, row.approval.scope]),
       candidate?.turnId,
       candidate?.itemId,
