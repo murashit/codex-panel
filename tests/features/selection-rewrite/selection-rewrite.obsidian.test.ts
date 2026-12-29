@@ -50,7 +50,7 @@ describe("selection rewrite prompt", () => {
     );
 
     const blocks = fromMarkdown(prompt).children.filter((node) => node.type === "code");
-    expect(blocks.map((block) => block.value)).toEqual([selected, note]);
+    expect(blocks.map((block) => block.value)).toEqual(["````markdown\n", selected, "\n````"]);
   });
 
   it("retains the full rewrite target and bounds its surrounding note context", () => {
@@ -60,7 +60,7 @@ describe("selection rewrite prompt", () => {
     const lengths = fc.oneof(fc.tuple(withinLimit, overLimit), fc.tuple(overLimit, withinLimit));
     fc.assert(
       fc.property(lengths, fc.integer({ min: 1, max: contextLimit + 1 }), ([before, after], size) => {
-        const selectedText = "S".repeat(size);
+        const selectedText = "選".repeat(size);
         const prompt = buildSelectionRewritePrompt(
           rewriteInput({
             noteText: `${"a".repeat(before)}${selectedText}${"z".repeat(after)}`,
@@ -70,20 +70,42 @@ describe("selection rewrite prompt", () => {
           }),
           "Make it clearer.",
         );
-        const context = prompt.match(/Current note context:\n```text\n([\s\S]*?)\n```\n\nReminder:/u)?.[1];
-
-        expect(prompt).toContain(`Selected text:\n\`\`\`text\n${selectedText}\n\`\`\``);
-        expect(context).toContain(selectedText.slice(0, contextLimit - 4));
-        expect(context?.length).toBeLessThanOrEqual(contextLimit);
+        const blocks = fromMarkdown(prompt).children.flatMap((node) => (node.type === "code" ? [node.value] : []));
+        const available = Math.min(before + after, contextLimit);
+        const leading = Math.min(before, Math.max(available - after, contextLimit / 2));
+        const trailing = available - leading;
+        expect(blocks).toEqual(["a".repeat(leading), selectedText, "z".repeat(trailing)].filter(Boolean));
+        expect(prompt.split(selectedText)).toHaveLength(2);
+        expect(prompt.includes("earlier text omitted")).toBe(leading < before);
+        expect(prompt.includes("later text omitted")).toBe(trailing < after);
       }),
       {
         examples: [
+          [[3, 3], 4],
+          [[0, 0], contextLimit + 1],
+          [[50, 50], 19_900],
+          [[10_000, 10_000], 1],
+          [[12_000, 12_000], 100],
           [[100, 100], contextLimit + 1],
           [[0, contextLimit + 1], 1],
           [[contextLimit + 1, 0], 1],
         ],
       },
     );
+  });
+
+  it.each(["😀", "\r\n"])("keeps adjacent text without splitting %j at the outer edges", (pair) => {
+    const near = "近".repeat(9_999);
+    const before = "far" + pair + near;
+    const prompt = buildSelectionRewritePrompt(
+      rewriteInput({
+        noteText: before + "選択" + near + pair + "far",
+        originalText: "選択",
+        selectionOffsets: { from: before.length, to: before.length + 2 },
+      }),
+      "Shorten.",
+    );
+    expect(fromMarkdown(prompt).children.flatMap((node) => (node.type === "code" ? [node.value] : []))).toEqual([near, "選択", near]);
   });
 });
 

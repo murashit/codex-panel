@@ -25,6 +25,16 @@ export const SELECTION_REWRITE_DEVELOPER_INSTRUCTIONS = [
 ].join("\n");
 
 export function buildSelectionRewritePrompt(input: SelectionRewriteInput, instruction: string): string {
+  const {
+    noteText,
+    selectionOffsets: { from, to },
+  } = input;
+  const half = MAX_NOTE_CONTEXT_CHARS / 2;
+  let start = Math.max(0, from - Math.max(half, MAX_NOTE_CONTEXT_CHARS - (noteText.length - to)));
+  let end = Math.min(noteText.length, to + Math.max(half, MAX_NOTE_CONTEXT_CHARS - from));
+  if (splitsCharacter(noteText, start)) start++;
+  if (splitsCharacter(noteText, end)) end--;
+
   return [
     "Rewrite the selected text according to the user's instruction.",
     "",
@@ -37,18 +47,18 @@ export function buildSelectionRewritePrompt(input: SelectionRewriteInput, instru
     "Target:",
     `- File: ${input.filePath}`,
     `- Selection: ${positionLabel(input.targetRange.from)} to ${positionLabel(input.targetRange.to)}`,
-    "- Context mode: Selection + note context",
     "",
     "User instruction:",
     instruction,
     "",
+    ...(start < from
+      ? [start > 0 ? "Before selection (earlier text omitted):" : "Before selection:", fenced(noteText.slice(start, from)), ""]
+      : []),
     "Selected text:",
     fenced(input.originalText),
-    "",
-    "Current note context:",
-    fenced(selectionCenteredNoteContext(input)),
-    "",
-    "Reminder: use the note context only to make the selected-text replacement coherent.",
+    ...(to < end
+      ? ["", end < noteText.length ? "After selection (later text omitted):" : "After selection:", fenced(noteText.slice(to, end))]
+      : []),
   ].join("\n");
 }
 
@@ -60,14 +70,6 @@ function fenced(text: string): string {
   return toMarkdown({ type: "code", lang: "text", value: text }).trimEnd();
 }
 
-function selectionCenteredNoteContext(input: SelectionRewriteInput): string {
-  const text = input.noteText;
-  if (text.length <= MAX_NOTE_CONTEXT_CHARS) return text;
-
-  const budget = MAX_NOTE_CONTEXT_CHARS - "…\n".length - "\n…".length;
-  const { from, to } = input.selectionOffsets;
-  const leadingContext = Math.max(0, Math.floor((budget - (to - from)) / 2));
-  const start = Math.min(Math.max(0, from - leadingContext), text.length - budget);
-  const end = start + budget;
-  return `${start > 0 ? "…\n" : ""}${text.slice(start, end)}${end < text.length ? "\n…" : ""}`;
+function splitsCharacter(text: string, offset: number): boolean {
+  return (text.codePointAt(offset - 1) ?? 0) > 0xffff || (text[offset - 1] === "\r" && text[offset] === "\n");
 }

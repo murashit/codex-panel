@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { StateEffect } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
+import { fromMarkdown } from "mdast-util-from-markdown";
 import { act } from "preact/test-utils";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { GenerateSelectionRewrite } from "../../../src/features/selection-rewrite/port";
@@ -69,7 +70,11 @@ describe("selection rewrite command", () => {
       expect(generate).toHaveBeenCalledOnce();
       const request = generate.mock.calls[0]?.[0];
       expect(request?.prompt).toContain("- File: Draft.md");
-      expect(request?.prompt).toContain(`LATER CONTEXT\n😀 ${selected}\nUnsaved paragraph.`);
+      expect(fromMarkdown(request?.prompt ?? "").children.flatMap((node) => (node.type === "code" ? [node.value] : []))).toEqual([
+        expect.stringMatching(/LATER CONTEXT\n😀 $/u),
+        selected,
+        suffix,
+      ]);
       expect(request?.prompt).not.toContain("EARLY CONTEXT");
       expect(request?.prompt).not.toContain("LIVE-ONLY TEXT");
 
