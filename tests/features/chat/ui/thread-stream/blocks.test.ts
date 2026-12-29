@@ -203,6 +203,7 @@ function agentItem(id: string, turnId: string, targetThreadId = "receiver"): Thr
 function emptyPendingRequestSnapshot(): PendingRequestBlockSnapshot {
   return {
     requests: [],
+    mcpScopes: new Map(),
     approvalDetails: new Set(),
   };
 }

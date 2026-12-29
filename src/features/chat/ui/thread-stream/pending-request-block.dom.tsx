@@ -1,15 +1,19 @@
 import type { InputHTMLAttributes, TargetedCompositionEvent, ComponentChild as UiNode } from "preact";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { hasPendingRequests } from "../../domain/pending-requests/aggregate";
-import type { PendingRequestId, PendingUserInput, PendingUserInputQuestion } from "../../domain/pending-requests/model";
-import { approvalDetailsDisclosureId, userInputAnswer } from "../../domain/pending-requests/model";
-import type { PendingRequestBlockActions } from "./context";
+import { contentForPendingMcpElicitation } from "../../domain/pending-requests/mcp-elicitation";
 import type {
-  PendingApprovalViewModel,
-  PendingMcpElicitationFieldViewModel,
-  PendingMcpElicitationViewModel,
-  PendingRequestBlockSnapshot,
-} from "./model";
+  PendingMcpElicitationField,
+  PendingApproval,
+  PendingMcpElicitation,
+  PendingRequestId,
+  PendingUserInput,
+  PendingUserInputQuestion,
+} from "../../domain/pending-requests/model";
+import { approvalDetailsDisclosureId, defaultPendingApprovalOptions, userInputAnswer } from "../../domain/pending-requests/model";
+import type { PendingRequestBlockActions, PendingRequestBlockContext } from "./context";
+import type { PendingRequestBlockSnapshot } from "./model";
+import { approvalActionClassName, mcpRequestTitle, mcpElicitationValidationMessage } from "./pending-requests";
 import { createStatusStreamItemClassName } from "./status";
 
 const OPTIONAL_INPUT_COUNTDOWN_VISIBLE_MS = 30_000;
@@ -34,30 +38,22 @@ function focusPendingRequestControl(container: HTMLElement | null): void {
   }
 }
 
-export function pendingRequestBlockNode(input: {
+interface PendingRequestBlockProps extends PendingRequestBlockContext {
   snapshot: PendingRequestBlockSnapshot;
-  actions: PendingRequestBlockActions;
-  consumeAutoFocus: () => boolean;
   autoFocusSignature: string;
-  controlNamespace: string;
-}): UiNode {
-  const { snapshot, ...context } = input;
-  return <PendingRequestBlock {...snapshot} {...context} />;
+}
+
+export function pendingRequestBlockNode(input: PendingRequestBlockProps): UiNode {
+  return <PendingRequestBlock {...input} />;
 }
 
 function PendingRequestBlock({
-  requests,
-  approvalDetails,
+  snapshot: { requests, approvalDetails, mcpScopes },
   actions,
   consumeAutoFocus,
   autoFocusSignature,
   controlNamespace,
-}: PendingRequestBlockSnapshot & {
-  actions: PendingRequestBlockActions;
-  consumeAutoFocus: () => boolean;
-  autoFocusSignature: string;
-  controlNamespace: string;
-}): UiNode {
+}: PendingRequestBlockProps): UiNode {
   const requestRef = useRef<HTMLDivElement | null>(null);
   useLayoutEffect(() => {
     if (!consumeAutoFocus()) return;
@@ -75,7 +71,15 @@ function PendingRequestBlock({
           case "input":
             return <UserInputCard key={key} input={value} actions={actions} controlNamespace={controlNamespace} />;
           case "mcp":
-            return <McpElicitationCard key={key} elicitation={value} actions={actions} controlNamespace={controlNamespace} />;
+            return (
+              <McpElicitationCard
+                key={key}
+                elicitation={value}
+                title={mcpRequestTitle(value.params, mcpScopes)}
+                actions={actions}
+                controlNamespace={controlNamespace}
+              />
+            );
         }
       })}
     </div>
@@ -84,26 +88,30 @@ function PendingRequestBlock({
 
 function McpElicitationCard({
   elicitation,
+  title,
   actions,
   controlNamespace,
 }: {
-  elicitation: PendingMcpElicitationViewModel;
+  elicitation: PendingMcpElicitation;
+  title: string;
   actions: PendingRequestBlockActions;
   controlNamespace: string;
 }): UiNode {
+  const { params, requestId } = elicitation;
+  const result = contentForPendingMcpElicitation(elicitation);
   const formRef = useRef<HTMLFormElement | null>(null);
   const accept = () => {
-    if (elicitation.mode === "form" && formRef.current && !formRef.current.reportValidity()) return;
-    actions.resolveMcpElicitation(elicitation.requestId, "accept");
+    if (params.mode === "form" && formRef.current && !formRef.current.reportValidity()) return;
+    actions.resolveMcpElicitation(requestId, "accept");
   };
   return (
     <PendingRequestCard className="codex-panel__mcp-elicitation">
       <div className="codex-panel__pending-request-info">
-        <div className="codex-panel__pending-request-title">{elicitation.title}</div>
-        <div className="codex-panel__pending-request-body">{elicitation.body}</div>
-        {elicitation.mode === "url" && elicitation.url ? (
-          <a className="codex-panel__mcp-elicitation-url" href={elicitation.url} target="_blank" rel="noreferrer">
-            {elicitation.url}
+        <div className="codex-panel__pending-request-title">{title}</div>
+        <div className="codex-panel__pending-request-body">{params.message}</div>
+        {params.mode === "url" && params.url ? (
+          <a className="codex-panel__mcp-elicitation-url" href={params.url} target="_blank" rel="noreferrer">
+            {params.url}
           </a>
         ) : (
           <form
@@ -114,12 +122,19 @@ function McpElicitationCard({
               accept();
             }}
           >
-            <McpElicitationFields
-              fields={elicitation.fields}
-              requestId={elicitation.requestId}
-              actions={actions}
-              controlNamespace={controlNamespace}
-            />
+            <div className="codex-panel__mcp-elicitation-fields">
+              {params.mode === "form" &&
+                params.fields.map((field) => (
+                  <McpElicitationField
+                    key={field.id}
+                    field={field}
+                    validationMessage={mcpElicitationValidationMessage(result.valid ? undefined : result.issues.get(field.id))}
+                    requestId={requestId}
+                    actions={actions}
+                    controlNamespace={controlNamespace}
+                  />
+                ))}
+            </div>
           </form>
         )}
       </div>
@@ -129,14 +144,14 @@ function McpElicitationCard({
           label="Decline"
           className=""
           onClick={() => {
-            actions.resolveMcpElicitation(elicitation.requestId, "decline");
+            actions.resolveMcpElicitation(requestId, "decline");
           }}
         />
         <ActionButton
           label="Cancel"
           className=""
           onClick={() => {
-            actions.resolveMcpElicitation(elicitation.requestId, "cancel");
+            actions.resolveMcpElicitation(requestId, "cancel");
           }}
         />
       </div>
@@ -149,7 +164,7 @@ function ApprovalCard({
   approvalDetails,
   actions,
 }: {
-  approval: PendingApprovalViewModel;
+  approval: PendingApproval;
   approvalDetails: ReadonlySet<string>;
   actions: PendingRequestBlockActions;
 }): UiNode {
@@ -157,18 +172,18 @@ function ApprovalCard({
     <PendingRequestCard className="codex-panel__approval">
       <div className="codex-panel__pending-request-info">
         <div className="codex-panel__pending-request-title">{approval.title}</div>
-        {approval.requiresHumanApproval ? (
+        {approval.kind === "humanCommand" ? (
           <div className="codex-panel__pending-request-body">This command requires human approval.</div>
         ) : null}
         <div className="codex-panel__pending-request-body">{approval.summary}</div>
         <ApprovalDetails approval={approval} approvalDetails={approvalDetails} actions={actions} />
       </div>
       <div className="codex-panel__pending-request-actions">
-        {approval.actions.map((option) => (
+        {(approval.actionOptions ?? defaultPendingApprovalOptions()).map((option) => (
           <ActionButton
             key={option.id}
             label={option.label}
-            className={option.className}
+            className={approvalActionClassName(option.action)}
             onClick={() => {
               actions.resolveApproval(approval.requestId, option.action);
             }}
@@ -184,7 +199,7 @@ function ApprovalDetails({
   approvalDetails,
   actions,
 }: {
-  approval: PendingApprovalViewModel;
+  approval: PendingApproval;
   approvalDetails: ReadonlySet<string>;
   actions: PendingRequestBlockActions;
 }): UiNode {
@@ -361,41 +376,23 @@ function UserInputQuestions({
   );
 }
 
-function McpElicitationFields({
-  fields,
-  requestId,
-  actions,
-  controlNamespace,
-}: {
-  fields: readonly PendingMcpElicitationFieldViewModel[];
-  requestId: PendingMcpElicitationViewModel["requestId"];
-  actions: PendingRequestBlockActions;
-  controlNamespace: string;
-}): UiNode {
-  return (
-    <div className="codex-panel__mcp-elicitation-fields">
-      {fields.map((field) => (
-        <McpElicitationField key={field.id} field={field} requestId={requestId} actions={actions} controlNamespace={controlNamespace} />
-      ))}
-    </div>
-  );
-}
-
 function McpElicitationField({
   field,
+  validationMessage,
   requestId,
   actions,
   controlNamespace,
 }: {
-  field: PendingMcpElicitationFieldViewModel;
-  requestId: PendingMcpElicitationViewModel["requestId"];
+  field: PendingMcpElicitationField;
+  validationMessage: string;
+  requestId: PendingRequestId;
   actions: PendingRequestBlockActions;
   controlNamespace: string;
 }): UiNode {
   const fieldRef = useRef<HTMLDivElement | null>(null);
   useLayoutEffect(() => {
-    fieldRef.current?.querySelector("input")?.setCustomValidity(field.validationMessage);
-  }, [field.validationMessage]);
+    fieldRef.current?.querySelector("input")?.setCustomValidity(validationMessage);
+  }, [validationMessage]);
   const labelId = mcpElicitationFieldElementId(controlNamespace, "label", requestId, field.id);
   const controlId = mcpElicitationFieldElementId(controlNamespace, "control", requestId, field.id);
   const emptySelection = (field.type === "single-select" || field.type === "multi-select") && field.options.length === 0;
@@ -441,8 +438,8 @@ function McpElicitationFieldControl({
   labelId,
   controlNamespace,
 }: {
-  field: PendingMcpElicitationFieldViewModel;
-  requestId: PendingMcpElicitationViewModel["requestId"];
+  field: PendingMcpElicitationField;
+  requestId: PendingRequestId;
   actions: PendingRequestBlockActions;
   controlId: string;
   labelId: string;
@@ -542,16 +539,11 @@ function McpElicitationFieldControl({
   }
 }
 
-function mcpElicitationFieldHasSingleControl(field: PendingMcpElicitationFieldViewModel): boolean {
+function mcpElicitationFieldHasSingleControl(field: PendingMcpElicitationField): boolean {
   return field.type !== "single-select" && field.type !== "multi-select";
 }
 
-function mcpElicitationFieldElementId(
-  namespace: string,
-  kind: "control" | "label",
-  requestId: PendingMcpElicitationViewModel["requestId"],
-  fieldId: string,
-): string {
+function mcpElicitationFieldElementId(namespace: string, kind: "control" | "label", requestId: PendingRequestId, fieldId: string): string {
   return controlName(namespace, "mcp", kind, typeof requestId, String(requestId), fieldId);
 }
 

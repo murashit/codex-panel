@@ -1,4 +1,4 @@
-import type { ApprovalAction, PendingMcpElicitationField, PendingRequestId, PendingUserInput } from "../../domain/pending-requests/model";
+import type { PendingRequest } from "../../domain/pending-requests/aggregate";
 import type { PlanImplementationTarget } from "../../domain/thread-stream/conversation";
 import type { ExecutionState, TaskProgressThreadStreamItem } from "../../domain/thread-stream/items";
 
@@ -9,37 +9,9 @@ export function threadStreamExecutionClassName(state: ExecutionState | null): st
   return "";
 }
 
-export interface PendingApprovalViewModel {
-  requiresHumanApproval?: boolean;
-  requestId: PendingRequestId;
-  title: string;
-  summary: string;
-  details: { key: string; value: string }[];
-  actions: {
-    id: string;
-    label: string;
-    action: ApprovalAction;
-    className: string;
-  }[];
-}
-
-export type PendingMcpElicitationFieldViewModel = PendingMcpElicitationField & { validationMessage: string };
-
-interface PendingMcpElicitationViewModelBase {
-  requestId: PendingRequestId;
-  title: string;
-  body: string;
-}
-
-export type PendingMcpElicitationViewModel = PendingMcpElicitationViewModelBase &
-  ({ mode: "form"; fields: readonly PendingMcpElicitationFieldViewModel[]; url: null } | { mode: "url"; fields: readonly []; url: string });
-
 export interface PendingRequestBlockSnapshot {
-  requests: readonly (
-    | { type: "approval"; value: PendingApprovalViewModel }
-    | { type: "input"; value: PendingUserInput }
-    | { type: "mcp"; value: PendingMcpElicitationViewModel }
-  )[];
+  requests: readonly PendingRequest[];
+  mcpScopes: ReadonlyMap<string, ReadonlySet<string | null>>;
   approvalDetails: ReadonlySet<string>;
 }
 

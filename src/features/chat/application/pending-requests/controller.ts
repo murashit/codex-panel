@@ -8,8 +8,6 @@ import {
   type McpElicitationContentValue,
   type McpElicitationFieldEdit,
   NON_BLOCKING_USER_INPUT_AUTO_RESOLUTION_MS,
-  type PendingApproval,
-  type PendingMcpElicitation,
   type PendingRequestId,
   type PendingUserInput,
 } from "../../domain/pending-requests/model";
@@ -42,19 +40,11 @@ interface PendingRequestsHost {
 export class PendingRequests {
   constructor(private readonly host: PendingRequestsHost) {}
 
-  queueApproval(approval: PendingApproval): void {
-    this.host.sessionActor.send({ type: "request.approval-queued", approval });
-  }
-
   queueUserInput(input: PendingUserInput): void {
     const pending = input.params.isBlocking
       ? input
       : { ...input, autoResolutionAtMs: Date.now() + NON_BLOCKING_USER_INPUT_AUTO_RESOLUTION_MS };
     this.host.sessionActor.send({ type: "request.user-input-queued", input: pending, deadline: this.deadline });
-  }
-
-  queueMcpElicitation(elicitation: PendingMcpElicitation): void {
-    this.host.sessionActor.send({ type: "request.mcp-elicitation-queued", elicitation });
   }
 
   reconcile(): void {
