@@ -208,7 +208,7 @@ function clearTurnScopedState(state: SessionContext): SessionContext {
   return patchObject(state, {
     activeTurn: initialChatActiveTurnState(),
     threadStream: settleThreadStream(state.threadStream, items),
-    requests: { ...initialChatRequestState(), approvals: state.requests.approvals.filter((approval) => approval.kind === "humanCommand") },
+    requests: state.requests.filter(({ type, value }) => type === "approval" && value.kind === "humanCommand"),
     ui: clearAllRequestDisclosures(state.ui),
   });
 }

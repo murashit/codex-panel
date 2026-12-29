@@ -1,3 +1,4 @@
+import { pendingInputs } from "../../support/state";
 import { describe, expect, it, vi } from "vitest";
 import {
   type ChatReconnectCommandHost,
@@ -50,7 +51,7 @@ describe("createReconnectPanelCommand", () => {
     expect(sessionActor.getSnapshot().context.ui.toolbarPanel).toBeNull();
     expect(host.resetConnectionScope).toHaveBeenCalledOnce();
     expect(host.setStatus).toHaveBeenCalledWith("Reconnecting...", { kind: "connecting" });
-    expect(sessionActor.getSnapshot().context.requests.pendingUserInputs).toEqual([]);
+    expect(pendingInputs(sessionActor.getSnapshot())).toEqual([]);
     expect(host.ensureConnected).toHaveBeenCalledOnce();
     expect(activeThreadId(sessionActor.getSnapshot())).toBe("thread");
   });

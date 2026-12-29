@@ -1,3 +1,4 @@
+import type { PendingRequest } from "../../domain/pending-requests/aggregate";
 import { type McpServerRegistration, mcpServerRegistrationLabel } from "../../../../domain/runtime/tool-inventory";
 import { contentForPendingMcpElicitation, type McpElicitationFieldIssue } from "../../domain/pending-requests/mcp-elicitation";
 import {
@@ -6,7 +7,6 @@ import {
   defaultPendingApprovalOptions,
   type PendingApproval,
   type PendingMcpElicitation,
-  type PendingUserInput,
 } from "../../domain/pending-requests/model";
 import { pendingRequestFocusSignature } from "../../domain/pending-requests/signatures";
 import type { PendingApprovalViewModel, PendingMcpElicitationViewModel, PendingRequestBlockSnapshot } from "./model";
@@ -15,9 +15,7 @@ type ApprovalActionOption = PendingApprovalViewModel["actions"][number];
 
 interface PendingRequestBlockSnapshotSource {
   registrations?: readonly McpServerRegistration[] | null;
-  approvals: readonly PendingApproval[];
-  pendingUserInputs: readonly PendingUserInput[];
-  pendingMcpElicitations: readonly PendingMcpElicitation[];
+  requests: readonly PendingRequest[];
   approvalDetails: ReadonlySet<string>;
 }
 
@@ -27,15 +25,22 @@ export interface PendingRequestBlockProjection {
 }
 
 export function projectPendingRequestBlock(source: PendingRequestBlockSnapshotSource): PendingRequestBlockProjection | null {
-  const signature = pendingRequestFocusSignature(source.approvals, source.pendingUserInputs, source.pendingMcpElicitations);
+  const signature = pendingRequestFocusSignature(source.requests);
   return signature ? { signature, snapshot: pendingRequestBlockSnapshotFromState(source) } : null;
 }
 
 export function pendingRequestBlockSnapshotFromState(source: PendingRequestBlockSnapshotSource): PendingRequestBlockSnapshot {
   return {
-    approvals: source.approvals.map(pendingApprovalViewModel),
-    pendingUserInputs: source.pendingUserInputs,
-    pendingMcpElicitations: source.pendingMcpElicitations.map((item) => pendingMcpElicitationViewModel(item, source.registrations)),
+    requests: source.requests.map(({ type, value }) => {
+      switch (type) {
+        case "approval":
+          return { type, value: pendingApprovalViewModel(value) };
+        case "input":
+          return { type, value };
+        case "mcp":
+          return { type, value: pendingMcpElicitationViewModel(value, source.registrations) };
+      }
+    }),
     approvalDetails: source.approvalDetails,
   };
 }

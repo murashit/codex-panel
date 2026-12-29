@@ -11,12 +11,23 @@ import { mergeHistoryPage } from "../../../../../src/features/chat/application/s
 import { localUserDialogueItemFromInput } from "../../../../../src/features/chat/application/submission/local-user-dialogue";
 import { pendingWebSubmissionItem } from "../../../../../src/features/chat/application/submission/web-submission";
 import { sideChatDraft } from "../../../../../src/features/chat/application/threads/fork-draft";
-import { approvalDetailsDisclosureId } from "../../../../../src/features/chat/domain/pending-requests/model";
+import {
+  approvalDetailsDisclosureId,
+  type PendingApproval,
+  type PendingUserInput,
+} from "../../../../../src/features/chat/domain/pending-requests/model";
 import { setCollaborationModeIntent } from "../../../../../src/features/chat/domain/runtime/intent";
 import type { ThreadStreamItem } from "../../../../../src/features/chat/domain/thread-stream/items";
 import { resumeEvents, resumeState, resumeSession } from "../../support/activation-event";
 import { assistantDialogueFixture, userDialogueFixture } from "../../support/dialogue";
-import { sessionFixture, transitionSession, withSessionFixture, withSessionPatch } from "../../support/state";
+import {
+  sessionFixture,
+  transitionSession,
+  withSessionFixture,
+  withSessionPatch,
+  pendingApprovals,
+  pendingInputs,
+} from "../../support/state";
 import { threadActivationFixture } from "../../support/thread-activation";
 import { assistantDelta, sessionStreamItems, withStableItems } from "../../support/thread-stream";
 import { transcriptFromItems } from "../../support/transcript";
@@ -443,8 +454,12 @@ describe("transitionSession", () => {
 
   it("clears turn-scoped requests and preserves transcript rows on disconnect", () => {
     let state = sessionFixture({ activeThread: { id: "thread" }, activeTurn: { turnId: "turn" } });
-    state = withSessionPatch(state, { requests: { approvals: [approval(1)] } });
-    state = withSessionPatch(state, { requests: { pendingUserInputs: [userInput(2)] } });
+    state = withSessionPatch(state, {
+      requests: [
+        { type: "approval", value: approval(1) },
+        { type: "input", value: userInput(2) },
+      ],
+    });
     state = withStableItems(state, [dialogueItem("kept")]);
     state = withSessionPatch(state, { ui: { disclosures: { approvalDetails: new Set([approvalDetailsDisclosureId(1)]) } } });
     state = withSessionPatch(state, { ui: { disclosures: { textDetails: new Set(["kept:details"]) } } });
@@ -458,8 +473,7 @@ describe("transitionSession", () => {
 
     expect(next.hasTag("turn-busy")).toBe(false);
     expect(next.context.activeTurn.turnId).toBeNull();
-    expect(next.context.requests.approvals).toEqual([]);
-    expect(next.context.requests.pendingUserInputs).toEqual([]);
+    expect(next.context.requests).toEqual([]);
     expect(sessionStreamItems(next)).toEqual([dialogueItem("kept")]);
     expect(next.context.activeTurn.subagents.byThreadId.size).toBe(0);
     expect([...next.context.ui.disclosures.approvalDetails]).toEqual([]);
@@ -467,22 +481,26 @@ describe("transitionSession", () => {
   });
 
   it("resolves requests while optionally appending a result item", () => {
-    let state = sessionFixture({ requests: { approvals: [approval(1)] } });
-    state = withSessionPatch(state, { requests: { pendingUserInputs: [userInput(2)] } });
+    let state = sessionFixture({
+      requests: [
+        { type: "approval", value: approval(1) },
+        { type: "input", value: userInput(2) },
+      ],
+    });
     state = withStableItems(state, [dialogueItem("existing")]);
     state = withSessionPatch(state, { ui: { disclosures: { approvalDetails: new Set([approvalDetailsDisclosureId(1)]) } } });
     state = withSessionPatch(state, { ui: { disclosures: { textDetails: new Set(["existing:details"]) } } });
 
     const withoutResult = transitionSession(state, { type: "request.resolved", requestId: 1 });
-    expect(withoutResult.context.requests.approvals).toEqual([]);
-    expect(withoutResult.context.requests.pendingUserInputs).toEqual([userInput(2)]);
+    expect(pendingApprovals(withoutResult)).toEqual([]);
+    expect(pendingInputs(withoutResult)).toEqual([userInput(2)]);
     expect(sessionStreamItems(withoutResult)).toEqual([dialogueItem("existing")]);
     expect([...withoutResult.context.ui.disclosures.approvalDetails]).toEqual([]);
     expect([...withoutResult.context.ui.disclosures.textDetails]).toEqual(["existing:details"]);
 
     const resultItem = dialogueItem("result");
     const withResult = transitionSession(withoutResult, { type: "request.resolved", requestId: 2, resultItem });
-    expect(withResult.context.requests.pendingUserInputs).toEqual([]);
+    expect(pendingInputs(withResult)).toEqual([]);
     expect(sessionStreamItems(withResult)).toEqual([dialogueItem("existing"), resultItem]);
     expect([...withResult.context.ui.disclosures.textDetails]).toEqual(["existing:details"]);
   });
@@ -551,16 +569,16 @@ describe("transitionSession", () => {
     expect(panelA.getSnapshot().matches({ display: "empty" })).toBe(true);
     expect(panelA.getSnapshot().context).toMatchObject({
       composer: { draft: "" },
-      requests: { pendingUserInputs: [] },
+      requests: [],
     });
 
     expect(panelB.getSnapshot().matches({ display: "active" })).toBe(true);
     expect(panelB.getSnapshot().context.panel).toMatchObject({ thread: { id: "thread-b" } });
     expect(panelB.getSnapshot().context).toMatchObject({
       composer: { draft: "panel B draft" },
-      requests: { pendingUserInputs: [expect.objectContaining({ requestId: 2 })] },
+      requests: [{ type: "input", value: { requestId: 2 } }],
     });
-    expect(panelB.getSnapshot().context.requests.pendingUserInputs[0]?.params.questions[0]?.draft).toBe("panel B answer");
+    expect(pendingInputs(panelB.getSnapshot())[0]?.params.questions[0]?.draft).toBe("panel B answer");
   });
 });
 
@@ -612,10 +630,10 @@ function threadScopedResidue(options: { threadId?: string; turnId?: string; draf
     threadStream: {
       historyCursor: "cursor",
     },
-    requests: {
-      approvals: [approval(1)],
-      pendingUserInputs: [userInput(2)],
-    },
+    requests: [
+      { type: "approval", value: approval(1) },
+      { type: "input", value: userInput(2) },
+    ],
     composer: {
       draft: options.draft ?? "previous draft",
       suggestSelected: 1,
@@ -640,8 +658,7 @@ function expectThreadScopeReset(state: ChatSessionSnapshot, options: { items: re
   expect(sessionStreamItems(state)).toEqual(options.items);
   expect(state.context.threadStream.historyCursor).toBeNull();
   expect(state.hasTag("loading-history")).toBe(false);
-  expect(state.context.requests.approvals).toEqual([]);
-  expect(state.context.requests.pendingUserInputs).toEqual([]);
+  expect(state.context.requests).toEqual([]);
   expect(state.context.composer.draft).toBe("");
   expect(state.context.composer.suggestSelected).toBe(0);
   expect(state.context.composer.suggestions).toEqual([]);
@@ -655,7 +672,7 @@ function suggestion(display: string): ChatSessionSnapshot["context"]["composer"]
   return { display, detail: "Plan mode", replacement: display, start: 0, appendSpaceOnInsert: true };
 }
 
-function approval(requestId: number): ChatSessionSnapshot["context"]["requests"]["approvals"][number] {
+function approval(requestId: number): PendingApproval {
   return {
     requestId,
     threadId: "thread",
@@ -669,7 +686,7 @@ function approval(requestId: number): ChatSessionSnapshot["context"]["requests"]
   };
 }
 
-function userInput(requestId: number): ChatSessionSnapshot["context"]["requests"]["pendingUserInputs"][number] {
+function userInput(requestId: number): PendingUserInput {
   return {
     requestId,
     autoResolutionAtMs: null,

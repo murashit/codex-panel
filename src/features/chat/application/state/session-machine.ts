@@ -158,14 +158,14 @@ export const sessionMachine = setup({
       actions: assign({ threadReadReceipt: ({ event }) => event.receipt }),
     },
     "input.deadline-elapsed": {
-      guard: ({ context, event }) => context.requests.pendingUserInputs.includes(event.input),
+      guard: ({ context, event }) => context.requests.some((item) => item.type === "input" && item.value === event.input),
       actions: ({ event }) => {
         event.expire(event.input);
       },
     },
     "input.deadlines-cleared": {
       actions: enqueueActions(({ context, enqueue }) => {
-        for (const input of context.requests.pendingUserInputs) enqueue.cancel(inputDeadlineId(input.requestId));
+        for (const { type, value } of context.requests) if (type === "input") enqueue.cancel(inputDeadlineId(value.requestId));
       }),
     },
     "input.claimed": {

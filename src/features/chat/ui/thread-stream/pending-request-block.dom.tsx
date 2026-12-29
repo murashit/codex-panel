@@ -46,19 +46,13 @@ export function pendingRequestBlockNode(input: {
 }
 
 function PendingRequestBlock({
-  approvals,
-  pendingUserInputs,
-  pendingMcpElicitations,
+  requests,
   approvalDetails,
   actions,
   consumeAutoFocus,
   autoFocusSignature,
   controlNamespace,
-}: {
-  approvals: readonly PendingApprovalViewModel[];
-  pendingUserInputs: readonly PendingUserInput[];
-  pendingMcpElicitations: readonly PendingMcpElicitationViewModel[];
-  approvalDetails: ReadonlySet<string>;
+}: PendingRequestBlockSnapshot & {
   actions: PendingRequestBlockActions;
   consumeAutoFocus: () => boolean;
   autoFocusSignature: string;
@@ -69,24 +63,21 @@ function PendingRequestBlock({
     if (!consumeAutoFocus()) return;
     focusPendingRequestControl(requestRef.current);
   }, [consumeAutoFocus, autoFocusSignature]);
-  if (!hasPendingRequests({ approvals, pendingUserInputs, pendingMcpElicitations })) return null;
+  if (!hasPendingRequests(requests)) return null;
   return (
     <div ref={requestRef} className={createStatusStreamItemClassName("codex-panel__pending-request-block", "warning")}>
       <div className="codex-panel__stream-item-role">Codex request</div>
-      {approvals.map((approval) => (
-        <ApprovalCard key={JSON.stringify(approval.requestId)} approval={approval} approvalDetails={approvalDetails} actions={actions} />
-      ))}
-      {pendingUserInputs.map((input) => (
-        <UserInputCard key={JSON.stringify(input.requestId)} input={input} actions={actions} controlNamespace={controlNamespace} />
-      ))}
-      {pendingMcpElicitations.map((elicitation) => (
-        <McpElicitationCard
-          key={JSON.stringify(elicitation.requestId)}
-          elicitation={elicitation}
-          actions={actions}
-          controlNamespace={controlNamespace}
-        />
-      ))}
+      {requests.map(({ type, value }) => {
+        const key = JSON.stringify([type, value.requestId]);
+        switch (type) {
+          case "approval":
+            return <ApprovalCard key={key} approval={value} approvalDetails={approvalDetails} actions={actions} />;
+          case "input":
+            return <UserInputCard key={key} input={value} actions={actions} controlNamespace={controlNamespace} />;
+          case "mcp":
+            return <McpElicitationCard key={key} elicitation={value} actions={actions} controlNamespace={controlNamespace} />;
+        }
+      })}
     </div>
   );
 }

@@ -35,9 +35,11 @@ export type PendingMcpElicitationViewModel = PendingMcpElicitationViewModelBase 
   ({ mode: "form"; fields: readonly PendingMcpElicitationFieldViewModel[]; url: null } | { mode: "url"; fields: readonly []; url: string });
 
 export interface PendingRequestBlockSnapshot {
-  approvals: readonly PendingApprovalViewModel[];
-  pendingUserInputs: readonly PendingUserInput[];
-  pendingMcpElicitations: readonly PendingMcpElicitationViewModel[];
+  requests: readonly (
+    | { type: "approval"; value: PendingApprovalViewModel }
+    | { type: "input"; value: PendingUserInput }
+    | { type: "mcp"; value: PendingMcpElicitationViewModel }
+  )[];
   approvalDetails: ReadonlySet<string>;
 }
 
