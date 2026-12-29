@@ -133,6 +133,7 @@ describe("runtime thread settings patch", () => {
     expect(pendingRuntimeSettingsPatch(snapshot, snapshotConfig(snapshot))).toEqual({
       update: {},
       intents: {},
+      matches: expect.any(Function),
       collaborationModeWarning: null,
     });
   });
@@ -151,8 +152,24 @@ describe("runtime thread settings patch", () => {
     expect(pendingRuntimeSettingsPatch(snapshot, snapshotConfig(snapshot))).toEqual({
       update: {},
       intents: {},
+      matches: expect.any(Function),
       collaborationModeWarning: null,
     });
+  });
+
+  it("checks the model and nullable effort carried only inside Plan without consuming their intents", () => {
+    const snapshot = runtimeSnapshot({
+      active: { model: "chosen" },
+      runtimeConfig: runtimeConfigFromAppServerFixture({}),
+      pending: { collaborationMode: setCollaborationModeIntent("plan") },
+    });
+    const patch = pendingRuntimeSettingsPatch(snapshot, snapshotConfig(snapshot));
+    const reported = { ...snapshot.active, collaborationMode: "plan" as const };
+    expect(patch.intents).toStrictEqual({ collaborationMode: snapshot.pending.collaborationMode });
+    expect(patch.matches(reported)).toBe(true);
+    expect(patch.matches({ ...reported, model: "other" })).toBe(false);
+    expect(patch.matches({ ...reported, reasoningEffort: "low" })).toBe(false);
+    expect(patch.matches(snapshot.active)).toBe(false);
   });
 
   it("sends a Plan using the selected model and effort, with the reviewer outside the Plan settings", () => {
@@ -247,6 +264,8 @@ describe("runtime thread settings patch", () => {
     const patch = pendingRuntimeSettingsPatch(snapshot, config);
     expect(patch.update).toStrictEqual({ serviceTier: null });
     expect(patch.intents.fastMode).toBe(snapshot.pending.fastMode);
+    expect(patch.matches({ ...snapshot.active, serviceTier: "default" })).toBe(true);
+    expect(patch.matches({ ...snapshot.active, serviceTier: "priority" })).toBe(false);
   });
 
   it("omits an unavailable Fast tier even when a different tier is configured", () => {
@@ -259,6 +278,7 @@ describe("runtime thread settings patch", () => {
     const patch = pendingRuntimeSettingsPatch(snapshot, config);
     expect(patch.update).toStrictEqual({});
     expect(patch.intents).toStrictEqual({});
+    expect(patch.matches({ ...snapshot.active, serviceTier: "priority" })).toBe(true);
   });
 
   it("serializes requested fast mode using the catalog Fast service tier id", () => {

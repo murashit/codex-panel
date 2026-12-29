@@ -6,7 +6,7 @@ import {
   unsupportedReasoningEffortMessage,
 } from "../../../../domain/runtime/catalog";
 import type { RuntimeSettingsPatch } from "../../../../domain/runtime/settings";
-import { type RuntimeConfigSnapshot, runtimeConfigOrDefault, sameServiceTier } from "../../../../domain/runtime/settings";
+import { type RuntimeConfigSnapshot, runtimeConfigOrDefault } from "../../../../domain/runtime/settings";
 import { createKeyedOperationCoordinator, type KeyedOperationCoordinator } from "../../../../shared/async/keyed-operation-coordinator";
 import {
   type CollaborationModeSelection,
@@ -20,16 +20,8 @@ import {
 } from "../../domain/runtime/intent";
 import { modelOverrideMessage, reasoningEffortOverrideMessage } from "../../domain/runtime/labels";
 import { resolveRuntimeControls } from "../../domain/runtime/resolution";
-import {
-  type ActiveThreadRuntimeState,
-  matchingIntentKeys,
-  type PendingRuntimeIntentState,
-  type RuntimeSettingsSnapshot,
-} from "../../domain/runtime/state";
-import {
-  pendingRuntimeSettingsPatch as buildPendingRuntimeSettingsPatch,
-  type PendingRuntimeSettingsPatch,
-} from "../../domain/runtime/thread-settings-patch";
+import { matchingIntentKeys, type PendingRuntimeIntentState, type RuntimeSettingsSnapshot } from "../../domain/runtime/state";
+import { pendingRuntimeSettingsPatch } from "../../domain/runtime/thread-settings-patch";
 import { activePanelOperationDecision } from "../panel-operation-policy";
 import type { ChatSessionActor } from "../state/actor";
 import { activeThreadId, type ChatSessionSnapshot, capturePanelTargetLease, panelTargetLeaseIsCurrent } from "../state/model";
@@ -116,15 +108,18 @@ async function commitPendingThreadSettings(
   if (!threadId) return { ok: true, collaborationModeApplied: true };
   if (threadSettingsBlocked(host)) return { ok: false, collaborationModeApplied: false };
   const requested = state(host).context.runtime.pending;
+  const requestIsCurrent = () => {
+    const pending = state(host).context.runtime.pending;
+    return !fields || fields.every((key) => pending[key] === requested[key] || pending[key].kind === "unchanged");
+  };
   return host.threadCommits.run(threadId, async () => {
     let collaborationModeApplied = false;
     while (panelTargetLeaseIsCurrent(state(host), target)) {
-      const pending = state(host).context.runtime.pending;
-      if (fields?.some((key) => pending[key] !== requested[key] && pending[key].kind !== "unchanged"))
-        return { ok: false, collaborationModeApplied: false };
-      const { update, intents, collaborationModeWarning } = pendingRuntimeSettingsPatch(host);
+      if (!requestIsCurrent()) break;
+      const { snapshot, config } = runtimeProjection(host);
+      const { update, intents, matches, collaborationModeWarning } = pendingRuntimeSettingsPatch(snapshot, config);
       if (collaborationModeWarning) reportCollaborationModeWarning(host);
-      collaborationModeApplied ||= !collaborationModeWarning && "collaborationMode" in update;
+      collaborationModeApplied ||= intents.collaborationMode !== undefined;
       if (Object.keys(update).length === 0) return { ok: true, collaborationModeApplied };
       const attempt = createActor(settingsConfirmation).start();
       const previous = state(host).context.runtime.active;
@@ -136,14 +131,13 @@ async function commitPendingThreadSettings(
           current.context.connection.phase.kind === "failed"
         )
           attempt.send({ type: "retired" });
-        else if (current.context.runtime.active !== previous && runtimeSettingsMatch(current.context.runtime.active, update))
-          attempt.send({ type: "matched" });
+        else if (current.context.runtime.active !== previous && matches(current.context.runtime.active)) attempt.send({ type: "matched" });
       });
       let listening = true;
       let response: RuntimeSettingsUpdateResult;
       try {
         const acknowledge = (result: RuntimeSettingsUpdateResult) => {
-          if (listening) attempt.send({ type: "ack", result, matches: runtimeSettingsMatch(state(host).context.runtime.active, update) });
+          if (listening) attempt.send({ type: "ack", result, matches: matches(state(host).context.runtime.active) });
         };
         void host.runtimeSettingsPort.updateThreadSettings(threadId, update).then(acknowledge, () => {
           acknowledge({ kind: "unknown" });
@@ -160,21 +154,17 @@ async function commitPendingThreadSettings(
       }
       if (!panelTargetLeaseIsCurrent(state(host), target)) break;
       const outcome =
-        response.kind === "accepted" && !runtimeSettingsMatch(state(host).context.runtime.active, update)
-          ? { kind: "unknown" as const }
-          : response;
-      if (outcome.kind === "unknown" && matchingIntentKeys(state(host).context.runtime.pending, intents).length > 0)
-        reportUnconfirmedSettings(host);
-      if (outcome.kind === "rejected") {
-        host.addSystemMessage(`Codex did not accept the settings change: ${outcome.message}`);
-        host.sessionActor.send({ type: "runtime.pending-intent-confirmed", intents });
+        response.kind === "accepted" && !matches(state(host).context.runtime.active) ? { kind: "unknown" as const } : response;
+      if (outcome.kind === "not-started") break;
+      if (outcome.kind === "unknown") {
+        if (matchingIntentKeys(state(host).context.runtime.pending, intents).length > 0) reportUnconfirmedSettings(host);
+        break;
       }
-      if (outcome.kind !== "accepted") break;
-
-      const current = state(host).context.runtime.pending;
-      const requestedApplied = !fields || fields.every((key) => current[key] === requested[key] || current[key].kind === "unchanged");
+      if (outcome.kind === "rejected") host.addSystemMessage(`Codex did not accept the settings change: ${outcome.message}`);
+      const requestedApplied = outcome.kind === "accepted" && requestIsCurrent();
       host.sessionActor.send({ type: "runtime.pending-intent-confirmed", intents });
-      if (fields) return { ok: requestedApplied, collaborationModeApplied: requestedApplied && collaborationModeApplied };
+      if (!requestedApplied) break;
+      if (fields) return { ok: true, collaborationModeApplied };
     }
     return { ok: false, collaborationModeApplied: false };
   });
@@ -196,20 +186,6 @@ const settingsConfirmation = fromTransition((state: ConfirmationState, event: Co
 function reportUnconfirmedSettings(host: RuntimeSettingsCommandsHost): void {
   host.addSystemMessage(
     "Could not confirm the settings change. Your requested settings are still selected. They will be retried before your next message.",
-  );
-}
-
-function runtimeSettingsMatch(active: ActiveThreadRuntimeState, update: RuntimeSettingsPatch): boolean {
-  return (
-    (!("model" in update) || active.model === update.model) &&
-    (!("effort" in update) || active.reasoningEffort === update.effort) &&
-    (!("serviceTier" in update) || sameServiceTier(active.serviceTier, update.serviceTier)) &&
-    (!("approvalsReviewer" in update) || active.approvalsReviewer === update.approvalsReviewer) &&
-    (!("permissions" in update) || active.activePermissionProfile?.id === update.permissions) &&
-    (!update.collaborationMode ||
-      (active.collaborationMode === update.collaborationMode.mode &&
-        active.model === update.collaborationMode.settings.model &&
-        active.reasoningEffort === update.collaborationMode.settings.reasoningEffort))
   );
 }
 
@@ -377,11 +353,6 @@ function closeRuntimePanel(host: RuntimeSettingsCommandsHost): void {
 
 function requestPendingRuntime(host: RuntimeSettingsCommandsHost, patch: Partial<PendingRuntimeIntentState>): void {
   host.sessionActor.send({ type: "runtime.pending-intent-patched", patch });
-}
-
-function pendingRuntimeSettingsPatch(host: RuntimeSettingsCommandsHost): PendingRuntimeSettingsPatch {
-  const { snapshot, config } = runtimeProjection(host);
-  return buildPendingRuntimeSettingsPatch(snapshot, config);
 }
 
 function reportCollaborationModeWarning(host: RuntimeSettingsCommandsHost): void {
