@@ -60,10 +60,12 @@ describe("selection rewrite prompt", () => {
     const lengths = fc.oneof(fc.tuple(withinLimit, overLimit), fc.tuple(overLimit, withinLimit));
     fc.assert(
       fc.property(lengths, fc.integer({ min: 1, max: contextLimit + 1 }), ([before, after], size) => {
+        const prefix = before ? "b".padStart(before, "a") : "";
+        const suffix = after ? "y".padEnd(after, "z") : "";
         const selectedText = "選".repeat(size);
         const prompt = buildSelectionRewritePrompt(
           rewriteInput({
-            noteText: `${"a".repeat(before)}${selectedText}${"z".repeat(after)}`,
+            noteText: prefix + selectedText + suffix,
             originalText: selectedText,
             targetRange: { from: { line: 0, ch: before }, to: { line: 0, ch: before + selectedText.length } },
             selectionOffsets: { from: before, to: before + selectedText.length },
@@ -71,13 +73,17 @@ describe("selection rewrite prompt", () => {
           "Make it clearer.",
         );
         const blocks = fromMarkdown(prompt).children.flatMap((node) => (node.type === "code" ? [node.value] : []));
-        const available = Math.min(before + after, contextLimit);
-        const leading = Math.min(before, Math.max(available - after, contextLimit / 2));
-        const trailing = available - leading;
-        expect(blocks).toEqual(["a".repeat(leading), selectedText, "z".repeat(trailing)].filter(Boolean));
+        const left = before ? (blocks.shift() ?? "") : "";
+        const right = after ? (blocks.pop() ?? "") : "";
+        expect(blocks).toEqual([selectedText]);
+        expect(prefix.endsWith(left)).toBe(true);
+        expect(suffix.startsWith(right)).toBe(true);
+        expect(left.length + right.length).toBe(Math.min(before + after, contextLimit));
+        expect(left.length).toBeGreaterThanOrEqual(Math.min(before, contextLimit / 2));
+        expect(right.length).toBeGreaterThanOrEqual(Math.min(after, contextLimit / 2));
         expect(prompt.split(selectedText)).toHaveLength(2);
-        expect(prompt.includes("earlier text omitted")).toBe(leading < before);
-        expect(prompt.includes("later text omitted")).toBe(trailing < after);
+        expect(prompt.includes("earlier text omitted")).toBe(left.length < before);
+        expect(prompt.includes("later text omitted")).toBe(right.length < after);
       }),
       {
         examples: [
