@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import type { ComposerContextReferences } from "../../../../../src/features/chat/application/composer/context-references";
 import { createChatSessionActor } from "../../../../../src/features/chat/application/state/actor";
+import { SubmissionInput } from "../../../../../src/features/chat/application/submission/input-claim";
 import { sideChatDraft } from "../../../../../src/features/chat/application/threads/fork-draft";
 import { expectPresent } from "../../../../support/expect-present";
 import { panelThreadFixture } from "../../../../support/panel-thread";
@@ -42,6 +43,20 @@ describe("ComposerInput", () => {
     expect(input.draft).toBe(first === "submit" ? "" : "ready");
     subscription.unsubscribe();
     claim?.settle("accepted");
+  });
+
+  it("reports one disposition when a late failure follows acceptance", () => {
+    const { input, sessionActor } = createInput();
+    const dispositions: string[] = [];
+    const claim = new SubmissionInput(
+      "First",
+      input.captureInputSnapshot(),
+      () => sessionActor.getSnapshot(),
+      (outcome) => dispositions.push(outcome),
+    );
+    claim.settle("accepted");
+    claim.settle("failed");
+    expect(dispositions).toEqual(["accepted"]);
   });
 
   it("grants one claim when two submissions are requested from a session subscriber", async () => {
