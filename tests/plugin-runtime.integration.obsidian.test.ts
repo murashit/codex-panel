@@ -32,6 +32,7 @@ import {
   transport,
 } from "./plugin-runtime.integration.fixture";
 import { deferred, expectPending, waitForAsyncWork } from "./support/async";
+import { appServerAgentMessageFixture } from "./support/app-server-records";
 import { installObsidianDomShims, textContents } from "./support/dom";
 import { chatView, leaf, pluginWithLeaves, publishCodexPath, type TestLeaf } from "./support/plugin-fixtures";
 import { threadListClient, threadListRecord } from "./support/thread-catalog";
@@ -208,7 +209,7 @@ describe("CodexPanelPlugin runtime integration", () => {
     expect(catalog.activeThreadsSnapshot()?.map((row) => row.id)).not.toContain("target");
   });
 
-  it("sends the initial /btw question literally in a separate ephemeral fork", async () => {
+  it("sends /btw literally in an ephemeral fork and keeps the next draft in the parent", async () => {
     const title = "Choosing the field recorder";
     const listing = threadListClient(async () => [threadListRecord({ id: "thread-1", name: title })]);
     const client = connectedClient({
@@ -235,19 +236,29 @@ describe("CodexPanelPlugin runtime integration", () => {
     const prompt = "/clear [[Note]] @active";
     source.surface.setComposerText(`/btw ${prompt}`);
     await submitComposerByEnter(source);
-    await vi.waitFor(() =>
-      expect(client.request).toHaveBeenCalledWith(
-        "turn/start",
-        expect.objectContaining({
-          threadId: "thread-forked",
-          input: [expect.objectContaining({ type: "text", text: prompt })],
-        }),
-      ),
-    );
+    const starts = () => client.request.mock.calls.filter(([method]) => method === "turn/start").map(([, params]) => params);
+    const fork = { threadId: "thread-forked", input: [{ type: "text", text: prompt }] };
+    await vi.waitFor(() => expect(starts()).toMatchObject([fork]));
     expect(child?.containerEl.querySelector(".codex-panel__conversation-title")?.textContent).toContain(title);
     expect(client.request).toHaveBeenCalledWith("thread/fork", expect.objectContaining({ threadId: "thread-1", ephemeral: true }));
     expect(source.getState()).toMatchObject({ threadId: "thread-1" });
     expect((side.view as CodexChatView).getState()).toEqual({ version: 1 });
+    await child?.onClose();
+    leaves.pop();
+    const draft = "Continue in parent";
+    source.surface.setComposerText(draft);
+    transport.emitLine({
+      method: "turn/completed",
+      params: {
+        threadId: fork.threadId,
+        turn: { ...completedTurn("turn-1"), items: [appServerAgentMessageFixture("late", "Late child reply")] },
+      },
+    });
+    await nextTask();
+    expect(requiredTextArea(source.containerEl, ".codex-panel__composer-input").value).toBe(draft);
+    expect(source.containerEl.textContent).not.toContain("Late child reply");
+    await submitComposerByEnter(source);
+    await vi.waitFor(() => expect(starts()).toMatchObject([fork, { threadId: "thread-1", input: [{ type: "text", text: draft }] }]));
   });
 
   it("drops old pending and queued selections while accepting navigation from the replacement", async () => {

@@ -4,12 +4,14 @@ import type {
   ComposerAttachmentSaveResult,
 } from "../../../../../src/features/chat/application/composer/attachments";
 import { createChatSessionActor } from "../../../../../src/features/chat/application/state/actor";
+import { expectPresent } from "../../../../support/expect-present";
 import { deferred } from "../../../../support/async";
 import { openSideChatFixture } from "../../support/activation-event";
 import {
   attachmentFixture,
   attachmentSaveResult,
   contextProvider,
+  editorReference,
   createInput,
   resumeComposerThread,
 } from "../../support/composer-input-fixture";
@@ -34,6 +36,35 @@ describe("ComposerInput attachment lifetime", () => {
     expect(onAttachmentError).not.toHaveBeenCalled();
     expect(input.draft).toBe("keep selected text");
     expect(sessionActor.getSnapshot().context.composer.attachmentSavePending).toBe(false);
+  });
+
+  it("retries one selection and attachment without reviving an earlier failed send", async () => {
+    const selection = editorReference("quoted text", 0);
+    const { input, edit, insertFirstSuggestion, saved, prepareInput } = pendingAttachmentFixture({
+      contextReferenceProvider: contextProvider(() => ({ activeNote: null, selection })),
+    });
+    edit("@sel");
+    insertFirstSuggestion();
+    input.transferAttachments([new File(["image"], "first.png", { type: "image/png" })]);
+    const image = attachmentFixture("first");
+    saved.resolve(attachmentSaveResult([image]));
+    await vi.waitFor(() => expect(input.draft).toContain(image.marker));
+    const first = expectPresent(await input.claimSubmission());
+    edit("Later typing");
+    first.settle("failed");
+    const retry = expectPresent(await input.claimSubmission());
+    expect(retry.text).toBe(first.text + "\n\nLater typing");
+
+    expect(retry.inputSnapshot.attachments).toEqual([image]);
+    const sent = prepareInput(retry.text, retry.inputSnapshot).input;
+    expect(sent.filter((item) => item.type === "localImage")).toMatchObject([{ path: expect.stringContaining(image.path) }]);
+    const excerpts = sent.filter((item) => item.type === "additionalContext");
+    expect(excerpts.map(({ value }) => value.split("\n").filter((line) => line === selection.text))).toEqual([[selection.text]]);
+    edit("Next draft");
+    first.settle("failed");
+    retry.settle("accepted");
+    expect(input.draft).toBe("Next draft");
+    expect(input.captureInputSnapshot()).toMatchObject({ attachments: [], selectionSnapshots: [] });
   });
 
   it.each(["created", "adopted"] as const)("keeps next-draft attachments across a %s conversation", async (transition) => {
