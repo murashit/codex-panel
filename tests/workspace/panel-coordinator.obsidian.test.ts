@@ -362,6 +362,35 @@ describe("WorkspacePanelCoordinator", () => {
     await Promise.all([firstLoad.promise, secondLoad.promise]);
   });
 
+  it("opens the active owner while a detached duplicate is still listed", async () => {
+    const duplicate = await materializedPanel("shared");
+    const owner = await materializedPanel("shared");
+    const plugin = await pluginWithLeaves([duplicate.panelLeaf, owner.panelLeaf]);
+    vi.mocked(plugin.app.workspace.getActiveViewOfType).mockReturnValue(owner.view);
+
+    await panels(plugin).openThreadInAvailableView("shared");
+
+    expect(duplicate.panelLeaf.detach).toHaveBeenCalledOnce();
+    expect(duplicate.activateThread).not.toHaveBeenCalled();
+    expect(plugin.app.workspace.revealLeaf).toHaveBeenCalledWith(owner.panelLeaf);
+    expect(owner.activateThread).toHaveBeenCalledWith("shared", { focus: false });
+  });
+
+  it("opens the replacement owner when detaching a duplicate swaps the layout", async () => {
+    const original = await materializedPanel("shared");
+    const duplicate = await materializedPanel("shared");
+    const replacement = await materializedPanel("shared");
+    const leaves = [original.panelLeaf, duplicate.panelLeaf, replacement.panelLeaf];
+    const plugin = await pluginWithLeaves(leaves);
+    duplicate.panelLeaf.detach.mockImplementation(() => leaves.splice(0, 2));
+
+    await panels(plugin).openThreadInAvailableView("shared");
+
+    expect(original.activateThread).not.toHaveBeenCalled();
+    expect(replacement.panelLeaf.detach).not.toHaveBeenCalled();
+    expect(replacement.activateThread).toHaveBeenCalledWith("shared", { focus: false });
+  });
+
   it.each(["openThreadInAvailableView", "openThreadInNewView"] as const)(
     "%s reveals the existing owner even with an idle panel",
     async (open) => {
@@ -406,7 +435,7 @@ describe("WorkspacePanelCoordinator", () => {
     expect(origin.detach).toHaveBeenCalledTimes(otherPanel && success ? 1 : 0);
   });
 
-  it.each(["queued", "opening"])("does not return a fork panel that changed while %s", async (stage) => {
+  it.each(["queued", "opening", "replaced"])("does not return a fork panel that changed while %s", async (stage) => {
     const origin = leaf();
     const target = leaf();
     origin.view = chatView(CodexChatView, origin);
@@ -418,7 +447,8 @@ describe("WorkspacePanelCoordinator", () => {
     const pending = deferred<boolean>();
     const activate = vi.spyOn((target.view as CodexChatView).surface, "activateThread").mockImplementation(async () => {
       if (stage === "queued") return pending.promise;
-      current = false;
+      if (stage === "replaced") origin.view = chatView(CodexChatView, origin);
+      else current = false;
       return true;
     });
     const coordinator = panels(await pluginWithLeaves([origin, target]));
