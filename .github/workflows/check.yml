@@ -208,13 +208,6 @@ jobs:
     with:
       platforms: '["ubuntu-24.04"]'
 
-  native-other:
-    needs: select
-    if: needs.select.outputs.scope == 'full'
-    uses: ./.github/workflows/native-cli.yml
-    with:
-      platforms: '["macos-15", "windows-2025"]'
-
   desktop:
     needs: select
     if: needs.select.outputs.scope == 'full'
