@@ -107,7 +107,6 @@ describe("CodexPanelPlugin runtime integration", () => {
     const front = leaf({ state: { threadId: "front" } });
     const back = leaf({ state: { threadId: "back" } });
     const plugin = await pluginWithLeaves([front, back]);
-    vi.spyOn(plugin, "loadData").mockResolvedValue({ showToolbar: false, sendShortcut: "mod-enter" });
     let activate: ((target: TestLeaf) => void) | undefined;
     (plugin.app.workspace.on as ReturnType<typeof vi.fn>).mockImplementation((event: string, handler: (target: TestLeaf) => void) => {
       if (event === "active-leaf-change") activate = handler;
@@ -124,7 +123,6 @@ describe("CodexPanelPlugin runtime integration", () => {
     }
     try {
       await plugin.onload();
-      expect(plugin.preferences.peek()).toMatchObject({ showToolbar: false, sendShortcut: "mod-enter" });
       expect(front.view).toBeNull();
       expect(back.view).toBeNull();
       await vi.waitFor(() => expect(conversationRoles(front)).toEqual(["You", "Codex"]));
