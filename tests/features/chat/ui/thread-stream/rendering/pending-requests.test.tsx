@@ -604,7 +604,7 @@ describe("panel pending request rendering", () => {
             },
             notify: { type: "boolean", title: "Notify", default: false },
             priority: { type: "string", title: "Priority", enum: ["low", "high"], default: "low" },
-            estimate: { type: "number", title: "Estimate", default: 1.5 },
+            estimate: { type: "number", title: "Estimate", default: 1.5, minimum: 3.25 },
             count: { type: "integer", title: "Count", default: 1 },
           },
         },
@@ -619,21 +619,30 @@ describe("panel pending request rendering", () => {
     const count = expectPresent(countInput);
     const label = expectPresent(parent.querySelector<HTMLInputElement>('input[value="docs"]'));
     const labelControls = [...expectPresent(label.closest("fieldset")).querySelectorAll("input")];
+    const submit = () =>
+      actEvent(() => expectPresent(parent.querySelector<HTMLButtonElement>(".codex-panel__pending-request-button.mod-cta")).click());
     expect(title.value).toBe("Hi");
     expect(estimate.value).toBe("1.5");
     expect(label.checked).toBe(false);
     expect(parent.querySelector<HTMLInputElement>('input[value="low"]')?.checked).toBe(true);
-    actEvent(() => expectPresent(parent.querySelector<HTMLButtonElement>(".codex-panel__pending-request-button.mod-cta")).click());
+    submit();
     expect(title.validity.customError).toBe(true);
+    expect(title.validationMessage).toBe("Enter at least 3 characters.");
+    expect(estimate.validationMessage).toBe("Enter a value of at least 3.25.");
     expect(labelControls.some((control) => !control.validity.valid)).toBe(true);
     expect(response.respond).not.toHaveBeenCalled();
     expect(fixture.focusComposer).not.toHaveBeenCalled();
 
     changeInputValue(title, "Ready");
+    actEvent(() => label.click());
+    renderPendingWorkflow(parent, fixture);
+    expect(title.validationMessage).toBe("");
+    expect(estimate.validity.customError).toBe(true);
+    submit();
+    expect(response.respond).not.toHaveBeenCalled();
     changeInputValue(estimate, "3.5");
     changeInputValue(count, "2");
     actEvent(() => {
-      label.click();
       expectPresent(parent.querySelector<HTMLInputElement>('input[value="high"]')).click();
       expectPresent([...parent.querySelectorAll<HTMLInputElement>('input[type="checkbox"]')].find((input) => input.value === "on")).click();
     });
@@ -643,8 +652,9 @@ describe("panel pending request rendering", () => {
     expect(label.checked).toBe(true);
     expect(parent.querySelector<HTMLInputElement>('input[value="high"]')?.checked).toBe(true);
     expect(title.validity.valid).toBe(true);
+    expect(estimate.validationMessage).toBe("");
     expect(labelControls.every((control) => control.validity.valid)).toBe(true);
-    actEvent(() => expectPresent(parent.querySelector<HTMLButtonElement>(".codex-panel__pending-request-button.mod-cta")).click());
+    submit();
     expect(response.respond).toHaveBeenCalledExactlyOnceWith({
       action: "accept",
       content: { title: "Ready", labels: ["docs"], notify: true, priority: "high", estimate: 3.5, count: 2 },
