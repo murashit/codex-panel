@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
 import { test } from "./fixtures.mjs";
 import { press, until } from "../desktop-driver.mjs";
-import { audit } from "../desktop-ui.mjs";
-import { settingsPage, openSettings, setInputValue } from "../desktop.mjs";
+import { audit, command } from "../desktop-ui.mjs";
+import { input, stream, fixtureAnswer, settingsPage, openSettings, setInputValue } from "../desktop.mjs";
 
 const smokeSecretValue = "dummy-secret-value-for-panel-desktop-smoke";
 const nameField = 'input[aria-label="Environment variable name"]';
@@ -124,8 +124,58 @@ async function checkRestoredSettings(source) {
   assert.ok(Math.abs((await listTop()) - beforeSave) <= 1, "Renaming keeps the settings page in place");
 }
 
-test("persists secret mappings across a clean restart", async ({ desktop }) => {
+const preference = (name, selector) =>
+  `[...${settingsPage}.querySelectorAll(".setting-item-name")].find(el => el.textContent === "${name}").closest(".setting-item").querySelector("${selector}")`;
+const toolbar = preference("Show chat toolbar", ".checkbox-container");
+const shortcut = preference("Send shortcut", "select");
+const model = setting('select[aria-label="Automatic thread naming model"]');
+const effort = setting('select[aria-label="Automatic thread naming reasoning effort"]');
+
+async function select(evaluate, field, key, value) {
+  const choice = value ?? (await until(() => evaluate(`${field}.options[1]?.value`), key));
+  await setInputValue(evaluate, field, choice, "change");
+  await until(
+    () => evaluate(`app.plugins.plugins["codex-panel"].loadData().then(data => data?.${key} === ${JSON.stringify(choice)})`),
+    key,
+  );
+  return choice;
+}
+
+test("persists secret mappings and chat preferences across a clean restart", async ({ desktop }) => {
+  const { evaluate } = desktop.source;
   await checkSettings(desktop.source);
+  await press(desktop.source, toolbar);
+  await select(evaluate, shortcut, "sendShortcut", "mod-enter");
+  const chosenModel = await select(evaluate, model, "threadNamingModel");
+  const chosenEffort = await select(evaluate, effort, "threadNamingEffort");
+  const checkPreferences = async (read) => {
+    await until(() => read(`${model}.options.length > 1`));
+    assert.deepEqual(await read(`[${model}.value, ${effort}.value, ${shortcut}.value, ${toolbar}.classList.contains("is-enabled")]`), [
+      chosenModel,
+      chosenEffort,
+      "mod-enter",
+      false,
+    ]);
+  };
+  await evaluate("app.setting.close()");
+  await openSettings(evaluate);
+  await checkPreferences(evaluate);
   await desktop.restart();
-  await checkRestoredSettings(desktop.source);
+  const source = desktop.source;
+  await command(source, "open-panel");
+  await press(source, input);
+  assert.equal(await source.evaluate('document.querySelector(".codex-panel__toolbar") === null'), true);
+  await source.call("Input.insertText", { text: "Shortcut check" });
+  await source.key("Enter");
+  assert.equal(await source.evaluate(`${input}.value`), "Shortcut check\n");
+  await checkRestoredSettings(source);
+  await checkPreferences(source.evaluate);
+  await select(source.evaluate, shortcut, "sendShortcut", "enter");
+  await source.evaluate("app.setting.close()");
+  await press(source, input);
+  await source.key("Enter");
+  await until(
+    () => source.evaluate(`${stream}.textContent.includes(${JSON.stringify(fixtureAnswer)})`),
+    "Enter sends the draft after restoring the shortcut",
+  );
 });

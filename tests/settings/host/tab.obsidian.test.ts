@@ -57,32 +57,6 @@ describe("settings tab", () => {
     expect(client.request).not.toHaveBeenCalled();
   });
 
-  it("keeps the selected automatic naming model when saving its reasoning effort", async () => {
-    const saveSettings = vi.fn().mockResolvedValue(undefined);
-    const { tab } = settingsPage({
-      saveSettings,
-      client: settingsClient({ models: [model("gpt-5.5", ["extreme"])] }),
-    });
-    const helper = declarativeDefinitionByName(tab.getSettingDefinitions(), "Automatic thread naming");
-    const container = renderDeclarativeDefinition(helper, "Automatic thread naming");
-
-    await flushPromises();
-    const modelSelect = container.querySelectorAll("select")[0];
-    if (!modelSelect) throw new Error("Missing declarative helper model dropdown");
-    modelSelect.value = "gpt-5.5";
-    modelSelect.dispatchEvent(new Event("change"));
-    await flushPromises();
-
-    expect(saveSettings).toHaveBeenLastCalledWith(expect.objectContaining({ threadNamingModel: "gpt-5.5" }));
-    const effortSelect = container.querySelectorAll("select")[1];
-    if (!effortSelect) throw new Error("Missing declarative helper effort dropdown");
-    effortSelect.value = "extreme";
-    effortSelect.dispatchEvent(new Event("change"));
-    await flushPromises();
-
-    expect(saveSettings).toHaveBeenLastCalledWith(expect.objectContaining({ threadNamingModel: "gpt-5.5", threadNamingEffort: "extreme" }));
-  });
-
   it.each([
     {
       name: "Attachment folder",
@@ -250,12 +224,10 @@ describe("settings tab", () => {
     { name: "Codex executable", index: 0, original: DEFAULT_SETTINGS.codexPath, edited: "/retry/codex" },
   ])("restores $name control $index after a failed save and allows retry", async ({ name, index, original, edited }) => {
     const saveSettings = vi.fn().mockRejectedValueOnce(new Error("disk full")).mockResolvedValueOnce(undefined);
-    const { tab } = settingsPage({
+    const { tab } = displayTab({
       saveSettings,
       client: settingsClient({ models: [model("gpt-5.4", ["medium", "high"]), model("gpt-5.5")] }),
       settings: {
-        threadNamingModel: "gpt-5.4",
-        threadNamingEffort: "medium",
         rewriteSelectionModel: "gpt-5.4",
         rewriteSelectionEffort: "medium",
       },
@@ -275,24 +247,19 @@ describe("settings tab", () => {
       const element = control();
       return typeof original === "boolean" && element instanceof HTMLInputElement ? element.checked : element.value;
     };
-    tab.display();
-    try {
-      await flushPromises();
-      expect(displayedValue()).toBe(original);
-      selectValue();
-      await flushPromises();
+    await flushPromises();
+    expect(displayedValue()).toBe(original);
+    selectValue();
+    await flushPromises();
 
-      expect(displayedValue()).toBe(original);
-      expect(notices).toContain("Could not apply Codex Panel settings: disk full");
+    expect(displayedValue()).toBe(original);
+    expect(notices).toContain("Could not apply Codex Panel settings: disk full");
 
-      selectValue();
-      await flushPromises();
+    selectValue();
+    await flushPromises();
 
-      expect(displayedValue()).toBe(edited);
-      expect(saveSettings).toHaveBeenCalledTimes(2);
-    } finally {
-      tab.hide();
-    }
+    expect(displayedValue()).toBe(edited);
+    expect(saveSettings).toHaveBeenCalledTimes(2);
   });
 
   it("keeps a pending preference edit while model metadata finishes loading", async () => {

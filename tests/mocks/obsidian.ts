@@ -307,7 +307,11 @@ export const MarkdownRenderer = {
   },
 };
 
-export class PluginSettingTab {
+export abstract class PluginSettingTab {
+  abstract getSettingDefinitions(): MockSettingDefinitionItem[];
+  abstract getControlValue(key: string): unknown;
+  abstract setControlValue(key: string, value: unknown): Promise<void>;
+
   containerEl: HTMLElement;
   private readonly settingCleanups: (() => void)[] = [];
 
@@ -321,8 +325,36 @@ export class PluginSettingTab {
 
   display(): void {
     this.clearSettings();
-    const definitions = (this as unknown as { getSettingDefinitions?: () => MockSettingDefinitionItem[] }).getSettingDefinitions?.() ?? [];
-    renderSettingDefinitions(this, this.containerEl, definitions, this.settingCleanups);
+    this.renderSettings(this.containerEl, this.getSettingDefinitions());
+  }
+
+  private renderSettings(container: HTMLElement, definitions: MockSettingDefinitionItem[]): void {
+    for (const definition of definitions) {
+      if ("type" in definition) {
+        const group = container.createDiv({ cls: definition.cls ?? "" });
+        if (definition.heading) new Setting(group).setName(definition.heading).setHeading();
+        this.renderSettings(group.createDiv({ cls: "setting-items" }), definition.items ?? []);
+        continue;
+      }
+      const setting = new Setting(container).setName(definition.name);
+      if (definition.desc) setting.setDesc(definition.desc);
+      const cleanup = definition.render?.(setting, {});
+      if (cleanup) this.settingCleanups.push(cleanup);
+      const { control } = definition;
+      if (!control) continue;
+      const value = this.getControlValue(control.key);
+      if (control.type === "toggle") {
+        const input = setting.controlEl.createEl("input", { attr: { type: "checkbox" } });
+        input.checked = value === true;
+        input.onchange = () => void this.setControlValue(control.key, input.checked);
+      } else {
+        const dropdown = new DropdownComponent(setting.controlEl);
+        for (const [key, label] of Object.entries(control.options)) dropdown.addOption(key, label);
+        const selected = value ?? control.defaultValue ?? "";
+        if (typeof selected !== "string") throw new TypeError(`Expected a string for dropdown ${control.key}`);
+        dropdown.setValue(selected).onChange((next) => this.setControlValue(control.key, next));
+      }
+    }
   }
 
   update(): void {
@@ -354,51 +386,6 @@ interface MockSettingDefinitionGroup {
 }
 
 type MockSettingDefinitionItem = MockSettingDefinition | MockSettingDefinitionGroup;
-
-function renderSettingDefinitions(
-  tab: PluginSettingTab,
-  container: HTMLElement,
-  definitions: MockSettingDefinitionItem[],
-  cleanups: (() => void)[],
-): void {
-  for (const definition of definitions) {
-    if ("type" in definition) {
-      const group = definition.cls ? container.createDiv({ cls: definition.cls }) : container.createDiv();
-      if (definition.heading) new Setting(group).setName(definition.heading).setHeading();
-      const items = group.createDiv({ cls: "setting-items" });
-      renderSettingDefinitions(tab, items, definition.items ?? [], cleanups);
-      continue;
-    }
-
-    const setting = new Setting(container).setName(definition.name);
-    if (definition.desc) setting.setDesc(definition.desc);
-    const cleanup = definition.render?.(setting, {});
-    if (cleanup) cleanups.push(cleanup);
-    if (!definition.control) continue;
-
-    const host = tab as unknown as {
-      getControlValue: (key: string) => unknown;
-      setControlValue: (key: string, value: unknown) => void | Promise<void>;
-    };
-    if (definition.control.type === "toggle") {
-      setting.addToggle((toggle) => {
-        toggle.setValue(host.getControlValue(definition.control?.key ?? "") === true).onChange((value) => {
-          const key = definition.control?.key ?? "";
-          return host.setControlValue(key, value);
-        });
-      });
-      continue;
-    }
-    setting.addDropdown((dropdown) => {
-      const control = definition.control;
-      if (control?.type !== "dropdown") return;
-      for (const [value, label] of Object.entries(control.options)) dropdown.addOption(value, label);
-      const value = host.getControlValue(control.key) ?? control.defaultValue ?? "";
-      if (typeof value !== "string") throw new TypeError(`Expected a string for dropdown ${control.key}`);
-      dropdown.setValue(value).onChange((value) => host.setControlValue(control.key, value));
-    });
-  }
-}
 
 export class Setting {
   readonly settingEl: HTMLDivElement;
@@ -439,26 +426,6 @@ export class Setting {
 
   addButton(callback: (button: ButtonComponent) => void): this {
     callback(new ButtonComponent(this.controlEl));
-    return this;
-  }
-
-  addExtraButton(callback: (button: ExtraButtonComponent) => void): this {
-    callback(new ExtraButtonComponent(this.controlEl));
-    return this;
-  }
-
-  addDropdown(callback: (dropdown: DropdownComponent) => void): this {
-    callback(new DropdownComponent(this.controlEl));
-    return this;
-  }
-
-  addText(callback: (text: TextComponent) => void): this {
-    callback(new TextComponent(this.controlEl));
-    return this;
-  }
-
-  addToggle(callback: (toggle: ToggleComponent) => void): this {
-    callback(new ToggleComponent(this.controlEl));
     return this;
   }
 }
@@ -598,29 +565,6 @@ export class TextComponent {
   onChange(callback: (value: string) => void | Promise<void>): this {
     this.inputEl.onchange = () => {
       void callback(this.inputEl.value);
-    };
-    return this;
-  }
-}
-
-export class ToggleComponent {
-  readonly toggleEl: HTMLInputElement;
-  private readonly containerEl: HTMLDivElement;
-
-  constructor(parent: HTMLElement) {
-    this.containerEl = parent.createDiv({ cls: "checkbox-container" });
-    this.toggleEl = this.containerEl.createEl("input", { attr: { type: "checkbox" } });
-  }
-
-  setValue(value: boolean): this {
-    this.toggleEl.checked = value;
-    this.containerEl.classList.toggle("is-enabled", value);
-    return this;
-  }
-
-  onChange(callback: (value: boolean) => void | Promise<void>): this {
-    this.toggleEl.onchange = () => {
-      void callback(this.toggleEl.checked);
     };
     return this;
   }
