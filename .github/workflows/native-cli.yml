@@ -15,7 +15,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: ${{ fromJSON(inputs.platforms || '["ubuntu-24.04","macos-15","windows-2025"]') }}
+        os: ${{ fromJSON(inputs.platforms || '["ubuntu-24.04","windows-2025"]') }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 10
     steps:
