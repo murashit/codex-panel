@@ -46,6 +46,7 @@ const emptySharedResources = chatComposerSharedValuesFixture();
 
 describe("chat panel session runtime", () => {
   afterEach(() => {
+    vi.useRealTimers();
     document.body.replaceChildren();
   });
 
