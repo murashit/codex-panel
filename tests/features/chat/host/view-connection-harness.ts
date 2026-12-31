@@ -1,5 +1,5 @@
 import { type Signal, signal } from "@preact/signals";
-import { afterEach, beforeEach, expect, vi } from "vitest";
+import { afterAll, afterEach, beforeEach, expect, vi } from "vitest";
 import type { AppServerClient } from "../../../../src/app-server/connection/client";
 import { AppServerContextConnection } from "../../../../src/app-server/connection/context-connection";
 import type { ServerNotification, ServerRequest } from "../../../../src/app-server/connection/rpc-messages";
@@ -112,6 +112,7 @@ function contextConnectionMock(
 const { CodexChatView } = await import("../../../../src/features/chat/host/view.obsidian");
 
 export function setupViewConnectionHarness(): void {
+  const requestFrame = requestAnimationFrame;
   installObsidianDomShims();
 
   beforeEach(() => {
@@ -129,6 +130,11 @@ export function setupViewConnectionHarness(): void {
     createdQueryScopes = [];
     document.body.replaceChildren();
     if (vi.isFakeTimers()) await vi.runOnlyPendingTimersAsync();
+  });
+
+  afterAll(async function flushPreactAfterPaint() {
+    await new Promise<number>(requestFrame);
+    await new Promise<void>((resolve) => setTimeout(resolve));
   });
 }
 
@@ -492,6 +498,7 @@ export async function chatView(
       await onClose();
     } finally {
       view.unload();
+      if (vi.isFakeTimers()) await vi.runOnlyPendingTimersAsync();
     }
   };
   createdViews.push(tracked);
