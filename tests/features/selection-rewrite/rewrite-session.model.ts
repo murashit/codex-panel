@@ -5,7 +5,7 @@ const law = {
   statement:
     "Rewrite sends the whole selected passage once, with nearby text outside the selection and a visible indication only when context is omitted. It asks Codex to preserve Obsidian markup unless the user requests a change. An unsupported server request gets a protocol error without interrupting the rewrite. Only the current generation supplies preview and final text; failures leave no applicable proposal, explain their cause, and allow retry.",
   authority:
-    "[PAN-6](https://linear.app/murashitas/issue/PAN-6) and [Connect your notes and Codex](../README.md#connect-your-notes-and-codex). A failed suggestion must leave nothing applicable. Only the retried request can provide the next preview.",
+    "[Connect your notes and Codex](../README.md#connect-your-notes-and-codex). A failed suggestion must leave nothing applicable. Only the retried request can provide the next preview.",
   limits:
     "Checks the instructions sent, not whether a model follows them. Two settled attempts and a third cancelled by closing Rewrite, including duplicate submits and late progress. Covers short and oversized selections in long notes without requiring a particular excerpt length or exact diagnostic wording.",
 };
