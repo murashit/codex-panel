@@ -11,12 +11,13 @@ import {
 } from "./subagent-activity";
 import { type ChatThreadStreamState, reduceThreadStreamSlice, type ThreadStreamAction, threadStreamActiveState } from "./thread-stream";
 
-export interface ChatActiveTurnState {
-  readonly anchorItemId: string | null;
-  readonly turnId: string | null;
+export type ChatActiveTurnState = (
+  | { readonly anchorItemId: string; readonly turnId: null }
+  | { readonly anchorItemId: null; readonly turnId: string | null }
+) & {
   readonly subagents: ChatSubagentActivityState;
   readonly authRecovery: AuthRecoveryProgress | null;
-}
+};
 
 type AuthRecoveryAction =
   | { type: "auth-recovery.updated"; turnId: string; progress: AuthRecoveryProgress }

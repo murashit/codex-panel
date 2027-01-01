@@ -36,6 +36,7 @@ import {
   clearConnectionScopedState,
   clearThreadScopedState,
   clearView,
+  expiresOnDisconnect,
   prepareFork,
   reduceTurnCompletedTransition,
   reduceTurnOptimisticStartedTransition,
@@ -66,7 +67,7 @@ function sameThread({ context, event }: Args<{ threadId: string }>) {
 }
 function settlesFork({ context, event }: Args<EventOf<"turn.start-acknowledged">>) {
   return (
-    "forkReplacement" in context.panel &&
+    context.panel.forkReplacement !== undefined &&
     context.panelTargetRevision === event.target.revision &&
     dataThreadId(context) === event.target.threadId
   );
@@ -82,7 +83,7 @@ function acceptOperation({ event }: Args<SessionOperation>) {
 function maySubmit({ context, event }: Args<EventOf<"turn.optimistic-started" | "turn.steer-pending">>) {
   return (
     contextHasActiveTarget(context, event.target) &&
-    "thread" in context.panel &&
+    context.panel.thread !== undefined &&
     threadInputDecision(context.panel.thread).kind === "allowed" &&
     context.pendingSubmission?.id === event.pendingSubmissionId &&
     (!context.pendingSubmission || context.pendingSubmission.phase === "committed")
@@ -201,10 +202,7 @@ export const sessionMachine = setup({
         },
         "resume.requested": [
           {
-            guard: and([
-              "selectionAllowed",
-              ({ context, event }) => "thread" in context.panel && context.panel.thread.id === event.attempt.threadId,
-            ]),
+            guard: and(["selectionAllowed", ({ context, event }) => context.panel.thread?.id === event.attempt.threadId]),
             target: ".idle",
             actions: [
               assign({ resumeAttempt: null }),
@@ -269,7 +267,7 @@ export const sessionMachine = setup({
         "history.requested": {
           guard: ({ context, event: { request } }) => {
             if (request.revision !== context.panelTargetRevision) return false;
-            if (request.cursor === null) return "thread" in context.panel && context.panel.thread.id === request.threadId;
+            if (request.cursor === null) return context.panel.thread?.id === request.threadId;
             return (
               !context.historyRead &&
               request.threadId === historySourceThreadId(context) &&
@@ -351,11 +349,11 @@ export const sessionMachine = setup({
         "panel.view-state-cleared": { target: ".empty", ...onEvent((context) => clearView(context)) },
         "connection.scoped-cleared": [
           {
-            guard: ({ context }) => "thread" in context.panel && context.panel.thread.lifetime.kind === "ephemeral",
+            guard: ({ context }) => expiresOnDisconnect(context),
             target: ".empty",
             actions: resetConnection,
           },
-          { guard: ({ context }) => "thread" in context.panel, target: ".awaiting-resume", actions: resetConnection },
+          { guard: ({ context }) => context.panel.thread !== undefined, target: ".awaiting-resume", actions: resetConnection },
           { actions: resetConnection },
         ],
       },
@@ -408,7 +406,7 @@ export const sessionMachine = setup({
             "panel.thread-renamed": {
               guard: sameThread,
               actions: assign({
-                panel: ({ context, event }) => ({ ...context.panel, fallbackTitle: event.name }),
+                panel: ({ context: { panel }, event }) => (panel.threadId !== undefined ? { ...panel, fallbackTitle: event.name } : panel),
               }),
             },
             "turn.start-acknowledged": { guard: settlesFork, ...onEvent(settleForkAfterStart) },
@@ -474,7 +472,7 @@ export const sessionMachine = setup({
               guard: sameThread,
               actions: assign({
                 panel: ({ context: { panel: details }, event }) =>
-                  "thread" in details ? { ...details, thread: { ...details.thread, name: event.name } } : details,
+                  details.thread ? { ...details, thread: { ...details.thread, name: event.name } } : details,
               }),
             },
             "turn.start-acknowledged": { guard: settlesFork, ...onEvent(settleForkAfterStart) },

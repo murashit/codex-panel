@@ -18,21 +18,21 @@ export function panelThreadTitle(state: ChatSessionSnapshot, threads: readonly T
 export function conversationIdentity(state: ChatSessionSnapshot, threads: readonly Thread[]): { title: string; ephemeral: boolean | null } {
   const panel = state.context.panel;
   if (state.matches({ display: "empty" })) return { title: "New chat", ephemeral: newConversationEphemeral(state) };
-  if ("draft" in panel) {
+  if (panel.draft) {
     return {
       title: panel.draft.kind === "side-chat" ? sideChatTitle(panel.draft.sourceThreadTitle) : "Fork draft",
       ephemeral: panel.draft.kind === "side-chat",
     };
   }
-  if ("thread" in panel && isSideChatLifetime(panel.thread.lifetime)) {
+  if (panel.thread && isSideChatLifetime(panel.thread.lifetime)) {
     return { title: sideChatTitle(panel.thread.lifetime.sourceThreadTitle), ephemeral: true };
   }
-  if (!("thread" in panel) && !("threadId" in panel)) throw new Error("Missing thread identity");
-  const id = "thread" in panel ? panel.thread.id : panel.threadId;
+  if (!panel.thread && panel.threadId === undefined) throw new Error("Missing thread identity");
+  const id = panel.thread ? panel.thread.id : panel.threadId;
   const title = panelThreadTitle(state, threads);
   return {
     title: title || `Untitled thread · ${shortThreadId(id)}`,
-    ephemeral: "thread" in panel ? panel.thread.lifetime.kind === "ephemeral" : null,
+    ephemeral: panel.thread ? panel.thread.lifetime.kind === "ephemeral" : null,
   };
 }
 
