@@ -178,7 +178,9 @@ export const sessionMachine = setup({
           inputClaim: event.claim,
           composer: event.draft === undefined ? context.composer : { ...context.composer, draft: "", suggestions: [], suggestSelected: 0 },
         })),
-        ({ event }) => event.takeDraft?.(),
+        ({ event }) => {
+          event.takeOwnership();
+        },
         acceptOperation,
       ],
     },

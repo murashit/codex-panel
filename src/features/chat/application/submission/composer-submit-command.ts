@@ -24,7 +24,7 @@ const STATUS_INTERRUPT_REQUESTED = "Interrupt requested.";
 export interface ComposerSubmitCommandHost extends SubmissionHost, PanelSlashCommandHost {
   connectionAvailable(): boolean;
   resolveFileReference: NoteCandidateProvider["resolveFileReference"];
-  composer: Pick<ComposerInput, "draft" | "claimSubmission">;
+  composer: Pick<ComposerInput, "draft" | "claimSubmission" | "cancelSubmission">;
   showLatest(): void;
 }
 
@@ -36,7 +36,7 @@ export async function submitComposer(host: ComposerSubmitCommandHost): Promise<v
     const id = state.context.pendingSubmission.id;
     if (pendingSubmissionMatches(state, id)) {
       host.sessionActor.send({ type: "web-submission.cancelled", submissionId: id });
-      state.context.inputClaim?.settle("failed");
+      host.composer.cancelSubmission(state.context.inputClaim);
     }
     return;
   }

@@ -8,7 +8,6 @@ import type { ThreadHistoryPage } from "../../domain/thread-stream/history";
 import type { ThreadStreamItem, UserThreadStreamDialogueItem } from "../../domain/thread-stream/items";
 import type { ThreadTranscript } from "../../domain/thread-stream/transcript";
 import type { RequestAction } from "../pending-requests/state";
-import type { SubmissionInput } from "../submission/input-claim";
 import type { ForkDraftPreparation } from "../threads/fork-draft";
 import type { ComposerAction } from "./composer";
 import type { ActiveThreadTarget, ChatConnectionPhase, HistoryRead, ResumeAttempt } from "./model";
@@ -41,7 +40,7 @@ type PendingSubmissionAction =
   | { type: "web-submission.failed"; submissionId: string };
 
 export type SessionOperation = (
-  | { type: "input.claimed"; claim: SubmissionInput; revision: number; draft?: string; takeDraft?: () => void }
+  | { type: "input.claimed"; claim: symbol; revision: number; draft?: string; takeOwnership: () => void }
   | { type: "creation.requested"; revision: number }
   | { type: "panel.cancellation-started"; revision: number }
   | { type: "turn.optimistic-started"; target: ActiveThreadTarget; item: UserThreadStreamDialogueItem; pendingSubmissionId?: string }
@@ -64,7 +63,7 @@ type ChatTransitionAction =
       revision: number;
       intent: "select" | "focus";
     }
-  | { type: "input.released"; claim: SubmissionInput }
+  | { type: "input.released"; claim: symbol }
   | { type: "creation.finished"; revision: number }
   | { type: "panel.cancellation-finished"; revision: number }
   | { type: "panel.ephemeral-default-set"; ephemeral: boolean }

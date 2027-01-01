@@ -262,7 +262,7 @@ describe("turn submission", () => {
   it("releases the matching web reservation when its claim expires at commit", async () => {
     const { host, startTurn, sessionActor } = resumedHost();
     const subscription = sessionActor.subscribe((state) => {
-      if (state.context.pendingSubmission?.phase === "committed") state.context.inputClaim?.settle("failed");
+      if (state.context.pendingSubmission?.phase === "committed") host.composer.cancelSubmission(state.context.inputClaim);
     });
     try {
       await sendWeb(host).sending;

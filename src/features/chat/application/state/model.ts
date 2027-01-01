@@ -4,7 +4,6 @@ import type { ThreadTokenUsage } from "../../../../domain/runtime/usage";
 import type { Thread, ThreadReadReceipt } from "../../../../domain/threads/model";
 import { type ChatRuntimeState, initialChatRuntimeState } from "../../domain/runtime/state";
 import { type ChatRequestState, initialChatRequestState } from "../pending-requests/state";
-import type { SubmissionInput } from "../submission/input-claim";
 import type { ForkDraft, ForkReplacement } from "../threads/fork-draft";
 import { type ChatComposerState, initialComposerState } from "./composer";
 import type { WebReservation } from "./pending-submission";
@@ -59,7 +58,7 @@ export interface HistoryRead {
 interface SessionContextShape {
   resumeAttempt: ResumeAttempt | null;
   historyRead: HistoryRead | null;
-  inputClaim: SubmissionInput | null;
+  inputClaim: symbol | null;
   panel:
     | { readonly ephemeral?: boolean }
     | { readonly draft: ForkDraft }
@@ -150,19 +149,17 @@ export function pendingForkReplacement({ context: { panel: details } }: ChatSess
 export function panelThreadProvenance(state: ChatSessionSnapshot) {
   return activeThreadState(state)?.provenance ?? awaitingResumeThreadState(state)?.provenance ?? null;
 }
-type DeepReadonly<T> = T extends SubmissionInput
+type DeepReadonly<T> = T extends (...args: never[]) => unknown
   ? T
-  : T extends (...args: never[]) => unknown
-    ? T
-    : T extends ReadonlyMap<infer Key, infer Value>
-      ? ReadonlyMap<DeepReadonly<Key>, DeepReadonly<Value>>
-      : T extends ReadonlySet<infer Value>
-        ? ReadonlySet<DeepReadonly<Value>>
-        : T extends readonly unknown[]
-          ? { readonly [Index in keyof T]: DeepReadonly<T[Index]> }
-          : T extends object
-            ? { readonly [Key in keyof T]: DeepReadonly<T[Key]> }
-            : T;
+  : T extends ReadonlyMap<infer Key, infer Value>
+    ? ReadonlyMap<DeepReadonly<Key>, DeepReadonly<Value>>
+    : T extends ReadonlySet<infer Value>
+      ? ReadonlySet<DeepReadonly<Value>>
+      : T extends readonly unknown[]
+        ? { readonly [Index in keyof T]: DeepReadonly<T[Index]> }
+        : T extends object
+          ? { readonly [Key in keyof T]: DeepReadonly<T[Key]> }
+          : T;
 
 export interface PanelTargetLease {
   readonly revision: number;
