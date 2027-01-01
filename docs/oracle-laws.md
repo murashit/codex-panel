@@ -222,9 +222,9 @@ flowchart TD
 
 ## catalog.replace
 
-Each replacement releases its own queued facts; independent publications may finish in either order. A refresh shows the source until its child is published, then selects the child. Previously identified conversations remain available during a fork, and an archive refresh must not announce the source as archived before its replacement is published. A list containing neither must not highlight another row.
+A successful fork-and-archive replaces a visible source row with the forked row without a temporary extra or missing row in the Threads view. A refresh shows the source until its child is published, then selects the child. Previously identified conversations remain available during a fork, and an archive refresh must not announce the source as archived before its replacement is published. Independent replacements may finish in either order, each releasing only its own queued facts. A list containing neither must not highlight another row.
 
-**Example** — [Which state wins](design.md#which-state-wins). During replacement the source is still a valid choice until the child is published. An empty page cannot justify selecting an unrelated row.
+**Example** — [Which state wins](design.md#which-state-wins). When fork-and-archive is pending and a refresh sees the forked thread, keep the source row visible; switch to the fork when publication finishes so the row count does not flicker. An empty page cannot justify selecting an unrelated row.
 
 **Scope** — 16 enumerated histories. Two concurrent replacements, or one replacement while its source is refreshed, renamed or restored.
 
