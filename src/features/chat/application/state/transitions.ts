@@ -35,12 +35,12 @@ export function activateThread(state: SessionContext, action: ActiveThreadResume
   const threadId = dataThreadId(state);
   const creating = action.type === "active-thread.created";
   const resume = creating ? null : action;
-  const creatingFork = creating && "draft" in details;
+  const creatingFork = creating && details.draft !== undefined;
   const sameConversation = creating || threadId === action.thread.id;
   const replacement =
     creatingFork && details.draft.kind === "persistent"
       ? details.draft.replacement
-      : threadId === action.thread.id && "forkReplacement" in details
+      : threadId === action.thread.id
         ? details.forkReplacement
         : undefined;
   const runtimeBase = creating ? state.runtime : initialChatRuntimeState();
@@ -126,7 +126,7 @@ export function clearView(state: SessionContext): SessionContext {
   return { ...cleared, connection: { ...state.connection, statusText: "Idle" } };
 }
 export function settleForkAfterStart(state: SessionContext): SessionContext {
-  if (!("forkReplacement" in state.panel)) return state;
+  if (!state.panel.forkReplacement) return state;
   const { forkReplacement: _settled, ...panel } = state.panel;
   return { ...state, panel };
 }
@@ -172,7 +172,7 @@ export function reduceTurnCompletedTransition(state: SessionContext, action: Eve
 
 export function reduceTurnOptimisticStartedTransition(state: SessionContext, action: EventOf<"turn.optimistic-started">): SessionContext {
   return patchObject(state, {
-    activeTurn: { ...initialChatActiveTurnState(), anchorItemId: action.item.id },
+    activeTurn: { ...initialChatActiveTurnState(), anchorItemId: action.item.id, turnId: null },
     threadStream: { ...state.threadStream, ...threadStreamActiveState(null, [action.item], state.threadStream.pendingSteers) },
     pendingSubmission: null,
   });
@@ -230,10 +230,14 @@ export function clearThreadScopedState(state: SessionContext): SessionContext {
   };
 }
 
+export function expiresOnDisconnect({ panel }: SessionContext) {
+  return panel.thread?.lifetime.kind === "ephemeral";
+}
+
 export function clearConnectionScopedState(state: SessionContext): SessionContext {
   const panel = state.panel;
-  const ephemeralExpired = "thread" in panel && panel.thread.lifetime.kind === "ephemeral";
-  const details = !("thread" in panel)
+  const ephemeralExpired = expiresOnDisconnect(state);
+  const details = !panel.thread
     ? panel
     : ephemeralExpired
       ? {}
@@ -252,7 +256,7 @@ export function clearConnectionScopedState(state: SessionContext): SessionContex
     requests: initialChatRequestState(),
 
     panelTargetRevision: state.panelTargetRevision + (ephemeralExpired ? 1 : 0),
-    runtime: "draft" in state.panel ? state.runtime : initialChatRuntimeState(),
+    runtime: state.panel.draft ? state.runtime : initialChatRuntimeState(),
     threadStream: ephemeralExpired ? initialChatThreadStreamState() : cleared.threadStream,
     pendingSubmission: null,
     composer: state.composer,

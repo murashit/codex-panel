@@ -55,20 +55,27 @@ export interface HistoryRead {
   started(result: Promise<void>): void;
 }
 
+type WithoutRestoreTarget = { threadId?: never; fallbackTitle?: never; provenance?: never };
+
+type Panel =
+  | (WithoutRestoreTarget & { ephemeral?: boolean; draft?: never; thread?: never; forkReplacement?: never })
+  | (WithoutRestoreTarget & { ephemeral?: never; draft: ForkDraft; thread?: never; forkReplacement?: never })
+  | (WithoutRestoreTarget & { ephemeral?: never; draft?: never; thread: ChatActiveThreadState; forkReplacement?: ForkReplacement })
+  | {
+      ephemeral?: never;
+      draft?: never;
+      thread?: never;
+      threadId: string;
+      fallbackTitle: string | null;
+      provenance: Thread["provenance"] | null;
+      forkReplacement?: ForkReplacement;
+    };
+
 interface SessionContextShape {
   resumeAttempt: ResumeAttempt | null;
   historyRead: HistoryRead | null;
   inputClaim: symbol | null;
-  panel:
-    | { readonly ephemeral?: boolean }
-    | { readonly draft: ForkDraft }
-    | { readonly thread: ChatActiveThreadState; readonly forkReplacement?: ForkReplacement }
-    | {
-        readonly threadId: string;
-        readonly fallbackTitle: string | null;
-        readonly provenance: Thread["provenance"] | null;
-        readonly forkReplacement?: ForkReplacement;
-      };
+  panel: Panel;
   connection: ChatConnectionState;
   panelTargetRevision: number;
   newConversationEphemeralDefault: boolean;

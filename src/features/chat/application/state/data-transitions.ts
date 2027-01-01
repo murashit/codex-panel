@@ -34,7 +34,7 @@ const connection = onEvent((state, event: ConnectionAction) =>
 );
 const tokenUsage = onEvent((state, event: EventOf<"active-thread.token-usage-set">) => {
   const { panel } = state;
-  return "thread" in panel
+  return panel.thread
     ? patchObject(state, { panel: patchObject(panel, { thread: patchObject(panel.thread, { tokenUsage: event.tokenUsage }) }) })
     : state;
 });
