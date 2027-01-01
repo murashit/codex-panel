@@ -45,6 +45,23 @@ describe("ComposerInput", () => {
     claim?.settle("accepted");
   });
 
+  it("ignores a delayed cancellation after the next submission owns the draft", async () => {
+    const { input, sessionActor } = createInput();
+    input.setDraft("first");
+    const first = await input.claimSubmission();
+    const previous = sessionActor.getSnapshot().context.inputClaim;
+    expect(previous).not.toBeNull();
+    first?.settle("accepted");
+    input.setDraft("second");
+    const second = await input.claimSubmission();
+    input.setDraft("next");
+    input.cancelSubmission(previous);
+    expect(second?.isCurrent()).toBe(true);
+    expect(input.draft).toBe("next");
+    second?.settle("failed");
+    expect(input.draft).toBe("second\n\nnext");
+  });
+
   it("reports one disposition when a late failure follows acceptance", () => {
     const { input, sessionActor } = createInput();
     const dispositions: string[] = [];

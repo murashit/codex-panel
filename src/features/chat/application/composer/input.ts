@@ -73,9 +73,7 @@ export class ComposerInput {
   private activeNoteContextSnapshots: ActiveNoteContextReference[] = [];
   private selectionContexts = new Map<string, RetainedComposerSelection>();
   private threadCommandTarget: ThreadCommandTarget | null = null;
-  private get submissionInput() {
-    return this.state.context.inputClaim;
-  }
+  private submissionInput: SubmissionInput | null = null;
   private readonly stateSubscription: Subscription;
   private readonly unsubscribeSharedResources: () => void;
   private observedPanelTarget: PanelTargetLease;
@@ -166,6 +164,10 @@ export class ComposerInput {
     };
   }
 
+  cancelSubmission(id: symbol | null): void {
+    if (this.submissionInput?.id === id) this.submissionInput.settle("failed");
+  }
+
   async claimSubmission(): Promise<ComposerSubmissionClaim | null> {
     if (this.submissionInput) return null;
     const text = this.draft;
@@ -230,16 +232,18 @@ export class ComposerInput {
           });
           this.restoreClaimedSelectionContexts(claimedSelectionContexts);
         } finally {
-          this.options.sessionActor.send({ type: "input.released", claim });
+          this.submissionInput = null;
+          this.options.sessionActor.send({ type: "input.released", claim: claim.id });
         }
       },
     );
     const accepted = await requestOperation(this.options.sessionActor, {
       type: "input.claimed",
-      claim,
+      claim: claim.id,
       revision: this.state.context.panelTargetRevision,
       ...(consumeDraft && { draft: this.state.context.composer.draft }),
-      takeDraft: () => {
+      takeOwnership: () => {
+        this.submissionInput = claim;
         if (consumeDraft) {
           claimedSelectionContexts = this.takeSelectionContexts();
           this.attachments = [];
