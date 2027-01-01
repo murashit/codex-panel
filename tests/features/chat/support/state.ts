@@ -45,7 +45,10 @@ export function withSessionPatch(state: ChatSessionSnapshot, patch: SessionFixtu
   const { disclosures: disclosurePatch, ...uiFieldsPatch } = uiPatch ?? {};
   const thread = patch.activeThread ? activeThreadWithPatch(state, patch.activeThread) : undefined;
   const panel = thread === undefined ? state.context.panel : thread ? { thread } : {};
-  const activeTurn = { ...state.context.activeTurn, ...patch.activeTurn };
+  const { anchorItemId, turnId, ...activity } = { ...state.context.activeTurn, ...patch.activeTurn };
+  if (anchorItemId !== null && turnId !== null) throw new Error("A starting turn cannot also be running.");
+  const activeTurn: ChatActiveTurnState =
+    anchorItemId === null ? { ...activity, anchorItemId, turnId } : { ...activity, anchorItemId, turnId: null };
   const turnState = activeTurn.turnId !== null ? "running" : activeTurn.anchorItemId !== null ? "starting" : "idle";
   return withSessionFixture(
     state,
