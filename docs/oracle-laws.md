@@ -1552,7 +1552,7 @@ Model prediction
 
 ## history.refresh
 
-A stale history page cannot publish its cursor, report an obsolete failure, or displace a live completion. Restoring overlapping history keeps a session notice in its original place between or after the surrounding answers. Answers recorded before an in-flight live completion precede it, and a subsequent successful refresh removes text no longer recorded in a retained turn. After a refresh fails, the reader can retry the older page without losing their place.
+A stale history page cannot publish its cursor, report an obsolete failure, request a jump to the bottom, or displace a live completion. Restoring overlapping history keeps a session notice in its original place between or after the surrounding answers. Answers recorded before an in-flight live completion precede it, and a subsequent successful refresh removes text no longer recorded in a retained turn. After a refresh fails, the reader can retry the older page without losing their place.
 
 **Example** — [Which state wins](design.md#which-state-wins). A late page cannot erase a live completion. A later authoritative refresh may remove text absent from the recorded turn.
 
@@ -1560,6 +1560,7 @@ A stale history page cannot publish its cursor, report an obsolete failure, or d
 
 **Faults used for calibration**
 
+- late refresh requests another jump after restore
 - restoring both turns pushes an intervening notice below the later answer
 - obsolete page temporarily removes the live answer
 - stale refresh publishes an old cursor
@@ -1580,9 +1581,15 @@ History
 Model prediction
 
 ````text
-[ { checkpoint: 'first', value: { cursor: null, latestPageShown: false, loading: true, rows: [] } },
+[ { checkpoint: 'first',
+    value: { cursor: null, latestPageShown: false, loading: true, requestedBottom: false, rows: [] } },
   { checkpoint: 'latest',
-    value: { cursor: 'latest', latestPageShown: true, loading: false, rows: [ [ 'page', 'latest' ] ] } },
+    value:
+     { cursor: 'latest',
+       latestPageShown: true,
+       loading: false,
+       requestedBottom: true,
+       rows: [ [ 'page', 'latest' ] ] } },
   { checkpoint: 'live',
     value:
      { cursor: 'latest',
@@ -1594,6 +1601,44 @@ Model prediction
 ```mermaid
 flowchart TD
     s0["first"] --> s1["latest"] --> s2["live"]
+```
+
+**Case 3**
+
+History
+
+````text
+{ order: [ 'latest', 'first', 'live' ] }
+````
+
+Model prediction
+
+````text
+[ { checkpoint: 'latest',
+    value:
+     { cursor: 'latest',
+       latestPageShown: true,
+       loading: false,
+       requestedBottom: true,
+       rows: [ [ 'page', 'latest' ] ] } },
+  { checkpoint: 'first',
+    value:
+     { cursor: 'latest',
+       latestPageShown: true,
+       loading: false,
+       requestedBottom: false,
+       rows: [ [ 'page', 'latest' ] ] } },
+  { checkpoint: 'live',
+    value:
+     { cursor: 'latest',
+       latestPageShown: true,
+       loading: false,
+       rows: [ [ 'page', 'latest' ], [ 'answer', 'Hello' ] ] } } ]
+````
+
+```mermaid
+flowchart TD
+    s0["latest"] --> s1["first"] --> s2["live"]
 ```
 
 **Case 5**
@@ -1610,12 +1655,18 @@ Model prediction
 [ { checkpoint: 'live',
     value: { cursor: null, latestPageShown: false, loading: true, rows: [ [ 'answer', 'Hello' ] ] } },
   { checkpoint: 'first',
-    value: { cursor: null, latestPageShown: false, loading: true, rows: [ [ 'answer', 'Hello' ] ] } },
+    value:
+     { cursor: null,
+       latestPageShown: false,
+       loading: true,
+       requestedBottom: false,
+       rows: [ [ 'answer', 'Hello' ] ] } },
   { checkpoint: 'latest',
     value:
      { cursor: 'latest',
        latestPageShown: true,
        loading: false,
+       requestedBottom: true,
        rows: [ [ 'page', 'latest' ], [ 'answer', 'Hello' ] ] } } ]
 ````
 
