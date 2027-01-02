@@ -49,7 +49,7 @@
   },
   "dependencies": {
     "@preact/signals": "^2.12.0",
-    "@tanstack/query-core": "^5.108.9",
+    "@tanstack/query-core": "^5.108.10",
     "defuddle": "^0.19.13",
     "diff": "^10.0.1",
     "mdast-util-from-markdown": "^2.1.0",
