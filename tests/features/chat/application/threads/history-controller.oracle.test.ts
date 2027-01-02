@@ -127,6 +127,7 @@ oracleProperty({
     const loads = { first: loader.loadLatest("thread", "refresh"), latest: loader.loadLatest("thread", "restore") };
 
     for (const event of order) {
+      const before = showLatestPageAtBottom.mock.calls.length;
       if (event === "live") completeLiveTurn(sessionActor);
       else {
         const reply = event === "first" ? first : latest;
@@ -137,6 +138,7 @@ oracleProperty({
       const state = sessionActor.getSnapshot();
       observe(event, {
         latestPageShown: showLatestPageAtBottom.mock.calls.length > 0,
+        ...(event !== "live" && { requestedBottom: showLatestPageAtBottom.mock.calls.length > before }),
         cursor: state.context.threadStream.historyCursor,
         loading: state.hasTag("loading-history"),
         rows: sessionStreamItems(state).map((item) => [item.id, "text" in item ? item.text : null]),

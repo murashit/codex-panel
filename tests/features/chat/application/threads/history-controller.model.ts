@@ -4,7 +4,7 @@ import type { OracleDefinition } from "../../../../support/oracle-definition";
 
 const law = {
   statement:
-    "A stale history page cannot publish its cursor, report an obsolete failure, or displace a live completion. Restoring overlapping history keeps a session notice in its original place between or after the surrounding answers. Answers recorded before an in-flight live completion precede it, and a subsequent successful refresh removes text no longer recorded in a retained turn. After a refresh fails, the reader can retry the older page without losing their place.",
+    "A stale history page cannot publish its cursor, report an obsolete failure, request a jump to the bottom, or displace a live completion. Restoring overlapping history keeps a session notice in its original place between or after the surrounding answers. Answers recorded before an in-flight live completion precede it, and a subsequent successful refresh removes text no longer recorded in a retained turn. After a refresh fails, the reader can retry the older page without losing their place.",
   authority:
     "[Which state wins](design.md#which-state-wins). A late page cannot erase a live completion. A later authoritative refresh may remove text absent from the recorded turn.",
   limits:
@@ -47,6 +47,7 @@ export function expectedHistory(history: History) {
       checkpoint,
       value: {
         latestPageShown: published,
+        ...(checkpoint !== "live" && { requestedBottom: checkpoint === "latest" }),
         cursor: published ? "latest" : null,
         loading: !published,
         rows: [...(published ? [["page", "latest"]] : []), ...(completed ? [["answer", "Hello"]] : [])],
@@ -70,6 +71,15 @@ export const definition = {
   check: (_, trace, expected) => differs("trace", "history.refresh", trace, expected) ?? pass,
   calibrations: [
     {
+      name: "late refresh requests another jump after restore",
+      law: "history.refresh",
+      history: { enumerated: 2 },
+      corrupt: (trace) =>
+        trace.map((entry) =>
+          entry.checkpoint === "first" ? { ...entry, value: { ...(entry.value as object), requestedBottom: true } } : entry,
+        ),
+    },
+    {
       name: "restoring both turns pushes an intervening notice below the later answer",
       law: "history.refresh",
       history: { enumerated: 8 },
@@ -80,13 +90,13 @@ export const definition = {
       law: "history.refresh",
       history: { enumerated: 4 },
       corrupt: (trace) =>
-        trace.map((entry) => (entry.checkpoint === "first" ? { ...entry, value: { cursor: null, loading: true, rows: [] } } : entry)),
+        trace.map((entry) => (entry.checkpoint === "first" ? { ...entry, value: { ...(entry.value as object), rows: [] } } : entry)),
     },
     {
       name: "stale refresh publishes an old cursor",
       law: "history.refresh",
       history: { enumerated: 0 },
-      corrupt: (t) => t.map((e) => (e.checkpoint === "first" ? { ...e, value: { cursor: "first", loading: false, rows: [] } } : e)),
+      corrupt: (t) => t.map((e) => (e.checkpoint === "first" ? { ...e, value: { ...(e.value as object), cursor: "first" } } : e)),
     },
   ],
 } satisfies OracleDefinition<Parameters<typeof expectedHistory>[0]>;
