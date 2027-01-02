@@ -45,6 +45,7 @@ oracleProperty({
     ] as const;
     const refusal = "Storage is read-only";
     let archiveFails = true;
+    let serverAccepted = false;
     let busy = history === "busy before export";
     const paginated = typeof history === "string" ? history === "incomplete pages" : history.mode === "paginated";
     client.request.mockImplementation(async (method, params) => {
@@ -72,6 +73,7 @@ oracleProperty({
       }
       if (method !== "thread/archive") throw new Error(`Unexpected request: ${method}`);
       if (archiveFails) throw new Error(refusal);
+      serverAccepted = true;
       return {};
     });
     let connected = false;
@@ -120,6 +122,7 @@ oracleProperty({
       reportsCause: first.kind === "failed" && (first.message?.includes(refusal) ?? false),
       messages: messages(first.exportedPath),
       savedInChosenFolder: first.exportedPath != null && parent(first.exportedPath) === "Notes/Archive/Chats",
+      serverAccepted,
       archiveConfirmed: afterArchive.mock.calls.length > 0,
     });
     if (!first.exportedPath || !files.has(first.exportedPath)) return;
@@ -138,6 +141,7 @@ oracleProperty({
       messages: messages(retry.exportedPath),
       editPreserved: files.get(first.exportedPath) === edited,
       noteCount: files.size,
+      serverAccepted,
       archiveConfirmed: afterArchive.mock.calls.length === 1,
     });
   },
