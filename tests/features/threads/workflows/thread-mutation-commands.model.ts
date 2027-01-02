@@ -3,7 +3,7 @@ import type { OracleDefinition } from "../../../support/oracle-definition";
 
 const law = {
   statement:
-    "After export succeeds and archive fails, the caller can report the cause and the saved note containing the conversation. Retrying preserves the user's edits. Saving again exports another copy; archive alone creates no note.",
+    "After export succeeds and archive fails, the caller can report the cause and the saved note containing the conversation. The server accepts the archive on retry. Retrying preserves the user's edits. Saving again exports another copy; archive alone creates no note.",
   authority:
     "After a user [saves a conversation](../README.md#manage-conversations) and archiving fails, they may edit the note. To preserve those edits, the test expects another save to create a second note and archive alone to leave just the first.",
   limits:
@@ -34,7 +34,7 @@ export function expectedHistory(history: History) {
   return [
     {
       checkpoint: "archive failed after export",
-      value: { result: "failed", reportsCause: true, messages, savedInChosenFolder: true, archiveConfirmed: false },
+      value: { result: "failed", reportsCause: true, messages, savedInChosenFolder: true, serverAccepted: false, archiveConfirmed: false },
     },
     {
       checkpoint: "retry",
@@ -44,6 +44,7 @@ export function expectedHistory(history: History) {
         messages: history.retry === "save again" ? messages : [],
         editPreserved: true,
         noteCount: history.retry === "save again" ? 2 : 1,
+        serverAccepted: true,
         archiveConfirmed: true,
       },
     },
@@ -67,6 +68,15 @@ export const definition = {
   check: (_, trace, expected) => differs("attempt", "export", trace, expected) ?? pass,
   calibrations: [
     {
+      name: "archive-only retry reports success without server acceptance",
+      law: "export",
+      history: { enumerated: 1 },
+      corrupt: (trace) =>
+        trace.map((entry) =>
+          entry.checkpoint === "retry" ? { ...entry, value: { ...(entry.value as object), serverAccepted: false } } : entry,
+        ),
+    },
+    {
       name: "archive alone writes a second transcript",
       law: "export",
       history: { enumerated: 1 },
@@ -77,32 +87,19 @@ export const definition = {
       name: "reported export lacks the conversation",
       law: "export",
       history: { enumerated: 0 },
-      corrupt: (trace) => [
-        {
-          checkpoint: "archive failed after export",
-          value: { result: "failed", reportsCause: true, messages: [], savedInChosenFolder: true, archiveConfirmed: false },
-        },
-        ...trace.slice(1),
-      ],
+      corrupt: (trace) =>
+        trace.map((entry) =>
+          entry.checkpoint === "archive failed after export" ? { ...entry, value: { ...(entry.value as object), messages: [] } } : entry,
+        ),
     },
     {
       name: "retry overwrites the user's note",
       law: "export",
       history: { enumerated: 0 },
-      corrupt: (trace) => [
-        ...trace.slice(0, 1),
-        {
-          checkpoint: "retry",
-          value: {
-            result: "archived",
-            reportedExportMatchesChoice: true,
-            messages,
-            editPreserved: false,
-            noteCount: 2,
-            archiveConfirmed: true,
-          },
-        },
-      ],
+      corrupt: (trace) =>
+        trace.map((entry) =>
+          entry.checkpoint === "retry" ? { ...entry, value: { ...(entry.value as object), editPreserved: false } } : entry,
+        ),
     },
   ],
 } satisfies OracleDefinition<History>;

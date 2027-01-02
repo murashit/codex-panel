@@ -34,7 +34,7 @@ Expand a law to compare inputs with model predictions. Calibration tests whether
 
 ## archive.export-retry
 
-After export succeeds and archive fails, the caller can report the cause and the saved note containing the conversation. Retrying preserves the user's edits. Saving again exports another copy; archive alone creates no note.
+After export succeeds and archive fails, the caller can report the cause and the saved note containing the conversation. The server accepts the archive on retry. Retrying preserves the user's edits. Saving again exports another copy; archive alone creates no note.
 
 **Example** — After a user [saves a conversation](../README.md#manage-conversations) and archiving fails, they may edit the note. To preserve those edits, the test expects another save to create a second note and archive alone to leave just the first.
 
@@ -42,6 +42,7 @@ After export succeeds and archive fails, the caller can report the cause and the
 
 **Faults used for calibration**
 
+- archive-only retry reports success without server acceptance
 - archive alone writes a second transcript
 - reported export lacks the conversation
 - retry overwrites the user's note
@@ -72,7 +73,8 @@ Model prediction
           'Now revise the agenda.' ],
        reportsCause: true,
        result: 'failed',
-       savedInChosenFolder: true } },
+       savedInChosenFolder: true,
+       serverAccepted: false } },
   { checkpoint: 'retry',
     value:
      { archiveConfirmed: true,
@@ -84,7 +86,8 @@ Model prediction
           'Now revise the agenda.' ],
        noteCount: 2,
        reportedExportMatchesChoice: true,
-       result: 'archived' } } ]
+       result: 'archived',
+       serverAccepted: true } } ]
 ````
 
 ```mermaid
@@ -113,7 +116,8 @@ Model prediction
           'Now revise the agenda.' ],
        reportsCause: true,
        result: 'failed',
-       savedInChosenFolder: true } },
+       savedInChosenFolder: true,
+       serverAccepted: false } },
   { checkpoint: 'retry',
     value:
      { archiveConfirmed: true,
@@ -121,7 +125,8 @@ Model prediction
        messages: [],
        noteCount: 1,
        reportedExportMatchesChoice: true,
-       result: 'archived' } } ]
+       result: 'archived',
+       serverAccepted: true } } ]
 ````
 
 ```mermaid
